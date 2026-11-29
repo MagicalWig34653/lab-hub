@@ -37,7 +37,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.payment.write", roles: [.accountant])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -64,6 +64,10 @@ public struct InvoiceModule: HubModule {
             try await InvoiceRenderRoutes.pdf(req) { s in try module.objectStore.get().makeStore(db: s) }
         }
         routes.on(.POST, "documents", ":id", "render", permission: "invoice.document.finalize") { req in try await InvoiceRenderRoutes.render(req) }
+        // WP-R5: E-Rechnung des finalen Belegs (im Render-Job zusammen mit dem PDF erzeugt)
+        routes.on(.GET, "documents", ":id", "e-invoice", permission: "invoice.document.read") { req in
+            try await InvoiceEInvoiceRoutes.download(req) { s in try module.objectStore.get().makeStore(db: s) }
+        }
         // WP-R6d: Layouts (Stammdaten), Logos, Zuordnung, Vorschau eines Entwurfs über den Worker (`invoice.preview`)
         routes.on(.GET, "layouts", permission: "invoice.master.read") { req in try await InvoiceLayouts.list(req) }
         routes.on(.POST, "layouts", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.create(req) }

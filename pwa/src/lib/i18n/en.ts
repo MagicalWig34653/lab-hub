@@ -222,6 +222,7 @@ export const en: Record<MessageKey, string> = {
 	'error.render_failed': 'The PDF could not be created. You can start the creation again.',
 	'error.render_not_started': 'No PDF has been requested for this document yet. You can start the creation.',
 	'error.render_file_missing': 'The PDF file is missing from storage. Please inform the administrator.',
+	'error.xml_unavailable': 'There is no e-invoice for this document.',
 	'error.document_link_locked': 'Links created by conversion or credit note cannot be removed.',
 	'error.payment_voided': 'The payment has been voided.',
 	'error.payment_allocated': 'The payment is still allocated to documents. Revoke the allocations first.',

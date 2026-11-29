@@ -17,6 +17,7 @@ final class FakeRenderer: InvoiceRendering, @unchecked Sendable {
     private var calls = 0
     private var failuresLeft: Int
     private var used: [InvoiceRenderLayout] = []
+    private var attached: [Data?] = []
     let delay: Duration
     let version: String
     /// Ändert die Bytes (zweite „Rendererversion“): ein fertiges PDF darf dadurch nie ersetzt werden.
@@ -29,23 +30,26 @@ final class FakeRenderer: InvoiceRendering, @unchecked Sendable {
     var callCount: Int { lock.lock(); defer { lock.unlock() }; return calls }
     /// WP-R6d: Layouts, mit denen gerendert wurde (Reihenfolge der Aufrufe).
     var layouts: [InvoiceRenderLayout] { lock.lock(); defer { lock.unlock() }; return used }
+    /// WP-R5: eingebettetes XML je Aufruf.
+    var attachments: [Data?] { lock.lock(); defer { lock.unlock() }; return attached }
     func failNext(_ n: Int) { lock.lock(); failuresLeft = n; lock.unlock() }
 
     func rendererVersion() async throws -> String { version }
 
     /// Zählt den Aufruf; `true`, wenn er scheitern soll (synchron, wegen der Sperre).
-    private func register(_ layout: InvoiceRenderLayout) -> Bool {
+    private func register(_ layout: InvoiceRenderLayout, _ attachment: Data?) -> Bool {
         lock.lock(); defer { lock.unlock() }
         calls += 1
         used.append(layout)
+        attached.append(attachment)
         guard failuresLeft > 0 else { return false }
         failuresLeft -= 1
         return true
     }
 
     /// Bytes nennen Beleg, Layout, Parameter und Logo (WP-R6d): so prüfen die Tests, womit gerendert wurde.
-    func render(_ documentJSON: Data, layout: InvoiceRenderLayout) async throws -> Data {
-        let fail = register(layout)
+    func render(_ documentJSON: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment?) async throws -> Data {
+        let fail = register(layout, attachment?.xml)
         if delay > .zero { try await Task.sleep(for: delay) }
         if fail { throw InvoiceRenderError.failed(tool: "typst", exitCode: 1, diagnostics: "geheimer Belegtext") }
         let doc = (try? JSONSerialization.jsonObject(with: documentJSON)) as? [String: Any]

@@ -65,10 +65,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Render- und Datenbanktests im Worker-Test-Image, veraPDF
+      - name: Render-, E-Rechnungs- und Datenbanktests im Worker-Test-Image, veraPDF, KoSIT
         env:
           LH_MAX_SKIPPED: "0"
-          LH_CI_TEST_FILTER: InvoiceRender|PostgresTests
+          LH_CI_TEST_FILTER: InvoiceRender|InvoiceEInvoice|PostgresTests
         run: scripts/ci-backend.sh
       - name: Render-Werkzeuge im Laufzeit-Image (read-only, ohne Netz)
         run: scripts/render-image-smoke.sh

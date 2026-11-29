@@ -47,11 +47,11 @@ enum InvoiceLinks {
             let skonto: SQLQueryString = creditNote ? "NULL::numeric, NULL::integer" : "skonto_percent, skonto_days"
             var q: SQLQueryString = """
                 INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, issue_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
-                  rounding_mode, header_text, footer_text, note, skonto_percent, skonto_days)
+                  rounding_mode, header_text, footer_text, note, buyer_reference, skonto_percent, skonto_days)
                 SELECT tenant_id, \(bind: typeID), \(bind: kind), contact_id,
                 """
             q += issue; q += ", delivery_date, currency, price_mode, discount_percent, discount_amount * "; q += sign
-            q += ", rounding_mode, header_text, footer_text, note, "; q += skonto
+            q += ", rounding_mode, header_text, footer_text, note, buyer_reference, "; q += skonto
             q += " FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) RETURNING id"
             guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
             let id = try row.decode(column: "id", as: UUID.self)

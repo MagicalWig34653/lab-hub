@@ -3311,6 +3311,30 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/{id}/e-invoice:
+    get:
+      operationId: getInvoiceDocumentEInvoice
+      summary: "E-Rechnung eines finalisierten Belegs (Berechtigung invoice.document.read)"
+      description: "WP-R5: Liefert das CII-XML (EN 16931 bzw. XRechnung 3.0) einer finalisierten Rechnung oder Gutschrift. Es entsteht im ersten Lauf des Render-Jobs aus den eingefrorenen Belegdaten, zusammen mit dem PDF (das EN-16931-XML ist dort als factur-x.xml eingebettet), und wird nie neu erzeugt oder geaendert; der ETag ist die SHA-256 der Bytes (If-None-Match: 304). Mandantengefiltert: fremder Mandant oder fremde Beleg-Id 404. 409 mit eigenem Code: document_not_final, render_pending (Header Retry-After), render_failed, render_not_started (wie beim PDF) und xml_unavailable mit den Gruenden in errors (fehlende Angaben, offene Steuerkategorie, andere Belegart: kind not_supported, vor WP-R5 gerendert: document rendered_without_einvoice). Der Server prueft Struktur und Pflichtangaben; die Schema- und Schematron-Pruefung laeuft nur in Tests und CI (F-26)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: format, in: query, schema: { type: string, enum: [facturx, xrechnung], default: facturx }, description: "facturx: Profil EN 16931 (wie im PDF eingebettet); xrechnung: Profil XRechnung 3.0" }
+      responses:
+        "200":
+          description: CII-XML
+          headers:
+            ETag: { schema: { type: string }, description: "SHA-256 der Bytes in Anfuehrungszeichen" }
+          content:
+            application/xml:
+              schema: { type: string, format: binary }
+        "304": { description: Unveraendert (If-None-Match passt zum ETag) }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/render:
     post:
       operationId: renderInvoiceDocument
@@ -4154,6 +4178,7 @@ components:
             - unsupported_media_type
             - upload_interrupted
             - validation_failed
+            - xml_unavailable
         detail: { type: string }
         request_id: { type: string }
         errors:
@@ -5096,7 +5121,7 @@ components:
     InvoiceDocument:
       type: object
       required: [id, document_type_id, kind, contact_id, series_id, status, number, counter_value, issue_date, due_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
-                 rounding_mode, header_text, footer_text, note, net_total, tax_total, gross_total, discount_total, skonto_percent, skonto_days, tax_regime, sender, recipient, content_hash, finalized_at, rev, created_at, updated_at]
+                 rounding_mode, header_text, footer_text, note, buyer_reference, net_total, tax_total, gross_total, discount_total, skonto_percent, skonto_days, tax_regime, sender, recipient, content_hash, finalized_at, rev, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         document_type_id: { type: string, format: uuid }
@@ -5117,6 +5142,7 @@ components:
         header_text: { type: [string, "null"] }
         footer_text: { type: [string, "null"] }
         note: { type: [string, "null"] }
+        buyer_reference: { type: [string, "null"], description: "Kaeuferreferenz bzw. Leitweg-ID der E-Rechnung (BT-10)" }
         net_total: { type: string, description: "Dezimal-String mit 2 Nachkommastellen, vom Server berechnet" }
         tax_total: { type: string }
         gross_total: { type: string }
@@ -5125,7 +5151,7 @@ components:
         skonto_days: { type: [integer, "null"] }
         tax_regime: { type: [string, "null"], enum: [standard, small_business, null] }
         sender: { type: [object, "null"], additionalProperties: true, description: "Eingefrorene Absenderdaten (Einstellungen beim Finalisieren)" }
-        recipient: { type: [object, "null"], additionalProperties: true, description: "Eingefrorene Empfaengerdaten (Kontakt beim Finalisieren)" }
+        recipient: { type: [object, "null"], additionalProperties: true, description: "Eingefrorene Empfaengerdaten (Kontakt beim Finalisieren, mit der ersten E-Mail-Adresse als elektronischer Adresse der E-Rechnung)" }
         content_hash: { type: [string, "null"], description: "SHA-256 (hex) ueber Inhalt, Nummer, Serie, Steuerregime, Absender und Empfaenger" }
         finalized_at: { type: [string, "null"], format: date-time }
         finalized_by: { type: [string, "null"], format: uuid }
@@ -5194,6 +5220,7 @@ components:
         header_text: { type: [string, "null"], maxLength: 5000 }
         footer_text: { type: [string, "null"], maxLength: 5000 }
         note: { type: [string, "null"], maxLength: 5000 }
+        buyer_reference: { type: [string, "null"], maxLength: 200, description: "Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht" }
         skonto_percent: { type: [string, "null"], pattern: "^[0-9]{1,2}(\\.[0-9]{1,4})?$", description: "Skontosatz, groesser 0; nur zusammen mit skonto_days" }
         skonto_days: { type: [integer, "null"], minimum: 0, maximum: 365, description: "Frist in Tagen ab Belegdatum" }
         lines:

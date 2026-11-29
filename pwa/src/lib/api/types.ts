@@ -2204,6 +2204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/documents/{id}/e-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * E-Rechnung eines finalisierten Belegs (Berechtigung invoice.document.read)
+         * @description WP-R5: Liefert das CII-XML (EN 16931 bzw. XRechnung 3.0) einer finalisierten Rechnung oder Gutschrift. Es entsteht im ersten Lauf des Render-Jobs aus den eingefrorenen Belegdaten, zusammen mit dem PDF (das EN-16931-XML ist dort als factur-x.xml eingebettet), und wird nie neu erzeugt oder geaendert; der ETag ist die SHA-256 der Bytes (If-None-Match: 304). Mandantengefiltert: fremder Mandant oder fremde Beleg-Id 404. 409 mit eigenem Code: document_not_final, render_pending (Header Retry-After), render_failed, render_not_started (wie beim PDF) und xml_unavailable mit den Gruenden in errors (fehlende Angaben, offene Steuerkategorie, andere Belegart: kind not_supported, vor WP-R5 gerendert: document rendered_without_einvoice). Der Server prueft Struktur und Pflichtangaben; die Schema- und Schematron-Pruefung laeuft nur in Tests und CI (F-26).
+         */
+        get: operations["getInvoiceDocumentEInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/documents/{id}/render": {
         parameters: {
             query?: never;
@@ -2728,7 +2748,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -3888,6 +3908,8 @@ export interface components {
             header_text: string | null;
             footer_text: string | null;
             note: string | null;
+            /** @description Kaeuferreferenz bzw. Leitweg-ID der E-Rechnung (BT-10) */
+            buyer_reference: string | null;
             /** @description Dezimal-String mit 2 Nachkommastellen, vom Server berechnet */
             net_total: string;
             tax_total: string;
@@ -3901,7 +3923,7 @@ export interface components {
             sender: {
                 [key: string]: unknown;
             } | null;
-            /** @description Eingefrorene Empfaengerdaten (Kontakt beim Finalisieren) */
+            /** @description Eingefrorene Empfaengerdaten (Kontakt beim Finalisieren, mit der ersten E-Mail-Adresse als elektronischer Adresse der E-Rechnung) */
             recipient: {
                 [key: string]: unknown;
             } | null;
@@ -3991,6 +4013,8 @@ export interface components {
             header_text?: string | null;
             footer_text?: string | null;
             note?: string | null;
+            /** @description Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht */
+            buyer_reference?: string | null;
             /** @description Skontosatz, groesser 0; nur zusammen mit skonto_days */
             skonto_percent?: string | null;
             /** @description Frist in Tagen ab Belegdatum */
@@ -9042,6 +9066,47 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": string;
+                };
+            };
+            /** @description Unveraendert (If-None-Match passt zum ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceDocumentEInvoice: {
+        parameters: {
+            query?: {
+                /** @description facturx: Profil EN 16931 (wie im PDF eingebettet); xrechnung: Profil XRechnung 3.0 */
+                format?: "facturx" | "xrechnung";
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CII-XML */
+            200: {
+                headers: {
+                    /** @description SHA-256 der Bytes in Anfuehrungszeichen */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
                 };
             };
             /** @description Unveraendert (If-None-Match passt zum ETag) */

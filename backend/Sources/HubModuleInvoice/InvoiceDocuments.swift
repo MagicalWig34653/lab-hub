@@ -23,6 +23,8 @@ enum InvoiceDocuments {
         .init(name: "discount_amount", kind: .decimal(intDigits: 14, min: nil, max: nil)),
         .init(name: "rounding_mode", kind: .oneOf(InvoiceRounding.Mode.allCases.map(\.rawValue)), defaultValue: .text("halfAwayFromZero")),
         .init(name: "header_text", kind: .text(max: 5000)), .init(name: "footer_text", kind: .text(max: 5000)), .init(name: "note", kind: .text(max: 5000)),
+        // WP-R5: Käuferreferenz bzw. Leitweg-ID der E-Rechnung
+        .init(name: "buyer_reference", kind: .text(max: 200)),
         // WP-R3: Skontobedingung, nur gemeinsam (Satz und Frist ab Belegdatum)
         .init(name: "skonto_percent", kind: .decimal(intDigits: 2, min: Decimal(string: "0.0001"), max: nil)), .init(name: "skonto_days", kind: .int(0...365))], order: "")
 
@@ -66,11 +68,12 @@ enum InvoiceDocuments {
     private static let metaPairs = """
         'status', r.status, 'series_id', upper(r.series_id::text), 'number', r.number, 'counter_value', r.counter_value, 'tax_regime', r.tax_regime,
         'sender', r.sender, 'recipient', r.recipient, 'content_hash', r.content_hash, 'finalized_at', r.finalized_at, 'finalized_by', upper(r.finalized_by::text),
-        'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at, 'skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days
+        'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at, 'skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days,
+        'buyer_reference', r.buyer_reference
         """
     /// Inhalt des Belegs (Kopf, Positionen, Zusatzkosten, Steuersummen) ohne Metadaten: Grundlage des Inhaltshashs.
-    /// Die Skontobedingung (WP-R3) steht nur dann im Inhalt, wenn sie gesetzt ist: Hashes älterer Belege bleiben nachrechenbar.
-    static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days)))"
+    /// Die Skontobedingung (WP-R3) und die Käuferreferenz (WP-R5) stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.
+    static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days, 'buyer_reference', r.buyer_reference)))"
     static let fullJSON = "(\(contentJSON) || jsonb_build_object(\(metaPairs)))::text"
     static let listJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(metaPairs)))::text"
 
@@ -272,7 +275,7 @@ enum InvoiceDocuments {
             try checkSkonto(h)
             let lines = try await checkedLines(kids.lines ?? [], tenant: tenant, on: s), charges = try await checkedCharges(kids.charges ?? [], tenant: tenant, on: s)
             var columns: [String] = ["document_type_id", "kind"], values: [SQLQueryString] = [(h["document_type_id"] ?? .null).sql, "\(bind: kind)"]
-            for name in ["contact_id", "series_id", "due_date", "delivery_date", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days"] {
+            for name in ["contact_id", "series_id", "due_date", "delivery_date", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
                 if let v = h[name], v != .null { columns.append(name); values.append(v.sql) }
             }
             columns.append("issue_date"); values.append(h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date")
@@ -353,6 +356,7 @@ enum InvoiceDocuments {
         try await s.raw("""
             SELECT jsonb_build_object('contact_id', upper(c.id::text), 'kind', c.kind, 'display_name', c.display_name, 'first_name', c.first_name, 'last_name', c.last_name,
               'company_name', c.company_name, 'vat_id', c.vat_id,
+              'email', (SELECT e.email FROM contact_emails e WHERE e.contact_id = c.id AND e.tenant_id = c.tenant_id ORDER BY e.position, e.id LIMIT 1),
               'address', (SELECT jsonb_build_object('street', a.street, 'postal_code', a.postal_code, 'city', a.city, 'country', a.country)
                           FROM contact_addresses a WHERE a.contact_id = c.id AND a.tenant_id = c.tenant_id ORDER BY a.position, a.id LIMIT 1))::text AS j
             FROM contacts c WHERE c.tenant_id = \(bind: tenant) AND c.id = \(bind: contact) AND c.deleted_at IS NULL AND c.merged_into IS NULL

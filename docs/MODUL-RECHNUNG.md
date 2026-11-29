@@ -77,7 +77,7 @@ Entscheidung per Spike WP-R6a (`ROADMAP.md`), Ergebnis als ADR 0008. **Entschied
 
 Formate: XRechnung 3.0.x, ZUGFeRD/Factur-X, Validierung (KoSIT-Validator/Schematron als Referenz), Eingang (Einlesen). Vorschlag:
 - **Erzeugung** (CII-XML) aus dem finalen Beleg, im Hub gegen das Belegmodell des Hubs. Einbettung in PDF/A-3 setzt PDF-Erzeugung voraus (siehe 5).
-- **Validierung** serverseitig: Referenzvalidator ist Java (KoSIT); Betrieb als Sidecar-Container oder nur als CI-/Testwerkzeug **[OFFEN F-26]**.
+- **Validierung** serverseitig: Referenzvalidator ist Java (KoSIT); Betrieb als Sidecar-Container oder nur als CI-/Testwerkzeug **[OFFEN F-26]**. Umsetzung der Erzeugung und Prüfung: Abschnitt 18 (WP-R5).
 - **Eingang**: E-Rechnungs-Anhänge (XML in PDF oder reines XML) liefert das DMS ein (`MODUL-DMS.md` Abschnitt 11); das Rechnungsmodul bietet daraus „Eingangsrechnung als Entwurf anlegen“ (nach Nutzeraktion).
 - Aufbewahrung: XML und PDF als zusammengehörige unveränderliche Dateien (Kern `files`), Hash im Beleg.
 - Rechtlicher Rahmen (Pflichten ab 2025/2027/2028 in Deutschland) wird hier nicht beschrieben; vor Umsetzung fachlich prüfen.
@@ -105,7 +105,7 @@ Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?p
 
 ## 10. API-Entwurf (Auszug)
 
-Basis `/api/v1/tenants/{t}/invoice`: `contacts` (Kern, nicht hier), `items`, `series`, `documents` (CRUD, `POST /{id}/finalize`, `POST /{id}/cancel`, `POST /{id}/convert`, `GET /{id}/pdf`, `GET /{id}/einvoice`), `payments`, `expenses`, `reports/euer`, `reports/vat`, `imports/legacy`, `exports/legacy`. Berechtigungen `invoice.*` (`document.read|write|finalize|cancel`, `payment.write`, `report.read`, `import.run`). Fehlercodes u. a. `document_final_immutable`, `number_conflict`, `series_not_found`.
+Basis `/api/v1/tenants/{t}/invoice`: `contacts` (Kern, nicht hier), `items`, `series`, `documents` (CRUD, `POST /{id}/finalize`, `POST /{id}/cancel`, `POST /{id}/convert`, `GET /{id}/pdf`, `GET /{id}/e-invoice`), `payments`, `expenses`, `reports/euer`, `reports/vat`, `imports/legacy`, `exports/legacy`. Berechtigungen `invoice.*` (`document.read|write|finalize|cancel`, `payment.write`, `report.read`, `import.run`). Fehlercodes u. a. `document_final_immutable`, `number_conflict`, `series_not_found`.
 
 ## 11. Meilensteine
 
@@ -222,3 +222,28 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 **Zuordnung beim Finalisieren:** Belegart und Serie > nur Serie > nur Belegart > Vorgabe > Standardlayout; die dann neueste Version wird in `invoice_documents.layout_version_id` eingefroren (Trigger: finaler Beleg unveränderlich). Der Render-Job rendert mit dieser Version und schreibt Layout-Id und Versionsnummer in die Zustandszeile. Neue Versionen wirken nur für künftig finalisierte Belege; ein fertiges PDF bleibt (R6c).
 
 **Vorschau:** Job `invoice.preview` (Priorität 6, vor `invoice.render`), Ergebnis 15 Minuten in `invoice_previews` (Datenbank, kein Objektspeicher, keine `files`-Zeile), Hinweis „ENTWURF – Vorschau, kein gültiger Beleg“ auf jeder Seite, Nummer `ENTWURF`, kein Zählerverbrauch (ADR 0008 Nachtrag R6d).
+
+## 18. R5 – E-Rechnung (CII, XRechnung) (WP-R5, 29.11.2026)
+
+Migration `invoice_033_einvoice` (Expand-only, Revert vorhanden), Code `EInvoice/InvoiceEInvoice` (Erzeugung), `EInvoice/InvoiceEInvoiceStore` (Render-Job und Abruf), `EInvoice/InvoiceEInvoiceMigrations`. Übergabe `docs/handoff/WP-R5.md`.
+
+| Route (Basis `/api/v1/tenants/{tenant}/invoice/`) | Berechtigung | Verhalten |
+| --- | --- | --- |
+| `GET documents/{id}/e-invoice?format=facturx\|xrechnung` | `invoice.document.read` | gespeichertes CII-XML (`application/xml`, `ETag` = SHA-256, Standard `facturx`); 409 `document_not_final`, `render_pending`, `render_failed`, `render_not_started`, `xml_unavailable` (Gründe in `errors`) |
+
+**Ablauf:** Der Render-Job `invoice.render` erzeugt aus denselben eingefrorenen Belegdaten wie das PDF beide Profile: EN 16931 (`urn:cen.eu:en16931:2017`, als `factur-x.xml` ins PDF eingebettet, XMP-Schritt aus ADR 0008) und XRechnung 3.0 (eigenständige Datei). Beide Dateien liegen inhaltsadressiert im Objektspeicher und in `files`; `invoice_einvoices` hält je Beleg und Profil entweder Datei und Prüfsumme oder die Gründe. Alles entsteht in der Transaktion der Zustandszeile des PDF.
+
+**Nur beim ersten Rendern (F-37):** Ein fertiges PDF wird nie neu erzeugt, also auch keine E-Rechnung nachgereicht. Belege, die vor R5 gerendert wurden, antworten mit `document rendered_without_einvoice`; Belege, denen beim Finalisieren Angaben fehlen, bleiben ohne E-Rechnung. Vor der ersten produktiven Rechnung müssen alle Worker auf dem Stand R5 sein (ein älterer Worker rendert PDF ohne XML).
+
+**Invarianten in der Datenbank:** Zeile nur für finale Rechnung oder Gutschrift desselben Mandanten, Datei nur desselben Mandanten mit derselben Prüfsumme; entweder Datei oder mindestens ein Grund; nie ändern, löschen oder leeren; Fremdschlüssel auf `files` ist RESTRICT.
+
+**Prüfung (F-26):** Im Server strukturell: Pflichtangaben, Belegart, Steuerkategorie, gespeicherte Summen stimmen je Satz und gesamt. XSD und Schematron (EN 16931, XRechnung) prüft der KoSIT-Validator nur in Tests und CI (`scripts/einvoice-validate.sh`, fest gepinnt, ohne Netz im Prüflauf); er ist in keinem Image des Hubs.
+
+**Gründe, keine E-Rechnung zu erzeugen** (Feld, Code): `kind not_supported` (Angebot, Auftragsbestätigung, Lieferschein); fehlende Pflichtangaben `required`: `number`, `issue_date`, `sender.sender_name`, `sender.country`, `sender.vat_id`, `recipient.display_name`, `recipient.address.country`, `lines`, `due_date` (nur bei positivem Betrag ohne Skonto); für XRechnung zusätzlich `buyer_reference`, Anschrift, Telefon, E-Mail und IBAN des Absenders, Ort, PLZ und E-Mail des Kunden; `country invalid`; `tax_rate`/`tax_regime tax_category_undecided` (F-40); `small_business_with_tax`; `tax_rate invalid`; `skonto_percent too_many_decimals`; `lines credit_must_be_negative`; `totals inconsistent`. Das EN-16931-Profil verlangt weniger als XRechnung, deshalb kann es die eingebettete Datei allein geben.
+
+**Abbildung:** Beträge und Sätze sind die gespeicherten des Belegs (Dezimalarithmetik, kein Gleitkomma, gleiche Eingabe = gleiche Bytes). Positionsrabatt als Nachlass der Position, Belegrabatt und Rundung je Steuersatz als Nachlass oder Zuschlag auf Belegebene („Rabatt“, „Rundungsdifferenz“), Zusatzkosten als Zuschlag; Bruttobelege werden auf netto umgerechnet (Einzelpreis bis acht Nachkommastellen). Negativer Einzelpreis wandert in die Menge (BR-27). Skonto steht in der XRechnung-Syntax `#SKONTO#TAGE=…#PROZENT=…#`. Textpositionen, Kopf- und Fußtext sind Dokumentnotizen. Neues Belegfeld `buyer_reference` (Käuferreferenz/Leitweg-ID, BT-10; Teil des Inhalt-Hashs nur wenn gesetzt, steht als „Ihre Referenz“ im PDF); der eingefrorene Empfänger enthält die erste E-Mail-Adresse des Kontakts (BT-49).
+
+**Annahmen (bis zur Bestätigung):** Die Gutschrift des Hubs (negative Rechnungskorrektur) ist Dokumentart 381 mit positiven Beträgen und Bezug auf die Rechnung (nicht 384, nicht 389); Kontaktstelle des Absenders ist der Absendername; unbekannte Einheiten sind `C62`; Zahlungsart 58 (SEPA) bei EUR, sonst 30. Ein fehlendes Lieferdatum ist zulässig, der Validator meldet dann den Hinweis BR-DE-TMP-32.
+
+Nicht Teil von R5: Eingang und Einlesen von E-Rechnungen, Versand, Oberfläche für Käuferreferenz und Download, Layout-Treue (R6e).
+

@@ -8,6 +8,7 @@ import HubCore
 // Auftrag nie verdoppelt. Alle Abfragen sind mandantengefiltert (fremder Mandant oder fremde Beleg-Id = 404).
 // Fehlercodes (409): `document_not_final` (Entwurf), `render_pending` (läuft, mit Retry-After), `render_failed` (Auftrag endgültig fehlgeschlagen), `render_not_started`
 // (vor R6c finalisiert und noch nicht angestoßen); `POST render` beantwortet die drei letzten Fälle mit 202 bzw. startet neu.
+// WP-R5: Zustandsprüfung und Auslieferung gespeicherter Dateien teilt sich der Download mit der E-Rechnung (`InvoiceEInvoiceRoutes`).
 
 struct InvoiceRenderStatusOut: Content, Sendable {
     let document_id: UUID
@@ -24,7 +25,7 @@ enum InvoiceRenderRoutes {
     struct State { let fileSHA: String, size: Int64, layoutKey: String, layoutVersion: Int, rendererVersion: String, createdAt: Date }
 
     /// Beleg des Mandanten sperren (`lock`) oder lesen; 404 für fremde oder unbekannte Belege, 409 `document_not_final` für Entwürfe. Rückgabe: Belegnummer.
-    private static func finalDocument(_ id: UUID, tenant: UUID, lock: Bool, on s: any SQLDatabase) async throws -> String? {
+    static func finalDocument(_ id: UUID, tenant: UUID, lock: Bool, on s: any SQLDatabase) async throws -> String? {
         let query: SQLQueryString = lock
             ? "SELECT status, number FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE"
             : "SELECT status, number FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
@@ -67,40 +68,53 @@ enum InvoiceRenderRoutes {
         let number = try await finalDocument(id, tenant: tenant, lock: false, on: s)
         let disposition: String = req.query["disposition"] ?? "attachment"
         guard ["attachment", "inline"].contains(disposition) else { throw InvoiceError.invalid("disposition") }
-        guard let st = try await state(id, tenant: tenant, on: s) else {
-            switch try await jobState(id, tenant: tenant, on: s) {
-            case "queued", "running": throw HubError(.conflict, "render_pending", headers: ["Retry-After": "2"])
-            case "failed_permanent": throw HubError(.conflict, "render_failed")
-            default: throw HubError(.conflict, "render_not_started")
-            }
+        let st = try await requireRendered(id, tenant: tenant, on: s)
+        return try await stored(req, tenant: tenant, sha256: st.fileSHA, size: st.size, contentType: "application/pdf",
+                                disposition: Self.disposition(inline: disposition == "inline", number: number), store: try store(s))
+    }
+
+    /// Zustand des fertigen Renderns, sonst 409 `render_pending`, `render_failed` oder `render_not_started`.
+    @discardableResult
+    static func requireRendered(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> State {
+        if let st = try await state(id, tenant: tenant, on: s) { return st }
+        switch try await jobState(id, tenant: tenant, on: s) {
+        case "queued", "running": throw HubError(.conflict, "render_pending", headers: ["Retry-After": "2"])
+        case "failed_permanent": throw HubError(.conflict, "render_failed")
+        default: throw HubError(.conflict, "render_not_started")
         }
-        let etag = "\"\(st.fileSHA)\""
+    }
+
+    /// Eine unveränderliche Datei des Mandanten ausliefern (ETag = SHA-256 der Bytes).
+    static func stored(_ req: Request, tenant: UUID, sha256: String, size: Int64, contentType: String, disposition: String, store: any ObjectStore) async throws -> Response {
+        let etag = "\"\(sha256)\""
         var headers = HTTPHeaders()
         headers.replaceOrAdd(name: .eTag, value: etag)
         headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
         headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         if req.headers.first(name: .ifNoneMatch) == etag { return Response(status: .notModified, headers: headers) }
-        let key = try ObjectKey(tenantID: tenant, sha256: st.fileSHA)
+        let key = try ObjectKey(tenantID: tenant, sha256: sha256)
         let stream: ByteStream
-        do { stream = try await store(s).get(key) } catch ObjectStoreError.notFound { throw HubError(.internalServerError, "render_file_missing") }
-        headers.replaceOrAdd(name: .contentType, value: "application/pdf")
-        headers.replaceOrAdd(name: .contentDisposition, value: Self.disposition(inline: disposition == "inline", number: number))
+        do { stream = try await store.get(key) } catch ObjectStoreError.notFound { throw HubError(.internalServerError, "render_file_missing") }
+        headers.replaceOrAdd(name: .contentType, value: contentType)
+        headers.replaceOrAdd(name: .contentDisposition, value: disposition)
         headers.replaceOrAdd(name: "Content-Security-Policy", value: "default-src 'none'; sandbox; frame-src 'none'; base-uri 'none'; form-action 'none'")
         let body = Response.Body(asyncStream: { writer in
             do {
                 for try await chunk in stream { try await writer.writeBuffer(chunk) }
                 try await writer.write(.end)
             } catch { try await writer.write(.error(error)) }
-        }, count: Int(st.size))
+        }, count: Int(size))
         return Response(status: .ok, headers: headers, body: body)
     }
 
     /// Dateiname aus der Belegnummer, nur `A–Z a–z 0–9 . _ -` (alles andere wird `_`); nie aus dem Speicherschlüssel.
-    static func disposition(inline: Bool, number: String?) -> String {
+    static func disposition(inline: Bool, number: String?) -> String { "\(inline ? "inline" : "attachment"); filename=\"\(safeName(number)).pdf\"" }
+
+    static func safeName(_ number: String?) -> String {
         let safe = String((number ?? "").unicodeScalars.map { s -> Character in
             (s.isASCII && (s.properties.isAlphabetic || (s.value >= 48 && s.value <= 57) || "._-".unicodeScalars.contains(s))) ? Character(s) : "_"
         }.prefix(100))
-        return "\(inline ? "inline" : "attachment"); filename=\"\(safe.isEmpty ? "beleg" : safe).pdf\""
+        return safe.isEmpty ? "beleg" : safe
     }
 
     // MARK: Anstoßen

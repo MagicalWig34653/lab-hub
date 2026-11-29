@@ -77,6 +77,18 @@ Geprüft anhand der Paketangaben (`dpkg-query`, `/usr/share/doc/<paket>/copyrigh
 
 Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0), Poppler (GPL) und die übrigen Pakete werden als Binärpakete der Distribution ausgeliefert; die Quellen stammen aus den Ubuntu-Quellpaketen (`apt-get source <paket>`), der Lizenztext liegt im Image unter `/usr/share/doc/<paket>/copyright`. Bei eigenem Hosting ohne Weitergabe entsteht keine zusätzliche Pflicht über die AGPL-Netzwerkklausel des Hubs hinaus. **Offen:** Bestätigung durch den Nutzer/Juristen, SBOM mit WP-H1, Quellangebot-Text für ein veröffentlichtes Image.
 
+## E-Rechnungs-Prüfwerkzeuge (WP-R5, 29.11.2026, keine Rechtsberatung)
+
+**Keine neue Abhängigkeit im Produkt:** das CII-XML schreibt eigener Code (nur Foundation). Die folgenden Werkzeuge laufen nur in Tests und CI (`scripts/einvoice-validate.sh`); sie werden zur Laufzeit in festen Versionen mit Prüfsumme geladen, liegen nicht im Repository und in keinem Image des Hubs.
+
+| Komponente | Version / Pin | Lizenz | Hinweis |
+| --- | --- | --- | --- |
+| KoSIT XML-Validator | `validator-1.6.3-standalone.jar` (SHA-256 `799e64be…a7c9`) | Apache-2.0 | `LICENSE.validator` im Archiv; enthält laut NOTICE u. a. Saxon-HE (MPL-2.0) |
+| Prüfkonfiguration XRechnung 3.0.2 | Release `v2026-08-31` (SHA-256 `2530cd10…1a8`) | Apache-2.0 | Lizenzangabe des Repositorys; enthält Regeln und Schemas Dritter (nächste Zeilen, OASIS UBL, UN/CEFACT) |
+| Schematron EN 16931 (CEN, `ConnectingEurope/eInvoicing-EN16931`) | Teil der Konfiguration | EUPL-1.2 | nur ausgeführt, nicht verändert oder weitergegeben |
+| Schematron XRechnung (KoSIT) | Teil der Konfiguration | Apache-2.0 | nur ausgeführt |
+| Eclipse Temurin 21 JRE | Image `eclipse-temurin:21-jre@sha256:d77e090a…de0d` | GPL-2.0 mit Classpath Exception (OpenJDK) | nur Laufzeit des Prüfwerkzeugs |
+
 ## WP-D4 (Quellen: Mail-Ingest, Konsumordner, Share-API, 08.11.2026, keine Rechtsberatung)
 
 **Keine neue Abhängigkeit.** Der IMAP-Client (`HubModuleDMS/Sources/IMAPClient.swift`) und der MIME-Parser (`MailMessage.swift`) sind Eigenentwicklung auf `swift-nio` (Apache-2.0) und `swift-nio-ssl` (Apache-2.0, bündelt BoringSSL; Prüfauftrag F-03 unverändert offen), beide ohnehin Abhängigkeiten von Vapor/Fluent. Die Verschlüsselung der Zugangsdaten nutzt `swift-crypto` (Apache-2.0), das bereits eingebunden ist. Begründung gegen eine IMAP-Bibliothek: Der Hub braucht nur LOGIN/AUTHENTICATE PLAIN, SELECT, UID SEARCH/FETCH/STORE/COPY/MOVE und LOGOUT (rund 300 Zeilen); eine zusätzliche Bibliothek hätte Lizenz-, Wartungs- und Sicherheitsfläche (TLS-Voreinstellungen, Größenlimits, Zeitlimits) ohne Gewinn. Getestet wird gegen **GreenMail** (`greenmail/standalone`, Apache-2.0) als Docker-Image **nur in den Tests**, nicht im Produkt oder in Images.

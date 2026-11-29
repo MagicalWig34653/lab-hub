@@ -74,7 +74,7 @@ struct InvoiceRenderData: Encodable, Sendable {
         struct Recipient: Decodable { let display_name, first_name, last_name, company_name, vat_id: String?; let address: Address? }
 
         let kind, status, issue_date, currency, price_mode, net_total, gross_total, discount_total, rounding_mode: String
-        let number, due_date, delivery_date, discount_percent, discount_amount, header_text, footer_text, tax_regime, finalized_at, skonto_percent: String?
+        let number, due_date, delivery_date, discount_percent, discount_amount, header_text, footer_text, tax_regime, finalized_at, skonto_percent, buyer_reference: String?
         let skonto_days: Int?
         let lines: [Line]
         let charges: [Charge]
@@ -146,6 +146,7 @@ struct InvoiceRenderData: Encodable, Sendable {
         if doc.kind == "invoice" { pair("Fällig am", doc.due_date.map(InvoiceRenderFormat.date)) }
         if doc.kind == "quote" { pair("Gültig bis", doc.due_date.map(InvoiceRenderFormat.date)) }
         if priced { pair("Ihre USt-IdNr.", recipient.vat_id) }
+        pair("Ihre Referenz", doc.buyer_reference)
 
         // Positionen
         let gross = doc.price_mode == "gross"

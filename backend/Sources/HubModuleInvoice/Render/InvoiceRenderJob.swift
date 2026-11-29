@@ -14,7 +14,13 @@ protocol InvoiceRendering: Sendable {
     /// Kurze Angabe zur Werkzeugversion (z. B. `typst 0.15.1`), wird je Ergebnis gespeichert.
     func rendererVersion() async throws -> String
     /// WP-R6d: mit dem eingefrorenen Layout des Belegs (`InvoiceRenderLayout.standard` ohne Zuordnung).
-    func render(_ documentJSON: Data, layout: InvoiceRenderLayout) async throws -> Data
+    /// WP-R5: `attachment` ist das E-Rechnungs-XML, das beim ersten Rendern ins PDF eingebettet wird.
+    func render(_ documentJSON: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment?) async throws -> Data
+}
+
+extension InvoiceRendering {
+    /// Ohne E-Rechnung (Vorschau, Belege ohne XML).
+    func render(_ documentJSON: Data, layout: InvoiceRenderLayout) async throws -> Data { try await render(documentJSON, layout: layout, attachment: nil) }
 }
 
 /// Einstellungen des Renderers aus der Worker-Umgebung (`RENDER_*`, siehe `deploy/README.md`).
@@ -49,8 +55,8 @@ struct InvoiceToolRenderer: InvoiceRendering {
         return clean.isEmpty ? "typst" : clean
     }
 
-    func render(_ documentJSON: Data, layout: InvoiceRenderLayout) async throws -> Data {
-        try await InvoiceRenderer(tools: tools).render(documentJSON, layout: layout.params == nil ? nil : layout)
+    func render(_ documentJSON: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment?) async throws -> Data {
+        try await InvoiceRenderer(tools: tools).render(documentJSON, attachment: attachment, layout: layout.params == nil ? nil : layout)
     }
 
     /// Vorabprüfung beim Start des Workers: Typst, qpdf und die gepinnten Schriften müssen vorhanden sein, sonst liefe jeder Auftrag in die Quarantäne.
@@ -91,7 +97,7 @@ enum InvoiceRenderJob {
         return job
     }
 
-    private struct Frozen: Decodable { let status: String; let content_hash: String? }
+    private struct Frozen: Decodable { let status, kind: String; let content_hash: String? }
 
     static func handler(renderer: any InvoiceRendering, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
         return { job, s in
@@ -120,12 +126,21 @@ enum InvoiceRenderJob {
         let layout = try await InvoiceLayouts.frozenLayout(document: document, tenant: tenant, store: store, on: s)
         let version = String(try await renderer.rendererVersion().prefix(128))
         try Task.checkCancellation()
-        let pdf = try await renderMapped(renderer, Data(json.utf8), layout: layout)
+        // WP-R5: E-Rechnung aus denselben eingefrorenen Daten; das EN-16931-XML wird beim ersten Rendern ins PDF eingebettet (F-37: später nicht mehr)
+        let invoices = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(json.utf8), kind: frozen.kind, document: document, tenant: tenant, on: s)
+        let attachment = invoices.first { $0.profile == .en16931 }?.outcome.data.map { InvoiceRenderAttachment(xml: $0) }
+        let pdf = try await renderMapped(renderer, Data(json.utf8), layout: layout, attachment: attachment)
         try Task.checkCancellation()
 
         let stored = try await store.put(tenant: tenant, stream: byteStream(pdf), expectedSHA256: nil)
+        var storedInvoices: [(built: InvoiceEInvoiceBuilt, file: StoredObject?)] = []
+        for built in invoices {
+            var file: StoredObject?
+            if let xml = built.outcome.data { file = try await store.put(tenant: tenant, stream: byteStream(xml), expectedSHA256: nil) }
+            storedInvoices.append((built, file))
+        }
         guard let database = s as? any Database else { throw PermanentJobError(code: "database_unavailable") }
-        let layoutKey = layout.key, layoutVersion = layout.version
+        let layoutKey = layout.key, layoutVersion = layout.version, results = storedInvoices
         _ = try await invoiceTransaction(database) { tx -> Bool in
             // Nur als Lease-Besitzer: dieser Abholversuch ist noch der aktuelle und die Lease nach Datenbankuhr gültig. Sonst schreibt der Handler nichts.
             guard try await tx.raw("""
@@ -148,6 +163,8 @@ enum InvoiceRenderJob {
                 VALUES (\(bind: tenant), \(bind: document), \(bind: layoutKey), \(bind: layoutVersion), \(bind: inputHash), \(bind: stored.key.sha256), \(bind: file), \(bind: version))
                 ON CONFLICT (document_id) DO NOTHING RETURNING id
                 """).first() != nil else { return false }
+            let transactionStore = try storeFactory(tx)
+            for r in results { try await r.built.insert(stored: r.file, backend: transactionStore.kind, document: document, tenant: tenant, store: transactionStore, on: tx) }
             try await AuditLog.record(AuditEvent(action: "invoice.document.rendered", actor: nil, tenant: tenant, subjectType: "invoice.document", subjectID: document.uuidString,
                                                  meta: ["layout_version": .number(Int64(layoutVersion)), "bytes": .number(stored.size)]), on: tx)
             return true
@@ -155,8 +172,8 @@ enum InvoiceRenderJob {
     }
 
     /// Rendern mit der Fehlerzuordnung der Jobs (auch für `invoice.preview`).
-    static func renderMapped(_ renderer: any InvoiceRendering, _ json: Data, layout: InvoiceRenderLayout) async throws -> Data {
-        do { return try await renderer.render(json, layout: layout) }
+    static func renderMapped(_ renderer: any InvoiceRendering, _ json: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment? = nil) async throws -> Data {
+        do { return try await renderer.render(json, layout: layout, attachment: attachment) }
         catch is CancellationError { throw CancellationError() }
         catch let e as InvoiceRenderError {
             switch e {
