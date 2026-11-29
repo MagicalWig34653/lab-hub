@@ -46,7 +46,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R2 | Belege, Berechnung, Finalisieren mit Hub-Zähler | R1, K6 | L | | fertig (b2600e8, 5a168bc; Übergabe `docs/handoff/WP-R2.md`) |
 | | R3 | Zahlungen, Gutschrift, Umwandlung | R2 | M | | fertig (2938d2c; Übergabe `docs/handoff/WP-R3.md`) |
 | | R4 | Übernahme und Abgleich mit der bisherigen App (Sync-Schnittstelle, F-09) | R2 | M | P R3 | offen |
-| | R5 | E-Rechnung Erzeugung (Server) | R2 | M | P R3, R4 | fertig (29.11.2026; Übergabe `docs/handoff/WP-R5.md`), Steuerfragen F-40 offen |
+| | R5 | E-Rechnung Erzeugung (Server) | R2 | M | P R3, R4 | fertig (1a26598, CI-Lauf 46254753952; Übergabe `docs/handoff/WP-R5.md`), Steuerfragen F-40 offen |
 | | R6a | Spike Renderer: Optionen (a)/(b)/(c) gegen Referenz-PDFs | R0 | M | P R1, R2 | fertig (35b8fe7), F-08 entschieden: Typst (Bericht `docs/spikes/WP-R6a/BERICHT.md`; Übergabe `docs/handoff/WP-R6a.md`) |
 | | R6 | Server-Renderer und Layout-Engine (Pflicht, Linux), geteilt in R6b–R6e | R6a, R2 | L | | R6b, R6c und R6d fertig, R6e offen (`docs/handoff/WP-R6-PLAN.md`) |
 | | R6b | Typst-Werkzeugkette, Factur-X-Metadatenschritt, Standardlayout | R6a, R2 | M | | fertig (6e6c898, CI-Lauf 46029049038; Übergabe `docs/handoff/WP-R6b.md`) |
@@ -218,7 +218,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-R5 E-Rechnung (M).** Erzeugung CII/XRechnung aus finalem Beleg; Validierung nach F-26. Abh.: R2.
 
-*Status WP-R5: umgesetzt (29.11.2026, `docs/handoff/WP-R5.md`, `MODUL-RECHNUNG.md` Abschnitt 18): der Render-Job erzeugt beim ersten Rendern CII nach EN 16931 (im PDF als `factur-x.xml`) und XRechnung 3.0, speichert beide unveränderlich, Abruf `GET …/documents/{id}/e-invoice`. KoSIT-Validator nur in Tests und CI. Offen F-40 (Steuerkategorien Kleinunternehmer und 0 %, Absender ohne USt-IdNr., Ablehnen beim Finalisieren): in diesen Fällen entsteht keine E-Rechnung. Oberfläche (Käuferreferenz, Download) fehlt noch.*
+*Status WP-R5: umgesetzt (29.11.2026, CI-Lauf 46254753952, `docs/handoff/WP-R5.md`, `MODUL-RECHNUNG.md` Abschnitt 18): der Render-Job erzeugt beim ersten Rendern CII nach EN 16931 (im PDF als `factur-x.xml`) und XRechnung 3.0, speichert beide unveränderlich, Abruf `GET …/documents/{id}/e-invoice`. KoSIT-Validator nur in Tests und CI. Offen F-40 (Steuerkategorien Kleinunternehmer und 0 %, Absender ohne USt-IdNr., Ablehnen beim Finalisieren): in diesen Fällen entsteht keine E-Rechnung. Oberfläche (Käuferreferenz, Download) fehlt noch.*
 
 **WP-R6a Spike Renderer (M).** Ziel: Entscheidungsgrundlage F-08: Optionen (a) Swift-Portierung des App-Renderers mit Swift-PDF-Bibliothek, (b) HTML/CSS + headless Chromium, (c) Typst-Pipeline. Akzeptanz: je Option dieselben 5 synthetischen Layouts (Briefkopf, Positionstabelle, mehrseitig, Summenblock, Fußzeile) → PDF; Vergleich Treue (Seitenzahl, Textpositionen ±Toleranz, extrahierter Text), Determinismus, Laufzeit, Image-Größe, Lizenz, PDF/A-3-Fähigkeit; Ergebnis als ADR 0008 (vorgeschlagen). Abh.: R0. **P**.
 

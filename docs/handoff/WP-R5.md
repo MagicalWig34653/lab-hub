@@ -36,6 +36,18 @@ KoSIT: lokal 42 von 42 Dateien angenommen (40 Beispiele, 2 aus dem E2E; je 21 in
 
 Volle Suite lokal (macOS, Postgres 17, Typst 0.15.1, qpdf): 609 Tests, 14 übersprungen (Linux-/OCR-Werkzeugtests), 0 Fehler. PWA: `npm run check` ohne Fehler, 128 Unit-Tests grün. Ein erster voller Lauf war an `testAKST3_2_coreTextNamesNoModule` rot: der Fehlercode enthielt einen Modulnamen im Kern, er heißt deshalb `xml_unavailable`.
 
+CI (GitHub, 29.11.2026), jeweils alle drei Jobs grün:
+- Lauf 46254514853 (`c84c651`): amd64 609 Tests, 2 übersprungen, 0 Fehler; KoSIT 42 von 42, 0 Warnungen auf amd64 und arm64.
+- Lauf 46254753952 (`1a26598`, letzter Code-Stand): amd64 608 bestanden, 2 übersprungen; arm64 (Filter Render, E-Rechnung, Postgres) 85 bestanden, 0 übersprungen.
+
+Validator-Ausgabe aus Lauf 46254753952, auf amd64 und arm64 gleich:
+```
+Szenario „EN16931 (CII)“: 21
+Szenario „EN16931 XRechnung (CII)“: 21
+einvoice-validate: ok (42 von 42 Dateien angenommen, 0 verschiedene Warnungen/Hinweise)
+```
+veraPDF in demselben Lauf: amd64 11 PDF, arm64 9 PDF, alle PDF/A-3b. E2E `testAKR5_11` bestanden (amd64 0,888 s, arm64 1,456 s). Das `factur-x.xml` von RE-0001 hat auf macOS, Linux amd64 und arm64 dieselbe Prüfsumme wie oben (`5e12e447…`).
+
 ## Grenzen und offen
 - **F-40 (neu, vor produktivem Betrieb):** Kleinunternehmer, 0-%-Positionen und Absender ohne USt-IdNr. bekommen keine E-Rechnung; das PDF entsteht trotzdem und bleibt ohne XML. Ob das Finalisieren dann ablehnen soll, ist offen.
 - **Kein Nachreichen:** Vor R5 gerenderte oder unvollständig finalisierte Belege erhalten nie eine E-Rechnung (F-37, F-39).
