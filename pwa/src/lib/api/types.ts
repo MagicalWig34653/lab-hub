@@ -2175,7 +2175,7 @@ export interface paths {
         put?: never;
         /**
          * Beleg finalisieren (Berechtigung invoice.document.finalize)
-         * @description Eine Transaktion: Beleg sperren, Nummer aus dem Hub-Zaehler der Serie (Format der Serie, Zaehlerzeitraum nach Belegdatum), Absender (Einstellungen) und Empfaenger (Kontakt) einfrieren, Inhaltshash, Status final. Jeder Fehler rollt den Zaehler mit zurueck (keine Luecke). Danach unveraenderlich (auch per SQL). Voraussetzungen (422): Kontakt, mindestens eine Position, aktive Serie (Beleg oder Standard des Belegtyps), Absender-Einstellungen, Format ohne fehlende Werte. Ein zweites Finalisieren 409 document_final_immutable; belegte Nummer 409 number_conflict. Optional Idempotency-Key: Wiederholung liefert dieselbe Antwort ohne zweite Nummer.
+         * @description Eine Transaktion: Beleg sperren, Nummer aus dem Hub-Zaehler der Serie (Format der Serie, Zaehlerzeitraum nach Belegdatum), Absender (Einstellungen) und Empfaenger (Kontakt) einfrieren, Inhaltshash, Status final. Jeder Fehler rollt den Zaehler mit zurueck (keine Luecke). Danach unveraenderlich (auch per SQL). Voraussetzungen (422): Kontakt, mindestens eine Position, aktive Serie (Beleg oder Standard des Belegtyps), Absender-Einstellungen, Format ohne fehlende Werte. Ein zweites Finalisieren 409 document_final_immutable; belegte Nummer 409 number_conflict. Optional Idempotency-Key: Wiederholung liefert dieselbe Antwort ohne zweite Nummer. Ist invoice.settings require_einvoice an (F-40 d), lehnt 409 xml_unavailable mit den Gruenden in errors ab, wenn fuer eine Rechnung oder Gutschrift keine E-Rechnung entstehen kann; dann bleibt der Beleg ein Entwurf und es wird keine Nummer verbraucht.
          */
         post: operations["finalizeInvoiceDocuments"];
         delete?: never;
@@ -3737,6 +3737,8 @@ export interface components {
             /** @description Kuerzel fuer {ABBR} im Nummernformat */
             abbreviation?: string | null;
             footer_text?: string | null;
+            /** @description true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false */
+            require_einvoice: boolean;
             rev: number;
             /** Format: date-time */
             updated_at?: string;
@@ -3761,6 +3763,8 @@ export interface components {
             payment_term_days: number;
             abbreviation?: string | null;
             footer_text?: string | null;
+            /** @default false */
+            require_einvoice: boolean;
         };
         InvoiceTaxPeriod: {
             /** Format: uuid */

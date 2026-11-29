@@ -7,6 +7,19 @@ import HubCore
 //  `invoice_einvoices`: je finalem Beleg und Profil höchstens eine Zeile, entstanden im Render-Job zusammen mit dem PDF. Sie hält entweder die
 //  gespeicherte XML-Datei (mit Prüfsumme) oder die Gründe, warum es keine gibt. Nie geändert, nie gelöscht; die Datei bleibt wie das PDF (F-37).
 
+/// F-40 (d), Entscheidung 29.11.2026: Einstellung je Mandant, die das Finalisieren ablehnt, wenn keine E-Rechnung entstehen kann. Standard aus.
+struct CreateInvoiceEInvoicePolicy: AsyncMigration {
+    let name = "invoice_034_einvoice_policy"
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE invoice_settings ADD COLUMN require_einvoice boolean NOT NULL DEFAULT false"])
+    }
+
+    func revert(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE invoice_settings DROP COLUMN require_einvoice"])
+    }
+}
+
 struct CreateInvoiceEInvoice: AsyncMigration {
     let name = "invoice_033_einvoice"
 

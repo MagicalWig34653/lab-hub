@@ -419,6 +419,14 @@ enum InvoiceDocuments {
                     WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
                     """).run()
             } catch let e as any DatabaseError where e.isConstraintFailure { throw HubError(.conflict, "number_conflict") }
+            // F-40 (d): Ist die Einstellung des Mandanten an, entsteht ohne mögliche E-Rechnung kein finaler Beleg (Nummer, Beleg und Job rollen zurück)
+            if try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "require_einvoice", as: Bool.self) == true {
+                let frozen = try await fetch(id, tenant: tenant, on: s)
+                let built = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(frozen.utf8), kind: try doc.decode(column: "kind", as: String.self), document: id, tenant: tenant, on: s)
+                var seen = Set<String>(), issues: [InvoiceEInvoiceIssue] = []
+                for issue in built.flatMap({ $0.outcome.issues }) where seen.insert("\(issue.field) \(issue.code)").inserted { issues.append(issue) }
+                if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
+            }
             // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
             try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
             try await AuditLog.record(AuditEvent(action: "invoice.document.finalized", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)

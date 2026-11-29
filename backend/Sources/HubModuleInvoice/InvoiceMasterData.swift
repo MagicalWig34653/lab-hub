@@ -383,7 +383,9 @@ enum InvoiceSettings {
         .init(name: "email", kind: .email), .init(name: "phone", kind: .text(max: 50)), .init(name: "website", kind: .text(max: 200)), .init(name: "bank_name", kind: .text(max: 100)),
         .init(name: "iban", kind: .iban), .init(name: "bic", kind: .bic), .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "payment_term_days", kind: .int(0...365), defaultValue: .int(14)), .init(name: "abbreviation", kind: .pattern("^[A-Za-z0-9]{1,10}$", max: 10)),
-        .init(name: "footer_text", kind: .text(max: 2000))], order: "r.tenant_id")
+        .init(name: "footer_text", kind: .text(max: 2000)),
+        // F-40 (d): Finalisieren ablehnen, wenn keine E-Rechnung entstehen kann (je Mandant, Standard aus)
+        .init(name: "require_einvoice", kind: .bool, defaultValue: .bool(false))], order: "r.tenant_id")
 
     private static var jsonSQL: String {
         let pairs = (spec.fields.map { "'\($0.name)', \(InvoiceMasterSpec.output($0))" } + ["'rev', r.rev", "'updated_at', r.updated_at"]).joined(separator: ", ")
@@ -402,6 +404,7 @@ enum InvoiceSettings {
             switch f.defaultValue {
             case .text(let v)?: object[f.name] = v
             case .int(let v)?: object[f.name] = v
+            case .bool(let v)?: object[f.name] = v
             default: object[f.name] = NSNull()
             }
         }

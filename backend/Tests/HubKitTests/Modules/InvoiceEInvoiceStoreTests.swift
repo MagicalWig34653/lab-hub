@@ -225,6 +225,56 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         try await aEq(try await count("files", where: "content_type = 'application/xml' AND id IN (SELECT file_id FROM invoice_einvoices)"), 0)
     }
 
+    /// AK-R5-12 (F-40 d, Entscheidung 29.11.): Je Mandant einschaltbar lehnt das Finalisieren ab, wenn keine E-Rechnung entstehen kann.
+    /// Standard aus; Ablehnung rollt Nummer, Beleg und Job zurück; Belegarten ohne E-Rechnung bleiben frei.
+    func testAKR5_12_finalizeRefusedPerTenantWhenNoEInvoicePossible() async throws {
+        let s = try await completeSetup()
+        let read = try await call(app1, .GET, base(s.w.tenantA) + "/settings", token: s.w.alice.token)
+        XCTAssertEqual(read.json["require_einvoice"] as? Bool, false, "Standard: aus")
+        var zeroBody = completeBody(s)
+        zeroBody["lines"] = [["kind": "item", "description": "Durchlaufend", "quantity": "1", "unit_price": "10", "tax_rate": "0"]]
+
+        // aus: wie bisher (PDF ohne XML)
+        let off = try await finalInvoice(s, zeroBody)
+
+        var on = Self.settings; on["require_einvoice"] = true
+        let put = try await call(app1, .PUT, base(s.w.tenantA) + "/settings", json: on, token: s.w.alice.token)
+        XCTAssertEqual(put.status, .ok, "\(put.json)"); XCTAssertEqual(put.json["require_einvoice"] as? Bool, true)
+
+        // an: abgelehnt mit den Gründen, nichts bleibt zurück
+        let before = try await count("invoice_documents", where: "status = 'final'")
+        let jobsBefore = try await count("jobs", where: "kind = 'invoice.render'")
+        let created = try await call(app1, .POST, s.docs, json: zeroBody, token: s.w.alice.token)
+        let id = try XCTUnwrap(created.json["id"] as? String)
+        let refused = try await finalize(s, id)
+        XCTAssertEqual(refused.status, .conflict); XCTAssertEqual(refused.json["code"] as? String ?? refused.problemCode, "xml_unavailable")
+        XCTAssertEqual(Set((refused.json["errors"] as? [[String: Any]] ?? []).map { "\($0["field"] ?? "?") \($0["code"] ?? "?")" }), ["tax_rate tax_category_undecided"])
+        try await aEq(try await count("invoice_documents", where: "status = 'final'"), before)
+        try await aEq(try await count("jobs", where: "kind = 'invoice.render'"), jobsBefore)
+        let still = try await call(app1, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+        XCTAssertEqual(still.json["status"] as? String, "draft"); XCTAssertNil(still.json["number"] as? String)
+
+        // an, vollständiger Beleg: geht; die abgelehnte Nummer wurde nicht verbraucht (Zähler 1 für den ersten, 2 für diesen)
+        let first = try await call(app1, .GET, s.docs + "/\(off)", token: s.w.alice.token)
+        let good = try await finalInvoice(s)
+        let doc = try await call(app1, .GET, s.docs + "/\(good)", token: s.w.alice.token)
+        XCTAssertEqual(first.json["number"] as? String, "RE-0001"); XCTAssertEqual(doc.json["number"] as? String, "RE-0002")
+
+        // an, Belegart ohne E-Rechnung (Angebot): bleibt erlaubt
+        let series = try await series(s.w, code: "an", format: "AN-{N:4}")
+        let type = try await call(app1, .POST, base(s.w.tenantA) + "/document-types",
+                                  json: ["code": "quote", "name": "Angebot", "kind": "quote", "default_series_id": try XCTUnwrap(series.json["id"] as? String)], token: s.w.alice.token)
+        var quoteBody = completeBody(s)
+        quoteBody["document_type_id"] = try XCTUnwrap(type.json["id"] as? String); quoteBody["skonto_percent"] = nil; quoteBody["skonto_days"] = nil
+        _ = try await finalInvoice(s, quoteBody)
+
+        // wieder aus
+        let back = try await call(app1, .PUT, base(s.w.tenantA) + "/settings", json: Self.settings, token: s.w.alice.token)
+        XCTAssertEqual(back.json["require_einvoice"] as? Bool, false)
+        let ok = try await finalize(s, id)
+        XCTAssertEqual(ok.status, .ok, "\(ok.json)")
+    }
+
     /// AK-R5-8: Fremder Mandant 404, Rechte wie beim PDF, anonym 401, Modul aus 404.
     func testAKR5_8_tenantIsolationAndPermissions() async throws {
         let s = try await completeSetup()

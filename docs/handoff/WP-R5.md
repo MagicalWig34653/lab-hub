@@ -49,7 +49,7 @@ einvoice-validate: ok (42 von 42 Dateien angenommen, 0 verschiedene Warnungen/Hi
 veraPDF in demselben Lauf: amd64 11 PDF, arm64 9 PDF, alle PDF/A-3b. E2E `testAKR5_11` bestanden (amd64 0,888 s, arm64 1,456 s). Das `factur-x.xml` von RE-0001 hat auf macOS, Linux amd64 und arm64 dieselbe Prüfsumme wie oben (`5e12e447…`).
 
 ## Grenzen und offen
-- **F-40 (neu, vor produktivem Betrieb):** Kleinunternehmer, 0-%-Positionen und Absender ohne USt-IdNr. bekommen keine E-Rechnung; das PDF entsteht trotzdem und bleibt ohne XML. Ob das Finalisieren dann ablehnen soll, ist offen.
+- **F-40 (neu, vor produktivem Betrieb):** Kleinunternehmer, 0-%-Positionen und Absender ohne USt-IdNr. bekommen keine E-Rechnung; das PDF entsteht trotzdem und bleibt ohne XML. Je Mandant lässt sich das Finalisieren in diesen Fällen ablehnen (Einstellung `require_einvoice`, Standard aus; Entscheidung des Nutzers 29.11.2026, Nachtrag unten). Die USt-IdNr. des Absenders bleibt Voraussetzung; die Bestätigung durch die Steuerberatung ist offen. Steuerkategorie für § 19 und 0 % (Frage 3722A4E2) ist unbeantwortet.
 - **Kein Nachreichen:** Vor R5 gerenderte oder unvollständig finalisierte Belege erhalten nie eine E-Rechnung (F-37, F-39).
 - **Rollout:** vor der ersten produktiven Rechnung alle Worker auf diesen Stand.
 - Annahmen (Dokumentart 381, `C62` für unbekannte Einheiten, Kontaktstelle = Absendername, Zahlungsart 58/30): Abschnitt 18.
@@ -58,4 +58,9 @@ veraPDF in demselben Lauf: amd64 11 PDF, arm64 9 PDF, alle PDF/A-3b. E2E `testAK
 - Schlägt der Prüflauf fehl, weil GitHub die Werkzeuge nicht ausliefert, ist der Job rot; ein Zwischenspeicher ist nicht eingerichtet.
 
 ## Nächster Schritt
-F-40 mit Steuerberatung klären, dann Richtlinie setzen und Prüfung vor dem Finalisieren; Oberfläche für Käuferreferenz und Download.
+F-40 (a), (b) und die Bestätigung zur USt-IdNr. mit Steuerberatung klären und die Richtlinie setzen; `require_einvoice` vor dem ersten produktiven Beleg einschalten; Oberfläche für Käuferreferenz und Download.
+
+## Nachtrag 29.11.2026: Entscheidungen des Nutzers (Karte WP-R5)
+- Frage FF788844 (Kennung ohne USt-IdNr.): USt-IdNr. voraussetzen, mit Steuerberatung bestätigen. Code unverändert (`sender.vat_id required`); die Bestätigung steht als offener Punkt in F-40 und in Abschnitt 18.
+- Frage 03804E05 (Finalisieren ablehnen): je Mandant einschaltbar. Umgesetzt: Migration `invoice_034_einvoice_policy` (Spalte `invoice_settings.require_einvoice`, Standard `false`), Feld in den Einstellungen (Vertrag, `types.ts`), Prüfung in `InvoiceDocuments.finalize` mit demselben Generator; 409 `xml_unavailable`, Beleg bleibt Entwurf, keine Nummer, kein Job. Test `InvoiceEInvoiceJobTests.testAKR5_12_*` (rot mit 8 Fehlern, dann grün; mit Standard aus, Ablehnung, Nummer nicht verbraucht, Angebot frei, wieder aus). Die Oberfläche kennt den Schalter noch nicht.
+- Frage 3722A4E2 (Steuerkategorie § 19 und 0 %): weiter unbeantwortet, keine Umsetzung.

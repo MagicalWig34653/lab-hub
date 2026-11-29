@@ -225,7 +225,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 
 ## 18. R5 – E-Rechnung (CII, XRechnung) (WP-R5, 29.11.2026)
 
-Migration `invoice_033_einvoice` (Expand-only, Revert vorhanden), Code `EInvoice/InvoiceEInvoice` (Erzeugung), `EInvoice/InvoiceEInvoiceStore` (Render-Job und Abruf), `EInvoice/InvoiceEInvoiceMigrations`. Übergabe `docs/handoff/WP-R5.md`.
+Migrationen `invoice_033_einvoice` und `invoice_034_einvoice_policy` (beide Expand-only, Revert vorhanden), Code `EInvoice/InvoiceEInvoice` (Erzeugung), `EInvoice/InvoiceEInvoiceStore` (Render-Job und Abruf), `EInvoice/InvoiceEInvoiceMigrations`. Übergabe `docs/handoff/WP-R5.md`.
 
 | Route (Basis `/api/v1/tenants/{tenant}/invoice/`) | Berechtigung | Verhalten |
 | --- | --- | --- |
@@ -234,6 +234,8 @@ Migration `invoice_033_einvoice` (Expand-only, Revert vorhanden), Code `EInvoice
 **Ablauf:** Der Render-Job `invoice.render` erzeugt aus denselben eingefrorenen Belegdaten wie das PDF beide Profile: EN 16931 (`urn:cen.eu:en16931:2017`, als `factur-x.xml` ins PDF eingebettet, XMP-Schritt aus ADR 0008) und XRechnung 3.0 (eigenständige Datei). Beide Dateien liegen inhaltsadressiert im Objektspeicher und in `files`; `invoice_einvoices` hält je Beleg und Profil entweder Datei und Prüfsumme oder die Gründe. Alles entsteht in der Transaktion der Zustandszeile des PDF.
 
 **Nur beim ersten Rendern (F-37):** Ein fertiges PDF wird nie neu erzeugt, also auch keine E-Rechnung nachgereicht. Belege, die vor R5 gerendert wurden, antworten mit `document rendered_without_einvoice`; Belege, denen beim Finalisieren Angaben fehlen, bleiben ohne E-Rechnung. Vor der ersten produktiven Rechnung müssen alle Worker auf dem Stand R5 sein (ein älterer Worker rendert PDF ohne XML).
+
+**Finalisieren ablehnen (F-40 d, entschieden 29.11.2026):** Die Einstellung `require_einvoice` (Teil von `settings`, Standard `false`, je Mandant) lässt das Finalisieren einer Rechnung oder Gutschrift mit 409 `xml_unavailable` (Gründe in `errors`, Vereinigung beider Profile) scheitern, wenn keine E-Rechnung entstehen kann. Die Prüfung läuft im Finalisieren selbst auf den soeben eingefrorenen Daten (derselbe Generator wie im Render-Job); die Transaktion rollt zurück, es bleibt ein Entwurf ohne verbrauchte Nummer und ohne Job. Angebote und andere Belegarten bleiben frei. Wer ohne PDF-Neuerzeugung (F-37) keine Beleg ohne XML will, schaltet sie vor dem ersten produktiven Beleg ein. Die USt-IdNr. des Absenders wird vorausgesetzt (`sender.vat_id required`); ob das fachlich genügt, bestätigt die Steuerberatung (offen).
 
 **Invarianten in der Datenbank:** Zeile nur für finale Rechnung oder Gutschrift desselben Mandanten, Datei nur desselben Mandanten mit derselben Prüfsumme; entweder Datei oder mindestens ein Grund; nie ändern, löschen oder leeren; Fremdschlüssel auf `files` ist RESTRICT.
 

@@ -19,7 +19,7 @@ final class MigrationNamesTests: XCTestCase {
             "dms_023_import", "dms_024_extraction", "dms_025_document_source", "dms_027_ocr_quarantine_sync", "dms_028_scan_bridge",
             "dms_032_export_expiry",
             "invoice_027_master", "invoice_028_documents", "invoice_029_payments", "invoice_030_render", "invoice_031_layouts",
-            "invoice_033_einvoice"
+            "invoice_033_einvoice", "invoice_034_einvoice_policy"
         ])
     }
 }
