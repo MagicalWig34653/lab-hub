@@ -86,6 +86,10 @@ enum InvoiceEInvoice {
             require("recipient.address.city", address?.city)
             require("recipient.email", buyer?.email)
         }
+        // BR-CO-09: USt-IdNr. beginnt mit dem Länderkürzel
+        for (field, value) in [("sender.vat_id", sender?.vat_id), ("recipient.vat_id", buyer?.vat_id)] {
+            if let value = text(value), value.range(of: "^[A-Z]{2}", options: .regularExpression) == nil { issue(field, "invalid") }
+        }
         if model.lines.isEmpty { issue("lines") }
 
         // Steuerkategorien
@@ -115,7 +119,8 @@ enum InvoiceEInvoice {
             }
         }
         let due = doc.due_date.flatMap(date)
-        if model.gross * model.sign > 0, due == nil, text(doc.skonto_percent) == nil { issue("due_date") }
+        // BR-CO-25: offener Betrag braucht Fälligkeit oder Zahlungsbedingung; den Skontotext gibt es nur auf der Rechnung
+        if model.gross * model.sign > 0, due == nil, creditNote || text(doc.skonto_percent) == nil { issue("due_date") }
 
         guard issues.isEmpty else { return .unavailable(issues) }
 

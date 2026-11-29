@@ -24,6 +24,7 @@ Stand 29.11.2026. Status: **umgesetzt und getestet**; kein Deploy, keine Image-V
 Rot vor Grün (lokal, macOS, Postgres 17 in eigenem Container):
 - Erzeugung: 12 Tests, 25 Fehler vor der Umsetzung; danach 12 Tests, 0 Fehler.
 - Speicherung, HTTP, E2E: 9 Tests, 24 Fehler; danach 9 Tests, 0 Fehler.
+- Nachprüfung (BR-CO-25, BR-CO-09): 13 Tests, 5 Fehler; danach alle E-Rechnungs-, Render- und Architekturtests (75) grün. BR-CO-09 lehnt der Validator ab (Gegenprobe), BR-CO-25 prüfen seine CII-Regeln nicht, der Server schon.
 
 E2E (`InvoiceEInvoiceE2ETests`, Typst und qpdf aus Homebrew):
 ```

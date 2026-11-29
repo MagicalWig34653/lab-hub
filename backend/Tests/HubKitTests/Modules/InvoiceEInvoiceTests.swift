@@ -404,6 +404,22 @@ final class InvoiceEInvoiceTests: XCTestCase {
                        ["recipient.address.city", "recipient.address.postal_code"])
     }
 
+    /// AK-R5-4: Regeln der Norm über die Pflichtfelder hinaus: Gutschrift ohne Fälligkeit (dort steht kein Skontotext, BR-CO-25; die CII-Regeln
+    /// des Validators prüfen das nicht) und USt-IdNr. ohne Länderpräfix (BR-CO-09, lehnt der Validator ab).
+    func testAKR5_4_normRulesBeyondRequiredFields() throws {
+        let credit = F.document(kind: "credit_note", lines: [F.item("A", quantity: "-1", price: "100", rate: "19")]) {
+            $0["due_date"] = NSNull(); $0["skonto_percent"] = "2.0000"; $0["skonto_days"] = 7
+        }
+        XCTAssertEqual(try build(credit).issues, [.init(field: "due_date", code: "required")])
+        XCTAssertNotNil(try build(F.document(lines: simple) { $0["due_date"] = NSNull(); $0["skonto_percent"] = "2.0000"; $0["skonto_days"] = 7 }).data,
+                        "Rechnung: der Skontotext ist die Zahlungsbedingung")
+        for (party, field) in [("sender", "sender.vat_id"), ("recipient", "recipient.vat_id")] {
+            for bad in ["000000000", "de000000000"] {
+                XCTAssertEqual(try issues { doc in var p = doc[party] as! [String: Any]; p["vat_id"] = bad; doc[party] = p }, [.init(field: field, code: "invalid")], bad)
+            }
+        }
+    }
+
     /// AK-R5-4: Kleinunternehmer und 0-%-Positionen brauchen eine Steuerkategorie; die ist nicht entschieden, also entsteht ohne Entscheidung keine E-Rechnung.
     func testAKR5_4_undecidedTaxCategoriesProduceNoXML() throws {
         let zero = F.document(lines: [F.item("A", quantity: "1", price: "100", rate: "0")])
