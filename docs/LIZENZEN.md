@@ -53,6 +53,8 @@ Lizenzverteilung im Lockfile (alle 241 Pakete, auch transitiv): MIT 197, Apache-
 
 `npm run build` schreibt eine Lizenzliste aller gesperrten Pakete nach `pwa/build/licenses.json` (`scripts/generate-licenses.mjs`); das vollständige Inventar und die SBOM folgen mit WP-H1.
 
+WP-R4a nutzt `@redocly/ajv` 8.11.2 (MIT) als direkte Testabhängigkeit zur Prüfung von JSON-Schema. Dieselbe Version war im Lockfile bereits über `openapi-typescript` enthalten.
+
 ## Neue Abhängigkeiten WP-F4 (PWA, 07.11.2026, keine Rechtsberatung)
 
 | Paket | Version | Lizenz | Hinweis |

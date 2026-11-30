@@ -88,12 +88,11 @@ Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?p
 
 ## 8. Übernahme aus der bisherigen App
 
-- Quelle (F-09, entschieden am 28.11.2026): **die App selbst über eine Sync-Schnittstelle**. Der Nutzer trägt in der App den Lab-Hub-Server ein, der Abgleich läuft danach automatisch; weder Export-Datei noch Backup-Import. Die folgenden Regeln gelten für die Erstübertragung; die Schnittstelle selbst ist noch zu entwerfen.
-- Ablauf: Trockenlauf mit Bericht → Import in einer Transaktion je Mandant → Zähler auf Maximum setzen → Anhänge in `files`/DMS (Rechnungs-PDFs als Dokumente Typ „Ausgangsrechnung“, optional) → Abschlussbericht. Idempotent über `origin_ref = legacy:<uuid>`.
-- Finale Belege werden **unverändert** (Nummer, Summen, Zeitstempel, Render-Artefakt) übernommen, nicht neu berechnet; Abweichung zwischen gespeicherter und neu berechneter Summe wird gemeldet (Konformitätsprüfung mit dem Rechenkern).
-- Importe aus Altsystemen bleiben Funktion der App; der Hub importiert nur ihr Exportformat.
-- Rückweg: Export `invoice-export/v1` aus dem Hub (Pflicht für „Wechsel nie still“).
-- Akzeptanz: synthetische Export-Fixture (aus der App erzeugt, **ohne** echte Kundendaten) importiert; Summen/Nummern identisch; zweiter Import ändert nichts; Fixture für Mehrmandanten.
+- Nach F-09 und F-10 (entschieden am 28.11.2026) verbindet sich die App direkt mit dem Hub. Nach der geprüften Erstübertragung übernimmt der Hub den Abgleich für diese Daten. Der [Sync-Vertrag](RECHNUNGS-SYNC.md) beschreibt das versionierte Manifest, Probelauf, Übernahme und spätere Änderungen.
+- Auf den Probelauf mit Bericht folgt die vollständige Prüfung der Anhänge per SHA-256. Die Übernahme setzt in einer Transaktion je Mandant auch die Zähler pro Serie und Zeitraum auf das Maximum. Danach prüft die App den Abschlussbeleg. Die Herkunft bleibt unter `(tenant_id, origin_ref = legacy:<uuid>)` stabil. Optional lassen sich Anlagen später als DMS-Dokument verknüpfen.
+- Finale Belege behalten Nummer, Summen, Zeitstempel und vorhandenes Original-PDF. Die Konformitätsprüfung meldet Abweichungen zur neu berechneten Summe. Erst nach geprüfter vollständiger Übernahme und iCloud-Schreibstopp auf allen beteiligten Geräten wechselt die App in den Hub-Modus.
+- Rückwechsel ist eine gesonderte geprüfte Migration. Die Hub-Anmeldung für Apps folgt in AB1, die Erstübertragung in R4b, der laufende Abgleich in R4c und Layouts in R6e.
+- Akzeptanz und Stand je Teilpaket stehen in der [Roadmap](ROADMAP.md) und im [Handoff](handoff/WP-R4.md).
 
 ## 9. Verknüpfung mit dem DMS
 
@@ -115,7 +114,7 @@ Basis `/api/v1/tenants/{t}/invoice`: `contacts` (Kern, nicht hier), `items`, `se
 | R1 | Stammdaten: Einstellungen, Serien, Artikel, Belegtypen | WP-R1 |
 | R2 | Belege (Entwurf), Positionen, Berechnung, Zustandsautomat, Finalisieren mit Hub-Zähler | WP-R2 |
 | R3 | Zahlungen, Gutschrift/Umwandlung, Verknüpfungen Beleg↔Beleg | WP-R3 |
-| R4 | Import/Export der bisherigen App | WP-R4 |
+| R4 | Übernahme und Abgleich der bisherigen App | WP-R4a–R4c |
 | R5 | E-Rechnung Erzeugung (Server) | WP-R5 |
 | R6 | Renderer-Spike, Server-Renderer und Layout-Engine (Pflicht) | WP-R6a, WP-R6 |
 | R7 | Ausgaben, EÜR/USt-Berichte | WP-R7 |
