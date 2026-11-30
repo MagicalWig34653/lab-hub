@@ -1,0 +1,80 @@
+{
+  "protocol": "invoice-sync/v1",
+  "tenant_id": "10000000-0000-4000-8000-000000000001",
+  "snapshot_id": "20000000-0000-4000-8000-000000000001",
+  "series": [
+    {
+      "source_id": "30000000-0000-4000-8000-000000000001",
+      "name": "Beispielserie",
+      "number_format": "RE-{YYYY}-{N:4}",
+      "scope": "per_year",
+      "counters": [{ "period": "2026", "last_value": "47" }]
+    }
+  ],
+  "documents": [
+    {
+      "origin_ref": "legacy:40000000-0000-4000-8000-000000000001",
+      "kind": "invoice",
+      "status": "final",
+      "series_source_id": "30000000-0000-4000-8000-000000000001",
+      "issue_date": "2026-03-04",
+      "due_date": "2026-03-18",
+      "created_at": "2026-03-04T08:30:01Z",
+      "updated_at": "2026-03-04T09:05:10.123456Z",
+      "finalized_at": "2026-03-04T09:05:10.123456Z",
+      "number": "RE-2026-0042",
+      "counter_value": "42",
+      "sender": { "name": "Musterwerk A", "country": "DE" },
+      "recipient": { "name": "Testbetrieb A", "country": "DE" },
+      "tax_regime": "standard",
+      "currency": "EUR",
+      "price_mode": "net",
+      "rounding_mode": "halfAwayFromZero",
+      "discount_percent": "10",
+      "lines": [
+        {
+          "kind": "item",
+          "description": "Musterteile",
+          "unit": "Stück",
+          "quantity": "2",
+          "unit_price": "100.00",
+          "tax_rate": "19"
+        },
+        { "kind": "text", "description": "Erfundene Position ohne Preis." }
+      ],
+      "charges": [{ "description": "Versand", "amount": "10.00", "tax_rate": "19" }],
+      "totals": {
+        "net": "190.00",
+        "tax": "36.10",
+        "gross": "226.10",
+        "discount": "20.00",
+        "by_rate": [{ "rate": "19", "net": "190.00", "tax": "36.10", "gross": "226.10" }]
+      },
+      "attachments": [
+        {
+          "role": "attachment",
+          "sha256": "6ce9975fff6240238b624ee2635f09f46608bc45722772d3145ab3dbd800e446",
+          "size_bytes": 49,
+          "media_type": "text/plain",
+          "filename": "attachment.txt"
+        }
+      ]
+    },
+    {
+      "origin_ref": "legacy:40000000-0000-4000-8000-000000000002",
+      "kind": "invoice",
+      "status": "draft",
+      "issue_date": "2026-03-05",
+      "created_at": "2026-03-05T12:00:00Z",
+      "updated_at": "2026-03-05T12:00:00Z",
+      "currency": "EUR",
+      "price_mode": "net",
+      "rounding_mode": "halfAwayFromZero",
+      "discount_percent": "0",
+      "lines": [],
+      "charges": [],
+      "totals": { "net": "0.00", "tax": "0.00", "gross": "0.00", "discount": "0.00", "by_rate": [] },
+      "attachments": []
+    }
+  ]
+}

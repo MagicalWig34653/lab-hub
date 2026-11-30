@@ -45,14 +45,16 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R1 | Stammdaten Rechnung | K3, K5, R0 | M | | fertig (fe32957; Übergabe `docs/handoff/WP-R1.md`) |
 | | R2 | Belege, Berechnung, Finalisieren mit Hub-Zähler | R1, K6 | L | | fertig (b2600e8, 5a168bc; Übergabe `docs/handoff/WP-R2.md`) |
 | | R3 | Zahlungen, Gutschrift, Umwandlung | R2 | M | | fertig (2938d2c; Übergabe `docs/handoff/WP-R3.md`) |
-| | R4 | Übernahme und Abgleich mit der bisherigen App (Sync-Schnittstelle, F-09) | R2 | M | P R3 | offen |
+| | R4a | Sync-Vertrag und synthetische Beispiele (F-09, F-10) | R2 | S | P AB1 | fertig ([Handoff](handoff/WP-R4.md)) |
+| | R4b | Erstübertragung und geprüfter Wechsel in den Hub-Modus | R4a, AB1, App-Anbindung | M | | offen |
+| | R4c | Laufender Abgleich mit Revisionen und Löschmarkern | R4b, AB2 | M | P R6e | offen |
 | | R5 | E-Rechnung Erzeugung (Server) | R2 | M | P R3, R4 | fertig (1a26598, CI-Lauf 46254753952; Übergabe `docs/handoff/WP-R5.md`), Steuerfragen F-40 offen |
 | | R6a | Spike Renderer: Optionen (a)/(b)/(c) gegen Referenz-PDFs | R0 | M | P R1, R2 | fertig (35b8fe7), F-08 entschieden: Typst (Bericht `docs/spikes/WP-R6a/BERICHT.md`; Übergabe `docs/handoff/WP-R6a.md`) |
 | | R6 | Server-Renderer und Layout-Engine (Pflicht, Linux), geteilt in R6b–R6e | R6a, R2 | L | | R6b, R6c und R6d fertig, R6e offen (`docs/handoff/WP-R6-PLAN.md`) |
 | | R6b | Typst-Werkzeugkette, Factur-X-Metadatenschritt, Standardlayout | R6a, R2 | M | | fertig (6e6c898, CI-Lauf 46029049038; Übergabe `docs/handoff/WP-R6b.md`) |
 | | R6c | Render-Job `invoice.render`, Speicherung, PDF-Download | R6b | M | | fertig (12188bb, CI-Lauf 46046345610; Übergabe `docs/handoff/WP-R6c.md`) |
 | | R6d | Layoutmodell V1, Parameter, Vorschau | R6c | M | | fertig (88dc278, CI-Lauf 46057812654; Übergabe `docs/handoff/WP-R6d.md`) |
-| | R6e | Vorhandene Layouts über die Sync-Schnittstelle, neue Belege genau wie in der App | R6d, R4-Zuschnitt (F-09, F-31) | L–XL | | offen |
+| | R6e | Vorhandene Layouts über die Sync-Schnittstelle, neue Belege genau wie in der App | R6d, R4a (F-09, F-31) | L–XL | | offen |
 | | R7 | Ausgaben, EÜR/USt-Berichte | R3 | L | | offen |
 | | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6 | L | P R3.. | offen |
 | | F7 | Layout-Verwaltung und Designer in der PWA | F6, R6 | L | | offen |
@@ -105,7 +107,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | APP-M5 | Dateien/Finder (File Provider), Quick Look, Miniaturen, Drucken | APP-M3, PA4 | L |  | offen |
 |  | APP-M6 | Eigenständiger Modus, CloudKit, Verbinden mit Hub, Anmerkungen | APP-M3, AB3 | L |  | offen |
 |  | APP-M7 | Foundation Models, Vision Pro, Watch, Push, eSCL direkt | APP-M4–M6 | L |  | offen |
-|  | APP-I0 | App „invoice“: Konzept zum Anbinden an den Hub (eigene App je Modul) | APP-M1, R4 | S |  | offen |
+|  | APP-I0 | App „invoice“: Konzept zum Anbinden an den Hub (eigene App je Modul) | APP-M1, R4a | S |  | offen |
 
 Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist daher kein optionaler Anhang, sondern gleichwertig. Kritische Pfade: **DMS** K0 → K1 → K2 → K3 → D2 → O1 → O2 → S1 → F4; **Rechnung** R0 (Linux-Rechenkern) → R1 → R2 → R6a/R6 (Renderer) → F6 → F7; beide laufen nach K3 parallel (getrennter Dateibesitz). Früh parallel starten: K4, D1, K6, R0, H1, F1 (sobald K1/K4).
 
@@ -214,7 +216,16 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 **WP-R3 Zahlungen, Gutschrift, Umwandlung (M).** Skonto, Zuordnung nie still, Verknüpfungen Beleg↔Beleg. Abh.: R2.
 *Status WP-R3: umgesetzt (Zahlungen mit Skonto, Zuordnung nur nach Bestätigung, Gutschrift, Umwandlung, Verknüpfungen, Salden gegen die Testvektoren, E2E über HTTP gegen Postgres; Details `MODUL-RECHNUNG.md` Abschnitt 15 und `docs/handoff/WP-R3.md`). Skontoregeln sind Annahme (F-32). Nächste Schritte: R4, R5, R6a, danach Bankimport (R3b), R7.*
 
-**WP-R4 Übernahme und Abgleich mit der bisherigen App (M, Zuschnitt neu).** F-09, entschieden am 28.11.2026: kein Datei-Import; die App verbindet sich mit dem Hub und gleicht automatisch ab (`OFFENE-FRAGEN.md`, „Entschieden“). Die Übernahmeregeln aus `MODUL-RECHNUNG.md` Abschnitt 8 gelten für die Erstübertragung über die Schnittstelle. Akzeptanz bisher: Fixture-Übernahme identisch, idempotent, Zähler gesetzt; Teilpakete und weitere Kriterien folgen mit dem Zuschnitt (Plan auf der Board-Karte zu WP-R6). Abh.: R2, für den Abgleich AB1.
+**WP-R4 Übernahme und Abgleich mit der bisherigen App.** F-09 und F-10 sind entschieden. Die App verbindet sich mit dem Hub und übernimmt den Bestand direkt über die Sync-Schnittstelle. Der vollständige Ablauf folgt [RECHNUNGS-SYNC.md](RECHNUNGS-SYNC.md) und MODUL-RECHNUNG.md Abschnitt 8.
+
+| Teil | Inhalt und Abhängigkeiten | Akzeptanz |
+| --- | --- | --- |
+| R4a | Versionierter Sync-Vertrag mit Schema und synthetischen Beispielen, nach R2 | AK-R4a-1: Zwei Mandanten mit überlappenden Quell-IDs bestehen die Schemaprüfung, ungültige Daten scheitern, Anhangsgröße und SHA-256 stimmen. AK-R4a-2: Belegsummen und Steuersummen stimmen mit dem Hub-Rechenkern überein bzw. weisen den im Beispiel eingebauten Cent-Unterschied genau aus. |
+| AB1 | Geräteanmeldung als eigenes WP (Phase 10); danach App-Anmeldung als Teil der App-Anbindung | Siehe AK-AB1-1 bis -4. Übertragung erfordert einen zum Rechnungsmodul und Mandanten berechtigten Zugang. |
+| R4b | Probelauf und Erstübertragung nach R4a und AB1; der Wechsel benötigt die App-Anbindung | AK-R4b-1: Probelauf meldet Konflikte und Summenabweichungen ohne Fachschreibzugriff. AK-R4b-2: Zwei Instanzen übertragen denselben Bestand höchstens einmal. Nummern, Summen, Zeitstempel und Original-PDF-Hashes bleiben gleich. Ein Fehler rollt die gesamte fachliche Übernahme zurück. AK-R4b-3: Je Mandant und Serie bleibt der höchste Zählerstand erhalten, auch bei konkurrierender Finalisierung. Rechte und Mandantentrennung sind getestet. AK-R4b-4: Mit synthetischem Bestand und simuliertem Abbruch belegt die App den Wechsel nach bestätigter Übernahme und iCloud-Schreibstopp auf allen Geräten. |
+| R4c | Laufender Abgleich nach R4b mit AB2 als Basis des Änderungs-Feeds | AK-R4c-1: Wiederholte und unterbrochene Abrufe führen am gleichen Cursor ohne Lücken oder Doppelanwendung weiter. AK-R4c-2: Veraltete Revisionen erzeugen einen sichtbaren Konflikt, Löschmarker wirken nur auf löschbare Objekte. Mandanten bleiben getrennt. AK-R4c-3: Offline vorgemerkte Entwürfe werden später abgeglichen, die Nummer kommt beim Online-Finalisieren vom Hub. |
+
+*Stand WP-R4: R4a umgesetzt, [Handoff](handoff/WP-R4.md). Nächster Schritt ist AB1. Layouts folgen separat in R6e.*
 
 **WP-R5 E-Rechnung (M).** Erzeugung CII/XRechnung aus finalem Beleg; Validierung nach F-26. Abh.: R2.
 
@@ -316,7 +327,7 @@ Grundlage: `docs/APP-DMS.md`. Je Modul eine eigene native App, an den Hub anbind
 
 **APP-M0 bis APP-M7 (App „docs“).** Inhalt und „Fertig, wenn“ je Meilenstein: `docs/APP-DMS.md` Abschnitt 9; Integrationen je Meilenstein Abschnitt 5.
 
-**WP-APP-I0 App „invoice“ (S, Konzept).** Annahme: Die vorhandene Rechnungs-App (Bestandsprodukt) wird die native App des Moduls. Akzeptanz: AK-APP-I0-1 Konzept für das Anbinden an den Hub (Anmeldung und gemeinsame Pakete aus `APP-DMS.md` Abschnitt 7, Betrieb mit und ohne Hub, Übernahme der Daten über R4); AK-APP-I0-2 nötige Hub-WPs benannt; kein Eingriff in das App-Repository ohne Absprache.
+**WP-APP-I0 App „invoice“ (S, Konzept).** Annahme: Die vorhandene Rechnungs-App (Bestandsprodukt) wird die native App des Moduls. Akzeptanz: AK-APP-I0-1 Konzept für das Anbinden an den Hub (Anmeldung und gemeinsame Pakete aus `APP-DMS.md` Abschnitt 7, Betrieb mit und ohne Hub, Übernahme gemäß R4a); AK-APP-I0-2 nötige Hub-WPs benannt; kein Eingriff in das App-Repository ohne Absprache.
 
 ## Pflege dieser Datei
 

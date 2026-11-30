@@ -1,0 +1,53 @@
+{
+  "protocol": "invoice-sync/v1",
+  "tenant_id": "10000000-0000-4000-8000-000000000002",
+  "snapshot_id": "20000000-0000-4000-8000-000000000002",
+  "series": [
+    {
+      "source_id": "30000000-0000-4000-8000-000000000001",
+      "name": "Beispielserie",
+      "number_format": "RE-{YYYY}-{N:4}",
+      "scope": "per_year",
+      "counters": [{ "period": "2026", "last_value": "42" }]
+    }
+  ],
+  "documents": [
+    {
+      "origin_ref": "legacy:40000000-0000-4000-8000-000000000001",
+      "kind": "invoice",
+      "status": "final",
+      "series_source_id": "30000000-0000-4000-8000-000000000001",
+      "issue_date": "2026-04-04",
+      "created_at": "2026-04-04T08:30:01Z",
+      "updated_at": "2026-04-04T09:05:10Z",
+      "finalized_at": "2026-04-04T09:05:10Z",
+      "number": "RE-2026-0042",
+      "counter_value": "42",
+      "sender": { "name": "Musterwerk B", "country": "DE" },
+      "recipient": { "name": "Testbetrieb B", "country": "DE" },
+      "tax_regime": "standard",
+      "currency": "EUR",
+      "price_mode": "gross",
+      "rounding_mode": "halfEven",
+      "discount_percent": "0",
+      "lines": [
+        {
+          "kind": "item",
+          "description": "Musterartikel",
+          "quantity": "1",
+          "unit_price": "107.00",
+          "tax_rate": "7"
+        }
+      ],
+      "charges": [],
+      "totals": {
+        "net": "100.01",
+        "tax": "7.00",
+        "gross": "107.01",
+        "discount": "0.00",
+        "by_rate": [{ "rate": "7", "net": "100.01", "tax": "7.00", "gross": "107.01" }]
+      },
+      "attachments": []
+    }
+  ]
+}
