@@ -13,7 +13,11 @@ extension InvoiceModule {
     }
 
     public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
-        [InvoiceRenderJob.kind: { db in try await InvoiceImportRoutes.sweepExpired(on: db) }]
+        let retention = InvoiceChangeFeed.retentionDays(environment)
+        return [InvoiceRenderJob.kind: { db in
+            try await InvoiceImportRoutes.sweepExpired(on: db)
+            try await InvoiceChangeFeed.purgeDeleteMarkers(retentionDays: retention, on: db)
+        }]
     }
 
     /// Typst, qpdf, Schriften und Arbeitsverzeichnis prüfen, bevor ein Worker `invoice.render` übernimmt (sonst liefen alle Aufträge in die Quarantäne).

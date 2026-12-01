@@ -183,8 +183,8 @@ final class InvoiceChangeFeedKindsTests: InvoicePaymentTestBase, @unchecked Send
     func testAKR4c4_WorkerSweepPurgesAndKeepsTenantsApart() async throws {
         let s = try await setup()
         let gone = try await draft(s, "10")
-        _ = try await call(app1, .DELETE, s.docs + "/\(gone)", token: s.token)
         let before = try await page(s)
+        _ = try await call(app1, .DELETE, s.docs + "/\(gone)", token: s.token)
         let second = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.token)
         let tenantB = try XCTUnwrap(second.json["id"] as? String)
         try await setModule(tenantB, true, by: s.w.alice)

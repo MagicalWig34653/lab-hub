@@ -29,7 +29,7 @@ enum InvoicePayments {
 
     // MARK: Antwort-JSON
 
-    private static let paymentJSON = """
+    static let paymentJSON = """
         jsonb_build_object('id', upper(r.id::text), 'contact_id', upper(r.contact_id::text), 'paid_on', r.paid_on::text, 'amount', round(r.amount, 2)::text, 'currency', r.currency,
           'method', r.method, 'reference', r.reference, 'note', r.note, 'created_at', r.created_at, 'created_by', upper(r.created_by::text),
           'voided_at', r.voided_at, 'voided_by', upper(r.voided_by::text), 'void_reason', r.void_reason,
@@ -39,7 +39,7 @@ enum InvoicePayments {
               'confirmed_at', a.confirmed_at, 'confirmed_by', upper(a.confirmed_by::text), 'revoked_at', a.revoked_at, 'revoked_by', upper(a.revoked_by::text))
               ORDER BY a.confirmed_at, a.id) FROM invoice_payment_allocations a JOIN invoice_documents d ON d.id = a.document_id WHERE a.payment_id = r.id), '[]'::jsonb))::text
         """
-    private static let paymentFrom = """
+    static let paymentFrom = """
         invoice_payments r CROSS JOIN LATERAL (SELECT coalesce(sum(amount), 0) AS allocated FROM invoice_payment_allocations WHERE payment_id = r.id AND revoked_at IS NULL) x
         """
 
