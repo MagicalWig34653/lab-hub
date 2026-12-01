@@ -48,3 +48,15 @@ Gegenleser war Claude (Codex pausiert), PR #2. Gefunden und behoben:
 - Die Modulmigration änderte `schema_version` (17 → 18). Modulmigrationen lassen den Stand unverändert; korrigiert.
 
 Offen: Abgelaufene Staging-Daten räumt der Aufräumlauf des Render-Workers ab. Läuft kein Render-Worker, bleiben sie bis zur nächsten Vorschau desselben Snapshots liegen (höchstens 128 MiB je Lauf).
+
+## WP-R4c Teil 1 – Änderungs-Feed der Belege
+
+Stand 01.12.2026, direkt auf `main`. Basis für den laufenden Abgleich nach R4b. Vertrag und Verhalten: [RECHNUNGS-SYNC.md](../RECHNUNGS-SYNC.md) Abschnitt 4.
+
+- Migration `invoice_036_change_feed` (Modulmigration, `schema_version` unverändert, Expand-only, Revert vorhanden): Tabellen `invoice_changes` (je Objekt nur der neueste Eintrag) und `invoice_change_counters`, aufgeschobener Constraint-Trigger auf `invoice_documents`, Bestand wird beim Anlegen eingetragen.
+- `GET sync/changes` (`InvoiceChangeFeed.swift`), `If-Match` und 412 für `PATCH` und `DELETE` eines Entwurfs (`InvoiceDocuments.lockDraft`). OpenAPI aktualisiert.
+- **AK-R4c-1:** `InvoiceChangeFeedTests`: Wiederholung und Fortsetzung am selben Cursor (auch über die zweite Instanz), Neubeginn ohne Cursor, vier gleichzeitige Schreiber über zwei Instanzen bei fortlaufendem Leser ohne Lücke, Gerätetoken liest den Feed und ein widerrufenes Token ist sofort wirkungslos.
+- **AK-R4c-2 (Belege):** veraltete Revision gibt 412 ohne Änderung, Löschmarker nur für gelöschte Entwürfe, finale Belege nicht löschbar und ohne Marker; Mandantentrennung (fremder Cursor 400), Rechte (ohne Leserecht 403), ungültiger Cursor und Limit.
+- Tests: Rot in `8bd71e3` („Executed 4 tests, with 31 failures“), danach grün.
+
+Offen für R4c: Feed für Kontakte, Zahlungen, Verknüpfungen; Ablauf alter Cursor und Aufräumen alter Löschmarker; AK-R4c-3 (offline vorgemerkte Entwürfe); App-Adapter. Das Log serialisiert Schreibvorgänge am Beleg je Mandant erst beim COMMIT (kurze Sperre); bei sehr vielen gleichzeitigen Schreibern je Mandant wäre das der Engpass.
