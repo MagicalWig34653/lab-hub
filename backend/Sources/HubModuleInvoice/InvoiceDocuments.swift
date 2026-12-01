@@ -69,7 +69,7 @@ enum InvoiceDocuments {
         'status', r.status, 'series_id', upper(r.series_id::text), 'number', r.number, 'counter_value', r.counter_value, 'tax_regime', r.tax_regime,
         'sender', r.sender, 'recipient', r.recipient, 'content_hash', r.content_hash, 'finalized_at', r.finalized_at, 'finalized_by', upper(r.finalized_by::text),
         'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at, 'skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days,
-        'buyer_reference', r.buyer_reference, 'order_origin', \(orderOrigin), 'order_state', \(orderState)
+        'buyer_reference', r.buyer_reference, 'order_origin', \(orderOrigin), 'order_state', \(orderState), 'client_ref', r.client_ref
         """
     // WP-R2b: Auftrag ohne Angebot. Herkunft und Zustand entstehen nur aus den Verknüpfungen (keine Spalte, kein Zustand außerhalb der Datenbank) und nur für
     // die Auftragsbestätigung; sie gehören nicht zum Inhaltshash. `invoiced`: finale Rechnung direkt oder über einen finalen Lieferschein des Auftrags.
@@ -292,8 +292,18 @@ enum InvoiceDocuments {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
+        // AK-R4c-3: Kennung der App für offline vorgemerkte Entwürfe; nur beim Anlegen, danach unveränderlich.
+        var clientRef: String?
+        switch body["client_ref"] {
+        case nil, .null?: break
+        case .string(let text)?:
+            guard (1...100).contains(text.count) else { throw InvoiceError.invalid("client_ref", "invalid") }
+            clientRef = text
+        default: throw InvoiceError.invalid("client_ref", "invalid")
+        }
+        let reference = clientRef
         return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let h = try await headerSpec.checked(body, extra: ["lines", "charges"], requireAll: true, tenant: tenant, on: s)
+            let h = try await headerSpec.checked(body, extra: ["lines", "charges", "client_ref"], requireAll: true, tenant: tenant, on: s)
             guard let kind = try await typeKind(h, tenant: tenant, on: s) else { throw InvoiceError.invalid("document_type_id", "required") }
             try await checkContact(h, tenant: tenant, on: s)
             if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
@@ -305,12 +315,19 @@ enum InvoiceDocuments {
             }
             columns.append("issue_date"); values.append(h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date")
             columns.append("currency"); values.append(h["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')")
+            if reference != nil { columns.append("client_ref") }
             var q: SQLQueryString = "INSERT INTO invoice_documents (tenant_id"
             for c in columns { q += ", \(unsafeRaw: c)" }
             q += ") VALUES (\(bind: tenant)"
             for v in values { q += ", "; q += v }
-            q += ") RETURNING id"
-            guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+            if let reference { q += ", \(bind: reference)" }
+            // Wiederholung (auch gleichzeitig über eine andere Instanz): der vorhandene Beleg zählt, es entsteht kein zweiter.
+            q += reference == nil ? ") RETURNING id" : ") ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id"
+            guard let row = try await s.raw(q).first() else {
+                guard let reference, let existing = try await s.raw("SELECT id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND client_ref = \(bind: reference)").first()
+                else { throw Abort(.internalServerError) }
+                return try await fetch(try existing.decode(column: "id", as: UUID.self), tenant: tenant, on: s)
+            }
             let id = try row.decode(column: "id", as: UUID.self)
             try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
             try await recalculate(id, tenant: tenant, on: s)
