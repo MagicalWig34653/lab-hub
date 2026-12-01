@@ -13,7 +13,7 @@ final class InvoiceChangeFeedTests: InvoicePaymentTestBase, @unchecked Sendable 
     struct Page { let items: [[String: Any]]; let next: String; let more: Bool }
 
     private func page(_ s: Setup, cursor: String? = nil, limit: Int = 100, via: Application? = nil, token: String? = nil) async throws -> Page {
-        var path = s.base + "/sync/changes?limit=\(limit)"
+        var path = s.base + "/sync/changes?kinds=document&limit=\(limit)"
         if let cursor { path += "&cursor=\(cursor)" }
         let r = try await call(via ?? app1, .GET, path, token: token ?? s.token)
         XCTAssertEqual(r.status, .ok, "\(r.json)")

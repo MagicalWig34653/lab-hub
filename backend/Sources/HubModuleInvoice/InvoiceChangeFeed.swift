@@ -51,4 +51,8 @@ enum InvoiceChangeFeed {
         }
         return invoiceJSONResponse(out, status: .ok)
     }
+
+    /// Platzhalter (WP-R4c Teil 2, rot vor Umsetzung).
+    @discardableResult
+    static func purgeDeleteMarkers(retentionDays: Int, on db: any SQLDatabase) async throws -> Int { 0 }
 }
