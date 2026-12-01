@@ -3,7 +3,7 @@ import { isUnderPrefix } from './resolve';
 import type { ModuleManifest } from './manifest';
 
 /** First path segments owned by the core (not by a module). Everything else must live below exactly one module prefix. */
-export const CORE_SEGMENTS = ['', 'dashboard', 'settings', 'login', 'setup', 'invite', 'recover'] as const;
+export const CORE_SEGMENTS = ['', 'dashboard', 'settings', 'login', 'setup', 'invite', 'recover', 'app-login'] as const;
 
 export type RouteClass = { kind: 'core' } | { kind: 'module'; module: string } | { kind: 'unclassified'; modules?: string[] };
 

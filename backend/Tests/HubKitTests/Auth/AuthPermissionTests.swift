@@ -8,7 +8,7 @@ import SQLKit
 /// Berechtigungstest für jede Auth-Route (Definition of Done): erlaubt/verboten je Sitzungsart.
 /// Die Matrix muss alle `/api/v1`-Routen des Servers abdecken; eine neue Route ohne Eintrag lässt den Test scheitern.
 final class AuthPermissionTests: AuthTestCase {
-    enum Access { case open, anySession, normalSession, `operator`, tenant }
+    enum Access { case open, anySession, normalSession, `operator`, tenant, device }
 
     static let matrix: [(String, String, Access)] = [
         ("POST", "/api/v1/auth/bootstrap/options", .open), ("POST", "/api/v1/auth/bootstrap/verify", .open),
@@ -24,6 +24,10 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/me/preferences", .normalSession), ("PUT", "/api/v1/me/preferences", .normalSession),
         // WP-D4: persönliche API-Tokens (nur Sitzung, keine Notfall-Sitzung)
         ("GET", "/api/v1/auth/api-tokens", .normalSession), ("POST", "/api/v1/auth/api-tokens", .normalSession), ("DELETE", "/api/v1/auth/api-tokens/{token}", .normalSession),
+        // WP-AB1: Geräteanmeldung der Modul-Apps (Code und Liste nur Sitzung, Tausch offen, `current` nur Gerätetoken; Details in DeviceLoginTests)
+        ("POST", "/api/v1/auth/device-codes", .normalSession), ("GET", "/api/v1/auth/devices", .normalSession),
+        ("DELETE", "/api/v1/auth/devices/{device}", .normalSession), ("POST", "/api/v1/auth/device-tokens", .open),
+        ("GET", "/api/v1/auth/device-tokens/current", .device), ("DELETE", "/api/v1/auth/device-tokens/current", .device),
         // WP-K2: Betreiber legt Mandanten an; Mandantenrouten prüfen Mitgliedschaft und Berechtigung (Matrix in TenantTests)
         ("GET", "/api/v1/tenants", .normalSession), ("POST", "/api/v1/tenants", .operator),
         ("GET", "/api/v1/tenants/{tenant}", .tenant), ("GET", "/api/v1/tenants/{tenant}/members", .tenant),
@@ -53,6 +57,7 @@ final class AuthPermissionTests: AuthTestCase {
             .replacingOccurrences(of: "{tenant}", with: UUID().uuidString).replacingOccurrences(of: "{user}", with: UUID().uuidString)
             .replacingOccurrences(of: "{module}", with: "ping").replacingOccurrences(of: "{token}", with: UUID().uuidString)
             .replacingOccurrences(of: "{contact}", with: UUID().uuidString).replacingOccurrences(of: "{link}", with: UUID().uuidString)
+            .replacingOccurrences(of: "{device}", with: UUID().uuidString)
     }
 
     private func method(_ m: String) -> HTTPMethod { HTTPMethod(rawValue: m) }
@@ -85,7 +90,9 @@ final class AuthPermissionTests: AuthTestCase {
         for (m, p, access) in Self.matrix where access != .open {
             if p.hasSuffix("/logout") || p.hasSuffix("/logout-all") { continue }  // beenden die Sitzung; eigener Test unten
             let r = try await call(app1, method(m), path(p), json: [:], token: bob.token)
-            if access == .operator {
+            if access == .device {
+                XCTAssertEqual(r.status, .unauthorized, "\(m) \(p)")  // eine Sitzung ist kein Gerätetoken
+            } else if access == .operator {
                 XCTAssertEqual(r.status, .forbidden, "\(m) \(p)"); XCTAssertEqual(r.problemCode, "forbidden", "\(m) \(p)")
             } else if access == .tenant {
                 XCTAssertEqual(r.status, .notFound, "\(m) \(p)")  // fremder/unbekannter Mandant: 404
@@ -114,7 +121,9 @@ final class AuthPermissionTests: AuthTestCase {
         for (m, p, access) in Self.matrix where access != .open {
             if p.hasSuffix("/logout") || p.hasSuffix("/logout-all") { continue }
             let r = try await call(app1, method(m), path(p), json: [:], token: token)
-            if access == .anySession {
+            if access == .device {
+                XCTAssertEqual(r.status, .unauthorized, "\(m) \(p)")  // Notfall-Sitzung ist kein Gerätetoken
+            } else if access == .anySession {
                 XCTAssertNotEqual(r.status, .forbidden, "\(m) \(p)"); XCTAssertNotEqual(r.status, .unauthorized, "\(m) \(p)")
             } else {
                 XCTAssertEqual(r.status, .forbidden, "\(m) \(p)")

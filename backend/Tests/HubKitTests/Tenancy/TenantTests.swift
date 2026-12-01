@@ -304,6 +304,7 @@ final class TenantTests: AuthTestCase {
         let v = try await scalar("SELECT max(version)::bigint AS v FROM schema_version", as: Int64.self)
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let database = app1.db(.psql)
+        try await CreateDeviceLogins().revert(on: database)  // WP-AB1 (024) zuerst: verweist auf users/tenants
         try await CreateApiTokens().revert(on: database)  // WP-D4 (019) zuerst: verweist auf users
         try await CreateJobsPriority().revert(on: database)  // WP-O1 (017) zuerst
         try await CreateContacts().revert(on: database)  // WP-K5 (015) zuerst
@@ -346,6 +347,7 @@ final class TenantTests: AuthTestCase {
         try await CreateContacts().prepare(on: database)
         try await CreateJobsPriority().prepare(on: database)
         try await CreateApiTokens().prepare(on: database)
+        try await CreateDeviceLogins().prepare(on: database)
     }
 
     /// Eine Mitgliedschaft existiert höchstens einmal je (Mandant, Nutzer); ungültige Rollen lehnt die Datenbank ab.

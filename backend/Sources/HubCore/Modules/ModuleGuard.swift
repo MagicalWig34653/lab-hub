@@ -27,6 +27,7 @@ struct ModuleGuard: AsyncMiddleware {
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
         let auth = try request.requireAuth()
         guard let tenant = request.parameters.get("tenant", as: UUID.self),
+              request.storage[DeviceTokenKey.self].map({ $0.tenantID == tenant }) ?? true,   // WP-AB1: Gerätetoken nur im gebundenen Mandanten
               let role = try await TenancyService.role(of: auth.user.id, in: tenant, on: request.db)
         else { throw HubError(.notFound, "not_found") }
         let registry = request.application.hubModules
@@ -60,7 +61,8 @@ public struct ModuleRoutes {
         self.key = module.key
         // Token-Routen laufen ohne `SessionMiddleware`-Pflicht: der Guard prüft das Token selbst (Sitzungstokens werden dort nicht akzeptiert)
         self.tokenGroup = app.grouped("api", "v1", "tenants", ":tenant", PathComponent(stringLiteral: module.key))
-        self.group = api.grouped(RequireSession()).grouped("tenants", ":tenant", PathComponent(stringLiteral: module.key))
+        // WP-AB1: ein Gerätetoken gilt nur auf den Routen seines eigenen Moduls (Token anderer Module bleiben unerkannt, dann 401)
+        self.group = api.grouped(DeviceTokenMiddleware(module: module.key)).grouped(RequireSession()).grouped("tenants", ":tenant", PathComponent(stringLiteral: module.key))
     }
 
     /// `permission` muss vom Modul deklariert sein; ohne Deklaration entsteht keine Route.

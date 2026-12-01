@@ -16,6 +16,7 @@ public func routes(_ app: Application) throws {
     try registerModuleRoutes(app)
     registerContactRoutes(app)
     registerApiTokenRoutes(app)  // WP-D4
+    registerDeviceLoginRoutes(app)  // WP-AB1
 }
 
 public struct Readiness: Sendable {

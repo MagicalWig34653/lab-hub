@@ -96,7 +96,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | PA6 | Lücken aus dem Probelauf (Dateitypen, signierte PDFs, Import-Abbildung) | PA3 | M–L |  | offen |
 |  | PA7 | Betriebsreife: Zielrechner, Restore, Zeitplan Prüflauf, Aufräumen Exporte | H2, H9 | M |  | fertig 28.11.2026 (PA7-1 bis PA7-3; Übergabe `docs/handoff/WP-PA7.md`) |
 |  | PA8 | Vollimport, Parallelbetrieb, Umschalten (Nutzer) | PA3–PA7 | M |  | offen |
-| 10 Modul-Apps | AB1 | Geräteanmeldung für Apps (Token mit Scopes, Widerruf) | ST2 | M |  | offen |
+| 10 Modul-Apps | AB1 | Geräteanmeldung für Apps (Token mit Scopes, Widerruf) | ST2 | M |  | fertig ([Handoff](handoff/WP-AB1.md)) |
 |  | AB2 | Änderungs-Feed für Zwischenstände | D2 | M | P AB1 | offen |
 |  | AB3 | Abgeleitete Fassungen (Anmerkungen) hochladen | D2, D5 | M |  | offen |
 |  | APP-M0 | App „docs“: Anzeigename, Bundle-ID, Xcode-Projekt, gemeinsame Pakete, CI | F-33 (Rest) | S |  | offen |
@@ -225,7 +225,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 | R4b | Probelauf und Erstübertragung nach R4a und AB1; der Wechsel benötigt die App-Anbindung | AK-R4b-1: Probelauf meldet Konflikte und Summenabweichungen ohne Fachschreibzugriff. AK-R4b-2: Zwei Instanzen übertragen denselben Bestand höchstens einmal. Nummern, Summen, Zeitstempel und Original-PDF-Hashes bleiben gleich. Ein Fehler rollt die gesamte fachliche Übernahme zurück. AK-R4b-3: Je Mandant und Serie bleibt der höchste Zählerstand erhalten, auch bei konkurrierender Finalisierung. Rechte und Mandantentrennung sind getestet. AK-R4b-4: Mit synthetischem Bestand und simuliertem Abbruch belegt die App den Wechsel nach bestätigter Übernahme und iCloud-Schreibstopp auf allen Geräten. |
 | R4c | Laufender Abgleich nach R4b mit AB2 als Basis des Änderungs-Feeds | AK-R4c-1: Wiederholte und unterbrochene Abrufe führen am gleichen Cursor ohne Lücken oder Doppelanwendung weiter. AK-R4c-2: Veraltete Revisionen erzeugen einen sichtbaren Konflikt, Löschmarker wirken nur auf löschbare Objekte. Mandanten bleiben getrennt. AK-R4c-3: Offline vorgemerkte Entwürfe werden später abgeglichen, die Nummer kommt beim Online-Finalisieren vom Hub. |
 
-*Stand WP-R4: R4a umgesetzt, [Handoff](handoff/WP-R4.md). Nächster Schritt ist AB1. Layouts folgen separat in R6e.*
+*Stand WP-R4: R4a umgesetzt, [Handoff](handoff/WP-R4.md). AB1 ist umgesetzt ([Handoff](handoff/WP-AB1.md)); nächster Schritt R4b. Layouts folgen separat in R6e.*
 
 **WP-R5 E-Rechnung (M).** Erzeugung CII/XRechnung aus finalem Beleg; Validierung nach F-26. Abh.: R2.
 

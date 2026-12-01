@@ -45,6 +45,9 @@ export type DmsExportParams = Schemas['DmsExportParams'];
 export type DmsSource = Schemas['DmsSource'];
 export type DmsSourceInput = Schemas['DmsSourceInput'];
 export type ApiToken = Schemas['ApiToken'];
+export type Device = Schemas['Device'];
+export type DeviceCode = Schemas['DeviceCode'];
+export type DeviceCodeRequest = Ops['createDeviceCode']['requestBody']['content']['application/json'];
 type Ops = import('./types').operations;
 type JsonOf<T> = T extends { content: { 'application/json': infer B } } ? B : never;
 export type TenantDetail = JsonOf<Ops['getTenant']['responses'][200]>;
@@ -118,6 +121,13 @@ export const authApi = {
 	revokeSession: (id: string) => request<void>('DELETE', `/auth/sessions/${id}`),
 	addPasskeyOptions: () => request<PasskeyOptionsResponse>('POST', '/me/passkeys/options'),
 	addPasskeyVerify: (body: VerifyBody) => request<PasskeyInfo>('POST', '/me/passkeys/verify', body)
+};
+
+/** WP-AB1: sign-in of module apps (device tokens). Only with a session; the app itself exchanges the code without the PWA. */
+export const deviceApi = {
+	list: () => request<{ items: Device[] }>('GET', '/auth/devices'),
+	revoke: (id: string) => request<void>('DELETE', `/auth/devices/${id}`),
+	createCode: (body: DeviceCodeRequest) => request<DeviceCode>('POST', '/auth/device-codes', body)
 };
 
 /** Own account (`/me/…`): passkeys and recovery codes. Adding a passkey lives in `authApi` (also allowed in an emergency session). */

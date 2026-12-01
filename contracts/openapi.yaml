@@ -488,7 +488,8 @@ paths:
         Idempotent. Einschalten scheitert mit 409 module_requires (Abhaengigkeit nicht aktiv; errors nennt sie) oder 409 module_unavailable
         (vom Betreiber abgeschaltet). Ausschalten scheitert mit 409 module_required_by, solange ein aktives Modul davon abhaengt. Daten bleiben erhalten.
         Eigene Routen eines Moduls (`/api/v1/tenants/{tenant}/<modul>/...`) liefern bei unwirksamem Modul 404 module_disabled; sie stehen im Vertrag
-        des jeweiligen Moduls, nicht hier.
+        des jeweiligen Moduls, nicht hier. WP-AB1: Alle Sitzungsrouten eines Moduls nehmen auch ein Geraetetoken dieses Moduls an (Schema deviceToken);
+        Token eines anderen Moduls 401, anderer Mandant als der gebundene 404 not_found, sonst gelten Rolle und Rechte des Inhabers wie bei Sitzungen.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -2230,6 +2231,135 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/device-codes:
+    post:
+      operationId: createDeviceCode
+      summary: Einmalcode fuer die Anmeldung einer Modul-App (WP-AB1); ruft die PWA-Seite /app-login nach Bestaetigung durch den Nutzer auf
+      description: |
+        Nur mit Sitzung (keine Notfall-Sitzung, kein Token). Die App oeffnet /app-login im System-Browser mit module, code_challenge (S256), redirect_uri, state und device_name;
+        der Nutzer waehlt den Mandanten und bestaetigt. Der Code gilt 120 Sekunden und genau einen Tauschversuch; gespeichert wird nur sein SHA-256-Hash (Audit auth.device_code.created).
+        redirect_uri: privates Schema in umgekehrter Domain-Schreibweise (mindestens ein Punkt, z. B. org.example.docs:/callback) oder Loopback http://127.0.0.1:<port>/... bzw. http://[::1]:<port>/...
+        (RFC 8252); ohne Fragment, hoechstens 300 Zeichen. Eingabefehler 422 (Feld in errors); kein Mitglied 404 not_found; Modul im Mandanten nicht wirksam 404 module_disabled.
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [module, tenant_id, code_challenge, code_challenge_method, redirect_uri, device_name]
+              properties:
+                module: { type: string, description: "Modulschluessel der App (z. B. dms fuer die App docs, invoice)" }
+                tenant_id: { type: string, format: uuid }
+                code_challenge: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "BASE64URL(SHA-256(code_verifier)) ohne Auffuellung" }
+                code_challenge_method: { type: string, enum: [S256] }
+                redirect_uri: { type: string, minLength: 1, maxLength: 300 }
+                device_name: { type: string, minLength: 1, maxLength: 80 }
+                state: { type: [string, "null"], pattern: "^[A-Za-z0-9._~-]{1,200}$" }
+      responses:
+        "201":
+          description: Code und fertige Rueckleitungsadresse (redirect_uri mit code und state)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceCode" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/device-tokens:
+    post:
+      operationId: exchangeDeviceCode
+      summary: Einmalcode und PKCE-Verifier gegen ein Geraetetoken tauschen (WP-AB1; ohne Sitzung, rate-limitiert)
+      description: |
+        Ein Versuch je Code: unbekannter, verbrauchter oder abgelaufener Code, falscher code_verifier oder abweichende redirect_uri liefern 400 invalid_grant, und der Code ist danach
+        verbraucht (Audit auth.device_code.rejected). Bei gleichzeitigen Versuchen ueber mehrere Instanzen erhaelt genau einer das Token. Das Token (Praefix lhd_) steht nur in dieser Antwort,
+        gilt 365 Tage und ist an Modul und Mandanten des Codes gebunden (Audit auth.device_token.created).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, code_verifier, redirect_uri]
+              properties:
+                code: { type: string, minLength: 1, maxLength: 100 }
+                code_verifier: { type: string, pattern: "^[A-Za-z0-9._~-]{43,128}$" }
+                redirect_uri: { type: string, maxLength: 300 }
+      responses:
+        "201":
+          description: Geraetetoken (Klartext nur jetzt)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceTokenIssued" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/device-tokens/current:
+    get:
+      operationId: getCurrentDeviceToken
+      summary: Das eigene Geraetetoken der App (Modul, Mandant, Ablauf, Inhaber); nur mit Geraetetoken
+      security: [{ deviceToken: [] }]
+      responses:
+        "200":
+          description: Token ohne Klartext
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, module, tenant_id, device_name, expires_at, user]
+                properties:
+                  id: { type: string, format: uuid }
+                  module: { type: string }
+                  tenant_id: { type: string, format: uuid }
+                  device_name: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  user:
+                    type: object
+                    required: [id, handle, display_name]
+                    properties:
+                      id: { type: string, format: uuid }
+                      handle: { type: string }
+                      display_name: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: revokeCurrentDeviceToken
+      summary: Abmelden der App; widerruft das eigene Geraetetoken sofort (Audit auth.device_token.revoked)
+      security: [{ deviceToken: [] }]
+      responses:
+        "204": { description: Widerrufen }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/devices:
+    get:
+      operationId: listDevices
+      summary: Angemeldete Geraete und Apps des Nutzers (WP-AB1); nur aktive (nicht widerrufen, nicht abgelaufen), neueste zuerst
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Geraete ohne Token-Klartext
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Device" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/devices/{device}:
+    delete:
+      operationId: revokeDevice
+      summary: Geraet abmelden (Widerruf wirkt sofort auf allen Instanzen; wiederholbar; fremde ID 404; Audit auth.device_token.revoked)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: device, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Widerrufen }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/share:
     post:
       operationId: dmsShare
@@ -3877,6 +4007,7 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Sitzungstoken fuer Apps (Header X-Auth-Transport: bearer bei der Anmeldung)" }
     apiToken: { type: http, scheme: bearer, description: "Persoenliches API-Token (Praefix lhp_) mit Scope; nur an Routen mit ausdruecklichem Scope (WP-D4, Minimalstand F-05)" }
+    deviceToken: { type: http, scheme: bearer, description: "Geraetetoken einer Modul-App (Praefix lhd_, WP-AB1); gilt nur auf den Modulrouten seines Moduls im gebundenen Mandanten und auf /auth/device-tokens/current, nie als Sitzung" }
     cookie: { type: apiKey, in: cookie, name: lh_session, description: "HttpOnly-Cookie der PWA; schreibende Methoden brauchen X-CSRF-Token" }
   headers:
     XRequestId:
@@ -4133,6 +4264,7 @@ components:
             - handle_taken
             - idempotency_in_progress
             - idempotency_key_required
+            - invalid_grant
             - idempotency_key_reused
             - ingest_not_failed
             - internal_error
@@ -4736,6 +4868,35 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/DmsDuplicate" } }
         next_cursor: { type: [string, "null"] }
         total: { type: [integer, "null"] }
+    DeviceCode:
+      type: object
+      required: [code, expires_at, redirect_to]
+      properties:
+        code: { type: string }
+        expires_at: { type: string, format: date-time }
+        redirect_to: { type: string, description: "redirect_uri mit angehaengtem code und state; die PWA leitet dorthin weiter" }
+    DeviceTokenIssued:
+      type: object
+      required: [id, token, module, tenant_id, device_name, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        token: { type: string, description: "Klartext (Praefix lhd_), nur in dieser Antwort" }
+        module: { type: string }
+        tenant_id: { type: string, format: uuid }
+        device_name: { type: string }
+        expires_at: { type: string, format: date-time }
+    Device:
+      type: object
+      required: [id, device_name, module, tenant_id, tenant_name, created_at, last_used_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        device_name: { type: string }
+        module: { type: string, description: Modulschluessel der App }
+        tenant_id: { type: string, format: uuid }
+        tenant_name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+        expires_at: { type: string, format: date-time }
     ApiToken:
       type: object
       required: [id, name, tenant_id, scopes, expires_at, created_at]

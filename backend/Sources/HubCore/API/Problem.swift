@@ -98,6 +98,7 @@ public enum ProblemCatalog {
         "last_passkey": "Der letzte Passkey kann nicht entfernt werden.",
         "csrf_invalid": "Das CSRF-Token fehlt oder ist ungültig.",
         "recovery_session_restricted": "Diese Aktion ist in einer Notfall-Sitzung nicht erlaubt.",
+        "invalid_grant": "Der Anmeldecode ist ungültig, abgelaufen oder bereits verwendet. Bitte die Anmeldung in der App neu starten.",
         "api_token_unbound": "Dieses API-Token ist keinem Mandanten zugeordnet. Bitte ein neues Token erstellen.",
         "too_many_requests": "Zu viele Anfragen. Bitte später erneut versuchen.",
         "service_unavailable":"Der Dienst ist vorübergehend nicht verfügbar.",

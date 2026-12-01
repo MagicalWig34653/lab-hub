@@ -126,7 +126,7 @@ Mindestversionen laut Apple-Dokumentation, abgerufen am 25.11.2026; „–“ = 
 
 ## 6. Anmeldung und Datenschutz
 
-- Anmeldung über den System-Browser mit dem Passkey des Hubs, danach ein widerrufbares **Gerätetoken** im Schlüsselbund (Hub-Funktion fehlt: AB1). Grund: Die native Passkey-Schnittstelle braucht eine beim Bauen feste, verknüpfte Domain; selbst gehostete Hubs haben je eigene.
+- Anmeldung über den System-Browser mit dem Passkey des Hubs, danach ein widerrufbares **Gerätetoken** im Schlüsselbund (Hub-Funktion: AB1, umgesetzt, siehe [Handoff](handoff/WP-AB1.md)). Grund: Die native Passkey-Schnittstelle braucht eine beim Bauen feste, verknüpfte Domain; selbst gehostete Hubs haben je eigene.
 - Erweiterungen nutzen App Group und gemeinsame Schlüsselbundgruppe; sie legen nur in den Eingang.
 - Jede Modul-App meldet sich selbst an und erhält ein **eigenes Token, begrenzt auf ihr Modul** (AB1); Widerruf je App und Gerät. Eine zwischen den Apps geteilte Anmeldung (gemeinsame Schlüsselbundgruppe) ist höchstens eine spätere Komfortfunktion.
 - App-Sperre, Dateien mit Datenschutzklasse, Spotlight und Widgets ohne Inhalte bei gesperrtem Gerät, keine Telemetrie, keine externen Dienste.
@@ -148,7 +148,7 @@ Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; 
 
 | WP | Lücke heute | Braucht |
 | --- | --- | --- |
-| AB1 Geräteanmeldung | API-Tokens kennen nur `dms.upload`; kein Weg, wie eine App ein Sitzungs- oder Gerätetoken erhält | M1 |
+| AB1 Geräteanmeldung | umgesetzt: System-Browser, Einmalcode mit PKCE, Gerätetoken je App, Modul und Mandant (`/app-login`, `POST /api/v1/auth/device-tokens`) | M1 |
 | AB2 Änderungs-Feed | kein „Änderungen seit“ für den Zwischenstand | M2 |
 | PA4 Miniaturen | Rolle `thumbnail` vorgesehen, nichts erzeugt sie | M2, M5 |
 | BR1–BR2 Scan-Bridge | – | M2 |

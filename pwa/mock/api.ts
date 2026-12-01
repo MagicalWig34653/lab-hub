@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createDmsMock, type SeedExtraction } from './dms.ts';
 import { createTokenStore } from './dms-sources.ts';
 
@@ -121,9 +121,14 @@ export function createMockApi(): MockApi {
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
 	const apiTokens = createTokenStore();
+	// WP-AB1: one-time codes and device tokens (same rules as the backend: S256, one attempt per code, module and tenant binding).
+	let deviceCodes = new Map<string, { userId: string; tenantId: string; module: string; deviceName: string; challenge: string; redirect: string; used: boolean }>();
+	let devices: { id: string; token: string; userId: string; tenantId: string; module: string; deviceName: string; createdAt: string; revoked: boolean }[] = [];
 
 	function reset() {
 		apiTokens.reset();
+		deviceCodes = new Map();
+		devices = [];
 		users = [];
 		sessions = new Map();
 		challenges = new Map();
@@ -433,6 +438,55 @@ export function createMockApi(): MockApi {
 			const entry = [...sessions].find(([, s]) => s.id === parts[2] && s.userId === user.id);
 			if (!entry) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
 			sessions.delete(entry[0]);
+			return send(res, 204);
+		}
+
+		if (method === 'POST' && path === '/api/v1/auth/device-codes') {
+			const { user } = auth();
+			const invalid = (field: string) => new ProblemError(422, 'validation_failed', `Ungueltig: ${field}`);
+			const tenant = tenants.find((t) => t.id === body.tenant_id);
+			if (body.code_challenge_method !== 'S256') throw invalid('code_challenge_method');
+			if (!/^[A-Za-z0-9_-]{43}$/.test(String(body.code_challenge))) throw invalid('code_challenge');
+			const redirect = String(body.redirect_uri ?? '');
+			if (!/^([a-z][a-z0-9+-]*(\.[a-z0-9+-]+)+:|http:\/\/(127\.0\.0\.1|\[::1\])[:/])[^#]*$/.test(redirect)) throw invalid('redirect_uri');
+			if (!tenant || !tenant.roles.has(user.id)) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			if (!tenant.modules.has(String(body.module))) throw new ProblemError(404, 'module_disabled', 'Modul nicht aktiv');
+			const code = randomBytes(32).toString('base64url');
+			deviceCodes.set(code, { userId: user.id, tenantId: tenant.id, module: String(body.module), deviceName: String(body.device_name),
+				challenge: String(body.code_challenge), redirect, used: false });
+			const target = new URL(redirect);
+			target.searchParams.append('code', code);
+			if (typeof body.state === 'string') target.searchParams.append('state', body.state);
+			return send(res, 201, { code, expires_at: new Date(Date.now() + 120_000).toISOString(), redirect_to: target.toString() });
+		}
+		if (method === 'POST' && path === '/api/v1/auth/device-tokens') {
+			const entry = deviceCodes.get(String(body.code));
+			const fail = () => new ProblemError(400, 'invalid_grant', 'Anmeldecode ungueltig');
+			if (!entry || entry.used) throw fail();
+			entry.used = true;
+			const challenge = createHash('sha256').update(String(body.code_verifier)).digest('base64url');
+			if (challenge !== entry.challenge || body.redirect_uri !== entry.redirect) throw fail();
+			const device = { id: randomUUID(), token: 'lhd_' + randomBytes(32).toString('base64url'), userId: entry.userId, tenantId: entry.tenantId,
+				module: entry.module, deviceName: entry.deviceName, createdAt: new Date().toISOString(), revoked: false };
+			devices.push(device);
+			return send(res, 201, { id: device.id, token: device.token, module: device.module, tenant_id: device.tenantId, device_name: device.deviceName,
+				expires_at: new Date(Date.now() + 365 * 86400_000).toISOString() });
+		}
+		if (method === 'GET' && path === '/api/v1/auth/devices') {
+			const { user } = auth();
+			const items = devices
+				.filter((d) => d.userId === user.id && !d.revoked)
+				.reverse()
+				.map((d) => ({ id: d.id, device_name: d.deviceName, module: d.module, tenant_id: d.tenantId,
+					tenant_name: tenants.find((t) => t.id === d.tenantId)?.name ?? '', created_at: d.createdAt, last_used_at: null,
+					expires_at: new Date(Date.parse(d.createdAt) + 365 * 86400_000).toISOString() }));
+			return send(res, 200, { items });
+		}
+		if (method === 'DELETE' && parts[0] === 'auth' && parts[1] === 'devices' && parts.length === 3) {
+			const { user } = auth();
+			const device = devices.find((d) => d.id === parts[2] && d.userId === user.id);
+			if (!device) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			device.revoked = true;
 			return send(res, 204);
 		}
 

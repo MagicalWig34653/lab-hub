@@ -3,6 +3,7 @@ import Monitor from '@lucide/svelte/icons/monitor';
 import Palette from '@lucide/svelte/icons/palette';
 import Puzzle from '@lucide/svelte/icons/puzzle';
 import Shield from '@lucide/svelte/icons/shield';
+import Smartphone from '@lucide/svelte/icons/smartphone';
 import UserRound from '@lucide/svelte/icons/user-round';
 import Users from '@lucide/svelte/icons/users';
 import type { SidebarGroup, SidebarItem } from '#lib/modules/sidebar';
@@ -16,6 +17,7 @@ export function coreSettings(can: (permission: string) => boolean): SidebarGroup
 		{ id: 'appearance', labelKey: 'settings.appearance', icon: Palette },
 		{ id: 'security', labelKey: 'settings.security', icon: Shield },
 		{ id: 'sessions', labelKey: 'settings.sessions', icon: Monitor },
+		{ id: 'devices', labelKey: 'settings.devices', icon: Smartphone },
 		{ id: 'modules', labelKey: 'settings.modules', icon: Puzzle, permission: 'tenant.module.manage' },
 		{ id: 'members', labelKey: 'settings.members', icon: Users, permission: 'tenant.member.read' }
 	] as const;

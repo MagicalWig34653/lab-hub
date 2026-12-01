@@ -425,7 +425,7 @@ export interface paths {
         get?: never;
         /**
          * Modul im Mandanten ein- oder ausschalten (Berechtigung tenant.module.manage)
-         * @description Idempotent. Einschalten scheitert mit 409 module_requires (Abhaengigkeit nicht aktiv; errors nennt sie) oder 409 module_unavailable (vom Betreiber abgeschaltet). Ausschalten scheitert mit 409 module_required_by, solange ein aktives Modul davon abhaengt. Daten bleiben erhalten. Eigene Routen eines Moduls (`/api/v1/tenants/{tenant}/<modul>/...`) liefern bei unwirksamem Modul 404 module_disabled; sie stehen im Vertrag des jeweiligen Moduls, nicht hier.
+         * @description Idempotent. Einschalten scheitert mit 409 module_requires (Abhaengigkeit nicht aktiv; errors nennt sie) oder 409 module_unavailable (vom Betreiber abgeschaltet). Ausschalten scheitert mit 409 module_required_by, solange ein aktives Modul davon abhaengt. Daten bleiben erhalten. Eigene Routen eines Moduls (`/api/v1/tenants/{tenant}/<modul>/...`) liefern bei unwirksamem Modul 404 module_disabled; sie stehen im Vertrag des jeweiligen Moduls, nicht hier. WP-AB1: Alle Sitzungsrouten eines Moduls nehmen auch ein Geraetetoken dieses Moduls an (Schema deviceToken); Token eines anderen Moduls 401, anderer Mandant als der gebundene 404 not_found, sonst gelten Rolle und Rechte des Inhabers wie bei Sitzungen.
          */
         put: operations["setTenantModule"];
         post?: never;
@@ -1517,6 +1517,103 @@ export interface paths {
         post?: never;
         /** Eigenes API-Token widerrufen (wirkt sofort auf allen Instanzen; wiederholbar; fremde ID 404; Audit auth.api_token.revoked) */
         delete: operations["revokeApiToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/device-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Einmalcode fuer die Anmeldung einer Modul-App (WP-AB1); ruft die PWA-Seite /app-login nach Bestaetigung durch den Nutzer auf
+         * @description Nur mit Sitzung (keine Notfall-Sitzung, kein Token). Die App oeffnet /app-login im System-Browser mit module, code_challenge (S256), redirect_uri, state und device_name;
+         *     der Nutzer waehlt den Mandanten und bestaetigt. Der Code gilt 120 Sekunden und genau einen Tauschversuch; gespeichert wird nur sein SHA-256-Hash (Audit auth.device_code.created).
+         *     redirect_uri: privates Schema in umgekehrter Domain-Schreibweise (mindestens ein Punkt, z. B. org.example.docs:/callback) oder Loopback http://127.0.0.1:<port>/... bzw. http://[::1]:<port>/...
+         *     (RFC 8252); ohne Fragment, hoechstens 300 Zeichen. Eingabefehler 422 (Feld in errors); kein Mitglied 404 not_found; Modul im Mandanten nicht wirksam 404 module_disabled.
+         */
+        post: operations["createDeviceCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/device-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Einmalcode und PKCE-Verifier gegen ein Geraetetoken tauschen (WP-AB1; ohne Sitzung, rate-limitiert)
+         * @description Ein Versuch je Code: unbekannter, verbrauchter oder abgelaufener Code, falscher code_verifier oder abweichende redirect_uri liefern 400 invalid_grant, und der Code ist danach
+         *     verbraucht (Audit auth.device_code.rejected). Bei gleichzeitigen Versuchen ueber mehrere Instanzen erhaelt genau einer das Token. Das Token (Praefix lhd_) steht nur in dieser Antwort,
+         *     gilt 365 Tage und ist an Modul und Mandanten des Codes gebunden (Audit auth.device_token.created).
+         */
+        post: operations["exchangeDeviceCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/device-tokens/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Das eigene Geraetetoken der App (Modul, Mandant, Ablauf, Inhaber); nur mit Geraetetoken */
+        get: operations["getCurrentDeviceToken"];
+        put?: never;
+        post?: never;
+        /** Abmelden der App; widerruft das eigene Geraetetoken sofort (Audit auth.device_token.revoked) */
+        delete: operations["revokeCurrentDeviceToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Angemeldete Geraete und Apps des Nutzers (WP-AB1); nur aktive (nicht widerrufen, nicht abgelaufen), neueste zuerst */
+        get: operations["listDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/devices/{device}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Geraet abmelden (Widerruf wirkt sofort auf allen Instanzen; wiederholbar; fremde ID 404; Audit auth.device_token.revoked) */
+        delete: operations["revokeDevice"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2748,7 +2845,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -3416,6 +3513,41 @@ export interface components {
             items: components["schemas"]["DmsDuplicate"][];
             next_cursor: string | null;
             total?: number | null;
+        };
+        DeviceCode: {
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description redirect_uri mit angehaengtem code und state; die PWA leitet dorthin weiter */
+            redirect_to: string;
+        };
+        DeviceTokenIssued: {
+            /** Format: uuid */
+            id: string;
+            /** @description Klartext (Praefix lhd_), nur in dieser Antwort */
+            token: string;
+            module: string;
+            /** Format: uuid */
+            tenant_id: string;
+            device_name: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        Device: {
+            /** Format: uuid */
+            id: string;
+            device_name: string;
+            /** @description Modulschluessel der App */
+            module: string;
+            /** Format: uuid */
+            tenant_id: string;
+            tenant_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            expires_at: string;
         };
         ApiToken: {
             /** Format: uuid */
@@ -7500,6 +7632,179 @@ export interface operations {
             header?: never;
             path: {
                 token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Widerrufen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDeviceCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Modulschluessel der App (z. B. dms fuer die App docs, invoice) */
+                    module: string;
+                    /** Format: uuid */
+                    tenant_id: string;
+                    /** @description BASE64URL(SHA-256(code_verifier)) ohne Auffuellung */
+                    code_challenge: string;
+                    /** @enum {string} */
+                    code_challenge_method: "S256";
+                    redirect_uri: string;
+                    device_name: string;
+                    state?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Code und fertige Rueckleitungsadresse (redirect_uri mit code und state) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCode"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    exchangeDeviceCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    code_verifier: string;
+                    redirect_uri: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Geraetetoken (Klartext nur jetzt) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTokenIssued"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+        };
+    };
+    getCurrentDeviceToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token ohne Klartext */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        module: string;
+                        /** Format: uuid */
+                        tenant_id: string;
+                        device_name: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        user: {
+                            /** Format: uuid */
+                            id: string;
+                            handle: string;
+                            display_name: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    revokeCurrentDeviceToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Widerrufen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    listDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geraete ohne Token-Klartext */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Device"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    revokeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device: string;
             };
             cookie?: never;
         };

@@ -4,7 +4,8 @@
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
-	import { errorMessage, t, tx } from '#lib/i18n/index.svelte';
+	import { errorMessage, t } from '#lib/i18n/index.svelte';
+	import { moduleLabel } from '#lib/modules/label';
 	import { registry } from '#lib/modules/registry';
 	import { workspace } from '#lib/workspace.svelte';
 
@@ -13,11 +14,7 @@
 
 	const canManage = $derived(workspace.can('tenant.module.manage'));
 	const items = $derived(workspace.modules?.items ?? []);
-	/** Navigation label of the module if the frontend knows one, else the bare key (module without frontend). */
-	function label(key: string): string {
-		const text = tx(`nav.${key}`);
-		return text === `nav.${key}` ? key : text;
-	}
+	const label = moduleLabel;
 	const hasManifest = (key: string) => registry.some((m) => m.key === key);
 
 	async function toggle(key: string, enabled: boolean) {
