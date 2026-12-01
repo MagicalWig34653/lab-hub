@@ -2241,7 +2241,7 @@ export interface paths {
         };
         /**
          * Aenderungs-Feed der Belege (Berechtigung invoice.document.read, WP-R4c)
-         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor.
+         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor. Arten: Belege (document), Kontakte (contact), Zahlungen mit Zuordnungen (payment), Beleg-Verknuepfungen (link). Kontakte und Verknuepfungen koennen einen Loeschmarker haben. Die Revision von Kontakt, Zahlung und Verknuepfung zaehlt die aendernden Transaktionen. Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu und gleicht seinen Bestand ab.
          */
         get: operations["listInvoiceChanges"];
         put?: never;
@@ -4226,13 +4226,13 @@ export interface components {
         InvoiceChangePage: {
             items: {
                 /** @enum {string} */
-                kind: "document";
+                kind: "document" | "contact" | "payment" | "link";
                 id: string;
                 rev: number;
                 /** @enum {string} */
                 op: "upsert" | "delete";
-                /** @description nur bei upsert */
-                data?: components["schemas"]["InvoiceDocument"];
+                /** @description nur bei upsert; Form nach kind */
+                data?: components["schemas"]["InvoiceDocument"] | Record<string, never> | Record<string, never> | Record<string, never>;
             }[];
             /** @description opak; mit den Daten gemeinsam speichern */
             next_cursor: string;
@@ -4272,6 +4272,8 @@ export interface components {
             note: string | null;
             /** @description Kaeuferreferenz bzw. Leitweg-ID der E-Rechnung (BT-10) */
             buyer_reference: string | null;
+            /** @description Kennung der App fuer offline vorgemerkte Entwuerfe (WP-R4c AK-R4c-3), je Mandant eindeutig, nur beim Anlegen setzbar */
+            client_ref?: string | null;
             /**
              * @description Nur Auftragsbestaetigung: direct = ohne Angebot angelegt, quote = aus einem Angebot umgewandelt (WP-R2b)
              * @enum {string|null}
@@ -4350,6 +4352,8 @@ export interface components {
         InvoiceDocumentInput: {
             /** Format: uuid */
             document_type_id: string;
+            /** @description Nur beim Anlegen (PATCH 422). Je Mandant hoechstens ein Beleg je client_ref: eine Wiederholung liefert den vorhandenen Beleg (auch nach dem Finalisieren), ohne ihn zu aendern. Fuer offline vorgemerkte Entwuerfe der App; die Nummer vergibt der Hub erst beim Finalisieren. */
+            client_ref?: string;
             /** Format: uuid */
             contact_id?: string | null;
             /**
@@ -9568,6 +9572,8 @@ export interface operations {
             query?: {
                 cursor?: string;
                 limit?: number;
+                /** @description Kommagetrennt, Teilmenge von document, contact, payment, link; ohne Angabe alle. Anderes 400 invalid_kinds. */
+                kinds?: string;
             };
             header?: never;
             path: {
@@ -9591,6 +9597,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
         };
     };
     previewInvoiceImport: {

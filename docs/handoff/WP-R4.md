@@ -59,4 +59,16 @@ Stand 01.12.2026, direkt auf `main`. Basis für den laufenden Abgleich nach R4b.
 - **AK-R4c-2 (Belege):** veraltete Revision gibt 412 ohne Änderung, Löschmarker nur für gelöschte Entwürfe, finale Belege nicht löschbar und ohne Marker; Mandantentrennung (fremder Cursor 400), Rechte (ohne Leserecht 403), ungültiger Cursor und Limit.
 - Tests: Rot in `8bd71e3` („Executed 4 tests, with 31 failures“), danach grün.
 
-Offen für R4c: Feed für Kontakte, Zahlungen, Verknüpfungen; Ablauf alter Cursor und Aufräumen alter Löschmarker; AK-R4c-3 (offline vorgemerkte Entwürfe); App-Adapter. Das Log serialisiert Schreibvorgänge am Beleg je Mandant erst beim COMMIT (kurze Sperre); bei sehr vielen gleichzeitigen Schreibern je Mandant wäre das der Engpass.
+## WP-R4c Teil 2 – Feed für weitere Arten, Cursor-Ablauf, Offline-Entwürfe
+
+Stand 01.12.2026, direkt auf `main`. Vertrag: [RECHNUNGS-SYNC.md](../RECHNUNGS-SYNC.md) Abschnitt 4.
+
+- Migration `invoice_037_change_feed_kinds` (Modulmigration, Expand-only, Revert vorhanden): `kind` erweitert um `contact`, `payment`, `link`; Spalten `invoice_changes.tx` und `invoice_change_counters.purged_seq`; aufgeschobene Constraint-Trigger auf `contacts` und den Kontakt-Unterlisten, `invoice_payments`, `invoice_payment_allocations`, `invoice_document_links`; Bestand wird nachgetragen. Revisionen dieser Arten zählen die ändernden Transaktionen (`tx` verhindert Mehrfachzählung innerhalb einer Transaktion).
+- `GET sync/changes` mit `kinds`, Cursor-Ablauf (`410 cursor_expired`) und `InvoiceChangeFeed.purgeDeleteMarkers` im Worker-Sweep (`INVOICE_CHANGE_RETENTION_DAYS`, Standard 90). OpenAPI aktualisiert.
+- Migration `invoice_038_client_ref`: `client_ref` am Beleg (je Mandant eindeutig), Anlegen mit vorhandener `client_ref` liefert den vorhandenen Beleg (`ON CONFLICT DO NOTHING`, gleichzeitig sicher).
+- **AK-R4c-1 (Kontakte, Zahlungen, Verknüpfungen):** `InvoiceChangeFeedKindsTests`: Kontakt anlegen, ändern (auch Unterlisten), löschen (Marker); Zahlung mit Zuordnung; Verknüpfung samt Löschmarker; `kinds`-Prüfung; gemischte gleichzeitige Schreiber über zwei Instanzen ohne Lücke; Migration-Backfill und Revert.
+- **Cursor-Ablauf und Aufräumen:** `testAKR4c4_*`: junge Marker bleiben, alte werden entfernt, älterer Cursor `410`, Neubeginn und Cursor am Kopf gültig, Worker-Sweep, Mandanten getrennt.
+- **AK-R4c-3:** `InvoiceOfflineDraftTests`: genau ein Beleg je `client_ref` bei Wiederholung (neuer Schlüssel, andere Instanz, gleichzeitig, nach Finalisieren), Nummer erst beim Finalisieren durch den Hub in Finalisierungsreihenfolge, `client_ref` im Feed, Eindeutigkeit je Mandant, Migration.
+- Tests: Rot in `2241c07` (Feed-Arten und Aufräumen: 7 Tests, 34 Fehler), Grün in `d56ca3d`; Rot für AK-R4c-3 siehe Commitverlauf.
+
+Offen: App-Adapter und Umschaltprobe (R4b AK-R4b-4), Zahlungsrecht je Art im Feed (heute `invoice.document.read`), `links` des Kerns (generische Verknüpfungen) sind noch nicht im Feed. Das Log serialisiert Schreibvorgänge je Mandant erst beim COMMIT (kurze Sperre); bei sehr vielen gleichzeitigen Schreibern je Mandant wäre das der Engpass.

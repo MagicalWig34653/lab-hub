@@ -3320,12 +3320,13 @@ paths:
     get:
       operationId: listInvoiceChanges
       summary: "Aenderungs-Feed der Belege (Berechtigung invoice.document.read, WP-R4c)"
-      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor."
+      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor. Arten: Belege (document), Kontakte (contact), Zahlungen mit Zuordnungen (payment), Beleg-Verknuepfungen (link). Kontakte und Verknuepfungen koennen einen Loeschmarker haben. Die Revision von Kontakt, Zahlung und Verknuepfung zaehlt die aendernden Transaktionen. Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu und gleicht seinen Bestand ab."
       security: [{ bearer: [] }, { cookie: [] }, { deviceToken: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 200 } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 100 } }
+        - { name: kinds, in: query, required: false, description: "Kommagetrennt, Teilmenge von document, contact, payment, link; ohne Angabe alle. Anderes 400 invalid_kinds.", schema: { type: string, maxLength: 64 } }
       responses:
         "200":
           description: Eintraege nach dem Cursor
@@ -3336,6 +3337,7 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/sync/runs:
     post:
       operationId: previewInvoiceImport
@@ -5545,11 +5547,17 @@ components:
             type: object
             required: [kind, id, rev, op]
             properties:
-              kind: { type: string, enum: [document] }
+              kind: { type: string, enum: [document, contact, payment, link] }
               id: { type: string }
               rev: { type: integer }
               op: { type: string, enum: [upsert, delete] }
-              data: { $ref: "#/components/schemas/InvoiceDocument", description: "nur bei upsert" }
+              data:
+                description: "nur bei upsert; Form nach kind"
+                oneOf:
+                  - { $ref: "#/components/schemas/InvoiceDocument" }
+                  - { type: object, description: "contact: Kontakt mit Anschriften, E-Mails, Bankverbindungen und Aliasen" }
+                  - { type: object, description: "payment: Zahlung mit Zuordnungen, zugeordnet und offen" }
+                  - { type: object, description: "link: id, from_document_id, to_document_id, kind (conversion, credit_note, reference), created_at" }
         next_cursor: { type: string, description: "opak; mit den Daten gemeinsam speichern" }
         has_more: { type: boolean }
     InvoiceDocument:
@@ -5577,6 +5585,7 @@ components:
         footer_text: { type: [string, "null"] }
         note: { type: [string, "null"] }
         buyer_reference: { type: [string, "null"], description: "Kaeuferreferenz bzw. Leitweg-ID der E-Rechnung (BT-10)" }
+        client_ref: { type: [string, "null"], description: "Kennung der App fuer offline vorgemerkte Entwuerfe (WP-R4c AK-R4c-3), je Mandant eindeutig, nur beim Anlegen setzbar" }
         order_origin: { type: [string, "null"], enum: [direct, quote, null], description: "Nur Auftragsbestaetigung: direct = ohne Angebot angelegt, quote = aus einem Angebot umgewandelt (WP-R2b)" }
         order_state: { type: [string, "null"], enum: [open, delivered, invoiced, null], description: "Nur finale Auftragsbestaetigung, abgeleitet aus finalen Folgebelegen: open, delivered (finaler Lieferschein), invoiced (finale Rechnung) (WP-R2b)" }
         net_total: { type: string, description: "Dezimal-String mit 2 Nachkommastellen, vom Server berechnet" }
@@ -5643,6 +5652,7 @@ components:
       description: "Beim Anlegen ist nur document_type_id Pflicht; beim Aendern (PATCH) sind alle Felder optional. Betraege nur als Dezimal-Strings (kein JSON-Zahlenwert)."
       properties:
         document_type_id: { type: string, format: uuid }
+        client_ref: { type: string, minLength: 1, maxLength: 100, description: "Nur beim Anlegen (PATCH 422). Je Mandant hoechstens ein Beleg je client_ref: eine Wiederholung liefert den vorhandenen Beleg (auch nach dem Finalisieren), ohne ihn zu aendern. Fuer offline vorgemerkte Entwuerfe der App; die Nummer vergibt der Hub erst beim Finalisieren." }
         contact_id: { type: [string, "null"], format: uuid }
         series_id: { type: [string, "null"], format: uuid, description: "Fehlt sie, gilt beim Finalisieren die Standardserie des Belegtyps" }
         issue_date: { type: string, format: date, description: "Standard: heute (UTC, Datenbankuhr)" }
