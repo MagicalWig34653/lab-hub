@@ -3296,6 +3296,145 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/versions:
+    get:
+      operationId: getInvoiceImportVersions
+      summary: "Protokollversionen abrufen (invoice.sync.import)"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Unterstützte Protokolle der Erstübertragung.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocols]
+                properties:
+                  protocols: { type: array, items: { type: string, const: "invoice-sync/v1" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/runs:
+    post:
+      operationId: previewInvoiceImport
+      summary: "Erstübertragung prüfen (Manifest bis 4 MiB, invoice.sync.import)"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "./invoice-sync/v1/manifest.schema.json" }
+      responses:
+        "201":
+          description: Neuer Probelauf ohne fachliche Schreibzugriffe.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceImportReport" }
+        "200": { $ref: "#/components/responses/InvoiceImportState" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/runs/{id}:
+    get:
+      operationId: getInvoiceImportRun
+      summary: "Letzten Bericht oder Abschlussbeleg nach Laufkennung lesen"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, description: Laufkennung, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/InvoiceImportState" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/snapshots/{id}:
+    get:
+      operationId: getInvoiceImportSnapshot
+      summary: "Letzten Bericht oder Abschlussbeleg nach Bestandskennung lesen"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, description: Bestandskennung, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/InvoiceImportState" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/runs/{id}/check:
+    post:
+      operationId: checkInvoiceImport
+      summary: "Prüfbericht nach Anhangsübertragung oder geändertem Hub-Stand aktualisieren"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, description: Laufkennung, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/InvoiceImportState" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/runs/{id}/blobs/{sha256}:
+    put:
+      operationId: uploadInvoiceImportBlob
+      summary: "Deklarierte Originalbytes (bis 16 MiB) prüfen und für diesen Lauf ablegen"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, description: Laufkennung, schema: { type: string, format: uuid } }
+        - { name: sha256, in: path, required: true, schema: { $ref: "#/components/schemas/InvoiceImportSHA256" } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: Bytes geprüft und im Lauf verfügbar. }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/runs/{id}/commit:
+    post:
+      operationId: commitInvoiceImport
+      summary: "Geprüften Stand für den Mandanten atomar übernehmen"
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, description: Laufkennung, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceImportConfirmation" }
+      responses:
+        "200":
+          description: Dauerhafter Abschlussbeleg, auch bei Wiederholung.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceImportReceipt" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents:
     get:
       operationId: listInvoiceDocuments
@@ -4038,7 +4177,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: Pflicht bei finalisierenden POSTs. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused.
+      description: Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused.
       schema: { type: string, minLength: 1, maxLength: 255 }
     Contact:
       name: contact
@@ -4099,6 +4238,14 @@ components:
       required: true
       schema: { type: string, format: uuid }
   responses:
+    InvoiceImportState:
+      description: Letzter Prüfbericht oder dauerhafter Abschlussbeleg.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: "#/components/schemas/InvoiceImportReport" }
+              - { $ref: "#/components/schemas/InvoiceImportReceipt" }
     Problem:
       description: Fehler (RFC 9457)
       headers:
@@ -4119,6 +4266,82 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    InvoiceImportSHA256:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+    InvoiceImportConfirmation:
+      type: object
+      additionalProperties: false
+      required: [manifest_sha256, report_sha256]
+      properties:
+        manifest_sha256: { $ref: "#/components/schemas/InvoiceImportSHA256" }
+        report_sha256: { $ref: "#/components/schemas/InvoiceImportSHA256" }
+    InvoiceImportIssue:
+      type: object
+      required: [severity, code]
+      properties:
+        severity: { type: string, enum: [warning, blocking] }
+        code: { type: string }
+        field: { type: string }
+        origin_ref: { type: string }
+        stored: { $ref: "./invoice-sync/v1/manifest.schema.json#/definitions/totals" }
+        calculated: { $ref: "./invoice-sync/v1/manifest.schema.json#/definitions/totals" }
+    InvoiceImportDocument:
+      type: object
+      required: [origin_ref, status]
+      properties:
+        origin_ref: { type: string }
+        status: { type: string, enum: [new, unchanged, blocked] }
+        document_id: { type: string, format: uuid }
+    InvoiceImportSeries:
+      type: object
+      required: [source_id, series_id]
+      properties:
+        source_id: { type: string, format: uuid }
+        series_id: { type: string, format: uuid }
+    InvoiceImportCounter:
+      type: object
+      required: [source_id, series_id, period, hub_value, source_minimum, new_value]
+      properties:
+        source_id: { type: string, format: uuid }
+        series_id: { type: string, format: uuid }
+        period: { type: string }
+        hub_value: { type: string }
+        source_minimum: { type: string }
+        new_value: { type: string }
+    InvoiceImportReport:
+      type: object
+      required: [run_id, snapshot_id, manifest_sha256, report_sha256, expires_at, can_commit, new, unchanged, blocked, documents, series_mappings, counter_plan, missing_blobs, issues]
+      properties:
+        run_id: { type: string, format: uuid }
+        snapshot_id: { type: string, format: uuid }
+        manifest_sha256: { $ref: "#/components/schemas/InvoiceImportSHA256" }
+        report_sha256: { $ref: "#/components/schemas/InvoiceImportSHA256" }
+        expires_at: { type: string, format: date-time }
+        can_commit: { type: boolean }
+        new: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+        blocked: { type: integer, minimum: 0 }
+        documents: { type: array, items: { $ref: "#/components/schemas/InvoiceImportDocument" } }
+        series_mappings: { type: array, items: { $ref: "#/components/schemas/InvoiceImportSeries" } }
+        counter_plan: { type: array, items: { $ref: "#/components/schemas/InvoiceImportCounter" } }
+        missing_blobs: { type: array, items: { $ref: "#/components/schemas/InvoiceImportSHA256" } }
+        issues: { type: array, items: { $ref: "#/components/schemas/InvoiceImportIssue" } }
+    InvoiceImportReceipt:
+      type: object
+      required: [run_id, snapshot_id, manifest_sha256, status, imported, unchanged, documents, series_mappings, counters, attachment_sha256, warnings]
+      properties:
+        run_id: { type: string, format: uuid }
+        snapshot_id: { type: string, format: uuid }
+        manifest_sha256: { $ref: "#/components/schemas/InvoiceImportSHA256" }
+        status: { type: string, const: committed }
+        imported: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+        documents: { type: array, items: { $ref: "#/components/schemas/InvoiceImportDocument" } }
+        series_mappings: { type: array, items: { $ref: "#/components/schemas/InvoiceImportSeries" } }
+        counters: { type: array, items: { $ref: "#/components/schemas/InvoiceImportCounter" } }
+        attachment_sha256: { type: array, items: { $ref: "#/components/schemas/InvoiceImportSHA256" } }
+        warnings: { type: array, items: { $ref: "#/components/schemas/InvoiceImportIssue" } }
     Preferences:
       type: object
       required: [accent]
@@ -4281,6 +4504,13 @@ components:
             - module_requires
             - module_unavailable
             - not_found
+            - sync_device_required
+            - sync_snapshot_changed
+            - sync_expired
+            - sync_committed
+            - sync_recheck_required
+            - sync_blocked
+            - sync_original_missing
             - number_conflict
             - passkey_invalid
             - payload_too_large

@@ -6,7 +6,7 @@ import Foundation
 @testable import HubModuleInvoice
 
 // WP-H10 Befund 1: ReDoS im Extraktor. Hostile Eingaben (Etikett + sehr lange Whitespace-Läufe) dürfen den Worker nicht blockieren.
-// Nur synthetische Texte. Jede Messung muss unter 2 Sekunden bleiben (vor der Behebung dauerte ein einzelnes Etikett Minuten).
+// Nur synthetische Texte. Jede Messung muss unter 2 Sekunden Rechenzeit bleiben (vor der Behebung dauerte ein einzelnes Etikett Minuten).
 
 final class ExtractionRedosTests: XCTestCase {
     /// Etiketten je Detektor (Rechnung, Mahnung-Bezug, Vertrag, Versicherung, Behörde/Steuer, Kontoauszug, Kassenbon).
@@ -19,10 +19,23 @@ final class ExtractionRedosTests: XCTestCase {
     ]
     static let fillers: [(String, String)] = [("spaces", " "), ("tabs", "\t"), ("newlines", "\n"), ("mixed", " \t\n"), ("crlf", "\r\n"), ("nbsp", "\u{00A0}")]
 
+    /// Rechenzeit dieses Threads. Die Extraktion läuft synchron hier (die Frist ebenfalls, `ExtractionDeadline`), also misst das genau ihre
+    /// Arbeit; Wartezeit auf einen Rechenkern bei hoher Maschinenlast zählt nicht mit (Wanduhr ließ den Test bei Last ~30-100 flackern).
+    /// Rückfall in quadratische Muster bleibt sichtbar: er kostet Rechenzeit (vor WP-H10a Minuten).
+    private func cpuSeconds() -> TimeInterval {
+        var ts = timespec()
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+        return TimeInterval(ts.tv_sec) + TimeInterval(ts.tv_nsec) / 1_000_000_000
+    }
+
+    /// Großzügige Wanduhr-Frist nur für die Laufzeitmessungen: Unter Last darf das Warten auf die CPU die Frist nicht auslösen.
+    /// Die Frist selbst prüft `testAKH10_1_deadlineProducesTimeoutResult`; die Grenze von 2 s Rechenzeit bleibt unverändert.
+    private static let measureTimeout: TimeInterval = 30
+
     private func timed(_ text: String, subject: String? = nil) -> (ExtractionResult, TimeInterval) {
-        let t0 = Date()
-        let r = DocumentExtractor.extract(ExtractionInput(text: text, subject: subject))
-        return (r, Date().timeIntervalSince(t0))
+        let t0 = cpuSeconds()
+        let r = DocumentExtractor.extract(ExtractionInput(text: text, subject: subject), timeout: Self.measureTimeout)
+        return (r, cpuSeconds() - t0)
     }
 
     /// AK-H10-1: je Etikett und Füllzeichen mit 190 000 Zeichen Whitespace hinter dem Etikett.

@@ -2215,6 +2215,125 @@ export interface paths {
         patch: operations["updateInvoiceItems"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/sync/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Protokollversionen abrufen (invoice.sync.import) */
+        get: operations["getInvoiceImportVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/sync/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Erstübertragung prüfen (Manifest bis 4 MiB, invoice.sync.import) */
+        post: operations["previewInvoiceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/sync/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Letzten Bericht oder Abschlussbeleg nach Laufkennung lesen */
+        get: operations["getInvoiceImportRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/sync/snapshots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Letzten Bericht oder Abschlussbeleg nach Bestandskennung lesen */
+        get: operations["getInvoiceImportSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/sync/runs/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prüfbericht nach Anhangsübertragung oder geändertem Hub-Stand aktualisieren */
+        post: operations["checkInvoiceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/sync/runs/{id}/blobs/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Deklarierte Originalbytes (bis 16 MiB) prüfen und für diesen Lauf ablegen */
+        put: operations["uploadInvoiceImportBlob"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/sync/runs/{id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Geprüften Stand für den Mandanten atomar übernehmen */
+        post: operations["commitInvoiceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/documents": {
         parameters: {
             query?: never;
@@ -2729,6 +2848,78 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        InvoiceImportSHA256: string;
+        InvoiceImportConfirmation: {
+            manifest_sha256: components["schemas"]["InvoiceImportSHA256"];
+            report_sha256: components["schemas"]["InvoiceImportSHA256"];
+        };
+        InvoiceImportIssue: {
+            /** @enum {string} */
+            severity: "warning" | "blocking";
+            code: string;
+            field?: string;
+            origin_ref?: string;
+            stored?: components["schemas"]["totals"];
+            calculated?: components["schemas"]["totals"];
+        };
+        InvoiceImportDocument: {
+            origin_ref: string;
+            /** @enum {string} */
+            status: "new" | "unchanged" | "blocked";
+            /** Format: uuid */
+            document_id?: string;
+        };
+        InvoiceImportSeries: {
+            /** Format: uuid */
+            source_id: string;
+            /** Format: uuid */
+            series_id: string;
+        };
+        InvoiceImportCounter: {
+            /** Format: uuid */
+            source_id: string;
+            /** Format: uuid */
+            series_id: string;
+            period: string;
+            hub_value: string;
+            source_minimum: string;
+            new_value: string;
+        };
+        InvoiceImportReport: {
+            /** Format: uuid */
+            run_id: string;
+            /** Format: uuid */
+            snapshot_id: string;
+            manifest_sha256: components["schemas"]["InvoiceImportSHA256"];
+            report_sha256: components["schemas"]["InvoiceImportSHA256"];
+            /** Format: date-time */
+            expires_at: string;
+            can_commit: boolean;
+            new: number;
+            unchanged: number;
+            blocked: number;
+            documents: components["schemas"]["InvoiceImportDocument"][];
+            series_mappings: components["schemas"]["InvoiceImportSeries"][];
+            counter_plan: components["schemas"]["InvoiceImportCounter"][];
+            missing_blobs: components["schemas"]["InvoiceImportSHA256"][];
+            issues: components["schemas"]["InvoiceImportIssue"][];
+        };
+        InvoiceImportReceipt: {
+            /** Format: uuid */
+            run_id: string;
+            /** Format: uuid */
+            snapshot_id: string;
+            manifest_sha256: components["schemas"]["InvoiceImportSHA256"];
+            /** @constant */
+            status: "committed";
+            imported: number;
+            unchanged: number;
+            documents: components["schemas"]["InvoiceImportDocument"][];
+            series_mappings: components["schemas"]["InvoiceImportSeries"][];
+            counters: components["schemas"]["InvoiceImportCounter"][];
+            attachment_sha256: components["schemas"]["InvoiceImportSHA256"][];
+            warnings: components["schemas"]["InvoiceImportIssue"][];
+        };
         Preferences: {
             /** @description Akzentfarbe als Hex; die Antwort liefert immer kleingeschriebenes `#rrggbb` oder null */
             accent: string | null;
@@ -2845,7 +3036,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -4454,8 +4645,135 @@ export interface components {
             /** @default true */
             active: boolean;
         };
+        counterValue: string;
+        uuid: string;
+        counter: {
+            period: string;
+            last_value: components["schemas"]["counterValue"];
+        };
+        percent: string;
+        decimal: string;
+        discount: {
+            /** @enum {unknown} */
+            kind: "percent" | "amount";
+            value: components["schemas"]["decimal"];
+        };
+        rateTotal: {
+            rate: components["schemas"]["percent"];
+            net: components["schemas"]["decimal"];
+            tax: components["schemas"]["decimal"];
+            gross: components["schemas"]["decimal"];
+        };
+        date: string;
+        timestamp: string;
+        party: {
+            name: string;
+            street?: string;
+            postal_code?: string;
+            city?: string;
+            country?: string;
+            vat_id?: string;
+            tax_number?: string;
+            email?: string;
+            phone?: string;
+            website?: string;
+            bank_name?: string;
+            iban?: string;
+            bic?: string;
+        };
+        line: {
+            /** @enum {unknown} */
+            kind: "text" | "item";
+            description: string;
+            unit?: string;
+            unit_price?: components["schemas"]["decimal"];
+            quantity?: components["schemas"]["decimal"];
+            second_quantity?: components["schemas"]["decimal"];
+            tax_rate?: components["schemas"]["percent"];
+            discount?: components["schemas"]["discount"];
+        };
+        charge: {
+            description: string;
+            amount: components["schemas"]["decimal"];
+            tax_rate: components["schemas"]["percent"];
+        };
+        totals: {
+            net: components["schemas"]["decimal"];
+            tax: components["schemas"]["decimal"];
+            gross: components["schemas"]["decimal"];
+            discount: components["schemas"]["decimal"];
+            by_rate: components["schemas"]["rateTotal"][];
+        };
+        attachment: {
+            /** @enum {unknown} */
+            role: "final_pdf" | "attachment";
+            sha256: string;
+            size_bytes: number;
+            media_type: string;
+            filename: string;
+        };
+        series: {
+            source_id: components["schemas"]["uuid"];
+            name: string;
+            number_format: string;
+            /** @enum {unknown} */
+            scope: "continuous" | "per_year" | "per_month";
+            counters: components["schemas"]["counter"][];
+        } & (unknown & unknown & unknown);
+        document: {
+            origin_ref: string;
+            /** @enum {unknown} */
+            kind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
+            /** @enum {unknown} */
+            status: "draft" | "final" | "cancelled";
+            series_source_id?: components["schemas"]["uuid"];
+            issue_date: components["schemas"]["date"];
+            due_date?: components["schemas"]["date"];
+            delivery_date?: components["schemas"]["date"];
+            created_at: components["schemas"]["timestamp"];
+            updated_at: components["schemas"]["timestamp"];
+            finalized_at?: components["schemas"]["timestamp"];
+            number?: string;
+            counter_value?: components["schemas"]["counterValue"];
+            sender?: components["schemas"]["party"];
+            recipient?: components["schemas"]["party"];
+            /** @enum {unknown} */
+            tax_regime?: "standard" | "small_business";
+            currency: string;
+            /** @enum {unknown} */
+            price_mode: "net" | "gross";
+            /** @enum {unknown} */
+            rounding_mode: "halfAwayFromZero" | "halfEven" | "towardZero";
+            discount_percent: components["schemas"]["percent"];
+            discount_amount?: components["schemas"]["decimal"];
+            header_text?: string;
+            footer_text?: string;
+            note?: string;
+            lines: components["schemas"]["line"][];
+            charges: components["schemas"]["charge"][];
+            totals: components["schemas"]["totals"];
+            attachments: components["schemas"]["attachment"][];
+        };
+        /** Invoice sync v1 initial snapshot */
+        "manifest.schema": {
+            /** @constant */
+            protocol: "invoice-sync/v1";
+            tenant_id: components["schemas"]["uuid"];
+            snapshot_id: components["schemas"]["uuid"];
+            series: components["schemas"]["series"][];
+            documents: components["schemas"]["document"][];
+        };
     };
     responses: {
+        /** @description Letzter Prüfbericht oder dauerhafter Abschlussbeleg. */
+        InvoiceImportState: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["InvoiceImportReport"] | components["schemas"]["InvoiceImportReceipt"];
+            };
+        };
         /** @description Fehler (RFC 9457) */
         Problem: {
             headers: {
@@ -4493,7 +4811,7 @@ export interface components {
         Cursor: string;
         /** @description Gesamtzahl nur auf Anforderung (teuer). */
         Count: boolean;
-        /** @description Pflicht bei finalisierenden POSTs. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
+        /** @description Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
         IdempotencyKey: string;
         Contact: string;
         LinkId: string;
@@ -5741,7 +6059,7 @@ export interface operations {
                 archive?: boolean;
             };
             header: {
-                /** @description Pflicht bei finalisierenden POSTs. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
+                /** @description Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -9169,6 +9487,207 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceImportVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unterstützte Protokolle der Erstübertragung. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        protocols: "invoice-sync/v1"[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    previewInvoiceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["manifest.schema"];
+            };
+        };
+        responses: {
+            200: components["responses"]["InvoiceImportState"];
+            /** @description Neuer Probelauf ohne fachliche Schreibzugriffe. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceImportReport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceImportRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description Laufkennung */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["InvoiceImportState"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceImportSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description Bestandskennung */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["InvoiceImportState"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+        };
+    };
+    checkInvoiceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description Laufkennung */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["InvoiceImportState"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+        };
+    };
+    uploadInvoiceImportBlob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description Laufkennung */
+                id: string;
+                sha256: components["schemas"]["InvoiceImportSHA256"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Bytes geprüft und im Lauf verfügbar. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    commitInvoiceImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description Laufkennung */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceImportConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Dauerhafter Abschlussbeleg, auch bei Wiederholung. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceImportReceipt"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

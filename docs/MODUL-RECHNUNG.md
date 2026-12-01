@@ -88,7 +88,7 @@ Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?p
 
 ## 8. Übernahme aus der bisherigen App
 
-- Nach F-09 und F-10 (entschieden am 28.11.2026) verbindet sich die App direkt mit dem Hub. Nach der geprüften Erstübertragung übernimmt der Hub den Abgleich für diese Daten. Der [Sync-Vertrag](RECHNUNGS-SYNC.md) beschreibt das versionierte Manifest, Probelauf, Übernahme und spätere Änderungen.
+- Nach F-09 und F-10 (entschieden am 28.11.2026) verbindet sich die App direkt mit dem Hub. Nach der geprüften Erstübertragung übernimmt der Hub den Abgleich für diese Daten. Der [Sync-Vertrag](RECHNUNGS-SYNC.md) beschreibt das versionierte Manifest, die Hub-Endpunkte für Probelauf und Übernahme sowie den späteren laufenden Abgleich.
 - Auf den Probelauf mit Bericht folgt die vollständige Prüfung der Anhänge per SHA-256. Die Übernahme setzt in einer Transaktion je Mandant auch die Zähler pro Serie und Zeitraum auf das Maximum. Danach prüft die App den Abschlussbeleg. Die Herkunft bleibt unter `(tenant_id, origin_ref = legacy:<uuid>)` stabil. Optional lassen sich Anlagen später als DMS-Dokument verknüpfen.
 - Finale Belege behalten Nummer, Summen, Zeitstempel und vorhandenes Original-PDF. Die Konformitätsprüfung meldet Abweichungen zur neu berechneten Summe. Erst nach geprüfter vollständiger Übernahme und iCloud-Schreibstopp auf allen beteiligten Geräten wechselt die App in den Hub-Modus.
 - Rückwechsel ist eine gesonderte geprüfte Migration. Die Hub-Anmeldung für Apps folgt in AB1, die Erstübertragung in R4b, der laufende Abgleich in R4c und Layouts in R6e.

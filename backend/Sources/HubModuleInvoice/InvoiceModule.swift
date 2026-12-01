@@ -34,10 +34,11 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.document.finalize", roles: [.accountant]),
          // WP-R3: Zahlungen lesen wie Belege; erfassen, zuordnen und stornieren nur Buchhaltung und Owner.
          PermissionDefinition("invoice.payment.read", roles: [.accountant, .member, .taxAdvisor]),
-         PermissionDefinition("invoice.payment.write", roles: [.accountant])]
+         PermissionDefinition("invoice.payment.write", roles: [.accountant]),
+         PermissionDefinition("invoice.sync.import", roles: [.accountant])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -64,6 +65,18 @@ public struct InvoiceModule: HubModule {
             try await InvoiceRenderRoutes.pdf(req) { s in try module.objectStore.get().makeStore(db: s) }
         }
         routes.on(.POST, "documents", ":id", "render", permission: "invoice.document.finalize") { req in try await InvoiceRenderRoutes.render(req) }
+        let sync = "invoice.sync.import"
+        routes.on(.GET, "sync", "versions", permission: sync) { req in try InvoiceImportRoutes.versions(req) }
+        routes.on(.POST, "sync", "runs", permission: sync, body: .collect(maxSize: "4mb")) { req in try await InvoiceImportRoutes.preview(req) }
+        routes.on(.GET, "sync", "runs", ":id", permission: sync) { req in try await InvoiceImportRoutes.status(req) }
+        routes.on(.GET, "sync", "snapshots", ":id", permission: sync) { req in try await InvoiceImportRoutes.status(req, bySnapshot: true) }
+        routes.on(.POST, "sync", "runs", ":id", "check", permission: sync) { req in try await InvoiceImportRoutes.inspect(req) }
+        routes.on(.PUT, "sync", "runs", ":id", "blobs", ":sha256", permission: sync, body: .collect(maxSize: "16mb")) { req in
+            try await InvoiceImportRoutes.upload(req)
+        }
+        routes.on(.POST, "sync", "runs", ":id", "commit", permission: sync) { req in
+            try await InvoiceImportRoutes.commit(req) { db in try module.objectStore.get().makeStore(db: db) }
+        }
         // WP-R5: E-Rechnung des finalen Belegs (im Render-Job zusammen mit dem PDF erzeugt)
         routes.on(.GET, "documents", ":id", "e-invoice", permission: "invoice.document.read") { req in
             try await InvoiceEInvoiceRoutes.download(req) { s in try module.objectStore.get().makeStore(db: s) }

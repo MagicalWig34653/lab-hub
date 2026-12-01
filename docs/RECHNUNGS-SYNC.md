@@ -1,6 +1,6 @@
 # Rechnungsabgleich zwischen App und Hub
 
-WP-R4 Teil 1 beschreibt den Vertragsentwurf `invoice-sync/v1`. F-09 und F-10 legen den Ablauf fest. Die App verbindet sich nach Eingabe der Hub-Adresse und Anmeldung direkt mit dem Hub. Nach der geprüften Übernahme gleicht allein der Hub diese Daten ab. Dieser Vertrag ist die Grundlage für die folgenden Arbeitspakete. Die Nachrichten sind noch nicht über die Hub-API verfügbar.
+WP-R4 verwendet den Vertrag `invoice-sync/v1`. F-09 und F-10 legen den Ablauf fest. Die App verbindet sich nach Eingabe der Hub-Adresse und Anmeldung direkt mit dem Hub. Nach der geprüften Übernahme gleicht allein der Hub diese Daten ab. Dieser Vertrag ist die Grundlage für die folgenden Arbeitspakete. Der Hub stellt die Erstübertragung aus Abschnitt 3 per API bereit.
 
 ## 1. Version, Anmeldung und Mandant
 
@@ -30,21 +30,26 @@ Das Schema prüft die Struktur. Der Server prüft zusätzlich die Eindeutigkeit 
 
 ## 3. Probelauf, Übernahme und Beleg
 
-Die folgenden Nachrichten beschreiben den Ablauf. Konkrete HTTP-Pfade, Größenlimits, Zwischenspeicherung und Fehlercodes werden mit der Implementierung in OpenAPI festgeschrieben.
+Die [Hub-API für die Erstübertragung](../contracts/openapi.yaml) liegt unter `/api/v1/tenants/{tenant}/invoice/sync`. Die Rolle im Zielmandanten muss Owner oder Buchhaltung sein. Alle Routen verlangen das AB1-Gerätetoken für das Rechnungsmodul in diesem Mandanten.
 
-| Schritt | App → Hub | Hub → App |
+| Schritt | Aufruf relativ zum oben genannten Pfad | Antwort |
 | --- | --- | --- |
-| Probelauf | Versionskennung und Manifest | Lauf-ID, Manifest-Prüfsumme, Ablaufzeit, Liste fehlender Blobs, geplante Zuordnungen und vorläufiger Bericht |
-| Anhänge | Lauf-ID, SHA-256 und Originalbytes für benötigte Blobs | Bestätigung nach Hash- und Größenprüfung, sonst Fehler; gleiche gültige Bytes dürfen erneut gesendet werden |
-| Prüfung | Lauf-ID | Vollständiger Bericht mit Bestätigungsvoraussetzungen |
-| Übernahme | Lauf-ID, Manifest-Prüfsumme und Idempotenzschlüssel | Dauerhafter Abschlussbeleg oder Konflikt mit neuem Prüfbedarf |
-| Wiederaufnahme | Lauf-ID bzw. Snapshot-ID im eigenen Mandanten | Stand des Laufs oder derselbe Abschlussbeleg bei bereits bestätigter Übernahme |
+| Versionen | `GET /versions` | `protocols` mit unterstützten Versionen |
+| Probelauf | `POST /runs` mit dem Manifest als JSON | `201` mit Prüfbericht für einen neuen Bestand, sonst `200` mit erneutem Bericht oder bereits gespeichertem Abschlussbeleg |
+| Anhänge | `PUT /runs/{run_id}/blobs/{sha256}` mit Originalbytes als `application/octet-stream` | `204` nach Prüfung von Bytezahl, Hash und ggf. PDF-Format. Gleiche gültige Bytes dürfen erneut gesendet werden. |
+| Prüfung | `POST /runs/{run_id}/check` | Aktualisierter Prüfbericht mit `report_sha256` |
+| Übernahme | `POST /runs/{run_id}/commit` mit `manifest_sha256`, `report_sha256` und dem Header `Idempotency-Key` | Dauerhafter Abschlussbeleg mit `status: "committed"` |
+| Wiederaufnahme | `GET /runs/{run_id}` oder `GET /snapshots/{snapshot_id}` | Zuletzt gespeicherter Prüfbericht oder derselbe Abschlussbeleg |
+
+Das Manifest ist auf 4 MiB begrenzt. Ein Blob darf bis zu 16 MiB groß sein. Die Summe der Größe unterschiedlicher Blobs im Manifest ist auf 128 MiB begrenzt. Der Lauf ist laut Datenbankuhr 24 Stunden offen. Abgelaufene Läufe antworten mit `410 sync_expired`. Die App kann exakt dasselbe Manifest erneut einreichen. Temporäre Bytes werden beim Abschluss und nach Ablauf entfernt. Ein Ablauf verwirft den temporären Inhalt, die Zuordnung zwischen Snapshot-ID und Manifest-Prüfsumme bleibt bestehen. Für `final_pdf` prüft der Hub PDF-Kopf, Endemarkierung und den Einstieg in die Querverweistabelle. Die Bytes werden unverändert gespeichert.
 
 Der Prüfbericht ist an eine `run_id` und `snapshot_id` gebunden. Er enthält `can_commit` (wahr erst nach Prüfung aller deklarierten Anhänge und ohne blockierende Meldung), die Zählungen `new`, `unchanged` und `blocked`, geplante `series_mappings` von Quell- zu Hub-Serie und die Liste `issues`. Jede Meldung enthält `severity` (`warning` oder `blocking`), `code` und, wo vorhanden, `origin_ref` und `field`. Die Gegenüberstellung `counter_plan` enthält je zugeordnetem Schlüssel Quellserie, Hub-Serie, Zeitraum, aktuellen Hub-Stand, Quelluntergrenze und neuen Stand.
 
 Der Probelauf schreibt keine fachlichen Belege, Zähler, Archiveinträge oder fachlichen Datei-Verweise. Ein temporärer Anhang ist nur im berechtigten Lauf verwendbar. Ablaufzeiten richten sich nach der Datenbankuhr. Fehlende deklarierte Bytes, falsche Prüfsummen, inkompatible Serien und kollidierende Belegnummern blockieren die Übernahme. Eine Summenabweichung eines historischen Belegs erscheint als `totals_mismatch` samt gespeichertem und errechnetem Wert. Sie verändert die gespeicherten Werte nicht. Bei fehlendem Original-PDF weist der Bericht auf die Lücke hin, damit die App die automatische Umschaltung anhalten kann. Betriebslogs enthalten weder Belegdaten noch Anhänge.
 
-Zum Bestätigen bindet der Hub den Bericht an Mandant und unverändertes Manifest, über SHA-256 der exakt empfangenen Manifest-Bytes. Der Hub prüft Berechtigung und fachliche Bedingungen beim Schreiben erneut. Hat sich ein relevanter Stand seit der Prüfung geändert, fordert er eine erneute Prüfung mit aktualisiertem Bericht. Belege, fachliche Dateiverweise, Zuordnungen und Zählerübernahme werden je Mandant atomar sichtbar. Der Hub hebt Zähler je Schlüssel auf `max(Hub, Untergrenze)` an und protokolliert die tatsächlichen Anhebungen im selben Commit. Gleichzeitige Finalisierungen müssen mit der Zählerübernahme serialisiert werden. Der Abschlussbeleg enthält Snapshot-ID, Manifest-Prüfsumme, Anzahl und Zuordnung der übernommenen Belege, gesicherte Anhangs-Hashes, den bestätigten Zählerstand und offene Warnungen. Erst der dauerhafte Beleg bestätigt den Commit.
+Zum Bestätigen bindet der Hub den Bericht an Mandant und unverändertes Manifest, über SHA-256 der exakt empfangenen Manifest-Bytes. Der Hub prüft Berechtigung und fachliche Bedingungen beim Schreiben erneut. Der Bericht hat eine eigene Prüfsumme. Hat sich ein relevanter Stand seit der Prüfung geändert, liefert der Hub `409 sync_recheck_required`. Die App ruft `/check` auf und bestätigt den aktualisierten Bericht. Belege, fachliche Dateiverweise, Zuordnungen und Zählerübernahme werden je Mandant atomar sichtbar. Der Hub hebt Zähler je Schlüssel auf `max(Hub, Untergrenze)` an und protokolliert die tatsächlichen Anhebungen im selben Commit. Gleichzeitige Finalisierungen müssen mit der Zählerübernahme serialisiert werden. Der Abschlussbeleg enthält Snapshot-ID, Manifest-Prüfsumme, Anzahl und Zuordnung der übernommenen Belege, gesicherte Anhangs-Hashes, den bestätigten Zählerstand und offene Warnungen. Erst der dauerhafte Beleg bestätigt den Commit.
+
+Die erste Zuordnung einer Serie verwendet eine vorhandene, eindeutig gleichnamige, noch unzugeordnete Hub-Serie bei exakt passendem Format und Zählerbereich. Mehrdeutige oder inkompatible Treffer erscheinen als Konflikt. Gibt es keinen Treffer, legt die Übernahme eine eigene Hub-Serie an. Der Prüfbericht zeigt die Zuordnung in beiden Fällen. Für schon zugeordnete Quellserien gilt die gespeicherte Hub-ID. Der Hub vergleicht historische Nummern auf Kollisionen und übernimmt sie unverändert. Ein vorhandenes Original-PDF ist am üblichen Beleg-PDF-Endpunkt abrufbar.
 
 ## 4. Wiederholung, Konflikte und Löschung
 

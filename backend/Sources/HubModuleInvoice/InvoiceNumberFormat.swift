@@ -95,6 +95,29 @@ struct InvoiceNumberFormat: Sendable, Equatable {
         return InvoiceNumberFormat(parts: parts)
     }
 
+    /// Reverse of `format` for numbers the hub itself could hand out (finalize uses the tenant abbreviation, no client or project):
+    /// the counter in `number`, or nil when the number cannot come from this format. Used by the import (WP-R4b) to keep the counter above
+    /// every historic number, even when the declared counter value is lower than the one in the number.
+    func counter(in number: String, abbreviation: String?) -> Int64? {
+        var pattern = "^"
+        for part in parts {
+            switch part {
+            case .literal(let s): pattern += NSRegularExpression.escapedPattern(for: s)
+            case .year4: pattern += "[0-9]{4}"
+            case .year2, .month: pattern += "[0-9]{2}"
+            case .counter: pattern += "([0-9]{1,18})"
+            case .abbreviation:
+                guard let v = abbreviation, !v.isEmpty else { return nil }
+                pattern += NSRegularExpression.escapedPattern(for: v)
+            case .client, .project: return nil
+            }
+        }
+        guard let regex = try? NSRegularExpression(pattern: pattern + "$"),
+              let match = regex.firstMatch(in: number, range: NSRange(number.startIndex..., in: number)),
+              let range = Range(match.range(at: 1), in: number) else { return nil }
+        return Int64(number[range])
+    }
+
     func format(counter: Int64, year: Int, month: Int, abbreviation: String?, clientNumber: String?, projectCode: String?) throws -> String {
         guard counter >= 1 else { throw Failure.invalidCounter }
         var out = ""
@@ -133,6 +156,14 @@ enum InvoiceNumbering {
         case .continuous: return CounterKey(space: space, name: id)
         case .perYear: return CounterKey(space: space, name: id + "-" + String(format: "%04d", year))
         case .perMonth: return CounterKey(space: space, name: id + "-" + String(format: "%04d-%02d", year, month))
+        }
+    }
+
+    /// Keep a reviewed counter plan and simultaneous finalizations in a single tenant order. `FOR NO KEY UPDATE` orders these callers
+    /// against each other but, unlike `FOR UPDATE`, does not block inserts into tables with a foreign key to `tenants` (`FOR KEY SHARE`).
+    static func lockTenant(_ tenant: UUID, on db: any SQLDatabase) async throws {
+        guard try await db.raw("SELECT id FROM tenants WHERE id = \(bind: tenant) AND disabled_at IS NULL FOR NO KEY UPDATE").first() != nil else {
+            throw InvoiceError.notFound
         }
     }
 
