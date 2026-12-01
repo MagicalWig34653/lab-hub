@@ -2232,6 +2232,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Aenderungs-Feed der Belege (Berechtigung invoice.document.read, WP-R4c)
+         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor.
+         */
+        get: operations["listInvoiceChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/sync/runs": {
         parameters: {
             query?: never;
@@ -4202,6 +4222,21 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        InvoiceChangePage: {
+            items: {
+                /** @enum {string} */
+                kind: "document";
+                id: string;
+                rev: number;
+                /** @enum {string} */
+                op: "upsert" | "delete";
+                /** @description nur bei upsert */
+                data?: components["schemas"]["InvoiceDocument"];
+            }[];
+            /** @description opak; mit den Daten gemeinsam speichern */
+            next_cursor: string;
+            has_more: boolean;
         };
         InvoiceDocument: {
             /** Format: uuid */
@@ -9528,6 +9563,36 @@ export interface operations {
             404: components["responses"]["Problem"];
         };
     };
+    listInvoiceChanges: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eintraege nach dem Cursor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceChangePage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     previewInvoiceImport: {
         parameters: {
             query?: never;
@@ -9795,7 +9860,10 @@ export interface operations {
     deleteInvoiceDocuments: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412 und keine Aenderung */
+                "If-Match"?: string;
+            };
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
@@ -9816,12 +9884,16 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
         };
     };
     updateInvoiceDocuments: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412 und keine Aenderung */
+                "If-Match"?: string;
+            };
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
@@ -9848,6 +9920,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

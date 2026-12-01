@@ -247,9 +247,18 @@ enum InvoiceDocuments {
         }
     }
 
-    private static func lockDraft(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
-        guard let row = try await s.raw("SELECT status FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw InvoiceError.notFound }
+    private static func lockDraft(_ id: UUID, tenant: UUID, ifMatch: Int? = nil, on s: any SQLDatabase) async throws {
+        guard let row = try await s.raw("SELECT status, rev FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw InvoiceError.notFound }
         if try row.decode(column: "status", as: String.self) != "draft" { throw immutable }
+        // WP-R4c: veraltete Revision (If-Match) ändert nichts; der Hub-Stand wird nachgeladen.
+        if let ifMatch, ifMatch != Int(try row.decode(column: "rev", as: Int32.self)) { throw HubError(.preconditionFailed, "precondition_failed") }
+    }
+
+    /// `If-Match` trägt die zuletzt gelesene Revision (`rev`), mit oder ohne Anführungszeichen; fehlt der Kopf, gilt die bisherige Schreibweise ohne Prüfung.
+    private static func ifMatch(_ req: Request) throws -> Int? {
+        guard let raw = req.headers.first(name: .ifMatch) else { return nil }
+        guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw InvoiceError.invalid("If-Match") }
+        return rev
     }
 
     // MARK: Routen
@@ -313,10 +322,11 @@ enum InvoiceDocuments {
     static func update(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
+        let match = try ifMatch(req)
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
         let out: String = try await invoiceTransaction(req.db) { s in
-            try await lockDraft(id, tenant: tenant, on: s)
+            try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
             let h = try await headerSpec.checked(body, extra: ["lines", "charges"], requireAll: false, tenant: tenant, on: s)
             if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
             try await checkContact(h, tenant: tenant, on: s)
@@ -347,8 +357,9 @@ enum InvoiceDocuments {
     static func delete(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
+        let match = try ifMatch(req)
         try await invoiceTransaction(req.db) { s in
-            try await lockDraft(id, tenant: tenant, on: s)
+            try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
             try await s.raw("DELETE FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
             try await AuditLog.record(AuditEvent(action: "invoice.document.deleted", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
         }

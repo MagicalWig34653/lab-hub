@@ -38,7 +38,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.sync.import", roles: [.accountant])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -65,6 +65,8 @@ public struct InvoiceModule: HubModule {
             try await InvoiceRenderRoutes.pdf(req) { s in try module.objectStore.get().makeStore(db: s) }
         }
         routes.on(.POST, "documents", ":id", "render", permission: "invoice.document.finalize") { req in try await InvoiceRenderRoutes.render(req) }
+        // WP-R4c: Änderungs-Feed (Lesen wie Belege; Gerätetoken und Sitzung sind gleichwertig)
+        routes.on(.GET, "sync", "changes", permission: "invoice.document.read") { req in try await InvoiceChangeFeed.list(req) }
         let sync = "invoice.sync.import"
         routes.on(.GET, "sync", "versions", permission: sync) { req in try InvoiceImportRoutes.versions(req) }
         routes.on(.POST, "sync", "runs", permission: sync, body: .collect(maxSize: "4mb")) { req in try await InvoiceImportRoutes.preview(req) }

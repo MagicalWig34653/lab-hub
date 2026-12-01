@@ -20,22 +20,6 @@ final class InvoiceImportTests: InvoiceTestBase, @unchecked Sendable {
         return body
     }
 
-    func device(_ user: TestSession, tenant: String) async throws -> String {
-        let verifier = Data((0..<32).map { _ in UInt8.random(in: 0...255) }).base64URL
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
-        let redirect = "org.example.invoice:/callback"
-        let authorize = try await call(app1, .POST, "api/v1/auth/device-codes", json: [
-            "module": "invoice", "tenant_id": tenant, "code_challenge": challenge, "code_challenge_method": "S256",
-            "redirect_uri": redirect, "device_name": "Synthetic device", "state": "test"
-        ], token: user.token)
-        XCTAssertEqual(authorize.status, .created)
-        let token = try await call(app2, .POST, "api/v1/auth/device-tokens", json: [
-            "code": try XCTUnwrap(authorize.json["code"] as? String), "code_verifier": verifier, "redirect_uri": redirect
-        ])
-        XCTAssertEqual(token.status, .created)
-        return try XCTUnwrap(token.json["token"] as? String)
-    }
-
     func testAKR4b1_PreviewDoesNotWriteBusinessData() async throws {
         let w = try await world()
         let token = try await device(w.alice, tenant: w.tenantA)

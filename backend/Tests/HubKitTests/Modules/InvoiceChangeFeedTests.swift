@@ -136,6 +136,19 @@ final class InvoiceChangeFeedTests: InvoicePaymentTestBase, @unchecked Sendable 
         XCTAssertEqual(junk.status, .unprocessableEntity, "\(junk.json)")
     }
 
+    /// Die App liest den Feed mit ihrem Gerätetoken (AB1); ein widerrufenes Token ist sofort wirkungslos.
+    func testAKR4c1_DeviceTokenReadsTheFeed() async throws {
+        let s = try await setup()
+        let id = try await draft(s, "10")
+        let token = try await device(s.w.alice, tenant: s.w.tenantA)
+        let viaDevice = try await page(s, via: app2, token: token)
+        XCTAssertEqual(ids(viaDevice), [id])
+        let revoked = try await call(app1, .DELETE, "api/v1/auth/device-tokens/current", token: token)
+        XCTAssertTrue([.noContent, .ok].contains(revoked.status), "\(revoked.status) \(revoked.json)")
+        let after = try await call(app2, .GET, s.base + "/sync/changes", token: token)
+        XCTAssertEqual(after.status, .unauthorized)
+    }
+
     /// Mandantentrennung, Rechte, ungültiger Cursor.
     func testAKR4c2_TenantsPermissionsAndCursorChecks() async throws {
         let s = try await setup()
@@ -146,9 +159,9 @@ final class InvoiceChangeFeedTests: InvoicePaymentTestBase, @unchecked Sendable 
         let tenantB = try XCTUnwrap(second.json["id"] as? String)
         try await setModule(tenantB, true, by: s.w.alice)
         let other = Setup(w: World(alice: s.w.alice, tenantA: tenantB), contact: "", types: [:])
-        let b = try await page(other, cursor: a.next)
+        let foreign = try await call(app1, .GET, other.base + "/sync/changes?cursor=\(a.next)", token: s.token)
         let fresh = try await page(other)
-        XCTAssertEqual(b.items.count, 0, "fremder Cursor leakt nichts"); XCTAssertEqual(fresh.items.count, 0)
+        XCTAssertEqual(foreign.status, .badRequest, "Cursor eines anderen Mandanten wird abgelehnt: \(foreign.json)"); XCTAssertEqual(fresh.items.count, 0)
         // ohne Leserecht
         let viewer = try await addUser("customer_viewer", handle: "viewer", tenant: s.w.tenantA, by: s.w.alice)
         let denied = try await call(app1, .GET, s.base + "/sync/changes", token: viewer.token)

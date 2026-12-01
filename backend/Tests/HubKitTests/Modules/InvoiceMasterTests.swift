@@ -1,4 +1,5 @@
 import XCTVapor
+import Crypto
 import Fluent
 import SQLKit
 @testable import HubCore
@@ -35,6 +36,22 @@ class InvoiceTestBase: AuthTestCase {
     }
 
     func base(_ tenant: String) -> String { "api/v1/tenants/\(tenant)/invoice" }
+
+    func device(_ user: TestSession, tenant: String) async throws -> String {
+        let verifier = Data((0..<32).map { _ in UInt8.random(in: 0...255) }).base64URL
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+        let redirect = "org.example.invoice:/callback"
+        let authorize = try await call(app1, .POST, "api/v1/auth/device-codes", json: [
+            "module": "invoice", "tenant_id": tenant, "code_challenge": challenge, "code_challenge_method": "S256",
+            "redirect_uri": redirect, "device_name": "Synthetic device", "state": "test"
+        ], token: user.token)
+        XCTAssertEqual(authorize.status, .created)
+        let token = try await call(app2, .POST, "api/v1/auth/device-tokens", json: [
+            "code": try XCTUnwrap(authorize.json["code"] as? String), "code_verifier": verifier, "redirect_uri": redirect
+        ])
+        XCTAssertEqual(token.status, .created)
+        return try XCTUnwrap(token.json["token"] as? String)
+    }
     func items(_ r: Resp) -> [[String: Any]] { r.json["items"] as? [[String: Any]] ?? [] }
 
     func count(_ table: String, where clause: String = "TRUE") async throws -> Int64 {
@@ -536,6 +553,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await aEq((try await call(app1, .GET, "ready")).status, .ok)
         let migration = CreateInvoiceMaster()
         let database = app1.db(.psql)
+        try await CreateInvoiceChangeFeed().revert(on: database)
         try await CreateInvoiceImport().revert(on: database)
         try await CreateInvoiceEInvoicePolicy().revert(on: database)
         try await CreateInvoiceEInvoice().revert(on: database)    // WP-R5 zuerst zurückbauen
@@ -554,6 +572,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceEInvoicePolicy().prepare(on: database)
         try await CreateInvoiceImport().prepare(on: database)
+        try await CreateInvoiceChangeFeed().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await scalar("SELECT max(version)::int AS v FROM schema_version", as: Int.self), versionBefore)
         XCTAssertFalse(w.tenantA.isEmpty)
