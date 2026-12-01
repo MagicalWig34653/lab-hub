@@ -69,6 +69,10 @@ struct InvoiceImportPlan: Codable, Equatable, Sendable {
         var mappings = [UUID: UUID]()
         var mapped = Set<UUID>()
         var sources = [UUID: InvoiceNumberFormat.Scope]()
+        var formats = [UUID: InvoiceNumberFormat]()
+        // Finalize formats numbers with the tenant abbreviation; the same value tells which historic numbers the hub could produce again.
+        let abbreviation = try await db.raw("SELECT abbreviation FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()
+            .flatMap { try $0.decode(column: "abbreviation", as: String?.self) }
         var floors = [UUID: [String: Int64]]()
 
         for series in manifest.series {
@@ -83,6 +87,7 @@ struct InvoiceImportPlan: Codable, Equatable, Sendable {
             }
             mappings[sourceID] = id
             sources[sourceID] = format.scope
+            formats[sourceID] = format
             floors[sourceID] = Dictionary(uniqueKeysWithValues: series.counters.map { ($0.period, Int64($0.last_value)!) })
         }
 
@@ -113,7 +118,7 @@ struct InvoiceImportPlan: Codable, Equatable, Sendable {
                     conflict = "number_conflict"
                 }
                 let period = period(for: fields.issue_date, scope: sources[source]!)
-                let value = Int64(fields.counter_value!)!
+                let value = max(Int64(fields.counter_value!)!, formats[source]?.counter(in: number, abbreviation: abbreviation) ?? 0)
                 floors[source, default: [:]][period] = max(floors[source]?[period] ?? 0, value)
             }
             if let prior = try await db.raw("""

@@ -31,10 +31,20 @@ Stand 01.12.2026. Auf Basis von `invoice-sync/v1` und WP-AB1. Der [API-Ablauf](.
 - **AK-R4b-3.** Der Zähler verwendet je Mandant, Serie und Zeitraum das Maximum aus dem Hub-Wert, dem deklarierten Zähler und den tatsächlich verwendeten historischen Zählerwerten. Übernahme und normale Finalisierung sind serialisiert. Rollen- und Mandantenprüfung gelten bei jedem Zugriff.
 - **AK-R4b-4.** Die App-Seite steht noch aus. Der Adapter muss mit synthetischen App-Daten die Zuordnung, Wiederaufnahme nach einem Verbindungsabbruch und den Schreibstopp auf allen iCloud-Geräten belegen. Erst dann kann die App den Wechsel in den Hub-Modus freigeben. Danach folgt R4c für den laufenden Abgleich.
 
-Die Erweiterungsmigration `invoice_035_sync_import` erhöht `schema_version` auf 18. Sie lässt sich vor der ersten abgeschlossenen Übernahme zurückbauen. Danach schützt sie Herkunft, Abschlussbelege und Verweise auf Originaldateien vor dem Rückbau.
+Die Erweiterungsmigration `invoice_035_sync_import` ist eine Modulmigration und lässt `schema_version` unverändert (Stand in `_fluent_migrations`, wie bei den übrigen Modulmigrationen). Sie lässt sich vor der ersten abgeschlossenen Übernahme zurückbauen. Danach schützt sie Herkunft, Abschlussbelege und Verweise auf Originaldateien vor dem Rückbau.
 
 ### Testbelege R4b
 
 - Rot vor Umsetzung auf `9ee8077`. `swift test --filter InvoiceImportTests` gegen PostgreSQL führte beide Tests aus und meldete Exit 1 am fehlenden Probelauf (`404` statt `201`).
 - Der gezielte API-Lauf nutzt zwei Anwendungen mit gemeinsamen PostgreSQL-Daten und echte AB1-Gerätetokens. Er prüft identische und konkurrierende Wiederholungen, PDF-Original und Prüfsumme, Summen- und Nummernkonflikte, den Rollback beim zweiten Beleg, Zähleranhebung und Serienzuordnung, den Wettlauf mit der Finalisierung sowie Rollen, Widerruf, Ablauf und Mandantentrennung.
 - Lokal lief `scripts/ci.sh` mit PostgreSQL 17, Typst, qpdf und den referenzierten Inter-Schriften grün. Swift meldete 618 bestandene Tests und 14 übersprungene Tests. PWA meldete 131 bestandene Unit-Tests, Typen- und Vertragsprüfung bestanden. Backup/Restore und SBOM-Prüfung bestanden. Der PWA-Mocklauf meldete 84 bestanden und 4 übersprungen.
+
+### Gegenlesen R4b
+
+Gegenleser war Claude (Codex pausiert), PR #2. Gefunden und behoben:
+
+- Die Mandantensperre beim Übernehmen und Finalisieren war `FOR UPDATE` und blockierte damit jedes Einfügen mit Fremdschlüssel auf `tenants` (Entwürfe, Zahlungen, Gerätetokens) für die Dauer der Übernahme. Jetzt `FOR NO KEY UPDATE`: gleiche Reihenfolge zwischen Übernahme und Finalisierung, Einfügungen laufen weiter.
+- Eine historische Nummer, die das Serienformat für einen höheren Zähler als den deklarierten erzeugt (z. B. `RE-2026-0050` mit Zähler 42), hob den Zähler nicht an; spätere Finalisierungen wären an der eindeutigen Nummer gescheitert. Der Zählerplan nimmt jetzt auch den Zähler aus der Nummer (`InvoiceNumberFormat.counter(in:)`). Test `testAKR4b3_HistoricNumberAboveItsCounterRaisesTheFloor`, vorher rot (42 statt 50).
+- Die Modulmigration änderte `schema_version` (17 → 18). Modulmigrationen lassen den Stand unverändert; korrigiert.
+
+Offen: Abgelaufene Staging-Daten räumt der Aufräumlauf des Render-Workers ab. Läuft kein Render-Worker, bleiben sie bis zur nächsten Vorschau desselben Snapshots liegen (höchstens 128 MiB je Lauf).

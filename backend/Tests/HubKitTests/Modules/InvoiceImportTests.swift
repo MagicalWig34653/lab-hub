@@ -257,6 +257,24 @@ final class InvoiceImportTests: InvoiceTestBase, @unchecked Sendable {
         XCTAssertEqual(recovered.json["imported"] as? Int, 2)
     }
 
+    /// AK-R4b-3 (review): a historic number the series format produces for a higher counter than the declared one raises the counter floor,
+    /// so the hub never hands out that number again (otherwise every later finalize in the series fails on the unique number).
+    func testAKR4b3_HistoricNumberAboveItsCounterRaisesTheFloor() async throws {
+        let w = try await world()
+        let tenant = w.tenantA
+        let token = try await device(w.alice, tenant: tenant)
+        var body = try manifest("b", tenant: tenant)
+        var documents = try XCTUnwrap(body["documents"] as? [[String: Any]])
+        documents[0]["number"] = "RE-2026-0050"  // counter_value stays 42, the series declares 42
+        body["documents"] = documents
+        let run = try await call(app1, .POST, base(tenant) + "/sync/runs", json: body, token: token)
+        XCTAssertEqual(run.status, .created)
+        let plan = try XCTUnwrap(run.json["counter_plan"] as? [[String: Any]])
+        XCTAssertEqual(plan.count, 1)
+        XCTAssertEqual(plan.first?["source_minimum"] as? String, "50")
+        XCTAssertEqual(plan.first?["new_value"] as? String, "50")
+    }
+
     func testAKR4b3_FinalizationCannotRaceAnImportedCounter() async throws {
         let w = try await world()
         let tenant = w.tenantA

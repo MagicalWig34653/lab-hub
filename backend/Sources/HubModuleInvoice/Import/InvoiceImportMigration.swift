@@ -1,6 +1,7 @@
 import Fluent
 import HubCore
 
+// WP-R4b: staging and provenance of the invoice import. Module migration: `schema_version` stays unchanged (module state lives in `_fluent_migrations`).
 struct CreateInvoiceImport: AsyncMigration {
     let name = "invoice_035_sync_import"
 
@@ -44,8 +45,7 @@ struct CreateInvoiceImport: AsyncMigration {
               FOREIGN KEY (tenant_id, document_id) REFERENCES invoice_documents (tenant_id, id) ON DELETE CASCADE,
               FOREIGN KEY (tenant_id, file_id) REFERENCES files (tenant_id, id))
             """,
-            "CREATE UNIQUE INDEX invoice_sync_original_pdf ON invoice_sync_attachments (tenant_id, document_id) WHERE role = 'final_pdf'",
-            "UPDATE schema_version SET version = 18 WHERE version = 17"
+            "CREATE UNIQUE INDEX invoice_sync_original_pdf ON invoice_sync_attachments (tenant_id, document_id) WHERE role = 'final_pdf'"
         ])
     }
 
@@ -63,8 +63,7 @@ struct CreateInvoiceImport: AsyncMigration {
             "DROP TABLE invoice_sync_documents",
             "DROP TABLE invoice_sync_series",
             "DROP TABLE invoice_sync_blobs",
-            "DROP TABLE invoice_sync_runs",
-            "UPDATE schema_version SET version = 17 WHERE version = 18"
+            "DROP TABLE invoice_sync_runs"
         ])
     }
 }
