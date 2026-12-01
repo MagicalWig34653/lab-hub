@@ -248,3 +248,18 @@ Migrationen `invoice_033_einvoice` und `invoice_034_einvoice_policy` (beide Expa
 
 Nicht Teil von R5: Eingang und Einlesen von E-Rechnungen, Versand, Oberfläche für Käuferreferenz und Download, Layout-Treue (R6e).
 
+## 19. R2b – Auftrag ohne vorheriges Angebot (WP-R2b, 01.12.2026)
+
+Ein Auftrag (Belegart `order_confirmation`) kann direkt angelegt werden; ein Angebot ist nicht nötig. Der Weg über das Angebot (Umwandlung `quote` → `order_confirmation`) bleibt unverändert. Es gibt **keine Migration** und keine neue Spalte.
+
+| Feld im Beleg (Detail und Liste) | Werte | Bedeutung |
+| --- | --- | --- |
+| `order_origin` | `direct`, `quote`, `null` | nur bei Aufträgen: `quote`, wenn eine Umwandlungsverknüpfung von einem Angebot existiert, sonst `direct` |
+| `order_state` | `open`, `delivered`, `invoiced`, `null` | nur bei finalen Aufträgen; aus den Verknüpfungen abgeleitet: `delivered` mit einem FINALEN Lieferschein, `invoiced` mit einer FINALEN Rechnung (direkt aus dem Auftrag oder über einen finalen Lieferschein), sonst `open` |
+
+- Beide Felder werden bei jeder Abfrage per SQL aus `invoice_document_links` und `invoice_documents` berechnet (Mandant und Beleg über dieselben Prüfungen wie bisher). Sie sind nicht gespeichert, nicht Teil des Inhaltshashs und ändern kein finales Dokument.
+- Nummernserie: Aufträge nutzen die Serie ihrer Belegart (Standard `AB-`), unabhängig von der Angebotsserie (`AN-`). Zähler und Finalisieren wie in Abschnitt 4 und 14.
+- Lieferschein und Rechnung entstehen wie bisher per Umwandlung (`POST documents/{id}/convert`); aus einem Auftrag ohne Lieferschein darf direkt eine Rechnung entstehen. Rückwärts (Auftrag zu Angebot) bleibt verboten.
+- Tests: `InvoiceOrderTests` (AK-R2b-1 bis -4), PWA: `invoice-order.spec.ts` (Mock-E2E, hell/dunkel), `documents.test.ts`.
+- Nicht Teil von R2b: Fremdaufträge (Konzept `KONZEPT-FREMDAUFTRAEGE.md`, wartet auf Freigabe), Stammdaten-Oberfläche für Belegarten.
+

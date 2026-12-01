@@ -1,0 +1,136 @@
+<script lang="ts">
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import { goto } from '$app/navigation';
+	import { contactApi, invoiceApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
+	import { Button } from '#lib/components/ui/button';
+	import { formatDate } from '#lib/format';
+	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
+	import { workspace } from '#lib/workspace.svelte';
+	import { CONVERSIONS, orderStateKey, typeForKind } from './documents';
+
+	let { tenant, id }: { tenant: string; id: string } = $props();
+
+	let doc = $state<InvoiceDocument | null>(null);
+	let types = $state<InvoiceDocumentType[]>([]);
+	let contactName = $state('');
+	let error = $state<string | null>(null);
+	let busy = $state(false);
+
+	async function load() {
+		try {
+			const [d, t] = await Promise.all([invoiceApi.get(tenant, id), invoiceApi.types(tenant)]);
+			doc = d;
+			types = t.items;
+			error = null;
+			if (d.contact_id) {
+				const c = await contactApi.list(tenant, { limit: 200 });
+				contactName = c.items.find((x) => x.id === d.contact_id)?.display_name ?? '';
+			}
+		} catch (e) {
+			error = errorMessage(e);
+		}
+	}
+	void load();
+
+	const stateKey = $derived(doc ? orderStateKey(doc) : null);
+	const targets = $derived(doc && doc.status === 'final' ? (CONVERSIONS[doc.kind] ?? []) : []);
+
+	async function finalize() {
+		busy = true;
+		error = null;
+		try {
+			doc = await invoiceApi.finalize(tenant, id);
+		} catch (e) {
+			error = errorMessage(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function convert(kind: (typeof targets)[number]) {
+		const type = typeForKind(types, kind);
+		if (!type) {
+			error = tx('invoice.detail.noType', { kind: tx(`invoice.kind.${kind}`) });
+			return;
+		}
+		busy = true;
+		error = null;
+		try {
+			const created = await invoiceApi.convert(tenant, id, type.id);
+			await goto(`/invoice/${created.id}`);
+		} catch (e) {
+			error = errorMessage(e);
+			busy = false;
+		}
+	}
+</script>
+
+<ErrorBanner message={error} />
+
+{#if doc}
+	<PageHeader title={`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim()} testid="invoice-detail-title">
+		{#snippet actions()}
+			<Button href="/invoice" variant="outline">{tx('invoice.detail.back')}</Button>
+		{/snippet}
+	</PageHeader>
+
+	<div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-testid="invoice-detail-meta">
+		<span class="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-medium" data-testid="invoice-detail-status">
+			{stateKey ? tx(stateKey) : tx(`invoice.status.${doc.status}`)}
+		</span>
+		{#if doc.order_origin}<span class="text-muted-foreground" data-testid="invoice-origin">{tx(`invoice.order.origin.${doc.order_origin}`)}</span>{/if}
+		<span class="text-muted-foreground">{tx('invoice.col.date')}: {formatDate(doc.issue_date, i18n.locale)}</span>
+		{#if doc.delivery_date}<span class="text-muted-foreground">{tx('invoice.detail.deliveryDate')}: {formatDate(doc.delivery_date, i18n.locale)}</span>{/if}
+		{#if contactName}<span class="text-muted-foreground">{tx('invoice.detail.customer')}: {contactName}</span>{/if}
+	</div>
+
+	<div class="overflow-x-auto rounded-lg border">
+		<table class="w-full text-sm" data-testid="invoice-detail-lines">
+			<caption class="sr-only">{tx('invoice.detail.lines')}</caption>
+			<thead class="bg-muted/50 text-left">
+				<tr>
+					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.form.line.description')}</th>
+					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.form.line.quantity')}</th>
+					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.form.line.unitPrice')}</th>
+					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.form.line.taxRate')}</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each doc.lines ?? [] as line (line.id)}
+					<tr class="border-t">
+						<td class="px-3 py-2">{line.description}</td>
+						<td class="px-3 py-2 text-right tabular-nums">{line.quantity ?? ''}</td>
+						<td class="px-3 py-2 text-right tabular-nums">{line.unit_price ?? ''}</td>
+						<td class="px-3 py-2 text-right tabular-nums">{line.tax_rate ?? ''}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<dl class="mt-3 ml-auto grid max-w-xs grid-cols-2 gap-x-4 gap-y-1 text-sm" data-testid="invoice-detail-totals">
+		<dt class="text-muted-foreground">{tx('invoice.detail.net')}</dt>
+		<dd class="text-right tabular-nums">{doc.net_total} {doc.currency}</dd>
+		<dt class="text-muted-foreground">{tx('invoice.detail.tax')}</dt>
+		<dd class="text-right tabular-nums">{doc.tax_total} {doc.currency}</dd>
+		<dt class="font-medium">{tx('invoice.detail.gross')}</dt>
+		<dd class="text-right font-medium tabular-nums">{doc.gross_total} {doc.currency}</dd>
+	</dl>
+
+	<div class="mt-6 flex flex-wrap items-center gap-2">
+		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
+			<Button type="button" disabled={busy} onclick={finalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
+			<span class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHint')}</span>
+		{/if}
+		{#if targets.length > 0 && workspace.can('invoice.document.create')}
+			<span class="text-sm font-medium">{tx('invoice.detail.convert')}:</span>
+			{#each targets as target (target)}
+				<Button type="button" variant="outline" disabled={busy} onclick={() => void convert(target)} data-testid={`invoice-convert-${target}`}>
+					{tx(`invoice.detail.convertTo.${target}`)}
+				</Button>
+			{/each}
+		{/if}
+	</div>
+{:else if !error}
+	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+{/if}

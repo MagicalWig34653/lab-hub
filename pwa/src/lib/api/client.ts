@@ -27,6 +27,8 @@ export type DmsCurrencyTotal = Schemas['DmsCurrencyTotal'];
 export type DmsStats = Schemas['DmsStats'];
 export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
+export type InvoiceDocument = Schemas['InvoiceDocument'];
+export type InvoiceDocumentType = Schemas['InvoiceDocumentType'];
 export type DmsRule = Schemas['DmsRule'];
 export type DmsRuleInput = Schemas['DmsRuleInput'];
 export type DmsRulePreview = Schemas['DmsRulePreview'];
@@ -423,4 +425,33 @@ export const linkApi = {
 export const contactApi = {
 	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null } = {}) =>
 		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query }))
+};
+
+/** Invoice documents (WP-R2/R3 routes, WP-F6a slice): list, read, create a draft, finalize, convert. Amounts are decimal strings; the server calculates. */
+export interface InvoiceLineInput {
+	kind: 'item';
+	description: string;
+	quantity: string;
+	unit_price: string;
+	tax_rate: string;
+}
+
+export interface InvoiceDocumentInput {
+	document_type_id: string;
+	contact_id: string;
+	issue_date: string;
+	delivery_date?: string | null;
+	note?: string | null;
+	lines: InvoiceLineInput[];
+}
+
+export const invoiceApi = {
+	types: (tenant: string) => request<{ items: InvoiceDocumentType[] }>('GET', `/tenants/${tenant}/invoice/document-types`),
+	list: (tenant: string, query: { kind?: string; status?: string } = {}) =>
+		request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
+	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
+	create: (tenant: string, input: InvoiceDocumentInput) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input),
+	finalize: (tenant: string, id: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize`, {}),
+	convert: (tenant: string, id: string, documentTypeId: string) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId })
 };

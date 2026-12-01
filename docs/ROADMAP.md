@@ -45,6 +45,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R1 | Stammdaten Rechnung | K3, K5, R0 | M | | fertig (fe32957; Übergabe `docs/handoff/WP-R1.md`) |
 | | R2 | Belege, Berechnung, Finalisieren mit Hub-Zähler | R1, K6 | L | | fertig (b2600e8, 5a168bc; Übergabe `docs/handoff/WP-R2.md`) |
 | | R3 | Zahlungen, Gutschrift, Umwandlung | R2 | M | | fertig (2938d2c; Übergabe `docs/handoff/WP-R3.md`) |
+| | R2b | Auftrag ohne vorheriges Angebot: Herkunft `order_origin`, abgeleiteter Zustand `order_state` (offen, geliefert, abgerechnet) | R2, R3 | S | | fertig (Übergabe `docs/handoff/WP-R2b.md`) |
 | | R4a | Sync-Vertrag und synthetische Beispiele (F-09, F-10) | R2 | S | P AB1 | fertig ([Handoff](handoff/WP-R4.md)) |
 | | R4b | Erstübertragung und geprüfter Wechsel in den Hub-Modus | R4a, AB1, App-Anbindung | M | | Hub umgesetzt (AK-R4b-1 bis -3), App-Wechsel offen (AK-R4b-4) |
 | | R4c | Laufender Abgleich mit Revisionen und Löschmarkern | R4b, AB2 | M | P R6e | offen |
@@ -56,7 +57,8 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R6d | Layoutmodell V1, Parameter, Vorschau | R6c | M | | fertig (88dc278, CI-Lauf 46057812654; Übergabe `docs/handoff/WP-R6d.md`) |
 | | R6e | Vorhandene Layouts über die Sync-Schnittstelle, neue Belege genau wie in der App | R6d, R4a (F-09, F-31) | L–XL | | offen |
 | | R7 | Ausgaben, EÜR/USt-Berichte | R3 | L | | offen |
-| | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6 | L | P R3.. | offen |
+| | F6a | Schnitt der Rechnungs-UI: Belegliste, „Neues Angebot“ und „Neuer Auftrag“, Formular, Detail mit Finalisieren und Umwandeln | F2, R2b | S | | fertig (Übergabe `docs/handoff/WP-R2b.md`); Rest von F6 offen |
+| | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6 | L | P R3.. | offen (ohne F6a) |
 | | F7 | Layout-Verwaltung und Designer in der PWA | F6, R6 | L | | offen |
 | 5 Verknüpfung | X1 | Beleg↔Dokument, Events, Steuerberater-Export | D5, R3 | M | | offen |
 | 6 Hardening | H1 | Lizenzen (BoringSSL), SBOM, Abhängigkeitsprüfung | K0 | M | P ab Phase 0 | fertig bis auf Image-Pakete (f8c212c, 4160389, 476b442); OS-/Toolchain-Pakete der Images offen |

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createDmsMock, type SeedExtraction } from './dms.ts';
 import { createTokenStore } from './dms-sources.ts';
+import { createInvoiceMock } from './invoice.ts';
 
 /**
  * In-memory mock of the lab-hub auth API (contracts/openapi.yaml, WP-K1/K2). Test double only: it does not verify
@@ -54,8 +55,14 @@ interface MockInvitation {
 }
 
 /** Module catalogue of the mock installation (the real one is `GET /api/v1/modules`). Navigation mirrors DMSModule. */
-const MOCK_MODULES = [{ key: 'dms', requires: [] as string[], enhances: [] as string[], installed: true }];
-const MOCK_NAVIGATION = [{ module: 'dms', key: 'dms', label_key: 'nav.dms', path: '/dms' }];
+const MOCK_MODULES = [
+	{ key: 'dms', requires: [] as string[], enhances: [] as string[], installed: true },
+	{ key: 'invoice', requires: [] as string[], enhances: ['dms'] as string[], installed: true }
+];
+const MOCK_NAVIGATION = [
+	{ module: 'dms', key: 'dms', label_key: 'nav.dms', path: '/dms' },
+	{ module: 'invoice', key: 'invoice', label_key: 'nav.invoice', path: '/invoice' }
+];
 const ROLES = ['owner', 'accountant', 'member', 'tax_advisor', 'customer_viewer'];
 const DMS_READ = [
 	'dms.document.read',
@@ -68,8 +75,12 @@ const DMS_READ = [
 	'contact.contact.read',
 	'contact.link.read'
 ];
+const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.document.create', 'invoice.document.update'];
 const OWNER_PERMISSIONS = [
 	...DMS_READ,
+	...INVOICE_WRITE,
+	'invoice.document.finalize',
+	'contact.contact.read',
 	'dms.document.trash',
 	'dms.document.purge',
 	'dms.document.retention',
@@ -89,7 +100,7 @@ const OWNER_PERMISSIONS = [
 	'tenant.module.read',
 	'tenant.module.manage'
 ];
-const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ];
+const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE];
 /** Reader without download right: sees metadata, cannot fetch the original (AK: original download only with permission). */
 const VIEWER_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'dms.document.read'];
 
@@ -120,6 +131,7 @@ export function createMockApi(): MockApi {
 	let tenants: MockTenant[] = [];
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
+	const invoice = createInvoiceMock();
 	const apiTokens = createTokenStore();
 	// WP-AB1: one-time codes and device tokens (same rules as the backend: S256, one attempt per code, module and tenant binding).
 	let deviceCodes = new Map<string, { userId: string; tenantId: string; module: string; deviceName: string; challenge: string; redirect: string; used: boolean }>();
@@ -134,6 +146,7 @@ export function createMockApi(): MockApi {
 		challenges = new Map();
 		tenants = [];
 		dms.reset();
+		invoice.reset();
 		invitations = new Map([[MOCK_INVITE_TOKEN, { tenantId: null, role: 'member', used: false }]]);
 	}
 	reset();
@@ -564,8 +577,11 @@ export function createMockApi(): MockApi {
 				else tenant.modules.delete(parts[3]);
 				return send(res, 200, moduleState(tenant, parts[3]));
 			}
-			if (parts[2] === 'dms' || (method === 'GET' && (sub === 'contacts' || sub === 'links'))) {
-				if (!tenant.modules.has('dms')) throw new ProblemError(404, 'module_disabled', 'Modul nicht aktiviert');
+			if (parts[2] === 'dms' || parts[2] === 'invoice' || (method === 'GET' && (sub === 'contacts' || sub === 'links'))) {
+				// Contacts and links belong to the core; they are served while the DMS or the invoice module is on.
+				const owner = parts[2] === 'invoice' ? 'invoice' : 'dms';
+				const active = parts[2] === 'dms' || parts[2] === 'invoice' ? tenant.modules.has(owner) : tenant.modules.has('dms') || tenant.modules.has('invoice');
+				if (!active) throw new ProblemError(404, 'module_disabled', 'Modul nicht aktiviert');
 				const ctx = {
 					method,
 					parts: parts.slice(2),
@@ -592,7 +608,9 @@ export function createMockApi(): MockApi {
 					require(user, tenant, 'contact.contact.read');
 					return dms.contacts(ctx);
 				}
-				if (dms.handle(ctx)) return;
+				if (parts[2] === 'invoice') {
+					if (invoice.handle(ctx)) return;
+				} else if (dms.handle(ctx)) return;
 			}
 			if (method === 'GET' && sub === 'members') {
 				require(user, tenant, 'tenant.member.read');
