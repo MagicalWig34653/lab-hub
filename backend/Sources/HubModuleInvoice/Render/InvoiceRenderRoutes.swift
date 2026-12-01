@@ -65,9 +65,19 @@ enum InvoiceRenderRoutes {
         let tenant = try req.requireTenant().tenantID
         let id = try InvoiceValidation.id(req)
         let s = try sql(req.db)
-        let number = try await finalDocument(id, tenant: tenant, lock: false, on: s)
+        let original = try await InvoiceImportWrite.originalPDF(document: id, tenant: tenant, on: s)
+        let number: String?
+        if let original {
+            number = original.number
+        } else {
+            number = try await finalDocument(id, tenant: tenant, lock: false, on: s)
+        }
         let disposition: String = req.query["disposition"] ?? "attachment"
         guard ["attachment", "inline"].contains(disposition) else { throw InvoiceError.invalid("disposition") }
+        if let original {
+            return try await stored(req, tenant: tenant, sha256: original.sha, size: original.size, contentType: "application/pdf",
+                                    disposition: Self.disposition(inline: disposition == "inline", number: number), store: try store(s))
+        }
         let st = try await requireRendered(id, tenant: tenant, on: s)
         return try await stored(req, tenant: tenant, sha256: st.fileSHA, size: st.size, contentType: "application/pdf",
                                 disposition: Self.disposition(inline: disposition == "inline", number: number), store: try store(s))
@@ -126,6 +136,13 @@ enum InvoiceRenderRoutes {
         let id = try InvoiceValidation.id(req)
         let result = try await invoiceTransaction(req.db) { s -> (InvoiceRenderStatusOut, HTTPStatus) in
             _ = try await finalDocument(id, tenant: tenant, lock: true, on: s)
+            if let original = try await InvoiceImportWrite.originalPDF(document: id, tenant: tenant, on: s) {
+                return (InvoiceRenderStatusOut(document_id: id, status: "ready", pdf_sha256: original.sha,
+                                               layout_key: nil, layout_version: nil, renderer_version: nil, rendered_at: nil), .ok)
+            }
+            if try await InvoiceImportWrite.importedHistorical(document: id, tenant: tenant, on: s) {
+                throw HubError(.conflict, "sync_original_missing")
+            }
             if let st = try await state(id, tenant: tenant, on: s) { return (out(id, st), .ok) }
             switch try await jobState(id, tenant: tenant, on: s) {
             case "queued", "running": return (out(id, nil), .accepted)

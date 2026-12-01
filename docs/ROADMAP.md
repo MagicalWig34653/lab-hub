@@ -46,7 +46,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R2 | Belege, Berechnung, Finalisieren mit Hub-Zähler | R1, K6 | L | | fertig (b2600e8, 5a168bc; Übergabe `docs/handoff/WP-R2.md`) |
 | | R3 | Zahlungen, Gutschrift, Umwandlung | R2 | M | | fertig (2938d2c; Übergabe `docs/handoff/WP-R3.md`) |
 | | R4a | Sync-Vertrag und synthetische Beispiele (F-09, F-10) | R2 | S | P AB1 | fertig ([Handoff](handoff/WP-R4.md)) |
-| | R4b | Erstübertragung und geprüfter Wechsel in den Hub-Modus | R4a, AB1, App-Anbindung | M | | offen |
+| | R4b | Erstübertragung und geprüfter Wechsel in den Hub-Modus | R4a, AB1, App-Anbindung | M | | Hub umgesetzt (AK-R4b-1 bis -3), App-Wechsel offen (AK-R4b-4) |
 | | R4c | Laufender Abgleich mit Revisionen und Löschmarkern | R4b, AB2 | M | P R6e | offen |
 | | R5 | E-Rechnung Erzeugung (Server) | R2 | M | P R3, R4 | fertig (1a26598, CI-Lauf 46254753952; Übergabe `docs/handoff/WP-R5.md`), Steuerfragen F-40 offen |
 | | R6a | Spike Renderer: Optionen (a)/(b)/(c) gegen Referenz-PDFs | R0 | M | P R1, R2 | fertig (35b8fe7), F-08 entschieden: Typst (Bericht `docs/spikes/WP-R6a/BERICHT.md`; Übergabe `docs/handoff/WP-R6a.md`) |
@@ -225,7 +225,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 | R4b | Probelauf und Erstübertragung nach R4a und AB1; der Wechsel benötigt die App-Anbindung | AK-R4b-1: Probelauf meldet Konflikte und Summenabweichungen ohne Fachschreibzugriff. AK-R4b-2: Zwei Instanzen übertragen denselben Bestand höchstens einmal. Nummern, Summen, Zeitstempel und Original-PDF-Hashes bleiben gleich. Ein Fehler rollt die gesamte fachliche Übernahme zurück. AK-R4b-3: Je Mandant und Serie bleibt der höchste Zählerstand erhalten, auch bei konkurrierender Finalisierung. Rechte und Mandantentrennung sind getestet. AK-R4b-4: Mit synthetischem Bestand und simuliertem Abbruch belegt die App den Wechsel nach bestätigter Übernahme und iCloud-Schreibstopp auf allen Geräten. |
 | R4c | Laufender Abgleich nach R4b mit AB2 als Basis des Änderungs-Feeds | AK-R4c-1: Wiederholte und unterbrochene Abrufe führen am gleichen Cursor ohne Lücken oder Doppelanwendung weiter. AK-R4c-2: Veraltete Revisionen erzeugen einen sichtbaren Konflikt, Löschmarker wirken nur auf löschbare Objekte. Mandanten bleiben getrennt. AK-R4c-3: Offline vorgemerkte Entwürfe werden später abgeglichen, die Nummer kommt beim Online-Finalisieren vom Hub. |
 
-*Stand WP-R4: R4a umgesetzt, [Handoff](handoff/WP-R4.md). AB1 ist umgesetzt ([Handoff](handoff/WP-AB1.md)); nächster Schritt R4b. Layouts folgen separat in R6e.*
+*Stand WP-R4: R4a umgesetzt, [Handoff](handoff/WP-R4.md). AB1 ist umgesetzt ([Handoff](handoff/WP-AB1.md)). Der Hub liefert Probelauf und Erstübertragung aus R4b. Der Adapter und die Umschaltprobe auf der App-Seite stehen aus. Layouts folgen separat in R6e.*
 
 **WP-R5 E-Rechnung (M).** Erzeugung CII/XRechnung aus finalem Beleg; Validierung nach F-26. Abh.: R2.
 

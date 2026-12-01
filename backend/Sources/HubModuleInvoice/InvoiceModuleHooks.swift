@@ -12,6 +12,10 @@ extension InvoiceModule {
                 InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, storeFactory: store)]
     }
 
+    public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
+        [InvoiceRenderJob.kind: { db in try await InvoiceImportRoutes.sweepExpired(on: db) }]
+    }
+
     /// Typst, qpdf, Schriften und Arbeitsverzeichnis prüfen, bevor ein Worker `invoice.render` übernimmt (sonst liefen alle Aufträge in die Quarantäne).
     public func workerPreflight(kinds: Set<String>, environment: [String: String]) async -> String? {
         guard kinds.contains(InvoiceRenderJob.kind) || kinds.contains(InvoicePreviewJob.kind) else { return nil }

@@ -53,7 +53,7 @@ enum InvoiceDocuments {
         'issue_date', r.issue_date::text, 'due_date', r.due_date::text, 'delivery_date', r.delivery_date::text, 'currency', r.currency, 'price_mode', r.price_mode,
         'discount_percent', r.discount_percent::text, 'discount_amount', r.discount_amount::text, 'rounding_mode', r.rounding_mode,
         'header_text', r.header_text, 'footer_text', r.footer_text, 'note', r.note,
-        'net_total', round(r.net_total, 2)::text, 'tax_total', round(r.tax_total, 2)::text, 'gross_total', round(r.gross_total, 2)::text, 'discount_total', round(r.discount_total, 2)::text
+        'net_total', round(r.net_total, greatest(2, scale(trim_scale(r.net_total))))::text, 'tax_total', round(r.tax_total, greatest(2, scale(trim_scale(r.tax_total))))::text, 'gross_total', round(r.gross_total, greatest(2, scale(trim_scale(r.gross_total))))::text, 'discount_total', round(r.discount_total, greatest(2, scale(trim_scale(r.discount_total))))::text
         """
     private static let childPairs = """
         'lines', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(l.id::text), 'position', l.position, 'kind', l.kind, 'item_id', upper(l.item_id::text),
@@ -62,7 +62,7 @@ enum InvoiceDocuments {
             FROM invoice_lines l WHERE l.document_id = r.id), '[]'::jsonb),
         'charges', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(c.id::text), 'position', c.position, 'description', c.description,
             'tax_rate', c.tax_rate::text, 'amount', c.amount::text) ORDER BY c.position) FROM invoice_charges c WHERE c.document_id = r.id), '[]'::jsonb),
-        'tax_totals', coalesce((SELECT jsonb_agg(jsonb_build_object('rate', t.rate::text, 'net', round(t.net, 2)::text, 'tax', round(t.tax, 2)::text, 'gross', round(t.gross, 2)::text)
+        'tax_totals', coalesce((SELECT jsonb_agg(jsonb_build_object('rate', t.rate::text, 'net', round(t.net, greatest(2, scale(trim_scale(t.net))))::text, 'tax', round(t.tax, greatest(2, scale(trim_scale(t.tax))))::text, 'gross', round(t.gross, greatest(2, scale(trim_scale(t.gross))))::text)
             ORDER BY t.rate) FROM invoice_tax_totals t WHERE t.document_id = r.id), '[]'::jsonb)
         """
     private static let metaPairs = """
@@ -377,6 +377,7 @@ enum InvoiceDocuments {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
         return try await InvoiceIdempotency.run(req, tenant: tenant, status: .ok) { s in
+            try await InvoiceNumbering.lockTenant(tenant, on: s)
             guard let doc = try await s.raw("""
                 SELECT status, kind, series_id, contact_id, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
                        (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series

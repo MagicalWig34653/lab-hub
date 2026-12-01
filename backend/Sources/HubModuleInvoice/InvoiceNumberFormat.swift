@@ -136,6 +136,13 @@ enum InvoiceNumbering {
         }
     }
 
+    /// Keep a reviewed counter plan and simultaneous finalizations in a single tenant order.
+    static func lockTenant(_ tenant: UUID, on db: any SQLDatabase) async throws {
+        guard try await db.raw("SELECT id FROM tenants WHERE id = \(bind: tenant) AND disabled_at IS NULL FOR UPDATE").first() != nil else {
+            throw InvoiceError.notFound
+        }
+    }
+
     /// Aktueller Zeitraum nach Datenbankuhr (UTC; nie die Instanzuhr, ADR 0003). Annahme: Mandanten-Zeitzone gibt es noch nicht.
     static func currentPeriod(on db: any SQLDatabase) async throws -> (year: Int, month: Int) {
         guard let row = try await db.raw("SELECT extract(year FROM (now() AT TIME ZONE 'UTC'))::int AS y, extract(month FROM (now() AT TIME ZONE 'UTC'))::int AS m").first()
