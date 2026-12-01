@@ -69,7 +69,23 @@ enum InvoiceDocuments {
         'status', r.status, 'series_id', upper(r.series_id::text), 'number', r.number, 'counter_value', r.counter_value, 'tax_regime', r.tax_regime,
         'sender', r.sender, 'recipient', r.recipient, 'content_hash', r.content_hash, 'finalized_at', r.finalized_at, 'finalized_by', upper(r.finalized_by::text),
         'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at, 'skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days,
-        'buyer_reference', r.buyer_reference
+        'buyer_reference', r.buyer_reference, 'order_origin', \(orderOrigin), 'order_state', \(orderState)
+        """
+    // WP-R2b: Auftrag ohne Angebot. Herkunft und Zustand entstehen nur aus den Verknüpfungen (keine Spalte, kein Zustand außerhalb der Datenbank) und nur für
+    // die Auftragsbestätigung; sie gehören nicht zum Inhaltshash. `invoiced`: finale Rechnung direkt oder über einen finalen Lieferschein des Auftrags.
+    private static let orderOrigin = """
+        CASE WHEN r.kind = 'order_confirmation' THEN CASE WHEN EXISTS (SELECT 1 FROM invoice_document_links l WHERE l.to_document_id = r.id AND l.kind = 'conversion')
+          THEN 'quote' ELSE 'direct' END END
+        """
+    private static let orderState = """
+        CASE WHEN r.kind = 'order_confirmation' AND r.status = 'final' THEN
+          CASE WHEN EXISTS (SELECT 1 FROM invoice_document_links l1 JOIN invoice_documents d1 ON d1.id = l1.to_document_id AND d1.status = 'final'
+                 LEFT JOIN invoice_document_links l2 ON l2.from_document_id = d1.id AND l2.kind = 'conversion' AND d1.kind = 'delivery_note'
+                 LEFT JOIN invoice_documents d2 ON d2.id = l2.to_document_id AND d2.status = 'final' AND d2.kind = 'invoice'
+               WHERE l1.from_document_id = r.id AND l1.kind = 'conversion' AND (d1.kind = 'invoice' OR d2.id IS NOT NULL)) THEN 'invoiced'
+          WHEN EXISTS (SELECT 1 FROM invoice_document_links l JOIN invoice_documents d ON d.id = l.to_document_id AND d.kind = 'delivery_note' AND d.status = 'final'
+               WHERE l.from_document_id = r.id AND l.kind = 'conversion') THEN 'delivered'
+          ELSE 'open' END END
         """
     /// Inhalt des Belegs (Kopf, Positionen, Zusatzkosten, Steuersummen) ohne Metadaten: Grundlage des Inhaltshashs.
     /// Die Skontobedingung (WP-R3) und die Käuferreferenz (WP-R5) stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.

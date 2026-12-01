@@ -4237,6 +4237,16 @@ export interface components {
             note: string | null;
             /** @description Kaeuferreferenz bzw. Leitweg-ID der E-Rechnung (BT-10) */
             buyer_reference: string | null;
+            /**
+             * @description Nur Auftragsbestaetigung: direct = ohne Angebot angelegt, quote = aus einem Angebot umgewandelt (WP-R2b)
+             * @enum {string|null}
+             */
+            order_origin?: "direct" | "quote" | null;
+            /**
+             * @description Nur finale Auftragsbestaetigung, abgeleitet aus finalen Folgebelegen: open, delivered (finaler Lieferschein), invoiced (finale Rechnung) (WP-R2b)
+             * @enum {string|null}
+             */
+            order_state?: "open" | "delivered" | "invoiced" | null;
             /** @description Dezimal-String mit 2 Nachkommastellen, vom Server berechnet */
             net_total: string;
             tax_total: string;

@@ -5536,6 +5536,8 @@ components:
         footer_text: { type: [string, "null"] }
         note: { type: [string, "null"] }
         buyer_reference: { type: [string, "null"], description: "Kaeuferreferenz bzw. Leitweg-ID der E-Rechnung (BT-10)" }
+        order_origin: { type: [string, "null"], enum: [direct, quote, null], description: "Nur Auftragsbestaetigung: direct = ohne Angebot angelegt, quote = aus einem Angebot umgewandelt (WP-R2b)" }
+        order_state: { type: [string, "null"], enum: [open, delivered, invoiced, null], description: "Nur finale Auftragsbestaetigung, abgeleitet aus finalen Folgebelegen: open, delivered (finaler Lieferschein), invoiced (finale Rechnung) (WP-R2b)" }
         net_total: { type: string, description: "Dezimal-String mit 2 Nachkommastellen, vom Server berechnet" }
         tax_total: { type: string }
         gross_total: { type: string }
