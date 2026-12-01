@@ -208,8 +208,10 @@ struct InvoiceImportPlan: Codable, Equatable, Sendable {
 
     private static func suggestedID(tenant: UUID, source: UUID) -> UUID {
         let hash = InvoiceValidation.sha256([Data("invoice-sync:\(tenant):\(source)".utf8)])
-        let parts = [String(hash.prefix(8)), String(hash.dropFirst(8).prefix(4)), "8" + hash.dropFirst(13).prefix(3),
-                     "8" + hash.dropFirst(17).prefix(3), String(hash.dropFirst(20).prefix(12))]
+        // Split into typed steps: as one literal the Linux compiler gives up type-checking it (CI, Swift 6 on Linux).
+        let variant: String = "8" + String(hash.dropFirst(13).prefix(3))
+        let clock: String = "8" + String(hash.dropFirst(17).prefix(3))
+        let parts: [String] = [String(hash.prefix(8)), String(hash.dropFirst(8).prefix(4)), variant, clock, String(hash.dropFirst(20).prefix(12))]
         return UUID(uuidString: parts.joined(separator: "-"))!
     }
 
