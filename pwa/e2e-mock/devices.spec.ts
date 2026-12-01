@@ -25,6 +25,8 @@ async function bootstrap(page: Page, context: Parameters<typeof addVirtualAuthen
 }
 
 async function expectNoSeriousA11y(page: Page) {
+	// Buttons fade between light and dark (transition-all); axe must not sample the colours half way.
+	await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });
 	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 	const bad = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
