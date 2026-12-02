@@ -26,6 +26,14 @@ struct InvoiceEInvoiceTaxPolicy: Sendable, Equatable {
     /// Positionen mit 0 % in der Regelbesteuerung.
     var zeroRate: Category?
     static let undecided = InvoiceEInvoiceTaxPolicy()
+
+    /// Befreiungsgrund (BT-120) für Belege nach § 19 UStG, Einschätzung „Opus als Steuerberater“ vom 02.12.2026 (docs/EINVOICE-STEUERKATEGORIEN.md).
+    /// Keine Steuerberatung im Rechtssinn; vor dem Produktivbetrieb vom Nutzer bzw. der Steuerberatung zu bestätigen.
+    static let smallBusinessReason = "Steuerfrei nach § 19 Abs. 1 UStG (Kleinunternehmerregelung)"
+
+    /// Produktstandard: § 19 UStG als Kategorie E mit Hinweistext und ohne Befreiungscode (nicht O). 0 % in der Regelbesteuerung bleibt offen, bis es je Position eine Fallauswahl gibt
+    /// (K, G, O, Z sind gesperrt und werden nie geraten).
+    static let current = InvoiceEInvoiceTaxPolicy(smallBusiness: .exempt(reason: smallBusinessReason))
 }
 
 struct InvoiceEInvoiceIssue: Codable, Sendable, Equatable, Hashable { let field: String; let code: String }
@@ -45,7 +53,7 @@ enum InvoiceEInvoice {
     static let generatorVersion = 1
 
     static func build(_ documentJSON: Data, profile: InvoiceEInvoiceProfile, preceding: InvoiceEInvoiceReference? = nil,
-                      policy: InvoiceEInvoiceTaxPolicy = .undecided) -> InvoiceEInvoiceOutcome {
+                      policy: InvoiceEInvoiceTaxPolicy = .current) -> InvoiceEInvoiceOutcome {
         func stop(_ field: String, _ code: String) -> InvoiceEInvoiceOutcome { .unavailable([.init(field: field, code: code)]) }
         guard let doc = try? JSONDecoder().decode(Document.self, from: documentJSON) else { return stop("document", "invalid") }
         guard doc.kind == "invoice" || doc.kind == "credit_note" else { return stop("kind", "not_supported") }

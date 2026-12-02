@@ -58,9 +58,16 @@ veraPDF in demselben Lauf: amd64 11 PDF, arm64 9 PDF, alle PDF/A-3b. E2E `testAK
 - Schlägt der Prüflauf fehl, weil GitHub die Werkzeuge nicht ausliefert, ist der Job rot; ein Zwischenspeicher ist nicht eingerichtet.
 
 ## Nächster Schritt
-F-40 (a), (b) und die Bestätigung zur USt-IdNr. mit Steuerberatung klären und die Richtlinie setzen; `require_einvoice` vor dem ersten produktiven Beleg einschalten; Oberfläche für Käuferreferenz und Download.
+F-40 (a), (b) und die Bestätigung zur USt-IdNr. mit der echten Steuerberatung bestätigen lassen (Einschätzung 02.12.2026, siehe Nachtrag), danach das Positionsfeld für die 0-%-Fälle bauen; `require_einvoice` vor dem ersten produktiven Beleg einschalten; Oberfläche für Käuferreferenz und Download.
 
 ## Nachtrag 29.11.2026: Entscheidungen des Nutzers (Karte WP-R5)
 - Frage FF788844 (Kennung ohne USt-IdNr.): USt-IdNr. voraussetzen, mit Steuerberatung bestätigen. Code unverändert (`sender.vat_id required`); die Bestätigung steht als offener Punkt in F-40 und in Abschnitt 18.
 - Frage 03804E05 (Finalisieren ablehnen): je Mandant einschaltbar. Umgesetzt: Migration `invoice_034_einvoice_policy` (Spalte `invoice_settings.require_einvoice`, Standard `false`), Feld in den Einstellungen (Vertrag, `types.ts`), Prüfung in `InvoiceDocuments.finalize` mit demselben Generator; 409 `xml_unavailable`, Beleg bleibt Entwurf, keine Nummer, kein Job. Test `InvoiceEInvoiceJobTests.testAKR5_12_*` (rot mit 8 Fehlern, dann grün; mit Standard aus, Ablehnung, Nummer nicht verbraucht, Angebot frei, wieder aus). Die Oberfläche kennt den Schalter noch nicht.
-- Frage 3722A4E2 (Steuerkategorie § 19 und 0 %): weiter unbeantwortet, keine Umsetzung.
+- Frage 3722A4E2 (Steuerkategorie § 19 und 0 %): am 02.12.2026 beantwortet mit „Frag Opus als Steuerberater“; siehe den Nachtrag unten.
+
+## Nachtrag 02.12.2026: Steuerkategorie nach Einschätzung „Opus als Steuerberater“
+Die Einschätzung ist **keine Steuerberatung im Rechtssinn** und vor dem Produktivbetrieb vom Nutzer bzw. der echten Steuerberatung zu bestätigen (Volltext, Quellen und offene Unsicherheiten: [EINVOICE-STEUERKATEGORIEN.md](../EINVOICE-STEUERKATEGORIEN.md)).
+- **Gesetzt:** `InvoiceEInvoiceTaxPolicy.current` (Standard von `InvoiceEInvoice.build` und damit von Render-Job und Finalisieren): `smallBusiness` = Kategorie E, Satz 0, Text „Steuerfrei nach § 19 Abs. 1 UStG (Kleinunternehmerregelung)“ in BT-120, kein BT-121. Die Prüfung `small_business_with_tax` bleibt.
+- **Nicht gesetzt:** `zeroRate` bleibt leer (0 % in der Regelbesteuerung ohne E-Rechnung, `tax_category_undecided`); K, G, O, Z gesperrt. Voraussetzung für die Freigabe weiterer Fälle: ein Positionsfeld `tax_treatment` mit Fallauswahl, Vorbelegung aus Verkäufer- und Kundenprofil, ein Befreiungsgrund je Beleg.
+- **Tests:** `InvoiceEInvoiceTaxPolicyTests` (3), vorher rot (§ 19 ohne E-Rechnung), danach grün; `.undecided` bleibt für die Tests des Stands vom 29.11.2026.
+- **Hinweis zur Frist:** Die Übergangsfrist für sonstige Rechnungen bei Regelbesteuerten endet am 31.12.2026 (bis 31.12.2027 bei Vorjahresumsatz bis 800.000 €); Kleinunternehmer sind dauerhaft von der Ausstellungspflicht befreit, müssen aber empfangen können.

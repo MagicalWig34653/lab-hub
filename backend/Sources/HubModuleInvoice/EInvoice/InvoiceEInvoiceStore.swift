@@ -22,7 +22,7 @@ struct InvoiceEInvoiceBuilt: Sendable {
             """).first() {
             preceding = InvoiceEInvoiceReference(number: try row.decode(column: "number", as: String.self), issueDate: try row.decode(column: "issued", as: String.self))
         }
-        // Offene Steuerentscheidungen (F-40) bleiben offen: Standardrichtlinie
+        // Steuerkategorien (F-40): Standardrichtlinie `.current`; 0 % in der Regelbesteuerung bleibt offen
         return InvoiceEInvoiceProfile.allCases.map { InvoiceEInvoiceBuilt(profile: $0, outcome: InvoiceEInvoice.build(documentJSON, profile: $0, preceding: preceding)) }
     }
 
