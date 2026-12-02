@@ -72,7 +72,7 @@ enum InvoiceImportRoutes {
         return try jsonResponse(["protocols": [InvoiceImportManifest.version]])
     }
 
-    static func preview(_ req: Request) async throws -> Response {
+    static func preview(_ req: Request, devicesRequired: Bool = false) async throws -> Response {
         let access = try Access(req)
         guard req.headers.contentType?.type == "application", req.headers.contentType?.subType == "json" else {
             throw HubError(.unsupportedMediaType, "unsupported_media_type")
@@ -87,21 +87,21 @@ enum InvoiceImportRoutes {
                 guard existing.sha == manifest.checksum else { throw HubError(.conflict, "sync_snapshot_changed") }
                 if let receipt = existing.receipt { return invoiceJSONResponse(receipt, status: .ok) }
                 if existing.expired {
-                    try await removeBlobs(tenant, run: existing.id, on: db)
+                    try await removeStaging(tenant, run: existing.id, on: db)
                     try await db.raw("""
                         UPDATE invoice_sync_runs SET manifest = \(bind: manifest.raw), report = NULL, expires_at = now() + interval '24 hours'
                         WHERE tenant_id = \(bind: tenant) AND id = \(bind: existing.id)
                         """).run()
                 }
                 let run = try await requireRun(tenant, id: existing.id, on: db)
-                return try await refresh(run, manifest: manifest, status: .ok, on: db)
+                return try await refresh(run, manifest: manifest, status: .ok, devicesRequired: devicesRequired, on: db)
             }
             guard let row = try await db.raw("""
                 INSERT INTO invoice_sync_runs (tenant_id, snapshot_id, manifest_sha256, manifest)
                 VALUES (\(bind: tenant), \(bind: manifest.snapshot), \(bind: manifest.checksum), \(bind: manifest.raw))
                 RETURNING \(Self.runColumns)
                 """).first() else { throw HubError(.internalServerError, "internal_error") }
-            return try await refresh(Run(row), manifest: manifest, status: .created, on: db)
+            return try await refresh(Run(row), manifest: manifest, status: .created, devicesRequired: devicesRequired, on: db)
         }
     }
 
@@ -112,14 +112,14 @@ enum InvoiceImportRoutes {
         return try invoiceJSONResponse(run.response(), status: .ok)
     }
 
-    static func inspect(_ req: Request) async throws -> Response {
+    static func inspect(_ req: Request, devicesRequired: Bool = false) async throws -> Response {
         let access = try Access(req)
         let id = try InvoiceValidation.id(req)
         return try await invoiceTransaction(req.db) { db in
             try await access.recheck(on: db)
             let run = try await requireRun(access.tenant, id: id, lock: true, on: db)
             if let receipt = run.receipt { return invoiceJSONResponse(receipt, status: .ok) }
-            return try await refresh(run, manifest: run.pendingManifest(), status: .ok, on: db)
+            return try await refresh(run, manifest: run.pendingManifest(), status: .ok, devicesRequired: devicesRequired, on: db)
         }
     }
 
@@ -146,7 +146,7 @@ enum InvoiceImportRoutes {
         }
     }
 
-    static func commit(_ req: Request, store: @escaping Store) async throws -> Response {
+    static func commit(_ req: Request, devicesRequired: Bool = false, store: @escaping Store) async throws -> Response {
         let access = try Access(req)
         let id = try InvoiceValidation.id(req)
         let requestID = req.requestId
@@ -165,7 +165,7 @@ enum InvoiceImportRoutes {
             guard run.sha == sha else { throw HubError(.conflict, "sync_snapshot_changed") }
             if let receipt = run.receipt { return receipt }
             let manifest = try run.pendingManifest()
-            let plan = try await plan(run, manifest: manifest, on: db)
+            let plan = try await plan(run, manifest: manifest, devicesRequired: devicesRequired, on: db)
             guard plan.report_sha256 == reportSHA,
                   let saved = run.report, try decodePlan(saved).report_sha256 == reportSHA else {
                 throw HubError(.conflict, "sync_recheck_required")
@@ -176,7 +176,7 @@ enum InvoiceImportRoutes {
                 UPDATE invoice_sync_runs SET manifest = NULL, report = NULL, receipt = \(bind: receipt)
                 WHERE tenant_id = \(bind: access.tenant) AND id = \(bind: id)
                 """).run()
-            try await removeBlobs(access.tenant, run: id, on: db)
+            try await removeStaging(access.tenant, run: id, on: db)
             return receipt
         }
     }
@@ -194,19 +194,19 @@ enum InvoiceImportRoutes {
             """).first().map(Run.init)
     }
 
-    private static func requireRun(_ tenant: UUID, id: UUID, lock: Bool = false, on db: any SQLDatabase) async throws -> Run {
+    static func requireRun(_ tenant: UUID, id: UUID, lock: Bool = false, on db: any SQLDatabase) async throws -> Run {
         guard let run = try await find(tenant, id: id, bySnapshot: false, lock: lock, on: db) else { throw InvoiceError.notFound }
         return run
     }
 
-    private static func refresh(_ run: Run, manifest: InvoiceImportManifest, status: HTTPStatus, on db: any SQLDatabase) async throws -> Response {
-        let report = try encode(await plan(run, manifest: manifest, on: db))
+    private static func refresh(_ run: Run, manifest: InvoiceImportManifest, status: HTTPStatus, devicesRequired: Bool, on db: any SQLDatabase) async throws -> Response {
+        let report = try encode(await plan(run, manifest: manifest, devicesRequired: devicesRequired, on: db))
         try await db.raw("UPDATE invoice_sync_runs SET report = \(bind: report) WHERE tenant_id = \(bind: manifest.tenant) AND id = \(bind: run.id)").run()
         return invoiceJSONResponse(report, status: status)
     }
 
-    private static func plan(_ run: Run, manifest: InvoiceImportManifest, on db: any SQLDatabase) async throws -> InvoiceImportPlan {
-        var result = try await InvoiceImportPlan.build(manifest, run: run.id, expiry: run.expires, on: db)
+    private static func plan(_ run: Run, manifest: InvoiceImportManifest, devicesRequired: Bool, on db: any SQLDatabase) async throws -> InvoiceImportPlan {
+        var result = try await InvoiceImportPlan.build(manifest, run: run.id, expiry: run.expires, devicesRequired: devicesRequired, on: db)
         result.report_sha256 = InvoiceValidation.sha256([Data(try encode(result).utf8)])
         return result
     }
@@ -221,8 +221,10 @@ enum InvoiceImportRoutes {
         try JSONDecoder().decode(InvoiceImportPlan.self, from: Data(value.utf8))
     }
 
-    private static func removeBlobs(_ tenant: UUID, run: UUID, on db: any SQLDatabase) async throws {
+    /// Staging eines Laufs entfernen: Blobs und Gerätebestätigungen (verfallen mit dem Lauf).
+    private static func removeStaging(_ tenant: UUID, run: UUID, on db: any SQLDatabase) async throws {
         try await db.raw("DELETE FROM invoice_sync_blobs WHERE tenant_id = \(bind: tenant) AND run_id = \(bind: run)").run()
+        try await db.raw("DELETE FROM invoice_sync_devices WHERE tenant_id = \(bind: tenant) AND run_id = \(bind: run)").run()
     }
 
     static func sweepExpired(on db: any SQLDatabase) async throws {
@@ -233,6 +235,8 @@ enum InvoiceImportRoutes {
               ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED
             ), removed AS (
               DELETE FROM invoice_sync_blobs b USING expired e WHERE b.tenant_id = e.tenant_id AND b.run_id = e.id
+            ), removed_devices AS (
+              DELETE FROM invoice_sync_devices d USING expired e WHERE d.tenant_id = e.tenant_id AND d.run_id = e.id
             )
             UPDATE invoice_sync_runs r SET manifest = NULL, report = NULL FROM expired e
             WHERE r.tenant_id = e.tenant_id AND r.id = e.id

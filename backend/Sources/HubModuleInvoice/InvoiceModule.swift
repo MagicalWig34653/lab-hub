@@ -49,7 +49,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.sync.import", roles: [.accountant])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -80,15 +80,17 @@ public struct InvoiceModule: HubModule {
         routes.on(.GET, "sync", "changes", permission: "invoice.document.read") { req in try await InvoiceChangeFeed.list(req) }
         let sync = "invoice.sync.import"
         routes.on(.GET, "sync", "versions", permission: sync) { req in try InvoiceImportRoutes.versions(req) }
-        routes.on(.POST, "sync", "runs", permission: sync, body: .collect(maxSize: "4mb")) { req in try await InvoiceImportRoutes.preview(req) }
+        routes.on(.POST, "sync", "runs", permission: sync, body: .collect(maxSize: "4mb")) { req in try await InvoiceImportRoutes.preview(req, devicesRequired: module.requireDeviceConfirmation) }
         routes.on(.GET, "sync", "runs", ":id", permission: sync) { req in try await InvoiceImportRoutes.status(req) }
         routes.on(.GET, "sync", "snapshots", ":id", permission: sync) { req in try await InvoiceImportRoutes.status(req, bySnapshot: true) }
-        routes.on(.POST, "sync", "runs", ":id", "check", permission: sync) { req in try await InvoiceImportRoutes.inspect(req) }
+        routes.on(.POST, "sync", "runs", ":id", "check", permission: sync) { req in try await InvoiceImportRoutes.inspect(req, devicesRequired: module.requireDeviceConfirmation) }
+        // WP-R4: Gerätebestätigung der Umschaltprobe (Schreibstopp und Bestandsprüfsumme je Gerät, verfällt mit dem Lauf)
+        routes.on(.PUT, "sync", "runs", ":id", "devices", ":device_ref", permission: sync, body: .collect(maxSize: "16kb")) { req in try await InvoiceSyncDevices.confirm(req) }
         routes.on(.PUT, "sync", "runs", ":id", "blobs", ":sha256", permission: sync, body: .collect(maxSize: "16mb")) { req in
             try await InvoiceImportRoutes.upload(req)
         }
         routes.on(.POST, "sync", "runs", ":id", "commit", permission: sync) { req in
-            try await InvoiceImportRoutes.commit(req) { db in try module.objectStore.get().makeStore(db: db) }
+            try await InvoiceImportRoutes.commit(req, devicesRequired: module.requireDeviceConfirmation) { db in try module.objectStore.get().makeStore(db: db) }
         }
         // WP-R5: E-Rechnung des finalen Belegs (im Render-Job zusammen mit dem PDF erzeugt)
         routes.on(.GET, "documents", ":id", "e-invoice", permission: "invoice.document.read") { req in

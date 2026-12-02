@@ -157,7 +157,7 @@ struct InvoiceImportManifest: Sendable {
         self.checksum = InvoiceValidation.sha256([data])
     }
 
-    private static func validTimestamp(_ value: String) -> Bool {
+    static func validTimestamp(_ value: String) -> Bool {
         InvoiceValidation.date(String(value.prefix(10)))
             && Int(value.dropFirst(11).prefix(2)).map { $0 < 24 } == true
             && Int(value.dropFirst(14).prefix(2)).map { $0 < 60 } == true

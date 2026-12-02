@@ -2320,6 +2320,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/sync/runs/{id}/devices/{device_ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gerätebestätigung der Umschaltprobe (Schreibstopp, Bestandsprüfsumme) am Lauf ablegen oder ersetzen
+         * @description WP-R4. Die App meldet je beteiligtem Gerät, ob es bis zur Freigabe nichts mehr schreibt (`write_stop`) und welchen Bestand es lokal hat (`store_digest`: SHA-256 über die sortierten Zeilen `origin_ref:updated_at` der Belege, durch Zeilenumbruch getrennt, kleingeschrieben hexadezimal; entspricht der Hub-Wert aus dem Manifest, ist der iCloud-Abgleich vollständig). Der Hub speichert nur diese Felder, wertet sie im Prüfbericht aus (`devices`, `devices_confirmed`, Meldungen `device_unconfirmed`, `device_write_stop_missing`, `device_store_differs`) und erzwingt sie nur mit der Betreibereinstellung `INVOICE_SYNC_REQUIRE_DEVICE_CONFIRMATION`. Wiederholung mit derselben `device_ref` ersetzt den Stand. Die Bestätigung verfällt mit dem Lauf (24 h) und wird beim Commit entfernt; höchstens 20 Geräte je Lauf. Neu berechnet wird der Bericht beim nächsten `check`.
+         */
+        put: operations["confirmInvoiceImportDevice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/sync/runs/{id}/blobs/{sha256}": {
         parameters: {
             query?: never;
@@ -2876,11 +2896,39 @@ export interface components {
         InvoiceImportIssue: {
             /** @enum {string} */
             severity: "warning" | "blocking";
+            /** @description u. a. series_conflict, totals_mismatch, original_pdf_missing, source_changed, document_removed sowie (WP-R4) device_unconfirmed (Warnung, mit Betreibereinstellung blockierend), device_write_stop_missing und device_store_differs (blockierend) */
             code: string;
             field?: string;
             origin_ref?: string;
             stored?: components["schemas"]["totals"];
             calculated?: components["schemas"]["totals"];
+        };
+        InvoiceImportDeviceConfirmation: {
+            /** @description Anzeige, kein Schlüssel */
+            device_name: string;
+            /**
+             * Format: date-time
+             * @description Letzter vollständiger iCloud-Abgleich dieses Geräts (UTC)
+             */
+            icloud_synced_at: string;
+            /**
+             * Format: date-time
+             * @description Letzter lokaler Schreibzugriff auf Rechnungsdaten (UTC)
+             */
+            last_local_write_at: string;
+            /** @description Das Gerät schreibt bis zur Freigabe nichts mehr */
+            write_stop: boolean;
+            store_digest: string;
+        };
+        InvoiceImportDevice: {
+            /** Format: uuid */
+            device_ref: string;
+            device_name: string;
+            icloud_synced_at: string;
+            last_local_write_at: string;
+            write_stop: boolean;
+            /** @description Die Prüfsumme des Geräts entspricht dem Bestand des Manifests */
+            digest_matches: boolean;
         };
         InvoiceImportDocument: {
             origin_ref: string;
@@ -2923,6 +2971,10 @@ export interface components {
             counter_plan: components["schemas"]["InvoiceImportCounter"][];
             missing_blobs: components["schemas"]["InvoiceImportSHA256"][];
             issues: components["schemas"]["InvoiceImportIssue"][];
+            /** @description Gerätebestätigungen des Laufs (WP-R4), nach `device_ref` sortiert */
+            devices: components["schemas"]["InvoiceImportDevice"][];
+            /** @description Geräte mit Schreibstopp und passender Prüfsumme */
+            devices_confirmed: number;
         };
         InvoiceImportReceipt: {
             /** Format: uuid */
@@ -2939,6 +2991,8 @@ export interface components {
             counters: components["schemas"]["InvoiceImportCounter"][];
             attachment_sha256: components["schemas"]["InvoiceImportSHA256"][];
             warnings: components["schemas"]["InvoiceImportIssue"][];
+            /** @description Zahl der bestätigten Geräte zum Zeitpunkt des Commit; die Bestätigungen selbst werden entfernt */
+            devices_confirmed: number;
         };
         Preferences: {
             /** @description Akzentfarbe als Hex; die Antwort liefert immer kleingeschriebenes `#rrggbb` oder null */
@@ -9696,6 +9750,41 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             410: components["responses"]["Problem"];
+        };
+    };
+    confirmInvoiceImportDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description Laufkennung */
+                id: string;
+                /** @description Von der App vergebene stabile Gerätekennung */
+                device_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceImportDeviceConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Bestätigung gespeichert. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     uploadInvoiceImportBlob: {

@@ -3406,6 +3406,29 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/sync/runs/{id}/devices/{device_ref}:
+    put:
+      operationId: confirmInvoiceImportDevice
+      summary: "Gerätebestätigung der Umschaltprobe (Schreibstopp, Bestandsprüfsumme) am Lauf ablegen oder ersetzen"
+      description: "WP-R4. Die App meldet je beteiligtem Gerät, ob es bis zur Freigabe nichts mehr schreibt (`write_stop`) und welchen Bestand es lokal hat (`store_digest`: SHA-256 über die sortierten Zeilen `origin_ref:updated_at` der Belege, durch Zeilenumbruch getrennt, kleingeschrieben hexadezimal; entspricht der Hub-Wert aus dem Manifest, ist der iCloud-Abgleich vollständig). Der Hub speichert nur diese Felder, wertet sie im Prüfbericht aus (`devices`, `devices_confirmed`, Meldungen `device_unconfirmed`, `device_write_stop_missing`, `device_store_differs`) und erzwingt sie nur mit der Betreibereinstellung `INVOICE_SYNC_REQUIRE_DEVICE_CONFIRMATION`. Wiederholung mit derselben `device_ref` ersetzt den Stand. Die Bestätigung verfällt mit dem Lauf (24 h) und wird beim Commit entfernt; höchstens 20 Geräte je Lauf. Neu berechnet wird der Bericht beim nächsten `check`."
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, description: Laufkennung, schema: { type: string, format: uuid } }
+        - { name: device_ref, in: path, required: true, description: "Von der App vergebene stabile Gerätekennung", schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceImportDeviceConfirmation" }
+      responses:
+        "204": { description: Bestätigung gespeichert. }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/sync/runs/{id}/blobs/{sha256}:
     put:
       operationId: uploadInvoiceImportBlob
@@ -4307,11 +4330,31 @@ components:
       required: [severity, code]
       properties:
         severity: { type: string, enum: [warning, blocking] }
-        code: { type: string }
+        code: { type: string, description: "u. a. series_conflict, totals_mismatch, original_pdf_missing, source_changed, document_removed sowie (WP-R4) device_unconfirmed (Warnung, mit Betreibereinstellung blockierend), device_write_stop_missing und device_store_differs (blockierend)" }
         field: { type: string }
         origin_ref: { type: string }
         stored: { $ref: "./invoice-sync/v1/manifest.schema.json#/definitions/totals" }
         calculated: { $ref: "./invoice-sync/v1/manifest.schema.json#/definitions/totals" }
+    InvoiceImportDeviceConfirmation:
+      type: object
+      additionalProperties: false
+      required: [device_name, icloud_synced_at, last_local_write_at, write_stop, store_digest]
+      properties:
+        device_name: { type: string, minLength: 1, maxLength: 100, description: "Anzeige, kein Schlüssel" }
+        icloud_synced_at: { type: string, format: date-time, description: "Letzter vollständiger iCloud-Abgleich dieses Geräts (UTC)" }
+        last_local_write_at: { type: string, format: date-time, description: "Letzter lokaler Schreibzugriff auf Rechnungsdaten (UTC)" }
+        write_stop: { type: boolean, description: "Das Gerät schreibt bis zur Freigabe nichts mehr" }
+        store_digest: { type: string, pattern: "^[0-9a-f]{64}$" }
+    InvoiceImportDevice:
+      type: object
+      required: [device_ref, device_name, icloud_synced_at, last_local_write_at, write_stop, digest_matches]
+      properties:
+        device_ref: { type: string, format: uuid }
+        device_name: { type: string }
+        icloud_synced_at: { type: string }
+        last_local_write_at: { type: string }
+        write_stop: { type: boolean }
+        digest_matches: { type: boolean, description: "Die Prüfsumme des Geräts entspricht dem Bestand des Manifests" }
     InvoiceImportDocument:
       type: object
       required: [origin_ref, status]
@@ -4337,7 +4380,7 @@ components:
         new_value: { type: string }
     InvoiceImportReport:
       type: object
-      required: [run_id, snapshot_id, manifest_sha256, report_sha256, expires_at, can_commit, new, unchanged, blocked, documents, series_mappings, counter_plan, missing_blobs, issues]
+      required: [run_id, snapshot_id, manifest_sha256, report_sha256, expires_at, can_commit, new, unchanged, blocked, documents, series_mappings, counter_plan, missing_blobs, issues, devices, devices_confirmed]
       properties:
         run_id: { type: string, format: uuid }
         snapshot_id: { type: string, format: uuid }
@@ -4353,9 +4396,11 @@ components:
         counter_plan: { type: array, items: { $ref: "#/components/schemas/InvoiceImportCounter" } }
         missing_blobs: { type: array, items: { $ref: "#/components/schemas/InvoiceImportSHA256" } }
         issues: { type: array, items: { $ref: "#/components/schemas/InvoiceImportIssue" } }
+        devices: { type: array, items: { $ref: "#/components/schemas/InvoiceImportDevice" }, description: "Gerätebestätigungen des Laufs (WP-R4), nach `device_ref` sortiert" }
+        devices_confirmed: { type: integer, minimum: 0, description: "Geräte mit Schreibstopp und passender Prüfsumme" }
     InvoiceImportReceipt:
       type: object
-      required: [run_id, snapshot_id, manifest_sha256, status, imported, unchanged, documents, series_mappings, counters, attachment_sha256, warnings]
+      required: [run_id, snapshot_id, manifest_sha256, status, imported, unchanged, documents, series_mappings, counters, attachment_sha256, warnings, devices_confirmed]
       properties:
         run_id: { type: string, format: uuid }
         snapshot_id: { type: string, format: uuid }
@@ -4368,6 +4413,7 @@ components:
         counters: { type: array, items: { $ref: "#/components/schemas/InvoiceImportCounter" } }
         attachment_sha256: { type: array, items: { $ref: "#/components/schemas/InvoiceImportSHA256" } }
         warnings: { type: array, items: { $ref: "#/components/schemas/InvoiceImportIssue" } }
+        devices_confirmed: { type: integer, minimum: 0, description: "Zahl der bestätigten Geräte zum Zeitpunkt des Commit; die Bestätigungen selbst werden entfernt" }
     Preferences:
       type: object
       required: [accent]

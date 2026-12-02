@@ -61,9 +61,12 @@ struct InvoiceImportPlan: Codable, Equatable, Sendable {
     let counter_plan: [Counter]
     let missing_blobs: [String]
     let issues: [InvoiceImportIssue]
+    /// WP-R4: Gerätebestätigungen des Laufs. Optional nur, damit vor der Migration gespeicherte Berichte noch lesbar sind; neue Berichte setzen beides immer.
+    var devices: [InvoiceSyncDevices.Device]? = nil
+    var devices_confirmed: Int? = nil
     var report_sha256: String? = nil
 
-    static func build(_ manifest: InvoiceImportManifest, run: UUID, expiry: String, on db: any SQLDatabase) async throws -> Self {
+    static func build(_ manifest: InvoiceImportManifest, run: UUID, expiry: String, devicesRequired: Bool = false, on db: any SQLDatabase) async throws -> Self {
         let tenant = manifest.tenant
         var issues = [InvoiceImportIssue]()
         var mappings = [UUID: UUID]()
@@ -163,11 +166,15 @@ struct InvoiceImportPlan: Codable, Equatable, Sendable {
             outcome.status == "new" ? doc.fields.attachments.map(\.sha256) : []
         })
         let missing = required.subtracting(received).sorted()
+        let devices = try await InvoiceSyncDevices.load(manifest, run: run, on: db)
+        let evaluation = InvoiceSyncDevices.evaluate(devices, required: devicesRequired)
+        issues.append(contentsOf: evaluation.issues)
         return .init(run_id: run, snapshot_id: manifest.snapshot, manifest_sha256: manifest.checksum, expires_at: expiry,
                      can_commit: missing.isEmpty && !issues.contains { $0.severity == "blocking" },
                      new: outcomes.filter { $0.status == "new" }.count, unchanged: outcomes.filter { $0.status == "unchanged" }.count,
                      blocked: outcomes.filter { $0.status == "blocked" }.count, documents: outcomes,
-                     series_mappings: seriesMappings, counter_plan: counters, missing_blobs: missing, issues: issues)
+                     series_mappings: seriesMappings, counter_plan: counters, missing_blobs: missing, issues: issues,
+                     devices: devices, devices_confirmed: evaluation.confirmed)
     }
 
     private struct NumberKey: Hashable { let series: UUID, number: String }

@@ -1,6 +1,6 @@
-# Entwurf: Schnittstelle der Umschaltprobe (Vorschlag)
+# Schnittstelle der Umschaltprobe (entschieden, Hub-Teil umgesetzt)
 
-Stand 02.12.2026, WP-R4c-Rest. **Status: Vorschlag, nicht umgesetzt, nicht entschieden.** Das Dokument ändert weder das App-Repo noch den Hub-Code. Es beschreibt, wie die App den Wechsel vom iCloud-Abgleich zum Hub (F-09, F-10, [RECHNUNGS-SYNC.md](RECHNUNGS-SYNC.md) Abschnitt 5) vorab proben und danach belegen kann. Alle Annahmen sind als solche gekennzeichnet; Entscheidungen trifft der Nutzer (Abschnitt 8).
+Stand 02.12.2026, WP-R4c-Rest. **Status: entschieden am 02.12.2026 (U-1 bis U-4, Abschnitt 8); Hub-Teil der Gerätebestätigung umgesetzt (WP-R4, Migration `invoice_040_sync_devices`), App-Seite offen.** Das Dokument ändert das App-Repo nicht. Es beschreibt, wie die App den Wechsel vom iCloud-Abgleich zum Hub (F-09, F-10, [RECHNUNGS-SYNC.md](RECHNUNGS-SYNC.md) Abschnitt 5) vorab proben und danach belegen kann. Alle Annahmen sind als solche gekennzeichnet; Die Entscheidungen stehen in Abschnitt 8.
 
 ## 1. Ziel und Abgrenzung
 
@@ -42,13 +42,13 @@ bereit ─▶ eingefroren ─▶ probe_ok ─▶ übernommen ─▶ abgeglichen 
 
 Ein Verbindungsabbruch ist in jedem Zustand ein Wiederaufnehmen, kein Neuanfang: Probelauf, Blobs, `check` und `commit` sind idempotent (R4b), der Zustand wird am Gerät gemeinsam mit `run_id`, `snapshot_id` und Prüfsummen gespeichert.
 
-## 4. Gerätebestätigung (neu, Vorschlag)
+## 4. Gerätebestätigung (umgesetzt im Hub, WP-R4)
 
 **Problem.** Der Hub kann nicht wissen, ob ein anderes Gerät noch über iCloud schreibt. Heute steht dazu nur ein Satz im Vertrag. Ohne Beleg darf der Wechsel nicht behauptet werden (RECHNUNGS-SYNC.md, Annahmen).
 
 **Vorschlag.** Die App erfasst vor dem Einfrieren je beteiligtem Gerät eine Bestätigung und reicht sie dem Hub als **Teil des Probelaufs** nach. Der Hub speichert sie am Lauf, wertet sie aus und zeigt sie im Prüfbericht; er erzwingt sie nur, wenn die Betreiberin oder der Betreiber es einschaltet (Abschnitt 8, Frage U-2).
 
-Neue Route (Vorschlag, nicht vorhanden):
+Route (umgesetzt, `contracts/openapi.yaml` `confirmInvoiceImportDevice`):
 
 ```
 PUT /api/v1/tenants/{tenant}/invoice/sync/runs/{run_id}/devices/{device_ref}
@@ -58,7 +58,7 @@ Authorization: AB1-Gerätetoken, Rolle Owner oder Buchhaltung
   "icloud_synced_at": "2026-12-02T10:00:00Z",   // letzter vollständiger iCloud-Abgleich dieses Geräts
   "last_local_write_at": "2026-12-02T09:58:12Z", // letzter lokaler Schreibzugriff auf Rechnungsdaten
   "write_stop": true,                       // Gerät schreibt bis zur Freigabe nichts mehr
-  "store_digest": "sha256:…"                // Prüfsumme über den lokalen Bestand der Belegkennungen und Revisionen
+  "store_digest": "<64 Hex>"                // Prüfsumme über den lokalen Bestand (Regel unten), kleingeschrieben, ohne Präfix
 }
 → 204
 ```
@@ -66,9 +66,9 @@ Authorization: AB1-Gerätetoken, Rolle Owner oder Buchhaltung
 Regeln:
 
 - `device_ref` ist eine von der App vergebene stabile UUID des Geräts; sie ist an den Lauf und Mandanten gebunden, nicht an das Gerätetoken.
-- `store_digest` ist die Prüfsumme über die sortierte Liste `origin_ref:letzte_Änderung` des lokalen Bestands. Haben alle Geräte denselben Digest wie das Manifest, ist der iCloud-Abgleich vollständig. Weicht ein Gerät ab, erscheint im Bericht die Meldung `device_store_differs` (blockierend); der Wechsel bleibt stehen.
-- Im Prüfbericht kommt `devices[]` mit `device_ref`, `write_stop`, `digest_matches` und `age_seconds` hinzu, plus die Zählung `devices_unconfirmed`. Ohne bestätigtes Gerät: Meldung `device_unconfirmed` (Warnung; blockierend, wenn U-2 „Pflicht“ lautet).
-- Der Hub speichert nur Bezeichnung, Zeiten, Flag und Digest, nie Belegdaten. Die Bestätigung verfällt mit dem Lauf.
+- `store_digest` ist die SHA-256 (hexadezimal, klein) über die aufsteigend sortierten Zeilen `origin_ref:updated_at` der Belege des lokalen Bestands, durch ein einzelnes Zeilenumbruchzeichen getrennt (kein abschließender Umbruch; `updated_at` genau wie im Manifest). Haben alle Geräte denselben Digest wie das Manifest, ist der iCloud-Abgleich vollständig. Weicht ein Gerät ab, erscheint im Bericht die Meldung `device_store_differs` (blockierend); der Wechsel bleibt stehen.
+- Im Prüfbericht stehen `devices[]` (`device_ref`, `device_name`, `icloud_synced_at`, `last_local_write_at`, `write_stop`, `digest_matches`; ohne Altersangabe, damit der Berichts-Hash stabil bleibt) und `devices_confirmed` (Geräte mit Schreibstopp und passender Prüfsumme). Meldet kein Gerät: `device_unconfirmed` (Warnung; blockierend mit der Betreibereinstellung `INVOICE_SYNC_REQUIRE_DEVICE_CONFIRMATION=true`, U-2). Ein gemeldetes Gerät ohne Schreibstopp ergibt `device_write_stop_missing`, eines mit abweichender Prüfsumme `device_store_differs`; beide blockieren immer (`can_commit = false`, `commit` ergibt `409 sync_blocked`). Der Bericht ändert sich erst beim nächsten `check`; der `commit` verlangt den `report_sha256` des aktuellen Berichts.
+- Der Hub speichert nur Bezeichnung, Zeiten, Flag und Digest, nie Belegdaten. Die Bestätigung verfällt mit dem Lauf (U-4), wird beim Commit entfernt und der Abschlussbeleg hält nur `devices_confirmed`. Fehler: `409 sync_committed` nach dem Commit, `410 sync_expired` nach Ablauf, `404` für fremde Läufe, `422` für ungültige Eingaben, höchstens 20 Geräte je Lauf.
 
 ## 5. Rückvergleich nach der Übernahme
 
@@ -115,15 +115,16 @@ Die App liefert dazu synthetische Bestände, nie echte. Jede Zeile ist ein Test 
 | U12 | Cursor älter als die Aufbewahrungsfrist der Löschmarker | `410`, Neubeginn, kein stilles Verpassen von Löschungen |
 | U13 | Probe wiederholt mit demselben Manifest nach 24 h | `410 sync_expired`, neues Einreichen möglich |
 
-## 8. Offene Entscheidungen (nicht still entschieden)
+## 8. Entscheidungen (Lino, 02.12.2026: „Alle vier Empfehlungen übernehmen“)
 
-- **U-1 Probe als eigener Lauf?** Vorschlag: Die Umschaltprobe ist ein normaler Probelauf aus R4b plus Gerätebestätigung (kein eigener Lauftyp). Alternative: eigener Lauftyp `rehearsal`, der nie `commit` zulässt. Empfehlung: kein eigener Typ; ein Lauf ohne `commit` ist schon folgenlos.
-- **U-2 Gerätebestätigung Pflicht oder Warnung?** Empfehlung: Standard Warnung, per Betreibereinstellung Pflicht. Ohne Bestätigung darf die App den Wechsel nicht selbst freigeben (Vertrag, Annahmen).
-- **U-3 Kontakte, Zahlungen, Verknüpfungen in der Erstübertragung?** Das Manifest v1 enthält sie nicht. Entweder v1.1 (neue Felder brauchen laut Vertrag einen zuvor ausgehandelten Vertrag) oder die Übernahme über die normalen API-Routen mit `client_ref`-Schlüsseln. Empfehlung: v1.1 des Manifests nach Prüfung der App-Beispiele.
-- **U-4 Aufbewahrung der Gerätebestätigung.** Vorschlag: mit dem Lauf verfallen lassen (24 h), Abschlussbeleg hält nur die Zählung `devices_confirmed`.
+- **U-1 entschieden: kein eigener Lauftyp.** Vorschlag war: Die Umschaltprobe ist ein normaler Probelauf aus R4b plus Gerätebestätigung (kein eigener Lauftyp). Alternative: eigener Lauftyp `rehearsal`, der nie `commit` zulässt. Empfehlung: kein eigener Typ; ein Lauf ohne `commit` ist schon folgenlos.
+- **U-2 entschieden: Standard Warnung, Pflicht per Betreibereinstellung** (`INVOICE_SYNC_REQUIRE_DEVICE_CONFIRMATION`, Standard aus). Empfehlung war: Standard Warnung, per Betreibereinstellung Pflicht. Ohne Bestätigung darf die App den Wechsel nicht selbst freigeben (Vertrag, Annahmen).
+- **U-3 entschieden: Manifest v1.1 nach Prüfung der App-Beispiele** (noch nicht umgesetzt: die App-Beispiele liegen im App-Repo und wurden nicht gelesen; v1.1 und Hub-Seite folgen als eigenes Paket, bis dahin gleicht der Rückvergleich diese Arten gegen den Hub-Bestand ab). Das Manifest v1 enthält sie nicht. Entweder v1.1 (neue Felder brauchen laut Vertrag einen zuvor ausgehandelten Vertrag) oder die Übernahme über die normalen API-Routen mit `client_ref`-Schlüsseln. Empfehlung: v1.1 des Manifests nach Prüfung der App-Beispiele.
+- **U-4 entschieden: Bestätigung verfällt mit dem Lauf (24 h).** Vorschlag war: mit dem Lauf verfallen lassen (24 h), Abschlussbeleg hält nur die Zählung `devices_confirmed`.
 
-## 9. Was als Nächstes entsteht (nach Entscheidung, nicht jetzt)
+## 9. Stand der Umsetzung und nächste Schritte
 
-1. Hub: Route aus Abschnitt 4, Erweiterung des Prüfberichts, Tests U3 und U4 (Migration, Mandanten- und Rollenprüfung, zwei Instanzen).
+1. Hub (**erledigt**, WP-R4): Route aus Abschnitt 4, Erweiterung des Prüfberichts, Tests U3, U4 und U7 sowie Ablauf, Betreibereinstellung und Migration in `InvoiceSyncDeviceTests` (zwei Instanzen).
+1a. Hub (offen, U-3): Manifest v1.1 für Kontakte, Zahlungen, Verknüpfungen, sobald die App-Beispiele geprüft sind.
 2. App (anderes Repo): Zustandsmodell aus Abschnitt 3, Adapter, Tests U1, U2, U5 bis U13 mit synthetischen Beständen.
 3. Gemeinsame Abnahme der Matrix aus Abschnitt 7 gegen einen Hub-Stack (`scripts/`-Lauf mit erfundenen Daten).

@@ -47,7 +47,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R3 | Zahlungen, Gutschrift, Umwandlung | R2 | M | | fertig (2938d2c; Übergabe `docs/handoff/WP-R3.md`) |
 | | R2b | Auftrag ohne vorheriges Angebot: Herkunft `order_origin`, abgeleiteter Zustand `order_state` (offen, geliefert, abgerechnet) | R2, R3 | S | | fertig (Übergabe `docs/handoff/WP-R2b.md`) |
 | | R4a | Sync-Vertrag und synthetische Beispiele (F-09, F-10) | R2 | S | P AB1 | fertig ([Handoff](handoff/WP-R4.md)) |
-| | R4b | Erstübertragung und geprüfter Wechsel in den Hub-Modus | R4a, AB1, App-Anbindung | M | | Hub umgesetzt (AK-R4b-1 bis -3), App-Wechsel offen (AK-R4b-4) |
+| | R4b | Erstübertragung und geprüfter Wechsel in den Hub-Modus | R4a, AB1, App-Anbindung | M | | Hub umgesetzt (AK-R4b-1 bis -3, Gerätebestätigung der Umschaltprobe WP-R4 am 02.12.2026), App-Wechsel offen (AK-R4b-4) |
 | | R4c | Laufender Abgleich mit Revisionen und Löschmarkern | R4b, AB2 | M | P R6e | Hub-Seite fertig (Feed für Belege, Kontakte, Zahlungen, Verknüpfungen und Kern-Links mit Leserecht je Art, If-Match, Löschmarker, Cursor-Ablauf, Aufräumen, `client_ref` für Offline-Entwürfe; Übergabe `docs/handoff/WP-R4.md`), App-Adapter offen |
 | | R5 | E-Rechnung Erzeugung (Server) | R2 | M | P R3, R4 | fertig (1a26598, CI-Lauf 46254753952; Übergabe `docs/handoff/WP-R5.md`), Steuerfragen F-40 offen |
 | | R6a | Spike Renderer: Optionen (a)/(b)/(c) gegen Referenz-PDFs | R0 | M | P R1, R2 | fertig (35b8fe7), F-08 entschieden: Typst (Bericht `docs/spikes/WP-R6a/BERICHT.md`; Übergabe `docs/handoff/WP-R6a.md`) |

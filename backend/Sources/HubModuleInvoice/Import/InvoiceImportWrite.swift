@@ -16,6 +16,7 @@ enum InvoiceImportWrite {
         let counters: [InvoiceImportPlan.Counter]
         let attachment_sha256: [String]
         let warnings: [InvoiceImportIssue]
+        let devices_confirmed: Int
     }
 
     static func commit(_ manifest: InvoiceImportManifest, plan: InvoiceImportPlan, actor: UUID, requestID: String,
@@ -77,7 +78,8 @@ enum InvoiceImportWrite {
                                                           imported: plan.new, unchanged: plan.unchanged, documents: outcomes,
                                                           series_mappings: plan.series_mappings, counters: counters,
                                                           attachment_sha256: manifest.blobs.keys.sorted(),
-                                                          warnings: plan.issues.filter { $0.severity == "warning" }))
+                                                          warnings: plan.issues.filter { $0.severity == "warning" },
+                                                          devices_confirmed: plan.devices_confirmed ?? 0))
         } catch let error as any DatabaseError where error.isConstraintFailure {
             throw HubError(.conflict, "sync_recheck_required")
         }
