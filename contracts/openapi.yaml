@@ -3319,14 +3319,14 @@ paths:
   /api/v1/tenants/{tenant}/invoice/sync/changes:
     get:
       operationId: listInvoiceChanges
-      summary: "Aenderungs-Feed der Belege (Berechtigung invoice.document.read, WP-R4c)"
-      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor. Arten: Belege (document), Kontakte (contact), Zahlungen mit Zuordnungen (payment), Beleg-Verknuepfungen (link). Kontakte und Verknuepfungen koennen einen Loeschmarker haben. Die Revision von Kontakt, Zahlung und Verknuepfung zaehlt die aendernden Transaktionen. Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu und gleicht seinen Bestand ab."
+      summary: "Aenderungs-Feed (Einstieg invoice.document.read, Leserecht je Art, WP-R4c)"
+      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor. Arten: Belege (document), Kontakte (contact), Zahlungen mit Zuordnungen (payment), Beleg-Verknuepfungen (link) und generische Kern-Verknuepfungen (core_link, Tabelle links; entfernt ist ein Loeschmarker, rueckgaengig wieder upsert). Leserecht je Art: document und link invoice.document.read, payment invoice.payment.read, contact contact.contact.read, core_link contact.link.read. Ohne kinds liefert der Feed die lesbaren Arten; eine ausdruecklich verlangte nicht lesbare Art ergibt 403 forbidden ohne Daten. core_link-Eintraege zu Modulen, deren Verknuepfungsseiten die Rolle nicht sehen darf (z. B. dms.document ohne dms.document.read), fehlen samt Loeschmarker. Kontakte und Verknuepfungen koennen einen Loeschmarker haben. Die Revision von Kontakt, Zahlung und Verknuepfung zaehlt die aendernden Transaktionen. Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu und gleicht seinen Bestand ab."
       security: [{ bearer: [] }, { cookie: [] }, { deviceToken: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 200 } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 100 } }
-        - { name: kinds, in: query, required: false, description: "Kommagetrennt, Teilmenge von document, contact, payment, link; ohne Angabe alle. Anderes 400 invalid_kinds.", schema: { type: string, maxLength: 64 } }
+        - { name: kinds, in: query, required: false, description: "Kommagetrennt, Teilmenge von document, contact, payment, link, core_link; ohne Angabe alle lesbaren. Anderes 400 invalid_kinds, nicht lesbare Art 403.", schema: { type: string, maxLength: 80 } }
       responses:
         "200":
           description: Eintraege nach dem Cursor
@@ -5547,7 +5547,7 @@ components:
             type: object
             required: [kind, id, rev, op]
             properties:
-              kind: { type: string, enum: [document, contact, payment, link] }
+              kind: { type: string, enum: [document, contact, payment, link, core_link] }
               id: { type: string }
               rev: { type: integer }
               op: { type: string, enum: [upsert, delete] }
@@ -5558,6 +5558,7 @@ components:
                   - { type: object, description: "contact: Kontakt mit Anschriften, E-Mails, Bankverbindungen und Aliasen" }
                   - { type: object, description: "payment: Zahlung mit Zuordnungen, zugeordnet und offen" }
                   - { type: object, description: "link: id, from_document_id, to_document_id, kind (conversion, credit_note, reference), created_at" }
+                  - { type: object, description: "core_link: id, from_type, from_id, to_type, to_id, kind, source (manual, rule, import, merge, system), created_at, removed_at (immer leer, Entfernen ist ein Loeschmarker)" }
         next_cursor: { type: string, description: "opak; mit den Daten gemeinsam speichern" }
         has_more: { type: boolean }
     InvoiceDocument:

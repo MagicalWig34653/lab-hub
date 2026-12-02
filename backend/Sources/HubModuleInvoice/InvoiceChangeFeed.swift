@@ -24,10 +24,16 @@ enum InvoiceChangeFeed {
 
     private static var invalid: HubError { HubError(.badRequest, "invalid_cursor") }
 
-    static let allKinds = ["document", "contact", "payment", "link"]
+    static let allKinds = ["document", "contact", "payment", "link", "core_link"]
 
-    /// Arten, die zu den Berechtigungen passen (WP-R4c-Rest). Platzhalter: noch ohne Rechteprüfung je Art.
-    static func readableKinds(_ permissions: Set<String>) -> [String] { allKinds }
+    /// Leserecht je Art (WP-R4c-Rest). Die Route verlangt als Einstieg `invoice.document.read`; jede Art braucht zusätzlich ihr eigenes Recht.
+    static let readRight = ["document": "invoice.document.read", "link": "invoice.document.read", "payment": "invoice.payment.read",
+                            "contact": "contact.contact.read", "core_link": "contact.link.read"]
+
+    /// Arten, die die Berechtigungen des Aufrufers lesen dürfen (in der Reihenfolge von `allKinds`).
+    static func readableKinds(_ permissions: Set<String>) -> [String] {
+        allKinds.filter { kind in readRight[kind].map(permissions.contains) ?? false }
+    }
 
     /// Aufbewahrung der Löschmarker in Tagen (`INVOICE_CHANGE_RETENTION_DAYS`, 7 bis 3650, Standard 90).
     static func retentionDays(_ environment: [String: String]) -> Int {
@@ -51,21 +57,33 @@ enum InvoiceChangeFeed {
           'kind', r.kind, 'created_at', r.created_at)::text
         """
 
+    private static let coreLinkJSON = """
+        jsonb_build_object('id', upper(r.id::text), 'from_type', r.from_type, 'from_id', upper(r.from_id::text), 'to_type', r.to_type, 'to_id', upper(r.to_id::text),
+          'kind', r.kind, 'source', r.source, 'created_at', r.created_at, 'removed_at', r.removed_at)::text
+        """
+
     static func list(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID
+        let context = try req.requireTenant()
+        let tenant = context.tenantID
         let limit: Int
         if let raw: String = req.query["limit"] {
             guard let n = Int(raw), (1...maxLimit).contains(n) else { throw HubError(.badRequest, "invalid_limit") }
             limit = n
         } else { limit = defaultLimit }
+        // Recht je Art: ohne `kinds` die lesbaren Arten; eine ausdrücklich verlangte, nicht lesbare Art ergibt 403 ohne Daten (ein Cursor deckt alle Arten ab, still ausgelassene Arten wären ein Datenloch).
+        let readable = readableKinds(context.permissions)
         let kinds: [String]
         if let raw: String = req.query["kinds"] {
             let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
             guard !parts.isEmpty, parts.allSatisfy(allKinds.contains) else { throw HubError(.badRequest, "invalid_kinds") }
+            guard parts.allSatisfy(readable.contains) else { throw HubError(.forbidden, "forbidden") }
             kinds = parts
-        } else { kinds = allKinds }
+        } else { kinds = readable }
         let after: Int64 = try (req.query["cursor"] as String?).map { try decode($0, tenant: tenant) } ?? 0
+        let registry = req.application.hubModules, role = context.role
         let out: String = try await invoiceTransaction(req.db) { s in
+            // Kern-Verknüpfungen zu Modulen, die diese Rolle nicht sehen darf, fehlen wie in der generischen Verknüpfungsroute (Typen und Löschmarker).
+            let hidden = kinds.contains("core_link") ? try await LinkService.hiddenTypePatterns(tenant: tenant, modules: registry, role: role, on: s) : []
             // Ein Cursor vor entfernten Löschmarkern könnte Löschungen verpassen; der Client beginnt ohne Cursor neu. Cursor 0 ist der Neubeginn.
             let purged = try await s.raw("SELECT purged_seq FROM invoice_change_counters WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "purged_seq", as: Int64.self) ?? 0
             if after > 0, after < purged { throw HubError(.gone, "cursor_expired") }
@@ -75,8 +93,11 @@ enum InvoiceChangeFeed {
                     (SELECT \(unsafeRaw: InvoiceDocuments.fullJSON) FROM invoice_documents r WHERE r.tenant_id = c.tenant_id AND r.id = c.object_id)
                   WHEN c.kind = 'contact' THEN (SELECT \(unsafeRaw: contactJSON) FROM contacts r WHERE r.tenant_id = c.tenant_id AND r.id = c.object_id AND r.deleted_at IS NULL)
                   WHEN c.kind = 'payment' THEN (SELECT \(unsafeRaw: InvoicePayments.paymentJSON) FROM \(unsafeRaw: InvoicePayments.paymentFrom) WHERE r.tenant_id = c.tenant_id AND r.id = c.object_id)
-                  WHEN c.kind = 'link' THEN (SELECT \(unsafeRaw: linkJSON) FROM invoice_document_links r WHERE r.tenant_id = c.tenant_id AND r.id = c.object_id) END AS data
+                  WHEN c.kind = 'link' THEN (SELECT \(unsafeRaw: linkJSON) FROM invoice_document_links r WHERE r.tenant_id = c.tenant_id AND r.id = c.object_id)
+                  WHEN c.kind = 'core_link' THEN (SELECT \(unsafeRaw: coreLinkJSON) FROM links r WHERE r.tenant_id = c.tenant_id AND r.id = c.object_id) END AS data
                 FROM invoice_changes c WHERE c.tenant_id = \(bind: tenant) AND c.seq > \(bind: after) AND c.kind = ANY(\(bind: kinds)::text[])
+                  AND (c.kind <> 'core_link' OR EXISTS (SELECT 1 FROM links h WHERE h.tenant_id = c.tenant_id AND h.id = c.object_id
+                       AND NOT (h.from_type LIKE ANY (\(bind: hidden)::text[]) OR h.to_type LIKE ANY (\(bind: hidden)::text[]))))
                 ORDER BY c.seq LIMIT \(bind: limit + 1)
                 """).all()
             var items: [String] = []

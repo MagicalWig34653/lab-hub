@@ -4,9 +4,9 @@ import SQLKit
 /// Mandant und Rolle der aktuellen Anfrage (aus `memberships`, bei jeder Anfrage frisch aus der Datenbank: kein Cache, Änderungen wirken sofort auf allen Instanzen).
 package struct TenantContext: Sendable {
     package let tenantID: UUID
-    let role: Role
+    package let role: Role
     /// Kernberechtigungen der Rolle; bei Modulrouten zusätzlich die Berechtigungen des Moduls (WP-K3).
-    let permissions: Set<String>
+    package let permissions: Set<String>
     init(tenantID: UUID, role: Role, permissions: Set<String>? = nil) {
         self.tenantID = tenantID; self.role = role; self.permissions = permissions ?? Permissions.of(role)
     }

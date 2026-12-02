@@ -53,6 +53,17 @@ package enum LinkService {
         return v
     }
 
+    /// LIKE-Muster `<key>.%` der Module, deren Verknüpfungsseiten die Rolle nicht sehen darf (`linkVisibility`). Gleiche Regel wie `list` bei externen Aufrufen; für Sammelabfragen
+    /// über alle Verknüpfungen des Mandanten (Änderungs-Feed des Rechnungsmoduls, WP-R4c-Rest). Modulschlüssel enthalten weder `%` noch `_`.
+    package static func hiddenTypePatterns(tenant: UUID, modules registry: ModuleRegistry, role: Role, on s: any SQLDatabase) async throws -> [String] {
+        var hidden: [String] = []
+        for module in registry.modules {
+            guard case .hidden = try await module.linkVisibility(tenant: tenant, permissions: registry.permissions(of: role, module: module.key), on: s) else { continue }
+            hidden.append(module.key + ".%")
+        }
+        return hidden
+    }
+
     /// Verknüpfungen, an denen das Objekt (Typ, ID) beteiligt ist, auf beiden Seiten. Standard: nur aktive; `includeRemoved` zeigt auch entfernte.
     /// Extern (generische Route) entscheidet je Modul `linkVisibility`: verborgene Module lassen ihre Seiten aus der Liste fallen, eine Abfrage ihres Typs wirft.
     package static func list(tenant: UUID, type: String, id: UUID, includeRemoved: Bool, origin: Origin = .internal, on db: any Database) async throws -> [LinkOut] {

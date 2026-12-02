@@ -2240,8 +2240,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Aenderungs-Feed der Belege (Berechtigung invoice.document.read, WP-R4c)
-         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor. Arten: Belege (document), Kontakte (contact), Zahlungen mit Zuordnungen (payment), Beleg-Verknuepfungen (link). Kontakte und Verknuepfungen koennen einen Loeschmarker haben. Die Revision von Kontakt, Zahlung und Verknuepfung zaehlt die aendernden Transaktionen. Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu und gleicht seinen Bestand ab.
+         * Aenderungs-Feed (Einstieg invoice.document.read, Leserecht je Art, WP-R4c)
+         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, der an den Mandanten bindet. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten, delete ist ein Loeschmarker (nur Entwuerfe sind loeschbar). Die App speichert Daten und next_cursor gemeinsam und verarbeitet Wiederholungen anhand der Revision. Fremder oder fehlerhafter Cursor 400 invalid_cursor. Arten: Belege (document), Kontakte (contact), Zahlungen mit Zuordnungen (payment), Beleg-Verknuepfungen (link) und generische Kern-Verknuepfungen (core_link, Tabelle links; entfernt ist ein Loeschmarker, rueckgaengig wieder upsert). Leserecht je Art: document und link invoice.document.read, payment invoice.payment.read, contact contact.contact.read, core_link contact.link.read. Ohne kinds liefert der Feed die lesbaren Arten; eine ausdruecklich verlangte nicht lesbare Art ergibt 403 forbidden ohne Daten. core_link-Eintraege zu Modulen, deren Verknuepfungsseiten die Rolle nicht sehen darf (z. B. dms.document ohne dms.document.read), fehlen samt Loeschmarker. Kontakte und Verknuepfungen koennen einen Loeschmarker haben. Die Revision von Kontakt, Zahlung und Verknuepfung zaehlt die aendernden Transaktionen. Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu und gleicht seinen Bestand ab.
          */
         get: operations["listInvoiceChanges"];
         put?: never;
@@ -4226,13 +4226,13 @@ export interface components {
         InvoiceChangePage: {
             items: {
                 /** @enum {string} */
-                kind: "document" | "contact" | "payment" | "link";
+                kind: "document" | "contact" | "payment" | "link" | "core_link";
                 id: string;
                 rev: number;
                 /** @enum {string} */
                 op: "upsert" | "delete";
                 /** @description nur bei upsert; Form nach kind */
-                data?: components["schemas"]["InvoiceDocument"] | Record<string, never> | Record<string, never> | Record<string, never>;
+                data?: components["schemas"]["InvoiceDocument"] | Record<string, never> | Record<string, never> | Record<string, never> | Record<string, never>;
             }[];
             /** @description opak; mit den Daten gemeinsam speichern */
             next_cursor: string;
@@ -9572,7 +9572,7 @@ export interface operations {
             query?: {
                 cursor?: string;
                 limit?: number;
-                /** @description Kommagetrennt, Teilmenge von document, contact, payment, link; ohne Angabe alle. Anderes 400 invalid_kinds. */
+                /** @description Kommagetrennt, Teilmenge von document, contact, payment, link, core_link; ohne Angabe alle lesbaren. Anderes 400 invalid_kinds, nicht lesbare Art 403. */
                 kinds?: string;
             };
             header?: never;
