@@ -2884,6 +2884,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/foreign-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fremdauftraege (Berechtigung invoice.document.read)
+         * @description WP-FA1: Kanban-Daten, sortiert nach Zusage (ohne Zusage zuletzt), hoechstens 1000. Filter: document_id (Kundenauftrag), supplier_id, status, overdue (true: noch offen und Zusage ueberschritten).
+         */
+        get: operations["listInvoiceForeignOrders"];
+        put?: never;
+        /**
+         * Fremdauftrag anlegen (Berechtigung invoice.document.update)
+         * @description Haengt an einem finalen Kundenauftrag (Auftragsbestaetigung; sonst 422 not_an_order, Entwurf 409 order_not_final) und einem Kontakt mit Rolle Lieferant (422 not_a_supplier). Startet im Status requested mit einem Verlaufseintrag. Kosten sind nur Information (Dezimal-String, hoechstens 2 Nachkommastellen). Optional Idempotency-Key.
+         */
+        post: operations["createInvoiceForeignOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/foreign-orders/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Zaehler fuer das Dashboard (Berechtigung invoice.document.read)
+         * @description open = noch beim Lieferanten (angefragt, bestellt, in Arbeit); overdue = Zusage ueberschritten; due_soon = Zusage innerhalb der Schwelle (Einstellung foreign_order_warn_days). Erledigte und stornierte Karten zaehlen nicht.
+         */
+        get: operations["getInvoiceForeignOrderSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/foreign-orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fremdauftrag mit Verlauf (Berechtigung invoice.document.read) */
+        get: operations["getInvoiceForeignOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Fremdauftrag aendern (Berechtigung invoice.document.update)
+         * @description Beschreibung, Lieferant, bestellt am, zugesagt bis, Kosten, Waehrung. Den Status aendert nur .../move. Schreibt einen Verlaufseintrag mit den geaenderten Feldern. null loescht bestellt am, zugesagt bis und Kosten.
+         */
+        patch: operations["updateInvoiceForeignOrder"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/foreign-orders/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Status wechseln (Berechtigung invoice.document.update)
+         * @description Vorwaerts (auch Spalten ueberspringen) frei; rueckwaerts, nach cancelled und aus cancelled (nur nach requested) nur mit Notiz (422 note_required, sonst invalid_transition, same_status). Jeder Wechsel schreibt einen Verlaufseintrag.
+         */
+        post: operations["moveInvoiceForeignOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4136,6 +4221,8 @@ export interface components {
             footer_text?: string | null;
             /** @description true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false */
             require_einvoice: boolean;
+            /** @description Ampel der Fremdauftraege: gelb ab so vielen Tagen vor der Zusage (WP-FA1), Standard 3 */
+            foreign_order_warn_days: number;
             rev: number;
             /** Format: date-time */
             updated_at?: string;
@@ -4162,6 +4249,8 @@ export interface components {
             footer_text?: string | null;
             /** @default false */
             require_einvoice: boolean;
+            /** @default 3 */
+            foreign_order_warn_days: number;
         };
         InvoiceTaxPeriod: {
             /** Format: uuid */
@@ -4645,6 +4734,124 @@ export interface components {
         InvoiceDocumentLinkInput: {
             /** Format: uuid */
             target_id: string;
+        };
+        /**
+         * @description Kanban-Spalten angefragt, bestellt, in Arbeit, geliefert, geprueft/abgerechnet; cancelled = storniert (Nebenpfad)
+         * @enum {string}
+         */
+        InvoiceForeignOrderStatus: "requested" | "ordered" | "in_progress" | "delivered" | "checked" | "cancelled";
+        InvoiceForeignOrderEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: uuid */
+            actor: string;
+            /** @enum {string} */
+            kind: "created" | "status" | "updated";
+            from_status: components["schemas"]["InvoiceForeignOrderStatus"] | null;
+            to_status: components["schemas"]["InvoiceForeignOrderStatus"] | null;
+            note: string | null;
+            /** @description bei kind updated: geaenderte Felder */
+            fields: string[] | null;
+            /**
+             * @description Stufe 1: immer manual
+             * @enum {string}
+             */
+            source: "manual" | "mail" | "tracking";
+        };
+        InvoiceForeignOrder: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Kundenauftrag (Auftragsbestaetigung)
+             */
+            document_id: string;
+            document_number: string;
+            /**
+             * Format: uuid
+             * @description Kontakt mit Rolle Lieferant
+             */
+            supplier_id: string;
+            supplier_name: string;
+            what: string;
+            /** Format: date */
+            ordered_on: string | null;
+            /**
+             * Format: date
+             * @description zugesagt bis; steuert die Ampel
+             */
+            promised_on: string | null;
+            /** @description Dezimal-String, nur Information */
+            cost: string | null;
+            currency: string;
+            status: components["schemas"]["InvoiceForeignOrderStatus"];
+            /** @description Fuer If-Match */
+            rev: number;
+            /** @description Tage bis zur Zusage (negativ: ueberschritten); null ohne Zusage oder bei erledigter Karte */
+            days_left: number | null;
+            /**
+             * @description green: mehr als foreign_order_warn_days Tage; yellow: innerhalb; red: ueberschritten; missing: Zusage fehlt; none: erledigt oder storniert
+             * @enum {string}
+             */
+            due_light: "green" | "yellow" | "red" | "missing" | "none";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Verlauf, aelteste zuerst; nur bei Einzelabruf und nach Aenderungen, nicht in der Liste */
+            events?: components["schemas"]["InvoiceForeignOrderEvent"][];
+        };
+        InvoiceForeignOrderInput: {
+            /** Format: uuid */
+            document_id: string;
+            /** Format: uuid */
+            supplier_id: string;
+            what: string;
+            /** Format: date */
+            ordered_on?: string | null;
+            /** Format: date */
+            promised_on?: string | null;
+            cost?: string | null;
+            /** @description Standard: Waehrung des Kundenauftrags */
+            currency?: string;
+            /** @description Notiz im ersten Verlaufseintrag */
+            note?: string | null;
+        };
+        InvoiceForeignOrderPatch: {
+            /** Format: uuid */
+            supplier_id?: string;
+            what?: string;
+            /** Format: date */
+            ordered_on?: string | null;
+            /** Format: date */
+            promised_on?: string | null;
+            cost?: string | null;
+            currency?: string;
+            note?: string | null;
+        };
+        InvoiceForeignOrderMove: {
+            status: components["schemas"]["InvoiceForeignOrderStatus"];
+            /** @description Pflicht bei rueckwaerts, nach cancelled und aus cancelled */
+            note?: string | null;
+        };
+        InvoiceForeignOrderSummary: {
+            open: number;
+            overdue: number;
+            due_soon: number;
+            /** @description Schwelle der Ampel (Einstellung) */
+            warn_days: number;
+            by_status: {
+                requested: number;
+                ordered: number;
+                in_progress: number;
+                delivered: number;
+                checked: number;
+                cancelled: number;
+            };
         };
         InvoicePayment: {
             /** Format: uuid */
@@ -10869,6 +11076,197 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listInvoiceForeignOrders: {
+        parameters: {
+            query?: {
+                document_id?: string;
+                supplier_id?: string;
+                status?: components["schemas"]["InvoiceForeignOrderStatus"];
+                overdue?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fremdauftraege */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["InvoiceForeignOrder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createInvoiceForeignOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceForeignOrderInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceForeignOrder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceForeignOrderSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zaehler */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceForeignOrderSummary"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceForeignOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fremdauftrag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceForeignOrder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceForeignOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Zuletzt gelesene rev; weicht sie ab, 412 und keine Aenderung */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceForeignOrderPatch"];
+            };
+        };
+        responses: {
+            /** @description Geaendert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceForeignOrder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    moveInvoiceForeignOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Zuletzt gelesene rev; weicht sie ab, 412 und keine Aenderung (zweite gleichzeitige Aenderung) */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceForeignOrderMove"];
+            };
+        };
+        responses: {
+            /** @description Verschoben */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceForeignOrder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

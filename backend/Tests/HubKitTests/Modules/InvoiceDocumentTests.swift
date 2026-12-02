@@ -367,6 +367,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_028_documents'"), 1)
         let m = CreateInvoiceDocuments(), database = app1.db(.psql)
+        try await CreateInvoiceForeignOrders().revert(on: database)
         try await CreateInvoiceSyncDevices().revert(on: database)
         try await CreateInvoiceImport().revert(on: database)
         try await CreateInvoiceEInvoice().revert(on: database)  // WP-R5 baut darauf auf
@@ -383,6 +384,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceImport().prepare(on: database)
         try await CreateInvoiceSyncDevices().prepare(on: database)
+        try await CreateInvoiceForeignOrders().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
     }
 }

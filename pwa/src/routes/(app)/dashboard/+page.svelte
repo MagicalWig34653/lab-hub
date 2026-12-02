@@ -12,6 +12,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import ProcessingCard from '#lib/modules-impl/dms/ProcessingCard.svelte';
+	import ForeignOrderCard from '#lib/modules-impl/invoice/ForeignOrderCard.svelte';
 	import { session } from '#lib/session.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 
@@ -123,6 +124,9 @@
 		</Card.Root>
 		{#if workspace.activeId && workspace.moduleEffective('dms') && workspace.can('dms.document.read')}
 			{#key workspace.activeId}<ProcessingCard tenant={workspace.activeId} />{/key}
+		{/if}
+		{#if workspace.activeId && workspace.moduleEffective('invoice') && workspace.can('invoice.document.read')}
+			{#key workspace.activeId}<ForeignOrderCard tenant={workspace.activeId} />{/key}
 		{/if}
 	</div>
 {/if}

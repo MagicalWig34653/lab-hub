@@ -29,6 +29,12 @@ export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
 export type InvoiceDocument = Schemas['InvoiceDocument'];
 export type InvoiceDocumentType = Schemas['InvoiceDocumentType'];
+export type InvoiceForeignOrder = Schemas['InvoiceForeignOrder'];
+export type InvoiceForeignOrderEvent = Schemas['InvoiceForeignOrderEvent'];
+export type InvoiceForeignOrderInput = Schemas['InvoiceForeignOrderInput'];
+export type InvoiceForeignOrderPatch = Schemas['InvoiceForeignOrderPatch'];
+export type InvoiceForeignOrderStatus = Schemas['InvoiceForeignOrderStatus'];
+export type InvoiceForeignOrderSummary = Schemas['InvoiceForeignOrderSummary'];
 export type DmsRule = Schemas['DmsRule'];
 export type DmsRuleInput = Schemas['DmsRuleInput'];
 export type DmsRulePreview = Schemas['DmsRulePreview'];
@@ -423,7 +429,7 @@ export const linkApi = {
 };
 
 export const contactApi = {
-	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null } = {}) =>
+	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' } = {}) =>
 		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query }))
 };
 
@@ -454,4 +460,20 @@ export const invoiceApi = {
 	finalize: (tenant: string, id: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize`, {}),
 	convert: (tenant: string, id: string, documentTypeId: string) =>
 		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId })
+};
+
+/** Foreign orders (WP-FA1): kanban data, history, traffic light. `rev` goes into If-Match so that a second, concurrent change gets a 412 instead of overwriting. */
+const foreignBase = (tenant: string) => `/tenants/${tenant}/invoice/foreign-orders`;
+const ifMatch = (rev: number | undefined): Record<string, string> => (rev === undefined ? {} : { 'If-Match': String(rev) });
+
+export const foreignOrderApi = {
+	list: (tenant: string, query: { document_id?: string; supplier_id?: string; status?: InvoiceForeignOrderStatus; overdue?: boolean } = {}) =>
+		request<{ items: InvoiceForeignOrder[] }>('GET', withQuery(foreignBase(tenant), { ...query })),
+	summary: (tenant: string) => request<InvoiceForeignOrderSummary>('GET', `${foreignBase(tenant)}/summary`),
+	get: (tenant: string, id: string) => request<InvoiceForeignOrder>('GET', `${foreignBase(tenant)}/${id}`),
+	create: (tenant: string, input: InvoiceForeignOrderInput) => request<InvoiceForeignOrder>('POST', foreignBase(tenant), input),
+	update: (tenant: string, id: string, patch: InvoiceForeignOrderPatch, rev?: number) =>
+		request<InvoiceForeignOrder>('PATCH', `${foreignBase(tenant)}/${id}`, patch, ifMatch(rev)),
+	move: (tenant: string, id: string, status: InvoiceForeignOrderStatus, note?: string, rev?: number) =>
+		request<InvoiceForeignOrder>('POST', `${foreignBase(tenant)}/${id}/move`, note ? { status, note } : { status }, ifMatch(rev))
 };

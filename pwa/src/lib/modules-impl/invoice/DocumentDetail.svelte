@@ -8,6 +8,7 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { CONVERSIONS, orderStateKey, typeForKind } from './documents';
+	import ForeignOrdersBlock from './ForeignOrdersBlock.svelte';
 
 	let { tenant, id }: { tenant: string; id: string } = $props();
 
@@ -131,6 +132,9 @@
 			{/each}
 		{/if}
 	</div>
+	{#if doc.kind === 'order_confirmation' && doc.status === 'final'}
+		<ForeignOrdersBlock {tenant} documentId={doc.id} />
+	{/if}
 {:else if !error}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
 {/if}

@@ -67,8 +67,47 @@ function totals(doc: Doc) {
 	return { net_total: money(net), tax_total: money(tax), gross_total: money(net + tax) };
 }
 
-export function createInvoiceMock() {
+type ForeignStatus = 'requested' | 'ordered' | 'in_progress' | 'delivered' | 'checked' | 'cancelled';
+const FLOW: ForeignStatus[] = ['requested', 'ordered', 'in_progress', 'delivered', 'checked'];
+const ACTIVE: ForeignStatus[] = ['requested', 'ordered', 'in_progress'];
+
+interface ForeignEvent {
+	id: string;
+	at: string;
+	actor: string;
+	kind: 'created' | 'status' | 'updated';
+	from_status: ForeignStatus | null;
+	to_status: ForeignStatus | null;
+	note: string | null;
+	fields: string[] | null;
+	source: 'manual';
+}
+
+interface Foreign {
+	id: string;
+	document_id: string;
+	supplier_id: string;
+	what: string;
+	ordered_on: string | null;
+	promised_on: string | null;
+	cost: string | null;
+	currency: string;
+	status: ForeignStatus;
+	rev: number;
+	created_at: string;
+	updated_at: string;
+	events: ForeignEvent[];
+}
+
+const WARN_DAYS = 3;
+const MOCK_ACTOR = '00000000-0000-4000-8000-000000000001';
+const dayNumber = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** `contactName` resolves a supplier contact of the tenant (contacts live in the DMS mock). */
+export function createInvoiceMock(contactName: (tenantId: string, id: string) => string | undefined = () => undefined) {
 	const tenants = new Map<string, TenantState>();
+	const foreign = new Map<string, Foreign[]>();
 
 	function state(tenantId: string): TenantState {
 		let s = tenants.get(tenantId);
@@ -158,6 +197,7 @@ export function createInvoiceMock() {
 			ctx.send(200, { items: s.types });
 			return true;
 		}
+		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource !== 'documents') return false;
 
 		if (ctx.method === 'GET' && !id) {
@@ -252,5 +292,160 @@ export function createInvoiceMock() {
 		return false;
 	}
 
-	return { handle, reset: () => tenants.clear() };
+	function foreignView(tenantId: string, s: TenantState, f: Foreign, full: boolean) {
+		const order = s.docs.find((d) => d.id === f.document_id);
+		const active = ACTIVE.includes(f.status);
+		const daysLeft = active && f.promised_on ? dayNumber(f.promised_on) - dayNumber(today()) : null;
+		const light = !active ? 'none' : !f.promised_on ? 'missing' : daysLeft! < 0 ? 'red' : daysLeft! <= WARN_DAYS ? 'yellow' : 'green';
+		const { events, ...rest } = f;
+		return {
+			...rest,
+			document_number: order?.number ?? '',
+			supplier_name: contactName(tenantId, f.supplier_id) ?? '',
+			days_left: daysLeft,
+			due_light: light,
+			created_by: MOCK_ACTOR,
+			...(full ? { events } : {})
+		};
+	}
+
+	/** Foreign orders (WP-FA1): same rules as the backend (InvoiceForeignOrders.swift). */
+	function handleForeign(ctx: DmsContext, s: TenantState): boolean {
+		const can = (permission: string) => {
+			if (!ctx.permissions.includes(permission)) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
+		};
+		const list = foreign.get(ctx.tenantId) ?? [];
+		foreign.set(ctx.tenantId, list);
+		const [, , id, action] = ctx.parts;
+		const note = typeof ctx.json.note === 'string' && ctx.json.note.trim() ? ctx.json.note.trim() : null;
+		const event = (f: Foreign, e: Partial<ForeignEvent> & Pick<ForeignEvent, 'kind'>) =>
+			f.events.push({ id: randomUUID(), at: new Date().toISOString(), actor: MOCK_ACTOR, from_status: null, to_status: null, note: null, fields: null, source: 'manual', ...e });
+		const date = (value: unknown) => {
+			if (value === null) return null;
+			if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			return value;
+		};
+		const cost = (value: unknown) => {
+			if (value === null) return null;
+			if (typeof value !== 'string' || !/^\d{1,14}(\.\d{1,2})?$/.test(value)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			return Number(value).toFixed(2);
+		};
+		const precondition = (f: Foreign) => {
+			const raw = ctx.headers['if-match'];
+			if (typeof raw === 'string' && Number(raw.replaceAll('"', '')) !== f.rev) ctx.fail(412, 'precondition_failed', 'Veraltet');
+		};
+
+		if (ctx.method === 'GET' && !id) {
+			can('invoice.document.read');
+			const q = ctx.query;
+			const items = list
+				.filter((f) => (!q.get('document_id') || f.document_id === q.get('document_id')) && (!q.get('supplier_id') || f.supplier_id === q.get('supplier_id')))
+				.filter((f) => !q.get('status') || f.status === q.get('status'))
+				.map((f) => foreignView(ctx.tenantId, s, f, false))
+				.filter((v) => q.get('overdue') !== 'true' || v.due_light === 'red')
+				.sort((a, b) => (a.promised_on ?? '9999').localeCompare(b.promised_on ?? '9999') || a.created_at.localeCompare(b.created_at));
+			ctx.send(200, { items });
+			return true;
+		}
+		if (ctx.method === 'GET' && id === 'summary') {
+			can('invoice.document.read');
+			const views = list.map((f) => foreignView(ctx.tenantId, s, f, false));
+			const by = Object.fromEntries([...FLOW, 'cancelled'].map((k) => [k, list.filter((f) => f.status === k).length]));
+			ctx.send(200, {
+				open: views.filter((v) => ACTIVE.includes(v.status)).length,
+				overdue: views.filter((v) => v.due_light === 'red').length,
+				due_soon: views.filter((v) => v.due_light === 'yellow').length,
+				warn_days: WARN_DAYS,
+				by_status: by
+			});
+			return true;
+		}
+		if (ctx.method === 'POST' && !id) {
+			can('invoice.document.update');
+			const order = s.docs.find((d) => d.id === ctx.json.document_id);
+			if (!order) ctx.fail(422, 'validation_failed', 'Auftrag unbekannt');
+			if (order.kind !== 'order_confirmation') ctx.fail(422, 'validation_failed', 'Kein Auftrag');
+			if (order.status !== 'final') ctx.fail(409, 'order_not_final', 'Auftrag ist noch ein Entwurf');
+			const supplier = typeof ctx.json.supplier_id === 'string' ? ctx.json.supplier_id : '';
+			if (!contactName(ctx.tenantId, supplier)) ctx.fail(422, 'validation_failed', 'Lieferant unbekannt');
+			const what = typeof ctx.json.what === 'string' ? ctx.json.what.trim() : '';
+			if (!what || what.length > 1000) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			const now = new Date().toISOString();
+			const f: Foreign = {
+				id: randomUUID(),
+				document_id: order.id,
+				supplier_id: supplier,
+				what,
+				ordered_on: ctx.json.ordered_on === undefined ? null : date(ctx.json.ordered_on),
+				promised_on: ctx.json.promised_on === undefined ? null : date(ctx.json.promised_on),
+				cost: ctx.json.cost === undefined ? null : cost(ctx.json.cost),
+				currency: order.currency,
+				status: 'requested',
+				rev: 1,
+				created_at: now,
+				updated_at: now,
+				events: []
+			};
+			event(f, { kind: 'created', to_status: 'requested', note });
+			list.push(f);
+			ctx.send(201, foreignView(ctx.tenantId, s, f, true));
+			return true;
+		}
+		const f = id ? list.find((x) => x.id === id) : undefined;
+		if (ctx.method === 'GET' && id && !action) {
+			can('invoice.document.read');
+			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			ctx.send(200, foreignView(ctx.tenantId, s, f, true));
+			return true;
+		}
+		if (ctx.method === 'PATCH' && id && !action) {
+			can('invoice.document.update');
+			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			precondition(f);
+			const changed: string[] = [];
+			for (const key of Object.keys(ctx.json)) {
+				if (key === 'note') continue;
+				if (key === 'what') f.what = String(ctx.json.what).trim();
+				else if (key === 'ordered_on' || key === 'promised_on') f[key] = date(ctx.json[key]);
+				else if (key === 'cost') f.cost = cost(ctx.json.cost);
+				else if (key === 'supplier_id' && contactName(ctx.tenantId, String(ctx.json.supplier_id))) f.supplier_id = String(ctx.json.supplier_id);
+				else ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+				changed.push(key);
+			}
+			if (changed.length === 0) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			f.rev += 1;
+			f.updated_at = new Date().toISOString();
+			event(f, { kind: 'updated', fields: changed.sort(), note });
+			ctx.send(200, foreignView(ctx.tenantId, s, f, true));
+			return true;
+		}
+		if (ctx.method === 'POST' && id && action === 'move') {
+			can('invoice.document.update');
+			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			precondition(f);
+			const target = ctx.json.status as ForeignStatus;
+			if (![...FLOW, 'cancelled'].includes(target) || target === f.status) ctx.fail(422, 'validation_failed', 'Statuswechsel ungueltig');
+			let needsNote = target === 'cancelled' || FLOW.indexOf(target) < FLOW.indexOf(f.status);
+			if (f.status === 'cancelled') {
+				if (target !== 'requested') ctx.fail(422, 'validation_failed', 'Statuswechsel ungueltig');
+				needsNote = true;
+			}
+			if (needsNote && !note) ctx.fail(422, 'validation_failed', 'Notiz erforderlich');
+			event(f, { kind: 'status', from_status: f.status, to_status: target, note });
+			f.status = target;
+			f.rev += 1;
+			f.updated_at = new Date().toISOString();
+			ctx.send(200, foreignView(ctx.tenantId, s, f, true));
+			return true;
+		}
+		return false;
+	}
+
+	return {
+		handle,
+		reset: () => {
+			tenants.clear();
+			foreign.clear();
+		}
+	};
 }

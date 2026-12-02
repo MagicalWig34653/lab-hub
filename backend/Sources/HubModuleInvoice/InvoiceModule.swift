@@ -49,7 +49,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.sync.import", roles: [.accountant])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -92,6 +92,13 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "sync", "runs", ":id", "commit", permission: sync) { req in
             try await InvoiceImportRoutes.commit(req, devicesRequired: module.requireDeviceConfirmation) { db in try module.objectStore.get().makeStore(db: db) }
         }
+        // WP-FA1: Fremdaufträge (Kanban, Verlauf, Ampel); Lesen wie Belege, Schreiben wie Belege ändern
+        routes.on(.GET, "foreign-orders", permission: "invoice.document.read") { req in try await InvoiceForeignOrders.list(req) }
+        routes.on(.GET, "foreign-orders", "summary", permission: "invoice.document.read") { req in try await InvoiceForeignOrders.summary(req) }
+        routes.on(.POST, "foreign-orders", permission: "invoice.document.update", body: .collect(maxSize: "64kb")) { req in try await InvoiceForeignOrders.create(req) }
+        routes.on(.GET, "foreign-orders", ":id", permission: "invoice.document.read") { req in try await InvoiceForeignOrders.get(req) }
+        routes.on(.PATCH, "foreign-orders", ":id", permission: "invoice.document.update", body: .collect(maxSize: "64kb")) { req in try await InvoiceForeignOrders.update(req) }
+        routes.on(.POST, "foreign-orders", ":id", "move", permission: "invoice.document.update", body: .collect(maxSize: "16kb")) { req in try await InvoiceForeignOrders.move(req) }
         // WP-R5: E-Rechnung des finalen Belegs (im Render-Job zusammen mit dem PDF erzeugt)
         routes.on(.GET, "documents", ":id", "e-invoice", permission: "invoice.document.read") { req in
             try await InvoiceEInvoiceRoutes.download(req) { s in try module.objectStore.get().makeStore(db: s) }

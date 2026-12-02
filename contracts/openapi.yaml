@@ -4191,6 +4191,140 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/foreign-orders:
+    get:
+      operationId: listInvoiceForeignOrders
+      summary: "Fremdauftraege (Berechtigung invoice.document.read)"
+      description: "WP-FA1: Kanban-Daten, sortiert nach Zusage (ohne Zusage zuletzt), hoechstens 1000. Filter: document_id (Kundenauftrag), supplier_id, status, overdue (true: noch offen und Zusage ueberschritten)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: document_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: supplier_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/InvoiceForeignOrderStatus" } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Fremdauftraege
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/InvoiceForeignOrder" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createInvoiceForeignOrder
+      summary: "Fremdauftrag anlegen (Berechtigung invoice.document.update)"
+      description: "Haengt an einem finalen Kundenauftrag (Auftragsbestaetigung; sonst 422 not_an_order, Entwurf 409 order_not_final) und einem Kontakt mit Rolle Lieferant (422 not_a_supplier). Startet im Status requested mit einem Verlaufseintrag. Kosten sind nur Information (Dezimal-String, hoechstens 2 Nachkommastellen). Optional Idempotency-Key."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceForeignOrderInput" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceForeignOrder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/foreign-orders/summary:
+    get:
+      operationId: getInvoiceForeignOrderSummary
+      summary: "Zaehler fuer das Dashboard (Berechtigung invoice.document.read)"
+      description: "open = noch beim Lieferanten (angefragt, bestellt, in Arbeit); overdue = Zusage ueberschritten; due_soon = Zusage innerhalb der Schwelle (Einstellung foreign_order_warn_days). Erledigte und stornierte Karten zaehlen nicht."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Zaehler
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceForeignOrderSummary" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/foreign-orders/{id}:
+    get:
+      operationId: getInvoiceForeignOrder
+      summary: "Fremdauftrag mit Verlauf (Berechtigung invoice.document.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "200":
+          description: Fremdauftrag
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceForeignOrder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceForeignOrder
+      summary: "Fremdauftrag aendern (Berechtigung invoice.document.update)"
+      description: "Beschreibung, Lieferant, bestellt am, zugesagt bis, Kosten, Waehrung. Den Status aendert nur .../move. Schreibt einen Verlaufseintrag mit den geaenderten Feldern. null loescht bestellt am, zugesagt bis und Kosten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: If-Match, in: header, required: false, description: "Zuletzt gelesene rev; weicht sie ab, 412 und keine Aenderung", schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceForeignOrderPatch" }
+      responses:
+        "200":
+          description: Geaendert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceForeignOrder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/foreign-orders/{id}/move:
+    post:
+      operationId: moveInvoiceForeignOrder
+      summary: "Status wechseln (Berechtigung invoice.document.update)"
+      description: "Vorwaerts (auch Spalten ueberspringen) frei; rueckwaerts, nach cancelled und aus cancelled (nur nach requested) nur mit Notiz (422 note_required, sonst invalid_transition, same_status). Jeder Wechsel schreibt einen Verlaufseintrag."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: If-Match, in: header, required: false, description: "Zuletzt gelesene rev; weicht sie ab, 412 und keine Aenderung (zweite gleichzeitige Aenderung)", schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceForeignOrderMove" }
+      responses:
+        "200":
+          description: Verschoben
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceForeignOrder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Sitzungstoken fuer Apps (Header X-Auth-Transport: bearer bei der Anmeldung)" }
@@ -5453,7 +5587,7 @@ components:
         enabled: { type: boolean, default: true }
     InvoiceSettings:
       type: object
-      required: [configured, rev, currency, payment_term_days, require_einvoice]
+      required: [configured, rev, currency, payment_term_days, require_einvoice, foreign_order_warn_days]
       properties:
         configured: { type: boolean, description: "false, solange nichts gespeichert wurde (Standardwerte)" }
         sender_name: { type: [string, "null"] }
@@ -5474,6 +5608,7 @@ components:
         abbreviation: { type: [string, "null"], description: "Kuerzel fuer {ABBR} im Nummernformat" }
         footer_text: { type: [string, "null"] }
         require_einvoice: { type: boolean, description: "true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false" }
+        foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, description: "Ampel der Fremdauftraege: gelb ab so vielen Tagen vor der Zusage (WP-FA1), Standard 3" }
         rev: { type: integer }
         updated_at: { type: string, format: date-time }
     InvoiceSettingsInput:
@@ -5499,6 +5634,7 @@ components:
         abbreviation: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,10}$" }
         footer_text: { type: [string, "null"], maxLength: 2000 }
         require_einvoice: { type: boolean, default: false }
+        foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, default: 3 }
     InvoiceTaxPeriod:
       type: object
       required: [id, regime, valid_from, valid_to, note, created_at, updated_at]
@@ -5907,6 +6043,95 @@ components:
       additionalProperties: false
       properties:
         target_id: { type: string, format: uuid }
+    InvoiceForeignOrderStatus:
+      type: string
+      enum: [requested, ordered, in_progress, delivered, checked, cancelled]
+      description: "Kanban-Spalten angefragt, bestellt, in Arbeit, geliefert, geprueft/abgerechnet; cancelled = storniert (Nebenpfad)"
+    InvoiceForeignOrderEvent:
+      type: object
+      required: [id, at, actor, kind, from_status, to_status, note, fields, source]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        actor: { type: string, format: uuid }
+        kind: { type: string, enum: [created, status, updated] }
+        from_status: { oneOf: [{ $ref: "#/components/schemas/InvoiceForeignOrderStatus" }, { type: "null" }] }
+        to_status: { oneOf: [{ $ref: "#/components/schemas/InvoiceForeignOrderStatus" }, { type: "null" }] }
+        note: { type: [string, "null"] }
+        fields: { type: [array, "null"], items: { type: string }, description: "bei kind updated: geaenderte Felder" }
+        source: { type: string, enum: [manual, mail, tracking], description: "Stufe 1: immer manual" }
+    InvoiceForeignOrder:
+      type: object
+      required: [id, document_id, document_number, supplier_id, supplier_name, what, ordered_on, promised_on, cost, currency, status, rev, days_left, due_light, created_at, created_by, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        document_id: { type: string, format: uuid, description: "Kundenauftrag (Auftragsbestaetigung)" }
+        document_number: { type: string }
+        supplier_id: { type: string, format: uuid, description: "Kontakt mit Rolle Lieferant" }
+        supplier_name: { type: string }
+        what: { type: string }
+        ordered_on: { type: [string, "null"], format: date }
+        promised_on: { type: [string, "null"], format: date, description: "zugesagt bis; steuert die Ampel" }
+        cost: { type: [string, "null"], description: "Dezimal-String, nur Information" }
+        currency: { type: string }
+        status: { $ref: "#/components/schemas/InvoiceForeignOrderStatus" }
+        rev: { type: integer, description: "Fuer If-Match" }
+        days_left: { type: [integer, "null"], description: "Tage bis zur Zusage (negativ: ueberschritten); null ohne Zusage oder bei erledigter Karte" }
+        due_light: { type: string, enum: [green, yellow, red, missing, none], description: "green: mehr als foreign_order_warn_days Tage; yellow: innerhalb; red: ueberschritten; missing: Zusage fehlt; none: erledigt oder storniert" }
+        created_at: { type: string, format: date-time }
+        created_by: { type: string, format: uuid }
+        updated_at: { type: string, format: date-time }
+        events: { type: array, items: { $ref: "#/components/schemas/InvoiceForeignOrderEvent" }, description: "Verlauf, aelteste zuerst; nur bei Einzelabruf und nach Aenderungen, nicht in der Liste" }
+    InvoiceForeignOrderInput:
+      type: object
+      required: [document_id, supplier_id, what]
+      additionalProperties: false
+      properties:
+        document_id: { type: string, format: uuid }
+        supplier_id: { type: string, format: uuid }
+        what: { type: string, minLength: 1, maxLength: 1000 }
+        ordered_on: { type: [string, "null"], format: date }
+        promised_on: { type: [string, "null"], format: date }
+        cost: { type: [string, "null"], pattern: "^[0-9]{1,14}(\\.[0-9]{1,2})?$" }
+        currency: { type: string, pattern: "^[A-Z]{3}$", description: "Standard: Waehrung des Kundenauftrags" }
+        note: { type: [string, "null"], maxLength: 2000, description: "Notiz im ersten Verlaufseintrag" }
+    InvoiceForeignOrderPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        supplier_id: { type: string, format: uuid }
+        what: { type: string, minLength: 1, maxLength: 1000 }
+        ordered_on: { type: [string, "null"], format: date }
+        promised_on: { type: [string, "null"], format: date }
+        cost: { type: [string, "null"], pattern: "^[0-9]{1,14}(\\.[0-9]{1,2})?$" }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        note: { type: [string, "null"], maxLength: 2000 }
+    InvoiceForeignOrderMove:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status: { $ref: "#/components/schemas/InvoiceForeignOrderStatus" }
+        note: { type: [string, "null"], maxLength: 2000, description: "Pflicht bei rueckwaerts, nach cancelled und aus cancelled" }
+    InvoiceForeignOrderSummary:
+      type: object
+      required: [open, overdue, due_soon, warn_days, by_status]
+      properties:
+        open: { type: integer }
+        overdue: { type: integer }
+        due_soon: { type: integer }
+        warn_days: { type: integer, description: "Schwelle der Ampel (Einstellung)" }
+        by_status:
+          type: object
+          required: [requested, ordered, in_progress, delivered, checked, cancelled]
+          properties:
+            requested: { type: integer }
+            ordered: { type: integer }
+            in_progress: { type: integer }
+            delivered: { type: integer }
+            checked: { type: integer }
+            cancelled: { type: integer }
     InvoicePayment:
       type: object
       required: [id, contact_id, paid_on, amount, currency, method, reference, note, created_at, created_by, voided_at, voided_by, void_reason, allocated, unallocated, allocations]

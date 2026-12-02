@@ -131,7 +131,7 @@ export function createMockApi(): MockApi {
 	let tenants: MockTenant[] = [];
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
-	const invoice = createInvoiceMock();
+	const invoice = createInvoiceMock((tenantId, id) => dms.contactName(tenantId, id));
 	const apiTokens = createTokenStore();
 	// WP-AB1: one-time codes and device tokens (same rules as the backend: S256, one attempt per code, module and tenant binding).
 	let deviceCodes = new Map<string, { userId: string; tenantId: string; module: string; deviceName: string; challenge: string; redirect: string; used: boolean }>();

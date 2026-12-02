@@ -32,6 +32,7 @@
 
 <PageHeader title={tx('invoice.title')} lead={tx('invoice.lead')} testid="invoice-title">
 	{#snippet actions()}
+		<Button href="/invoice/foreign-orders" variant="outline" data-testid="invoice-fo-link">{tx('invoice.fo.link')}</Button>
 		{#if canCreate}
 			{#each ENTRY_KINDS as kind (kind)}
 				<Button href={`/invoice/new?kind=${kind}`} variant={kind === 'order_confirmation' ? 'default' : 'outline'} data-testid={`invoice-new-${kind}`}>

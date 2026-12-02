@@ -385,7 +385,9 @@ enum InvoiceSettings {
         .init(name: "payment_term_days", kind: .int(0...365), defaultValue: .int(14)), .init(name: "abbreviation", kind: .pattern("^[A-Za-z0-9]{1,10}$", max: 10)),
         .init(name: "footer_text", kind: .text(max: 2000)),
         // F-40 (d): Finalisieren ablehnen, wenn keine E-Rechnung entstehen kann (je Mandant, Standard aus)
-        .init(name: "require_einvoice", kind: .bool, defaultValue: .bool(false))], order: "r.tenant_id")
+        .init(name: "require_einvoice", kind: .bool, defaultValue: .bool(false)),
+        // WP-FA1: Ampel der Fremdaufträge, gelb ab so vielen Tagen vor der Zusage (je Mandant, Standard 3)
+        .init(name: "foreign_order_warn_days", kind: .int(0...60), defaultValue: .int(3))], order: "r.tenant_id")
 
     private static var jsonSQL: String {
         let pairs = (spec.fields.map { "'\($0.name)', \(InvoiceMasterSpec.output($0))" } + ["'rev', r.rev", "'updated_at', r.updated_at"]).joined(separator: ", ")
