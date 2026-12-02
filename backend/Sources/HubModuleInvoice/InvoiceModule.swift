@@ -25,6 +25,13 @@ public struct InvoiceModule: HubModule {
     /// Lesen: Buchhaltung, Mitglied, Steuerberater (MODUL-RECHNUNG nennt keine feinere Rollenmatrix; Annahme, siehe docs/handoff/WP-R1.md).
     /// Schreiben: Buchhaltung und Owner. `customer_viewer` hat keinen Zugriff auf Stammdaten (Bankdaten, Preise).
     public var permissions: [PermissionDefinition] {
+        declaredPermissions.map { d in roleOverrides[d.name].map { PermissionDefinition(d.name, roles: $0) } ?? d }
+    }
+
+    /// Nur für Tests (WP-R4c-Rest): ersetzt die Rollen einzelner Berechtigungen, damit sich Rechte je Art des Änderungs-Feeds trennen lassen. Produktiv leer.
+    var roleOverrides: [String: Set<Role>] = [:]
+
+    private var declaredPermissions: [PermissionDefinition] {
         [PermissionDefinition("invoice.master.read", roles: [.accountant, .member, .taxAdvisor]),
          PermissionDefinition("invoice.master.manage", roles: [.accountant]),
          // WP-R2: Belege. Lesen wie Stammdaten; Anlegen/Ändern auch für Mitglieder; Finalisieren (vergibt die Nummer) nur Buchhaltung und Owner.

@@ -26,6 +26,9 @@ enum InvoiceChangeFeed {
 
     static let allKinds = ["document", "contact", "payment", "link"]
 
+    /// Arten, die zu den Berechtigungen passen (WP-R4c-Rest). Platzhalter: noch ohne Rechteprüfung je Art.
+    static func readableKinds(_ permissions: Set<String>) -> [String] { allKinds }
+
     /// Aufbewahrung der Löschmarker in Tagen (`INVOICE_CHANGE_RETENTION_DAYS`, 7 bis 3650, Standard 90).
     static func retentionDays(_ environment: [String: String]) -> Int {
         environment["INVOICE_CHANGE_RETENTION_DAYS"].flatMap(Int.init).map { min(max($0, 7), 3650) } ?? 90
