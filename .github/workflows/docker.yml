@@ -1,0 +1,200 @@
+# WP-ST8: Container-Images für linux/amd64 und linux/arm64, nativ auf passenden Runnern gebaut (kein QEMU) und zu je einem
+# Multi-Arch-Tag zusammengeführt: ghcr.io/<owner>/lab-hub (Backend inkl. PWA) und dieselben Tags mit Endung -worker (Dockerfile.worker).
+# Jede Architektur läuft vor dem Push durch scripts/deploy-smoke.sh (Swarm: setup.sh, Migration, /ready, settings.sh, Update-Rollout).
+# Pull Requests bauen und prüfen nur (kein Login, kein Push). main: Tags :<kurzer sha> und :latest; Tag v1.2.3: :1.2.3, :1.2, :latest.
+# Publizierender Workflow: Ausnahme in scripts/check-workflows.sh (Schreibrecht nur auf Job-Ebene, nur GITHUB_TOKEN). Doku: docs/DEPLOYMENT.md.
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - "Dockerfile.worker"
+      - ".dockerignore"
+      - "docker-entrypoint.sh"
+      - "backend/**"
+      - "pwa/**"
+      - "legal/**"
+      - "deploy/**"
+      - "scripts/deploy-smoke.sh"
+      - "scripts/sync-deploy-branch.sh"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Bauen und prüfen (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            pair: linux-amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            pair: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - name: Image-Name in Kleinbuchstaben (Registry-Pflicht)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lab-hub" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Backend bauen (lokal laden für den Smoke-Test)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: BUILD_REVISION=${{ github.sha }}
+          load: true
+          tags: labhub-ci:smoke
+          cache-from: type=gha,scope=backend-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=backend-${{ matrix.pair }}
+      - name: Worker bauen (lokal laden für den Smoke-Test)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.worker
+          target: worker
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: labhub-ci:smoke-worker
+          cache-from: type=gha,scope=worker-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=worker-${{ matrix.pair }}
+      - name: Smoke-Test Swarm (setup.sh, Migration, /ready, settings.sh, Update-Rollout)
+        env:
+          LH_SMOKE_SWARM_INIT: "1"
+        run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 1
+      - name: Smoke-Test Compose
+        run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 3
+      - name: Anmeldung an GHCR
+        if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Backend per Digest pushen (aus dem Cache)
+        id: push-backend
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: BUILD_REVISION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          provenance: mode=max
+          sbom: true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=backend-${{ matrix.pair }}
+      - name: Worker per Digest pushen (aus dem Cache)
+        id: push-worker
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.worker
+          target: worker
+          platforms: ${{ matrix.platform }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          provenance: mode=max
+          sbom: true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=worker-${{ matrix.pair }}
+      - name: Digests ablegen
+        if: env.PUSH == 'true'
+        env:
+          BACKEND_DIGEST: ${{ steps.push-backend.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.push-worker.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests/backend" "$RUNNER_TEMP/digests/worker"
+          touch "$RUNNER_TEMP/digests/backend/${BACKEND_DIGEST#sha256:}" "$RUNNER_TEMP/digests/worker/${WORKER_DIGEST#sha256:}"
+      - name: Digests hochladen
+        if: env.PUSH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.pair }}
+          path: ${{ runner.temp }}/digests/
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Multi-Arch-Tags veröffentlichen
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Image-Name in Kleinbuchstaben (Registry-Pflicht)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lab-hub" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags bestimmen
+        id: tags
+        run: |
+          tags=("${GITHUB_SHA::7}" latest)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"; tags=("$v" "${GITHUB_SHA::7}")
+            # Vorabversionen (1.2.0-rc.1) bekommen weder :1.2 noch :latest
+            if [[ "$v" != *-* ]]; then tags+=("${v%.*}" latest); fi
+          fi
+          echo "list=${tags[*]}" >> "$GITHUB_OUTPUT"
+      - name: Manifest-Listen anlegen (Backend und Worker)
+        env:
+          TAGS: ${{ steps.tags.outputs.list }}
+        run: |
+          for kind in backend worker; do
+            suffix=""; [ "$kind" = worker ] && suffix="-worker"
+            args=()
+            for t in $TAGS; do args+=(-t "${IMAGE}:${t}${suffix}"); done
+            refs=()
+            for d in "$RUNNER_TEMP/digests/$kind"/*; do refs+=("${IMAGE}@sha256:$(basename "$d")"); done
+            [ "${#refs[@]}" = 2 ] || { echo "erwartet 2 Architekturen für $kind, gefunden ${#refs[@]}"; exit 1; }
+            docker buildx imagetools create "${args[@]}" "${refs[@]}"
+          done
+      - name: Prüfen (beide Architekturen je Image)
+        run: |
+          for ref in "${IMAGE}:${GITHUB_SHA::7}" "${IMAGE}:${GITHUB_SHA::7}-worker"; do
+            docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -e \
+              '[.manifests[].platform | select(.os == "linux") | .architecture] | (index("amd64") != null and index("arm64") != null)'
+          done

@@ -16,7 +16,8 @@ COPY backend/ ./
 RUN swift build -c release --product App --static-swift-stdlib --force-resolved-versions --explicit-target-dependency-import-check=error
 FROM ubuntu:22.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libcurl4 tzdata && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --create-home labhub
+ && useradd --system --uid 10001 --create-home labhub \
+ && install -d -o labhub -g labhub -m 0750 /var/lib/lab-hub/objects
 COPY --from=build /src/.build/release/App /usr/local/bin/lab-hub
 # F-03: Lizenz-/Copyright-Texte der statisch eingebundenen Drittanbieter (BoringSSL), siehe legal/THIRD-PARTY-NOTICES.md
 COPY legal/ /usr/share/doc/lab-hub/legal/

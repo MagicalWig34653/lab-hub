@@ -5,6 +5,8 @@ name: CI
 on:
   push:
   pull_request:
+  # WP-ST8: release.yml ruft diese Prüfungen vor dem Erstellen eines Releases auf
+  workflow_call:
 
 permissions:
   contents: read

@@ -1,0 +1,40 @@
+# WP-ST8: Hält den quellcodefreien Branch `deploy` (Stack, setup.sh, settings.sh, update.sh, Backup, Betriebsdoku) mit main synchron.
+# Der Branch entsteht beim ersten Lauf (Merge nach main oder workflow_dispatch). Publizierender Workflow: Ausnahme in scripts/check-workflows.sh.
+name: Deploy branch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/**"
+      - "docs/DEPLOYMENT.md"
+      - "docs/ANLEITUNG-ZIELRECHNER.md"
+      - "LICENSE"
+      - "scripts/sync-deploy-branch.sh"
+      - ".github/workflows/deploy-branch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-branch
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Branch deploy neu schreiben
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: deploy aus main erzeugen und pushen
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git branch --track main origin/main 2>/dev/null || true
+          git fetch origin deploy:refs/heads/deploy 2>/dev/null || true
+          scripts/sync-deploy-branch.sh --push

@@ -51,6 +51,7 @@ services:
       PWA_ENABLED: ${PWA_ENABLED:-true}
       PWA_HSTS_MAX_AGE: ${PWA_HSTS_MAX_AGE:-}
       OBJECT_STORE: ${OBJECT_STORE:-db}
+      OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
       HUB_REPLICAS: ${BACKEND_REPLICAS:-1}
       DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
       DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
@@ -65,6 +66,8 @@ services:
     secrets: [lh_db_password, lh_secret_key]
     read_only: true
     tmpfs: [/tmp]
+    volumes:
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
     ports:
       - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}:8080"
     healthcheck:
@@ -88,9 +91,12 @@ services:
       - ${DMS_FOLDER_SOURCE:-labhub-consume}:/mnt/consume
       # WP-D6: Export-Verzeichnisse für den Paperless-Import, nur lesend: <DMS_IMPORT_ROOT>/<mandanten-uuid>/<Pfad>
       - ${DMS_IMPORT_SOURCE:-labhub-import}:/mnt/import:ro
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
     environment:
       <<: *dbenv
       SECRET_KEY_FILE: /run/secrets/lh_secret_key
+      OBJECT_STORE: ${OBJECT_STORE:-db}
+      OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
       DMS_FOLDER_ROOT: /mnt/consume
       DMS_IMPORT_ROOT: /mnt/import
       DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
@@ -129,5 +135,6 @@ secrets:
     file: ./secrets/lh_secret_key
 volumes:
   labhub-db:
+  labhub-objects:
   labhub-consume:
   labhub-import:

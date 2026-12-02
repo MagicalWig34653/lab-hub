@@ -1,7 +1,10 @@
-# Produktions-Stack (Entwurf): Backend mit Repliken + einmaliger Migrationsjob. Datenbank und Objektspeicher gehören
-# nicht zu diesem Stack (extern oder eigener Stack). Passwörter und Schlüssel nur als Docker-Secrets (<NAME>_FILE).
+# Produktions-Stack (Hauptweg, WP-ST8): Backend (inkl. PWA) mit Repliken, Worker, einmaliger Migrationsjob. Die Datenbank gehört
+# nicht zu diesem Stack (extern) oder kommt aus stack.db.yaml. Passwörter und Schlüssel nur als Docker-Secrets (<NAME>_FILE).
 # Ablauf: deploy/setup.sh erzeugt .env und Secrets; Deploy mit stack.yaml (externe DB) oder stack.yaml + stack.db.yaml
 # (Postgres im Stack). Erst-Deploy mit BACKEND_REPLICAS=0, dann migrate abwarten, dann hochskalieren (macht update.sh/setup.sh).
+# Einstellungen später: deploy/settings.sh. Anleitung: docs/DEPLOYMENT.md.
+# Objektspeicher: OBJECT_STORE=fs auf dem Volume labhub-objects (setup.sh setzt das für neue Installationen). Mit mehreren Knoten
+# muss das Volume auf allen Knoten mit Backend/Worker dieselben Dateien zeigen (NFS o. ä., docs/DEPLOYMENT.md), sonst S3 (offen).
 services:
   migrate:
     image: ${LABHUB_IMAGE:?LABHUB_IMAGE setzen}
@@ -17,10 +20,12 @@ services:
     secrets: [lh_db_password]
     read_only: true
     tmpfs: [/tmp]
+    networks: [labhub]
     deploy:
       mode: replicated-job
       replicas: 1
-      restart_policy: { condition: none }
+      # Wiederholung, falls die Datenbank noch startet (stack.db.yaml); die Migration ist idempotent (Advisory Lock)
+      restart_policy: { condition: on-failure, delay: 5s, max_attempts: 10 }
       resources:
         limits: { cpus: "1.0", memory: 512M }
 
@@ -41,6 +46,7 @@ services:
       PWA_ENABLED: ${PWA_ENABLED:-true}
       PWA_HSTS_MAX_AGE: ${PWA_HSTS_MAX_AGE:-}
       OBJECT_STORE: ${OBJECT_STORE:-db}
+      OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
       HUB_REPLICAS: ${BACKEND_REPLICAS:-1}
       DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
       DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
@@ -49,6 +55,7 @@ services:
       DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
       DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
       DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
+      DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
       SECRET_KEY_FILE: /run/secrets/lh_secret_key
     secrets: [lh_db_password, lh_secret_key]
     read_only: true
@@ -59,8 +66,13 @@ services:
       timeout: 3s
       retries: 6
       start_period: 20s
+    volumes:
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+    # Routing-Mesh (ingress): jeder Knoten nimmt BACKEND_PORT an, mehrere Repliken und start-first auf einem Knoten kollidieren nicht.
+    # Den Port per Firewall nur für den Reverse Proxy öffnen und TRUSTED_PROXIES auf das Ingress-Netz setzen (docs/DEPLOYMENT.md).
     ports:
-      - { target: 8080, published: 8080, mode: host }
+      - { target: 8080, published: "${BACKEND_PORT:-8080}", protocol: tcp, mode: ingress }
+    networks: [labhub]
     deploy:
       replicas: ${BACKEND_REPLICAS:-2}
       update_config: { order: start-first, parallelism: 1, failure_action: rollback }
@@ -69,19 +81,24 @@ services:
       resources:
         limits: { cpus: "1.0", memory: 512M }
 
-  # WP-O2: OCR-Worker (Dockerfile.worker), UNGETESTET unter Swarm (nur Syntaxprüfung mit `docker compose config`). Wie das Backend ohne Port;
+  # WP-O2: OCR-Worker (Dockerfile.worker). Wie das Backend ohne Port;
   # Repliken nach Last (jeder Worker holt Aufträge per Lease aus der Datenbank, mehrere sind sicher, ADR 0006). Objektspeicher wie das Backend (S3 empfohlen).
   worker:
     image: ${LABHUB_WORKER_IMAGE:-${LABHUB_IMAGE:?LABHUB_IMAGE setzen}-worker}
-    # WP-D4 (UNGETESTET unter Swarm, nur Syntax): Prüf-/Export-Jobs, Mail-Poll und Konsumordner. Der Konsumordner (Volume) hängt nur am Worker; im Swarm braucht er ein Volume,
+    # WP-D4: Prüf-/Export-Jobs, Mail-Poll und Konsumordner. Der Konsumordner (Volume) hängt nur am Worker; im Swarm braucht er ein Volume,
     # das auf jedem Knoten mit Worker-Replik dieselben Dateien zeigt (NFS o. ä.) oder die Worker-Replik an einen Knoten binden (placement constraint, Knoten-Label).
     command: ["worker", "--kinds", "dms.ocr,dms.verify,dms.export,dms.mail.poll,dms.folder.scan,dms.import.paperless,invoice.render,invoice.preview"]
     volumes:
       - ${DMS_FOLDER_SOURCE:-labhub-consume}:/mnt/consume
       # WP-D6: Export-Verzeichnisse für den Paperless-Import, nur lesend: <DMS_IMPORT_ROOT>/<mandanten-uuid>/<Pfad>
       - ${DMS_IMPORT_SOURCE:-labhub-import}:/mnt/import:ro
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+    networks: [labhub]
     environment:
       SECRET_KEY_FILE: /run/secrets/lh_secret_key
+      OBJECT_STORE: ${OBJECT_STORE:-db}
+      OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
+      DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
       DMS_FOLDER_ROOT: /mnt/consume
       DMS_IMPORT_ROOT: /mnt/import
       DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
@@ -125,6 +142,10 @@ secrets:
     external: true
   lh_secret_key:
     external: true
+networks:
+  labhub:
+    driver: overlay
 volumes:
+  labhub-objects:
   labhub-consume:
   labhub-import:

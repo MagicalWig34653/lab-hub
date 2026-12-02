@@ -26,7 +26,8 @@ RUN swift build -c release --product App --static-swift-stdlib --force-resolved-
 FROM ubuntu:24.04 AS ocr-tools
 ARG OCR_PACKAGES
 RUN apt-get update && apt-get install -y --no-install-recommends ${OCR_PACKAGES} && rm -rf /var/lib/apt/lists/* \
- && (id -u labhub >/dev/null 2>&1 || useradd --system --uid 10001 --create-home labhub)
+ && (id -u labhub >/dev/null 2>&1 || useradd --system --uid 10001 --create-home labhub) \
+ && install -d -o labhub -g labhub -m 0750 /var/lib/lab-hub/objects
 
 # Alle Werkzeuge des Workers ohne die Anwendung (so prüft die CI das Laufzeit-Image, ohne zu übersetzen)
 FROM ocr-tools AS worker-tools
