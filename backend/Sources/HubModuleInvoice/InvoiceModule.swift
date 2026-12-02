@@ -14,7 +14,11 @@ public struct InvoiceModule: HubModule {
     /// WP-R6c: Objektspeicher für die Auslieferung der Beleg-PDF (wie das DMS aus `OBJECT_STORE*`); ein ungültiger Wert wirkt erst beim Abruf (500), nicht beim Start.
     let objectStore: Result<ObjectStoreConfig, ConfigError>
 
+    /// WP-R4 (U-2): Betreibereinstellung `INVOICE_SYNC_REQUIRE_DEVICE_CONFIRMATION`. Aus (Standard): fehlende Gerätebestätigung ist eine Warnung, an: blockierend.
+    var requireDeviceConfirmation: Bool
+
     public init(objectStore: ObjectStoreConfig? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) {
+        requireDeviceConfirmation = ["1", "true"].contains(environment["INVOICE_SYNC_REQUIRE_DEVICE_CONFIRMATION"]?.lowercased() ?? "")
         if let objectStore { self.objectStore = .success(objectStore) } else {
             do { self.objectStore = .success(try ObjectStoreConfig.fromEnvironment(environment)) }
             catch let e as ConfigError { self.objectStore = .failure(e) }
