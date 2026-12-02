@@ -26,6 +26,7 @@ PORT="${LH_SMOKE_PORT:-18480}"
 STACK="lhsmoke$$"
 W="$(mktemp -d)"
 LABELED=0
+IMAGE2=""
 fails=0
 say() { printf '[smoke] %s\n' "$*"; }
 ok() { say "ok   $*"; }
@@ -43,7 +44,7 @@ cleanup() {
     docker secret rm lh_db_password lh_secret_key >/dev/null 2>&1 || true
     [ "$LABELED" = 0 ] || docker node update --label-rm labhub-db "$(docker info --format '{{.Swarm.NodeID}}')" >/dev/null 2>&1 || true
   fi
-  docker image rm "$IMAGE2" "$IMAGE2-worker" >/dev/null 2>&1 || true
+  [ -z "$IMAGE2" ] || docker image rm "$IMAGE2" "$IMAGE2-worker" >/dev/null 2>&1 || true
   rm -rf "$W"
 }
 trap cleanup EXIT

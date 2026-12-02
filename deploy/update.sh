@@ -60,10 +60,15 @@ if [ "$YES" = 0 ]; then
   case "${a:-n}" in j|J|y|Y) ;; *) die "Abgebrochen" ;; esac
 fi
 
-# Image in .env nachführen (Sicherung der alten Datei)
+# Image in .env nachführen (Sicherung der alten Datei). Das Worker-Image folgt, solange es dem Muster <Image>-worker entspricht.
+CUR_WORKER="$(get LABHUB_WORKER_IMAGE)"
 if [ "$TARGET" != "$CURRENT" ]; then
   cp -p "$ENV_FILE" "$ENV_FILE.bak"
   sed "s#^LABHUB_IMAGE=.*#LABHUB_IMAGE=$TARGET#" "$ENV_FILE.bak" > "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  if [ -z "$CUR_WORKER" ] || [ "$CUR_WORKER" = "${CURRENT}-worker" ]; then
+    grep -v '^LABHUB_WORKER_IMAGE=' "$ENV_FILE" > "$ENV_FILE.tmp"; printf 'LABHUB_WORKER_IMAGE=%s-worker\n' "$TARGET" >> "$ENV_FILE.tmp"
+    mv "$ENV_FILE.tmp" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  fi
   say "LABHUB_IMAGE aktualisiert (alte Datei: $ENV_FILE.bak)"
 fi
 set -a

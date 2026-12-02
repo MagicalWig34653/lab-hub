@@ -84,7 +84,8 @@ services:
   # WP-O2: OCR-Worker (Dockerfile.worker). Wie das Backend ohne Port;
   # Repliken nach Last (jeder Worker holt Aufträge per Lease aus der Datenbank, mehrere sind sicher, ADR 0006). Objektspeicher wie das Backend (S3 empfohlen).
   worker:
-    image: ${LABHUB_WORKER_IMAGE:-${LABHUB_IMAGE:?LABHUB_IMAGE setzen}-worker}
+    # docker stack deploy kennt keine verschachtelten Standardwerte: setup.sh/update.sh schreiben LABHUB_WORKER_IMAGE (= <LABHUB_IMAGE>-worker)
+    image: ${LABHUB_WORKER_IMAGE:?LABHUB_WORKER_IMAGE setzen (Standard <LABHUB_IMAGE>-worker)}
     # WP-D4: Prüf-/Export-Jobs, Mail-Poll und Konsumordner. Der Konsumordner (Volume) hängt nur am Worker; im Swarm braucht er ein Volume,
     # das auf jedem Knoten mit Worker-Replik dieselben Dateien zeigt (NFS o. ä.) oder die Worker-Replik an einen Knoten binden (placement constraint, Knoten-Label).
     command: ["worker", "--kinds", "dms.ocr,dms.verify,dms.export,dms.mail.poll,dms.folder.scan,dms.import.paperless,invoice.render,invoice.preview"]

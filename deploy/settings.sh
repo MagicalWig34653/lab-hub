@@ -139,7 +139,9 @@ show() {
 check() {
   local bad=0 n v msg
   case "$MODE" in 1|2|3) ;; *) echo "  LABHUB_MODE fehlt oder ungültig" >&2; bad=1 ;; esac
-  for n in LABHUB_STACK LABHUB_IMAGE PUBLIC_URL WEBAUTHN_RP_ID DB_NAME DB_USER; do [ -n "$(get "$n")" ] || { echo "  $n fehlt" >&2; bad=1; }; done
+  local req="LABHUB_STACK LABHUB_IMAGE PUBLIC_URL WEBAUTHN_RP_ID DB_NAME DB_USER"
+  [ "$MODE" = 3 ] || req="$req LABHUB_WORKER_IMAGE"   # Swarm kennt keinen verschachtelten Standardwert (<LABHUB_IMAGE>-worker)
+  for n in $req; do [ -n "$(get "$n")" ] || { echo "  $n fehlt" >&2; bad=1; }; done
   while IFS='=' read -r n v; do
     v="$(printf '%s' "$v" | tr -d "\"'")"
     if [[ "$n" =~ $SECRETISH ]] && [ -n "$v" ]; then echo "  $n: Geheimnis als Klartext in .env (in ein Docker-Secret verschieben)" >&2; bad=1; fi
