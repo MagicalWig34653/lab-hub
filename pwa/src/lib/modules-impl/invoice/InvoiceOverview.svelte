@@ -72,7 +72,7 @@
 {#if loading}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
 {:else if items.length === 0}
-	<p class="text-muted-foreground" data-testid="invoice-empty">{tx('invoice.list.empty')}</p>
+	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(needsSetup ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
 {:else}
 	<p class="text-muted-foreground mb-2 text-sm" data-testid="invoice-count">{tx('invoice.list.count', { count: items.length })}</p>
 	<div class="overflow-x-auto rounded-lg border">

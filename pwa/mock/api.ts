@@ -686,6 +686,12 @@ export function createMockApi(): MockApi {
 				send(res, 204);
 				return true;
 			}
+			if (path === '/api/__mock/invoice/no-sender' && req.method === 'POST') {
+				// Test helper: no sender data stored; the document detail names it before finalize (acceptance round 2, N6).
+				invoice.noSender();
+				send(res, 204);
+				return true;
+			}
 			if (path === '/api/__mock/invoice/fresh' && req.method === 'POST') {
 				// Test helper: tenants start without invoice document types and series, like a real fresh tenant (card 3E3CDA78).
 				invoice.fresh();

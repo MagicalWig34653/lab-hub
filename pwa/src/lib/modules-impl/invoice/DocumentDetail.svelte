@@ -2,7 +2,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { goto } from '$app/navigation';
-	import { ApiError, contactApi, invoiceApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
+	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -17,8 +17,19 @@
 	let contactName = $state('');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
-	// finalize needs the tenant's sender data, which the PWA cannot edit yet (WP-F6m acceptance B2): say so instead of "invalid input"
+	// finalize needs the tenant's sender data, which the PWA cannot edit yet (WP-F6m acceptance B2): say so instead of "invalid input".
+	// Who may read the settings sees it before the click; for everyone else the first failed finalize says it. Either way the
+	// button stays locked, a second click would fail the same way (acceptance round 2, N6).
 	let missingSender = $state(false);
+
+	async function checkSender() {
+		if (!workspace.can('invoice.master.read')) return;
+		try {
+			missingSender = !(await invoiceMasterApi.settings(tenant)).configured;
+		} catch {
+			// unknown: finalize reports it if it is missing
+		}
+	}
 
 	async function load() {
 		try {
@@ -26,6 +37,7 @@
 			doc = d;
 			types = t.items;
 			error = null;
+			if (d.status === 'draft') void checkSender();
 			if (d.contact_id) {
 				const c = await contactApi.list(tenant, { limit: 200 });
 				contactName = c.items.find((x) => x.id === d.contact_id)?.display_name ?? '';
@@ -129,7 +141,7 @@
 
 	<div class="mt-6 flex flex-wrap items-center gap-2">
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button type="button" disabled={busy} onclick={finalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
+			<Button type="button" disabled={busy || missingSender} onclick={finalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHint')}</span>
 		{/if}
 		{#if targets.length > 0 && workspace.can('invoice.document.create')}

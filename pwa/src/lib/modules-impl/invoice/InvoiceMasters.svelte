@@ -283,9 +283,12 @@
 
 <PageHeader title={tx('invoice.masters.title')} lead={tx('invoice.masters.lead')} testid="invoice-masters-title" />
 
-<ErrorBanner message={loadError} />
 {#if loadError}
-	<Button type="button" variant="outline" class="mb-4" onclick={() => void load()} data-testid="invoice-masters-retry">{tx('common.retry')}</Button>
+	<!-- plain words instead of the server's title (acceptance round 2, N1): what did not load, that nothing is lost, and the retry -->
+	<div data-testid="invoice-masters-load-error">
+		<ErrorBanner message={tx('invoice.masters.loadError')} />
+		<Button type="button" variant="outline" class="mb-4" onclick={() => void load()} data-testid="invoice-masters-retry">{tx('common.retry')}</Button>
+	</div>
 {/if}
 
 {#if loading}
@@ -399,7 +402,7 @@
 								</td>
 								<td class="py-2 pr-3" data-label={tx('invoice.masters.types.col.series')}>
 									{#if typeSeries}
-										<span>{typeSeries.name}{#if typeSeries.next_number_preview}{' · '}<span class="text-muted-foreground whitespace-nowrap">{tx('invoice.masters.types.next', { number: typeSeries.next_number_preview })}</span>{/if}</span>
+										<span>{typeSeries.name}{#if typeSeries.next_number_preview}<span class="hidden sm:inline" aria-hidden="true" data-testid="type-series-sep">{' · '}</span><span class="text-muted-foreground block whitespace-nowrap sm:inline">{tx('invoice.masters.types.next', { number: typeSeries.next_number_preview })}</span>{/if}</span>
 									{:else}
 										<span class="text-amber-800 dark:text-amber-300"><span class="font-medium">{tx('invoice.masters.types.noSeries')}</span><span class="block text-xs">{tx('invoice.masters.types.noSeriesRow')}</span></span>
 									{/if}
