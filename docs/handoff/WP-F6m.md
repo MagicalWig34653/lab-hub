@@ -28,13 +28,14 @@ Todolino-Karte 3E3CDA78. Kein Deploy. Nutzt die Routen aus WP-R1; die Abnahme-Na
 
 AK-F6m-2 wurde nach dem roten Stand angepasst: Eine Serie mit erster Nummer 5 ist sofort „in Verwendung“ (Backend-Regel), das Löschen wird deshalb an einer zweiten Serie geprüft.
 
-### Letzter lokaler Lauf (03.12.2026)
+### Letzter Lauf (03.12.2026, Abnahme-Nachbesserung)
 
-- `npm run check` (0 Fehler), Vitest 153/153.
-- Mock-E2E gesamt: 95 bestanden, 4 übersprungen, 3 rot. Davon liefen `dms-admin` AK-F5-2 (Zeitlimit eines regulären Ausdrucks) und `dms` WP-F4b Quarantäne einzeln grün; beide sind lastabhängig. `redesign-review` „Handy-Kopfzeile“ scheitert lokal auch auf `main` (Seitenleisten-Link nach Navigation verborgen), ist also nicht von diesem Paket verursacht und in CI grün. Invoice-Specs 10/10.
-- Echtes Backend (frische Datenbank, Debug-Build): `npm run test:e2e:invoice` 1/1 grün.
+- Lokal: `npm run check` 0 Fehler, Vitest 153/153, Mock-E2E gesamt 103 bestanden, 4 übersprungen (Invoice 11/11).
+- CI zu `8648735`: alle Prüfungen grün, darunter die Swift-Suite unter Linux (`numbers_issued`) und der echte E2E gegen das Image (AK-F6m-6, 1/1); Bilder `echt-*` aus dem Artefakt.
 
 ## Offen
+
+- Belegdetail auf dem Handy: Positionstabelle scrollt seitlich (Spalte „USt“ abgeschnitten), Mengen als „1.0000“ (sichtbar in `echt-auftrag-ohne-absender-handy-*`, nicht Teil dieser Karte).
 
 - Es gibt noch keine PWA-Seiten für Kunden und für die Absenderdaten (`invoice/settings`). Die Oberfläche sagt das jetzt an beiden Stellen; die Seiten selbst sind eine eigene Folgekarte (Brain-Entscheidung zur Abnahme). Der E2E setzt beides per API.
 - `redesign-review.spec.ts` „Handy-Kopfzeile“ lokal rot auf `main`: eigene Karte prüfen.
