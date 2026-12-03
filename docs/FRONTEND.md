@@ -108,8 +108,8 @@ export interface ModuleManifest {
   - Shell: Seitenleiste 256 px (Marke mit 34-px-Symbol, Gruppentitel), Kopfzeile 60 px mit Brotkrumen, beide als Glas (Rückfall deckend ohne `backdrop-filter` oder bei reduzierter Transparenz); unter 1024 px wird die Seitenleiste zum ausfahrbaren Menü. Inhalt max. 1240 px.
   - Seitentitel `page-title` (32 px, mobil 28), darunter eine Erklärzeile. Karten: 1-px-Rand, Radius 10. Bedienelemente 40 px (klein 32 px). Aktiv nur über Hintergrund, Textfarbe, Gewicht; keine einseitigen Akzentbalken.
   - Akzentfarbe je Benutzer (`GET`/`PUT /api/v1/me/preferences`, `lib/theme/accent.ts`): Fläche, Schrift darauf, Hover, Tinte (≥ 4,5:1) und weiche Fläche; lokal nur Zwischenspeicher je Benutzer, beim Abmelden zurück auf Standard.
-  - Hell/Dunkel: Standard folgt `prefers-color-scheme`, Wahl System/Hell/Dunkel je Gerät unter `/settings/appearance`; `static/theme-init.js` setzt sie vor dem ersten Zeichnen (CSP: `script-src 'self'`).
-  - Bilder zur Prüfung: `docs/screenshots/redesign/` (erzeugt mit `e2e-mock/screenshots.spec.ts` und `SCREENSHOT_DIR`).
+  - Hell/Dunkel: Standard folgt `prefers-color-scheme`, Wahl System/Hell/Dunkel je Gerät unter `/settings/appearance`; `static/theme-init.js` setzt Klasse `dark` und `theme-color` vor dem ersten Zeichnen (CSP: `script-src 'self'`). Der Mock-Server sendet dieselbe CSP wie das Backend (`mock/csp.ts`, Abgleich in `mock/csp.test.ts`), damit die Mock-E2E blockierte Skripte finden.
+  - Bilder zur Prüfung: `docs/screenshots/redesign/` (erzeugt mit `e2e-mock/screenshots.spec.ts` und `SCREENSHOT_DIR`); Hell/Dunkel 1280/390 mit Kontrastprüfung: `docs/screenshots/st4/INVENTAR.md` (`e2e-mock/theme-screenshots.spec.ts`).
 
 ## 7. Offline und Service Worker
 
