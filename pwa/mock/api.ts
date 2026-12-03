@@ -177,10 +177,12 @@ export function createMockApi(): MockApi {
 
 	/** Test switch: no role has the import permissions. */
 	let importsDenied = false;
+	/** Test switch: no role may read or change the invoice master data. */
+	let mastersDenied = false;
 
 	function permissionsOf(role: string): string[] {
 		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : MEMBER_PERMISSIONS;
-		return importsDenied ? all.filter((p) => !p.startsWith('dms.import.')) : all;
+		return all.filter((p) => !(importsDenied && p.startsWith('dms.import.')) && !(mastersDenied && p.startsWith('invoice.master.')));
 	}
 
 	function require(user: MockUser, tenant: MockTenant, permission: string) {
@@ -678,6 +680,12 @@ export function createMockApi(): MockApi {
 				send(res, 204);
 				return true;
 			}
+			if (path === '/api/__mock/invoice/deny-masters' && req.method === 'POST') {
+				// Test helper: take the invoice master data permissions away (page shows the missing permission).
+				mastersDenied = true;
+				send(res, 204);
+				return true;
+			}
 			if (path === '/api/__mock/invoice/fresh' && req.method === 'POST') {
 				// Test helper: tenants start without invoice document types and series, like a real fresh tenant (card 3E3CDA78).
 				invoice.fresh();
@@ -686,6 +694,7 @@ export function createMockApi(): MockApi {
 			}
 			if (path === '/api/__mock/reset' && req.method === 'POST') {
 				importsDenied = false;
+				mastersDenied = false;
 				reset();
 				send(res, 204);
 				return true;

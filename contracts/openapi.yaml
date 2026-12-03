@@ -3164,7 +3164,7 @@ paths:
     patch:
       operationId: updateInvoiceSeries
       summary: "Nummernserien aendern (Berechtigung invoice.master.manage)"
-      description: "number_format und Loeschen sind gesperrt (409 series_in_use), sobald der Zaehler Nummern vergeben hat."
+      description: "number_format und Loeschen sind gesperrt (409 series_in_use), sobald der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5679,7 +5679,7 @@ components:
         active: { type: boolean, default: true }
     InvoiceSeries:
       type: object
-      required: [id, code, name, number_format, counter_scope, active, in_use, next_number, next_number_preview, created_at, updated_at]
+      required: [id, code, name, number_format, counter_scope, active, in_use, numbers_issued, next_number, next_number_preview, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -5687,7 +5687,8 @@ components:
         number_format: { type: string }
         counter_scope: { type: string, enum: [continuous, per_year, per_month], description: "folgt aus dem Format (MM = je Monat, YYYY/YY = je Jahr)" }
         active: { type: boolean }
-        in_use: { type: boolean, description: "Der Zaehler hat Nummern vergeben (Format und Loeschen gesperrt)" }
+        in_use: { type: boolean, description: "Der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import); Format und Loeschen gesperrt" }
+        numbers_issued: { type: boolean, description: "Mindestens ein Beleg traegt eine Nummer dieser Serie" }
         next_number: { type: integer, format: int64, description: "naechste Zaehlernummer im laufenden Zeitraum (UTC, Datenbankuhr)" }
         next_number_preview: { type: [string, "null"], description: "formatiert; null, wenn CLIENT oder PROJECT Werte brauchen" }
         created_at: { type: string, format: date-time }

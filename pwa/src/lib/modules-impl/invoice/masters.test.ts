@@ -10,6 +10,7 @@ const series = (over: Partial<InvoiceSeries>): InvoiceSeries => ({
 	counter_scope: 'per_year',
 	active: true,
 	in_use: false,
+	numbers_issued: false,
 	next_number: 1,
 	next_number_preview: 'AN-2026-0001',
 	created_at: '2026-12-01T00:00:00Z',
