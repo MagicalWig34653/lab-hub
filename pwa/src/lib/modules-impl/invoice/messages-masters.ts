@@ -10,8 +10,10 @@ export const mastersDe = {
 	'invoice.masters.noPermission': 'Für die Belegtypen und Nummernserien fehlt dir die Berechtigung. Frag den Inhaber nach einer Rolle mit Zugriff auf die Rechnungs-Stammdaten.',
 	'invoice.masters.readonly': 'Nur Ansicht: Ändern dürfen Inhaber und Buchhaltung.',
 	'invoice.masters.empty.title': 'Noch keine Belegtypen eingerichtet',
+	'invoice.masters.loadError':
+		'Die Belegtypen und Nummernserien ließen sich gerade nicht laden. Gespeichertes ist dabei nicht verloren gegangen. Versuch es gleich noch einmal; klappt es weiter nicht, sag der Administration Bescheid.',
 	'invoice.masters.empty.text':
-		'Ohne Belegtyp mit Nummernserie lassen sich keine Angebote, Aufträge oder Rechnungen schreiben. Der Standardsatz legt für Angebot, Auftrag, Lieferschein, Rechnung und Gutschrift je einen Belegtyp mit eigener Nummernserie an, zum Beispiel {example}. Namen und Muster kannst du danach jederzeit ändern.',
+		'Ohne Belegtyp mit Nummernserie lassen sich keine Angebote, Aufträge oder Rechnungen schreiben. Der Standardsatz legt für Angebot, Auftrag, Lieferschein, Rechnung und Gutschrift je einen Belegtyp mit eigener Nummernserie an, zum Beispiel {example}. Die Namen lassen sich später immer ändern, das Muster einer Serie nur, bis die erste Nummer vergeben ist.',
 	'invoice.masters.empty.readonly': 'Bitte die Buchhaltung oder den Inhaber, die Belegtypen einzurichten.',
 	'invoice.masters.setup': 'Standardsatz anlegen',
 	'invoice.masters.custom': 'Selbst einrichten',
@@ -61,7 +63,7 @@ export const mastersDe = {
 	'invoice.masters.series.startLocked':
 		'Für diese Serie ist die erste Nummer schon festgelegt. Das Muster bleibt deshalb fest, und die Serie lässt sich nicht löschen. Für ein neues Muster lege eine neue Serie an.',
 	'invoice.masters.series.start': 'Erste Nummer',
-	'invoice.masters.series.startHelp': 'Nur beim Anlegen. Beim Wechsel aus einem anderen Programm hier die nächste freie Nummer eintragen. Ab einer ersten Nummer über 1 bleibt das Muster fest.',
+	'invoice.masters.series.startHelp': 'Nur beim Anlegen. Beim Wechsel aus einem anderen Programm hier die nächste freie Nummer eintragen. Ab einer ersten Nummer über 1 bleibt das Muster fest, und die Serie lässt sich nicht mehr löschen, nur noch auf inaktiv setzen.',
 	'invoice.masters.series.example': 'Nächste Nummer',
 	'invoice.masters.series.exampleUnknown': 'Erst am Beleg bekannt (Kunden-, Projekt- oder Kürzelwert).',
 	'invoice.masters.series.activeLabel': 'Aktiv (für Belegtypen wählbar)',
@@ -113,9 +115,9 @@ export const mastersDe = {
 	'invoice.form.type': 'Belegtyp',
 	'invoice.form.noContacts.title': 'Noch keine Kunden',
 	'invoice.form.noContacts.text':
-		'Ein Beleg braucht einen Kunden. Kunden lassen sich in lab-hub noch nicht anlegen, eine eigene Seite dafür folgt. Bis dahin kann sie nur die Administration über die Schnittstelle (API) anlegen.',
+		'Ein Beleg braucht einen Kunden. Kunden lassen sich in LAB hub noch nicht anlegen, eine eigene Seite dafür folgt. Bis dahin kann sie nur die Administration über die Schnittstelle (API) anlegen.',
 	'invoice.detail.missingSender':
-		'Zum Abschließen fehlen die Absenderdaten (Name und Anschrift deiner Firma). Sie lassen sich in lab-hub noch nicht eintragen, eine eigene Seite dafür folgt. Bis dahin trägt sie die Administration über die Schnittstelle (API) ein.'
+		'Zum Abschließen fehlen die Absenderdaten (Name und Anschrift deiner Firma). Sie lassen sich in LAB hub noch nicht eintragen, eine eigene Seite dafür folgt. Bis dahin trägt sie die Administration über die Schnittstelle (API) ein.'
 };
 
 export const mastersEn: Record<keyof typeof mastersDe, string> = {
@@ -129,8 +131,10 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.noPermission': 'You lack the permission to view document types and number series. Ask the owner for a role with access to the invoice master data.',
 	'invoice.masters.readonly': 'View only: owners and accountants may change this.',
 	'invoice.masters.empty.title': 'No document types yet',
+	'invoice.masters.loadError':
+		'The document types and number series could not be loaded just now. Nothing saved was lost. Try again in a moment; if it keeps failing, tell the administration.',
 	'invoice.masters.empty.text':
-		'Without a document type with a number series you cannot write quotes, orders or invoices. The standard set creates one document type with its own number series for quote, order, delivery note, invoice and credit note, for example {example}. You can change names and patterns at any time.',
+		'Without a document type with a number series you cannot write quotes, orders or invoices. The standard set creates one document type with its own number series for quote, order, delivery note, invoice and credit note, for example {example}. Names can always be changed later, the pattern of a series only until its first number is issued.',
 	'invoice.masters.empty.readonly': 'Ask an accountant or the owner to set up the document types.',
 	'invoice.masters.setup': 'Create standard set',
 	'invoice.masters.custom': 'Set up yourself',
@@ -180,7 +184,7 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.series.startLocked':
 		'The first number of this series is set already. The pattern therefore stays fixed, and the series cannot be deleted. Create a new series for a new pattern.',
 	'invoice.masters.series.start': 'First number',
-	'invoice.masters.series.startHelp': 'Only when creating. When moving from another program, enter the next free number here. With a first number above 1 the pattern stays fixed.',
+	'invoice.masters.series.startHelp': 'Only when creating. When moving from another program, enter the next free number here. With a first number above 1 the pattern stays fixed and the series can no longer be deleted, only set inactive.',
 	'invoice.masters.series.example': 'Next number',
 	'invoice.masters.series.exampleUnknown': 'Known on the document (customer, project or abbreviation value).',
 	'invoice.masters.series.activeLabel': 'Active (selectable for document types)',
@@ -232,7 +236,7 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.form.type': 'Document type',
 	'invoice.form.noContacts.title': 'No customers yet',
 	'invoice.form.noContacts.text':
-		'A document needs a customer. Customers cannot be created in lab-hub yet, a page for them will follow. Until then only the administration can create them through the interface (API).',
+		'A document needs a customer. Customers cannot be created in LAB hub yet, a page for them will follow. Until then only the administration can create them through the interface (API).',
 	'invoice.detail.missingSender':
-		'Finalizing needs the sender data (name and address of your company). They cannot be entered in lab-hub yet, a page for them will follow. Until then the administration enters them through the interface (API).'
+		'Finalizing needs the sender data (name and address of your company). They cannot be entered in LAB hub yet, a page for them will follow. Until then the administration enters them through the interface (API).'
 };

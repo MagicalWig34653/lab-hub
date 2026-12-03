@@ -126,6 +126,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	const tenants = new Map<string, TenantState>();
 	const foreign = new Map<string, Foreign[]>();
 	let seedMasters = true;
+	/** Test helper flag: no sender data stored (`GET settings` says configured=false, finalize answers 422 like the backend). */
+	let senderMissing = false;
 
 	function state(tenantId: string): TenantState {
 		let s = tenants.get(tenantId);
@@ -332,6 +334,17 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		};
 		const [, resource, id, action] = ctx.parts;
 
+		if (resource === 'settings' && !id && ctx.method === 'GET') {
+			can('invoice.master.read');
+			// like the backend: without stored settings only defaults with configured=false
+			ctx.send(
+				200,
+				senderMissing
+					? { configured: false, rev: 0, abbreviation: null }
+					: { configured: true, rev: 1, abbreviation: null, sender_name: 'Beispiel Druck GmbH', street: 'Musterweg 1', postal_code: '12345', city: 'Musterstadt', country: 'DE' }
+			);
+			return true;
+		}
 		if (handleMasters(ctx, s, resource, id)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource !== 'documents') return false;
@@ -398,6 +411,10 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
 			if (!doc.contact_id) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			if (senderMissing) {
+				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'settings', code: 'required' }] });
+				return true;
+			}
 			// number from the series of the type, counted per period of the document date (like the backend)
 			const type = s.types.find((t) => t.id === doc.document_type_id);
 			const series = s.series.find((x) => x.id === type?.default_series_id && x.active);
@@ -594,6 +611,11 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			tenants.clear();
 			foreign.clear();
 			seedMasters = true;
+			senderMissing = false;
+		},
+		/** Test helper: the tenant has no sender data stored. */
+		noSender: () => {
+			senderMissing = true;
 		},
 		/** Test helper: tenants created from now on start without document types and series (a real fresh tenant). */
 		fresh: () => {

@@ -256,13 +256,17 @@ test('AK-F6m-7 loading, load error with retry and missing read permission each s
 		await route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ code: 'internal_error', title: 'Fehler', status: 500 }) });
 	});
 	await page.reload();
-	await expect(page.getByTestId('error-banner')).toBeVisible();
-	await expect(page.getByTestId('invoice-masters-retry')).toBeVisible();
+	// the message says in plain words what did not load and that nothing is lost, no server jargon
+	const loadError = page.getByTestId('invoice-masters-load-error');
+	await expect(loadError).toContainText('Die Belegtypen und Nummernserien ließen sich gerade nicht laden');
+	await expect(loadError).toContainText('nicht verloren');
+	await expect(loadError).not.toContainText('Serverfehler');
+	await expect(loadError.getByTestId('invoice-masters-retry')).toHaveText('Erneut versuchen');
 	await expect(page.getByTestId('types-section')).toHaveCount(0);
 	fail = false;
 	await page.getByTestId('invoice-masters-retry').click();
 	await expect(page.getByTestId('type-row')).toHaveCount(5);
-	await expect(page.getByTestId('error-banner')).toHaveCount(0);
+	await expect(loadError).toHaveCount(0);
 	await page.unroute('**/invoice/document-types*');
 
 	// no read permission: the entry leaves the sidebar, the page says what is missing and whom to ask
@@ -278,6 +282,9 @@ test('AK-F6m-8 empty page shows one hint only, set up page keeps the series fold
 	await bootstrap(page, context);
 	await page.goto('/invoice/masters');
 	await expect(page.getByTestId('invoice-masters-empty')).toBeVisible();
+	// no promise the page cannot keep: the pattern is fixed once the first number is issued
+	await expect(page.getByTestId('invoice-masters-empty')).not.toContainText('Namen und Muster');
+	await expect(page.getByTestId('invoice-masters-empty')).toContainText('das Muster einer Serie nur, bis die erste Nummer vergeben ist');
 	await expect(page.getByTestId('types-section')).toHaveCount(0);
 	await expect(page.getByTestId('series-section')).toHaveCount(0);
 	await expect(page.getByTestId('types-empty')).toHaveCount(0);
@@ -355,6 +362,8 @@ test('AK-F6m-11 new order without customers and finalize without sender data say
 	const noContacts = page.getByTestId('invoice-no-contacts');
 	await expect(noContacts).toContainText('Noch keine Kunden');
 	await expect(noContacts).toContainText('noch nicht anlegen');
+	await expect(noContacts).toContainText('LAB hub');
+	await expect(noContacts).not.toContainText('lab-hub');
 	await expect(page.getByTestId('invoice-form')).toHaveCount(0);
 	await page.unroute('**/contacts?*');
 
@@ -374,6 +383,45 @@ test('AK-F6m-11 new order without customers and finalize without sender data say
 	const sender = page.getByTestId('invoice-missing-sender');
 	await expect(sender).toContainText('Absenderdaten');
 	await expect(sender).toContainText('noch nicht');
+	// the button does not invite a second attempt that fails the same way
+	await expect(page.getByTestId('invoice-finalize')).toBeDisabled();
+});
+
+test('AK-F6m-12 overview without types, phone series cell, first number help, sender hint before finalize', async ({ page, context }) => {
+	await bootstrap(page, context);
+	// fresh tenant: the overview offers only the setup, the empty list does not ask for a quote yet
+	await page.getByTestId('nav-invoice').click();
+	await expect(page.getByTestId('invoice-setup-callout')).toBeVisible();
+	await expect(page.getByTestId('invoice-empty')).toHaveText('Noch keine Belege.');
+
+	// phone: series name and next number on two lines, no separator dangling at the line end
+	await setUp(page);
+	const first = page.getByTestId('type-row').first();
+	await expect(first.getByTestId('type-series-sep')).toBeVisible();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(first.getByTestId('type-series-sep')).toBeHidden();
+	await page.setViewportSize({ width: 1280, height: 900 });
+
+	// the first number help names both consequences and the way left
+	await openSeries(page);
+	await page.getByTestId('series-new').click();
+	const help = page.locator('#series-start-help');
+	await expect(help).toContainText('nicht mehr löschen');
+	await expect(help).toContainText('inaktiv');
+	await page.getByTestId('series-cancel').click();
+
+	// without sender data the draft says so before any click, and finalize is locked
+	expect((await page.request.post('/api/__mock/invoice/no-sender')).status()).toBe(204);
+	await page.goto('/invoice/new?kind=quote');
+	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await page.getByTestId('invoice-line-description').fill('Druck');
+	await page.getByTestId('invoice-line-price').fill('10');
+	await page.getByTestId('invoice-save').click();
+	const sender = page.getByTestId('invoice-missing-sender');
+	await expect(sender).toContainText('Absenderdaten');
+	await expect(sender).toContainText('LAB hub');
+	await expect(sender).not.toContainText('lab-hub');
+	await expect(page.getByTestId('invoice-finalize')).toBeDisabled();
 });
 
 for (const mode of ['light', 'dark'] as const) {
@@ -457,6 +505,7 @@ for (const mode of ['light', 'dark'] as const) {
 			route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ code: 'internal_error', title: 'Fehler', status: 500 }) })
 		);
 		await page.reload();
+		await expect(page.getByTestId('invoice-masters-load-error')).toBeVisible();
 		await expect(page.getByTestId('invoice-masters-retry')).toBeVisible();
 		await both('stammdaten-fehler');
 		await page.unroute('**/invoice/document-types*');
@@ -472,16 +521,10 @@ for (const mode of ['light', 'dark'] as const) {
 		await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
 		await page.getByTestId('invoice-line-description').fill('Druck');
 		await page.getByTestId('invoice-line-price').fill('10');
+		expect((await page.request.post('/api/__mock/invoice/no-sender')).status()).toBe(204);
 		await page.getByTestId('invoice-save').click();
-		await page.route('**/finalize', (route) =>
-			route.fulfill({
-				status: 422,
-				contentType: 'application/problem+json',
-				body: JSON.stringify({ code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'settings', code: 'required' }] })
-			})
-		);
-		await page.getByTestId('invoice-finalize').click();
 		await expect(page.getByTestId('invoice-missing-sender')).toBeVisible();
+		await expect(page.getByTestId('invoice-finalize')).toBeDisabled();
 		await expectNoSeriousA11y(page);
 		await both('auftrag-ohne-absender');
 

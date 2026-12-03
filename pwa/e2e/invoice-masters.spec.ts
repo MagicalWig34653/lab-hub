@@ -4,8 +4,8 @@ import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 3E3CDA78 against the REAL backend: a fresh tenant has no document types and no number series. The master data page
 // sets up the standard set, an own series with a first number above 1 is only "first number set" (not "numbers issued"), a
-// type gets a new series from its own form, a new order without customers and a finalize without sender data say what is
-// missing, and after a finalized quote its series shows "Nummern vergeben" (format locked). Synthetic data only.
+// type gets a new series from its own form, a new order without customers and a draft without sender data say what is
+// missing (finalize locked until the sender data exist), and after a finalized quote its series shows "Nummern vergeben" (format locked). Synthetic data only.
 // Runs against the built image: `scripts/e2e-invoice-stack.sh <image> [shotdir]` (also in the Docker workflow, pictures as
 // artifact). The customer and the sender data come through the API: the PWA has no page for them yet (follow-up card).
 const setupToken = process.env.E2E_SETUP_TOKEN;
@@ -126,8 +126,9 @@ test('AK-F6m-6 real backend: fresh tenant -> standard set -> own series -> hints
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('120');
 	await page.getByTestId('invoice-save').click();
-	await page.getByTestId('invoice-finalize').click();
+	// the draft names the missing sender data before any click, and finalize stays locked
 	await expect(page.getByTestId('invoice-missing-sender')).toContainText('Absenderdaten');
+	await expect(page.getByTestId('invoice-finalize')).toBeDisabled();
 	await shots(page, 'auftrag-ohne-absender');
 
 	// 6. sender data through the API, then the quote gets its number from the series
@@ -136,6 +137,8 @@ test('AK-F6m-6 real backend: fresh tenant -> standard set -> own series -> hints
 		data: { sender_name: 'Beispiel Druck GmbH', street: 'Musterweg 1', postal_code: '12345', city: 'Musterstadt', country: 'DE' }
 	});
 	expect(settings.status()).toBe(200);
+	await page.reload();
+	await expect(page.getByTestId('invoice-missing-sender')).toHaveCount(0);
 	await page.getByTestId('invoice-finalize').click();
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText(`Angebot AN-${year}-0001`);
 
