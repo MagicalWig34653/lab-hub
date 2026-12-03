@@ -1,0 +1,65 @@
+# WP-ST8: Release bei einem Tag v*: erst die vollständige CI (ci.yml), dann ein GitHub-Release mit erzeugten Notizen,
+# Quellcode-Archiv (AGPL), API-Vertrag, Drittanbieter-Hinweisen, Deploy-Paket (Inhalt des Branches deploy) und SHA256SUMS.
+# Die Images desselben Tags baut docker.yml. Publizierender Workflow: Ausnahme in scripts/check-workflows.sh. Doku: docs/DEPLOYMENT.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  release:
+    name: GitHub-Release
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="lab-hub-${TAG}/" -o "dist/lab-hub-${TAG}-source.tar.gz" "$TAG"
+          cp contracts/openapi.yaml "dist/openapi-${TAG}.yaml"
+          cp legal/THIRD-PARTY-NOTICES.md "dist/THIRD-PARTY-NOTICES-${TAG}.md"
+          LH_DEPLOY_SRC="$TAG" scripts/sync-deploy-branch.sh --export "$RUNNER_TEMP/deploy"
+          tar -C "$RUNNER_TEMP/deploy" -czf "dist/lab-hub-deploy-${TAG}.tar.gz" --transform "s,^\.,lab-hub-deploy-${TAG}," .
+          (cd dist && sha256sum ./* > SHA256SUMS)
+      - name: Kopf der Release-Notizen
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          LAB hub ${TAG}, lizenziert unter AGPL-3.0-only.
+
+          **Quellcode-Angebot (AGPL):** Der vollständige Quellcode dieser Version liegt als
+          \`lab-hub-${TAG}-source.tar.gz\` bei und ist im Git-Tag \`${TAG}\` enthalten.
+          Images aus genau diesem Stand (Workflow Docker, linux/amd64 und linux/arm64):
+          \`ghcr.io/${owner}/lab-hub:${TAG#v}\` und \`ghcr.io/${owner}/lab-hub:${TAG#v}-worker\`.
+          Betrieb: \`lab-hub-deploy-${TAG}.tar.gz\` (Stack, setup.sh, settings.sh, update.sh, Doku) oder Branch \`deploy\`;
+          Update einer Installation: \`deploy/update.sh --image ghcr.io/${owner}/lab-hub:${TAG#v}\`.
+          API-Vertrag: \`openapi-${TAG}.yaml\`. Lizenztexte der Abhängigkeiten: \`THIRD-PARTY-NOTICES-${TAG}.md\`.
+
+          NOTES
+      - name: Release anlegen
+        run: |
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" dist/*

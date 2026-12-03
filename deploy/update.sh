@@ -60,10 +60,15 @@ if [ "$YES" = 0 ]; then
   case "${a:-n}" in j|J|y|Y) ;; *) die "Abgebrochen" ;; esac
 fi
 
-# Image in .env nachführen (Sicherung der alten Datei)
+# Image in .env nachführen (Sicherung der alten Datei). Das Worker-Image folgt, solange es dem Muster <Image>-worker entspricht.
+CUR_WORKER="$(get LABHUB_WORKER_IMAGE)"
 if [ "$TARGET" != "$CURRENT" ]; then
   cp -p "$ENV_FILE" "$ENV_FILE.bak"
   sed "s#^LABHUB_IMAGE=.*#LABHUB_IMAGE=$TARGET#" "$ENV_FILE.bak" > "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  if [ -z "$CUR_WORKER" ] || [ "$CUR_WORKER" = "${CURRENT}-worker" ]; then
+    grep -v '^LABHUB_WORKER_IMAGE=' "$ENV_FILE" > "$ENV_FILE.tmp"; printf 'LABHUB_WORKER_IMAGE=%s-worker\n' "$TARGET" >> "$ENV_FILE.tmp"
+    mv "$ENV_FILE.tmp" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  fi
   say "LABHUB_IMAGE aktualisiert (alte Datei: $ENV_FILE.bak)"
 fi
 set -a
@@ -101,13 +106,18 @@ case "$MODE" in
     FILES=(-c "$HERE/swarm/stack.yaml"); [ "$MODE" = 1 ] && FILES+=(-c "$HERE/swarm/stack.db.yaml")
     say "Migration mit dem neuen Image …"
     # Der Migrationsjob läuft erneut, wenn der Dienst aktualisiert wird; Backend bleibt dabei auf der alten Version.
-    docker service update --with-registry-auth --force --image "$TARGET" "${STACK}_migrate" >/dev/null
+    # Nur Aufgaben dieses Laufs zählen (die alte, abgeschlossene Aufgabe bleibt in der Liste); Fehlversuche wiederholt der Job selbst.
+    OLD_TASKS="$(docker service ps -q --no-trunc "${STACK}_migrate" 2>/dev/null || true)"
+    docker service update --detach --with-registry-auth --force --image "$TARGET" "${STACK}_migrate" >/dev/null
+    ok=0
     for _ in $(seq 1 $((WAIT / 5))); do
-      state="$(docker service ps "${STACK}_migrate" --format '{{.CurrentState}}' 2>/dev/null | head -n1 || true)"
-      case "$state" in Complete*) break ;; Failed*|Rejected*) die "Migration fehlgeschlagen (Backend unverändert): docker service logs ${STACK}_migrate" ;; esac
+      states="$(docker service ps --no-trunc --format '{{.ID}} {{.CurrentState}}' "${STACK}_migrate" 2>/dev/null | grep -vF "${OLD_TASKS:-none}" || true)"
+      if grep -q ' Complete' <<< "$states"; then ok=1; break; fi
+      [ "$(grep -cE ' (Failed|Rejected)' <<< "$states" || true)" -lt 11 ] || break
       sleep 5
     done
-    case "${state:-}" in Complete*) say "Migration abgeschlossen" ;; *) die "Migration nicht abgeschlossen: docker service logs ${STACK}_migrate" ;; esac
+    [ "$ok" = 1 ] || die "Migration nicht abgeschlossen (Backend unverändert): docker service logs ${STACK}_migrate"
+    say "Migration abgeschlossen"
     say "Backend rollierend aktualisieren (start-first, Rollback bei Fehler) …"
     docker service update --with-registry-auth --image "$TARGET" "${STACK}_backend" || die "Update fehlgeschlagen; Swarm hat ggf. zurückgerollt: docker service ps ${STACK}_backend"
     # WP-O2 (ungetestet unter Swarm): OCR-Worker mit dem Worker-Image nachziehen; Fehler stoppt das Update nicht

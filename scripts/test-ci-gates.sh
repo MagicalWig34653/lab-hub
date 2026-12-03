@@ -132,5 +132,68 @@ want_mode() { if [ "$(mode "$2")" = "$3" ]; then ok "$1"; else fail "$1 (ist $(m
 want_mode "AK-PA7-1 Secret-Verzeichnis nur für den Besitzer" "$W/setup-copy/deploy/compose/secrets" "drwx------"
 for f in lh_db_password lh_secret_key; do want_mode "AK-PA7-1 $f für UID 10001 lesbar" "$W/setup-copy/deploy/compose/secrets/$f" "-rw-r--r--"; done
 
+# ---- WP-ST8: publizierende Workflows (docker.yml, release.yml, deploy-branch.yml) ----
+pub() { # pub <Verzeichnis> <Datei> <Auslöser> <Rechte-Zeile auf Job-Ebene> <Schritt>
+  mkdir -p "$W/$1"
+  printf '%s\n' "on: $3" 'permissions:' '  contents: read' 'jobs:' '  a:' '    runs-on: ubuntu-24.04' '    permissions:' "      $4" '    steps:' "$5" > "$W/$1/$2"
+}
+LOGIN='      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker push example/image'
+pub pubok docker.yml '[push, pull_request]' 'packages: write' "$LOGIN"
+pub relok release.yml '{push: {tags: ["v*"]}}' 'contents: write' '      - run: gh release create v1 --generate-notes'
+pub pubsecret docker.yml '[push]' 'packages: write' '      - run: echo ${{ secrets.NPM_TOKEN }}'
+pub pubjson docker.yml '[push]' 'packages: write' '      - run: echo ${{ toJSON(secrets) }}'
+pub pubpr deploy-branch.yml '[push, pull_request]' 'contents: write' '      - run: git push origin deploy'
+pub pubscope docker.yml '[push]' 'issues: write' '      - run: echo ok'
+pub pubtop docker.yml '[push]' 'packages: write' '      - run: echo ok'
+sed 's/^  contents: read/  contents: read\n  packages: write/' "$W/pubtop/docker.yml" > "$W/pubtop/x" && mv "$W/pubtop/x" "$W/pubtop/docker.yml"
+pub pubother build.yml '[push]' 'packages: write' "$LOGIN"
+expect 0 "AK-ST8 Image-Push mit GITHUB_TOKEN und packages: write auf Job-Ebene" scripts/check-workflows.sh "$W/pubok"
+expect 0 "AK-ST8 Release mit contents: write auf Job-Ebene" scripts/check-workflows.sh "$W/relok"
+expect 1 "AK-ST8 anderes Secret als GITHUB_TOKEN" scripts/check-workflows.sh "$W/pubsecret"
+expect 1 "AK-ST8 alle Secrets über toJSON" scripts/check-workflows.sh "$W/pubjson"
+expect 1 "AK-ST8 contents: write mit Auslöser pull_request" scripts/check-workflows.sh "$W/pubpr"
+expect 1 "AK-ST8 Schreibrecht außer contents/packages" scripts/check-workflows.sh "$W/pubscope"
+expect 1 "AK-ST8 Schreibrecht auf oberster Ebene" scripts/check-workflows.sh "$W/pubtop"
+expect 1 "AK-ST8 Push nur in den benannten publizierenden Workflows" scripts/check-workflows.sh "$W/pubother"
+
+# ---- WP-ST8: Inhalt des Deploy-Branches ----
+expect 0 "AK-ST8 Deploy-Inhalt exportieren" env LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$W/deploy-export"
+for f in deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/.env.example deploy/swarm/stack.yaml docs/DEPLOYMENT.md README.md .gitignore; do
+  if [ -e "$W/deploy-export/$f" ]; then ok "AK-ST8 Deploy-Inhalt enthält $f"; else fail "AK-ST8 Deploy-Inhalt ohne $f"; fi
+done
+if [ -e "$W/deploy-export/backend" ] || [ -e "$W/deploy-export/pwa" ]; then fail "AK-ST8 Deploy-Inhalt enthält Quellcode"; else ok "AK-ST8 Deploy-Inhalt ohne Quellcode"; fi
+
+# ---- WP-ST8: settings.sh (ohne Docker, auf einer Kopie) ----
+mkdir -p "$W/settings"
+cp -R deploy "$W/settings/deploy"
+rm -rf "$W/settings/deploy/compose/secrets" "$W/settings/deploy/.env"
+env LH_MODE=3 LH_IMAGE=lab-hub:test LH_DOMAIN=localhost LH_BACKEND_PORT=18480 LH_START=no LH_PROCEED=y "$W/settings/deploy/setup.sh" --non-interactive > "$W/out" 2>&1 || fail "AK-ST8 setup.sh (Kopie für settings.sh)"
+S="$W/settings/deploy/settings.sh"
+expect 0 "AK-ST8 settings.sh --check auf frischer Einrichtung" "$S" --check
+expect 0 "AK-ST8 settings.sh --show" "$S" --show
+contains "lh_secret_key" "AK-ST8 --show nennt die Secrets"
+if grep -qF -- "$(cat "$W/settings/deploy/compose/secrets/lh_secret_key")" "$W/out"; then fail "AK-ST8 --show zeigt den Schlüssel"; else ok "AK-ST8 --show zeigt keinen Schlüssel"; fi
+expect 1 "AK-ST8 Passwort in .env abgelehnt" "$S" --set DB_PASSWORD=geheim
+expect 1 "AK-ST8 SECRET_KEY in .env abgelehnt" "$S" --set SECRET_KEY=geheim
+expect 1 "AK-ST8 unbekannte Einstellung abgelehnt" "$S" --set FOO_BAR=1
+expect 1 "AK-ST8 Image nur über update.sh" "$S" --set LABHUB_IMAGE=x:y
+expect 1 "AK-ST8 Wert mit Shell-Zeichen abgelehnt" "$S" --set TRUSTED_PROXIES='$(id)'
+expect 1 "AK-ST8 Wahrheitswert geprüft" "$S" --set DMS_OCR_ENABLED=vielleicht
+expect 1 "AK-ST8 Passkey-Domain geschützt" "$S" --set WEBAUTHN_RP_ID=other.example.org
+cp "$W/settings/deploy/.env" "$W/env.before"
+expect 0 "AK-ST8 Trockenlauf" "$S" --set DMS_OCR_ENABLED=false --dry-run
+if cmp -s "$W/env.before" "$W/settings/deploy/.env"; then ok "AK-ST8 Trockenlauf schreibt nichts"; else fail "AK-ST8 Trockenlauf hat .env geändert"; fi
+expect 0 "AK-ST8 Einstellungen setzen" "$S" --set DMS_OCR_ENABLED=false --set TRUSTED_PROXIES=10.0.0.0/24 --setup-token new
+if grep -qx 'DMS_OCR_ENABLED=false' "$W/settings/deploy/.env" && grep -qx 'TRUSTED_PROXIES=10.0.0.0/24' "$W/settings/deploy/.env"; then ok "AK-ST8 Werte in .env"; else fail "AK-ST8 Werte fehlen in .env"; fi
+contains "Einrichtungs-Token (nur jetzt sichtbar" "AK-ST8 Einrichtungs-Token einmal angezeigt"
+want_mode "AK-ST8 .env bleibt 0600" "$W/settings/deploy/.env" "-rw-------"
+expect 0 "AK-ST8 Einstellung entfernen" "$S" --unset TRUSTED_PROXIES --setup-token off
+if grep -q '^TRUSTED_PROXIES=\|^SETUP_TOKEN=' "$W/settings/deploy/.env"; then fail "AK-ST8 --unset/--setup-token off"; else ok "AK-ST8 --unset/--setup-token off"; fi
+printf 'DB_PASSWORD=klartext\n' >> "$W/settings/deploy/.env"
+expect 1 "AK-ST8 --check findet Klartext-Passwort in .env" "$S" --check
+
 if [ "$fails" != 0 ]; then echo "test-ci-gates: $fails Fehler" >&2; exit 1; fi
 echo "test-ci-gates: ok"
