@@ -89,7 +89,13 @@
 	onMount(() => (choices = readChoices()));
 	const activeId = $derived(activeGroupId(groups, page.url.pathname));
 	const currentItem = $derived(activeItem(groups, page.url.pathname));
-	const open = $derived(openGroupIds(groups, choices, activeId));
+	// On the phone the settings list is always open (its section header is hidden there): the header shortcuts are hidden too,
+	// so the menu is the way to "Darstellung" and the other settings pages.
+	const open = $derived.by(() => {
+		const ids = openGroupIds(groups, choices, activeId);
+		if (mobile) ids.add('settings');
+		return ids;
+	});
 	// Breadcrumbs in the header: group (if any) and the current page.
 	const crumbGroup = $derived(groups.find((g) => g.id === activeId)?.labelKey ?? null);
 	// A long sidebar scrolls the current entry into view (it can sit below the fold, e.g. in the settings group at the end).
@@ -113,6 +119,12 @@
 		drawer = true;
 		await tick();
 		document.querySelector<HTMLElement>('[data-testid="menu-close"]')?.focus();
+	}
+	// The footer button "Einstellungen" brings the settings list into view (it sits below open module groups), it does not navigate.
+	function showSettings() {
+		const list = document.getElementById('nav-group-settings');
+		list?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+		list?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 	}
 	async function closeDrawer() {
 		drawer = false;
@@ -189,7 +201,7 @@
 						<button
 							type="button"
 							data-nav-item
-							class="text-muted-foreground hover:text-foreground flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold tracking-[0.06em] uppercase max-lg:min-h-10"
+							class="text-muted-foreground hover:text-foreground flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold tracking-[0.06em] uppercase max-lg:min-h-10 {group.id === 'settings' ? 'max-lg:hidden' : ''}"
 							aria-expanded={isOpen}
 							aria-controls={`nav-group-${group.id}`}
 							onclick={() => toggle(group.id)}
@@ -214,7 +226,7 @@
 			{/each}
 		</nav>
 		<div class="grid shrink-0 gap-2 border-t p-3 lg:hidden">
-			<Button variant="outline" href="/settings/profile" data-testid="drawer-settings"><SettingsIcon class="size-4" aria-hidden="true" />{t('nav.settings')}</Button>
+			<Button variant="outline" onclick={showSettings} aria-controls="nav-group-settings" data-testid="drawer-settings"><SettingsIcon class="size-4" aria-hidden="true" />{t('nav.settings')}</Button>
 			<Button variant="outline" onclick={logout} data-testid="drawer-logout"><LogOut class="size-4" aria-hidden="true" />{t('shell.logout')}</Button>
 		</div>
 	</aside>

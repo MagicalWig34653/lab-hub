@@ -101,7 +101,9 @@ test('review 6+10: the phone menu closes with a button, blocks the page behind i
 	}
 	await expect(page.getByTestId('menu-close')).toBeFocused();
 	await expect(page.getByTestId('shell-content')).toHaveAttribute('inert', '');
-	await expect(page.getByTestId('drawer-settings')).toBeInViewport();
+	// below the open group "Dokumente": the footer button brings the settings list into view
+	await page.getByTestId('drawer-settings').click();
+	await expect(page.getByTestId('settings-tab-appearance')).toBeInViewport();
 	await page.getByTestId('menu-close').click();
 	await expect(page.getByTestId('sidebar')).not.toBeInViewport();
 	await expect(page.getByTestId('shell-content')).not.toHaveAttribute('inert', '');
@@ -212,6 +214,5 @@ test('own finding: on a phone the header shows short page names in full next to 
 	}
 	// the shortcut that makes room stays reachable through the menu
 	await page.getByTestId('menu-toggle').click();
-	await page.getByTestId('drawer-settings').click();
-	await expect(page.getByTestId('settings-tab-appearance')).toBeVisible();
+	await expect(page.getByTestId('settings-tab-appearance')).toBeInViewport();
 });

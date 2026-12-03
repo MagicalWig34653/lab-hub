@@ -190,3 +190,23 @@ test('AK-ST7-6 on a 390 px phone no core page scrolls sideways and the menu is a
 	await page.getByTestId('menu-toggle').click();
 	await expect(page.getByTestId('sidebar')).toBeInViewport();
 });
+
+test('AK-ST4-1 on a 390 px phone the menu leads to "Darstellung" and names "Einstellungen" only once', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableDms(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dms/inbox');
+	await page.getByTestId('menu-toggle').click();
+	const sidebar = page.getByTestId('sidebar');
+	await expect(sidebar).toBeInViewport();
+	// one visible "Einstellungen", and it does not lead to another page ("Profil" had no way on to "Darstellung")
+	await expect(sidebar.getByRole('link', { name: 'Einstellungen' })).toHaveCount(0);
+	await expect(sidebar.getByRole('button', { name: 'Einstellungen' })).toHaveCount(1);
+	// the open group "Dokumente" pushes the settings list down: the button brings it into view
+	await sidebar.getByRole('button', { name: 'Einstellungen' }).click();
+	await expect(page).toHaveURL(/\/dms\/inbox$/);
+	await expect(page.getByTestId('settings-tab-appearance')).toBeInViewport();
+	await page.getByTestId('settings-tab-appearance').click();
+	await expect(page).toHaveURL(/\/settings\/appearance$/);
+	await expect(page.getByTestId('theme-dark')).toBeInViewport();
+});
