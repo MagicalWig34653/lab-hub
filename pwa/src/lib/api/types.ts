@@ -2164,7 +2164,7 @@ export interface paths {
         head?: never;
         /**
          * Nummernserien aendern (Berechtigung invoice.master.manage)
-         * @description number_format und Loeschen sind gesperrt (409 series_in_use), sobald der Zaehler Nummern vergeben hat.
+         * @description number_format und Loeschen sind gesperrt (409 series_in_use), sobald der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import).
          */
         patch: operations["updateInvoiceSeries"];
         trace?: never;
@@ -4319,8 +4319,10 @@ export interface components {
              */
             counter_scope: "continuous" | "per_year" | "per_month";
             active: boolean;
-            /** @description Der Zaehler hat Nummern vergeben (Format und Loeschen gesperrt) */
+            /** @description Der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import); Format und Loeschen gesperrt */
             in_use: boolean;
+            /** @description Mindestens ein Beleg traegt eine Nummer dieser Serie */
+            numbers_issued: boolean;
             /**
              * Format: int64
              * @description naechste Zaehlernummer im laufenden Zeitraum (UTC, Datenbankuhr)

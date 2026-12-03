@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModuleGate from '#lib/components/app/ModuleGate.svelte';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { t, tx } from '#lib/i18n/index.svelte';
 	import InvoiceMasters from '#lib/modules-impl/invoice/InvoiceMasters.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -14,7 +15,8 @@
 				<InvoiceMasters tenant={workspace.activeId} />
 			{/key}
 		{:else}
-			<p class="text-muted-foreground" data-testid="invoice-masters-forbidden">{tx('invoice.masters.noPermission')}</p>
+			<PageHeader title={tx('invoice.masters.title')} />
+			<p class="panel max-w-2xl text-sm" data-testid="invoice-masters-forbidden">{tx('invoice.masters.noPermission')}</p>
 		{/if}
 	{/if}
 </ModuleGate>

@@ -74,6 +74,12 @@
 			<p class="text-muted-foreground text-sm">{tx('invoice.masters.empty.readonly')}</p>
 		{/if}
 	</div>
+{:else if contacts.length === 0 && !error}
+	<!-- no customers: say what is missing and where it comes from instead of an empty choice (WP-F6m acceptance B2) -->
+	<section class="panel max-w-2xl space-y-2" data-testid="invoice-no-contacts" aria-labelledby="invoice-no-contacts-title">
+		<h2 id="invoice-no-contacts-title" class="panel-title">{tx('invoice.form.noContacts.title')}</h2>
+		<p class="text-muted-foreground text-sm">{tx('invoice.form.noContacts.text')}</p>
+	</section>
 {:else}
 	<form class="max-w-3xl space-y-5" onsubmit={save} novalidate data-testid="invoice-form" data-kind={kind}>
 		{#if problems.length > 0}

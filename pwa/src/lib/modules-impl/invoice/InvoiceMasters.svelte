@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import X from '@lucide/svelte/icons/x';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
@@ -34,6 +36,10 @@
 	let setupError = $state<string | null>(null);
 	// every confirmation offers the way back to the documents once at least one type is usable (same on phone and desktop)
 	const showDocumentsLink = $derived(types.some((t) => t.active));
+	/** "Selbst einrichten" on the empty page: show the lists without the standard set. */
+	let customSetup = $state(false);
+	/** The types table already names each series and its next number, so the series list stays folded until needed. */
+	let seriesOpen = $state(false);
 
 	async function load() {
 		loadError = null;
@@ -41,6 +47,7 @@
 			const [s, t] = await Promise.all([invoiceMasterApi.series(tenantId), invoiceMasterApi.types(tenantId)]);
 			series = s.items;
 			types = t.items;
+			if (types.length === 0) seriesOpen = true;
 		} catch (e) {
 			loadError = errorMessage(e);
 		} finally {
@@ -59,8 +66,8 @@
 
 	const missing = $derived(missingKinds(types));
 	const isEmpty = $derived(types.length === 0 && series.length === 0);
+	const showLists = $derived(!isEmpty || customSetup);
 	const kindName = (kind: string) => tx(`invoice.kind.${kind}`);
-	const seriesName = (id: string | null) => series.find((s) => s.id === id)?.name ?? null;
 	const exampleNumber = $derived(previewNumber('AN-{YYYY}-{N:4}', { counter: 1 }) ?? '');
 
 	async function runSetup() {
@@ -72,6 +79,7 @@
 			const [s, t] = await Promise.all([invoiceMasterApi.series(tenantId), invoiceMasterApi.types(tenantId)]);
 			const count = await applySetup(tenantId, setupPlan(t.items, s.items), invoiceMasterApi);
 			await load();
+			seriesOpen = false;
 			status = count === 1 ? tx('invoice.masters.setupDoneOne') : tx('invoice.masters.setupDone', { count });
 		} catch (e) {
 			setupError = errorMessage(e);
@@ -93,9 +101,11 @@
 	let seriesError = $state<string | null>(null);
 	let seriesSaving = $state(false);
 
-	function startSeries(row: InvoiceSeries | null) {
+	function startSeries(row: InvoiceSeries | null, fromType = false) {
+		if (!fromType) typeDraft = null;
 		editingTypeRow = undefined;
 		editingSeries = row;
+		seriesOpen = true;
 		status = null;
 		seriesSubmitted = false;
 		seriesError = null;
@@ -103,6 +113,8 @@
 	}
 
 	const formatLocked = $derived(editingSeries?.in_use === true);
+	// locked because numbers were issued, or only because the first number was set above 1 (or by an import)
+	const lockedText = $derived(editingSeries?.numbers_issued ? tx('invoice.masters.series.formatLocked') : tx('invoice.masters.series.startLocked'));
 	const formatIssue = $derived(formatLocked ? null : formatProblem(seriesForm.format));
 	const formatIssueText = $derived(
 		formatIssue ? tx(`invoice.masters.series.problem.${formatIssue}`, { token: formatProblemToken(seriesForm.format) ?? '' }) : null
@@ -123,23 +135,26 @@
 		if (!name || formatIssue || (!editingSeries && !startValid)) return;
 		seriesSaving = true;
 		try {
+			let createdId: string | null = null;
 			if (editingSeries) {
 				const body: { name: string; active: boolean; number_format?: string } = { name, active: seriesForm.active };
 				if (!editingSeries.in_use && seriesForm.format.trim() !== editingSeries.number_format) body.number_format = seriesForm.format.trim();
 				await invoiceMasterApi.updateSeries(tenantId, editingSeries.id, body);
 			} else {
 				const start = Number(seriesForm.start);
-				await invoiceMasterApi.createSeries(tenantId, {
+				const created = await invoiceMasterApi.createSeries(tenantId, {
 					code: codeFromName(name, series.map((s) => s.code)),
 					name,
 					number_format: seriesForm.format.trim(),
 					active: seriesForm.active,
 					...(start > 1 ? { start_number: start } : {})
 				});
+				createdId = created.id;
 			}
 			editingSeries = undefined;
 			status = tx('invoice.masters.saved');
 			await load();
+			if (typeDraft) returnToType(createdId);
 		} catch (e) {
 			seriesError = describeSaveError(e, 'number_format');
 		} finally {
@@ -162,7 +177,31 @@
 		return errorMessage(e);
 	}
 
+	function cancelSeries() {
+		editingSeries = undefined;
+		if (typeDraft) returnToType(null);
+	}
+
 	// ---- document types ----
+	/** A type form left for "Neue Nummernserie anlegen": restored after the series is saved (with it chosen) or cancelled. */
+	let typeDraft = $state<{ row: InvoiceDocumentType | null; form: typeof typeForm } | null>(null);
+
+	function newSeriesFromType() {
+		typeDraft = { row: editingTypeRow ?? null, form: { ...typeForm } };
+		startSeries(null, true);
+	}
+
+	function returnToType(seriesId: string | null) {
+		if (!typeDraft) return;
+		const draft = typeDraft;
+		typeDraft = null;
+		editingSeries = undefined;
+		editingTypeRow = draft.row;
+		typeSubmitted = false;
+		typeError = null;
+		typeForm = { ...draft.form, seriesId: seriesId ?? draft.form.seriesId };
+	}
+
 	let editingTypeRow = $state<InvoiceDocumentType | null | undefined>(undefined);
 	let typeForm = $state<{ name: string; kind: DocumentKind; seriesId: string; active: boolean }>({ name: '', kind: 'invoice', seriesId: '', active: true });
 	let typeSubmitted = $state(false);
@@ -171,6 +210,7 @@
 	const selectableSeries = $derived(series.filter((s) => s.active || s.id === editingTypeRow?.default_series_id));
 
 	function startType(row: InvoiceDocumentType | null) {
+		typeDraft = null;
 		editingSeries = undefined;
 		editingTypeRow = row;
 		status = null;
@@ -237,34 +277,33 @@
 		}
 	}
 
-	const badge = 'rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap';
+	const note = 'text-muted-foreground block text-xs font-normal';
 </script>
+
 
 <PageHeader title={tx('invoice.masters.title')} lead={tx('invoice.masters.lead')} testid="invoice-masters-title" />
 
 <ErrorBanner message={loadError} />
 {#if loadError}
-	<Button type="button" variant="outline" class="mb-4" onclick={() => void load()}>{tx('common.retry')}</Button>
-{/if}
-
-{#if status}
-	<p role="status" class="mb-4 flex flex-wrap items-center gap-3 text-sm">
-		<span data-testid="invoice-masters-status">{status}</span>
-		{#if showDocumentsLink}<a href="/invoice" class="font-medium underline underline-offset-2" data-testid="invoice-masters-to-documents">{tx('invoice.masters.toDocuments')}</a>{/if}
-	</p>
+	<Button type="button" variant="outline" class="mb-4" onclick={() => void load()} data-testid="invoice-masters-retry">{tx('common.retry')}</Button>
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<p class="text-muted-foreground text-sm" role="status" data-testid="invoice-masters-loading">{tx('common.loading')}</p>
 {:else if !loadError}
 	{#if isEmpty}
 		<section class="panel mb-5 space-y-3" data-testid="invoice-masters-empty" aria-labelledby="masters-empty-title">
 			<h2 id="masters-empty-title" class="panel-title">{tx('invoice.masters.empty.title')}</h2>
 			<p class="text-muted-foreground max-w-2xl text-sm">{tx('invoice.masters.empty.text', { example: exampleNumber })}</p>
 			{#if canManage}
-				<Button type="button" disabled={setupBusy} onclick={runSetup} data-testid="invoice-setup">
-					{setupBusy ? tx('invoice.masters.setupBusy') : tx('invoice.masters.setup')}
-				</Button>
+				<div class="flex flex-wrap gap-2">
+					<Button type="button" disabled={setupBusy} onclick={runSetup} data-testid="invoice-setup">
+						{setupBusy ? tx('invoice.masters.setupBusy') : tx('invoice.masters.setup')}
+					</Button>
+					{#if !customSetup}
+						<Button type="button" variant="outline" onclick={() => ((customSetup = true), startSeries(null))} data-testid="masters-custom">{tx('invoice.masters.custom')}</Button>
+					{/if}
+				</div>
 			{:else}
 				<p class="text-sm">{tx('invoice.masters.empty.readonly')}</p>
 			{/if}
@@ -284,214 +323,237 @@
 		<p class="text-muted-foreground mb-4 text-sm" data-testid="invoice-masters-readonly">{tx('invoice.masters.readonly')}</p>
 	{/if}
 
-	<section class="panel mb-5" aria-labelledby="types-title" data-testid="types-section">
-		<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-			<h2 id="types-title" class="panel-title">{tx('invoice.masters.types.title')}</h2>
-			{#if canManage && editingTypeRow === undefined}
-				<Button type="button" variant="outline" size="sm" onclick={() => startType(null)} data-testid="type-new">{tx('invoice.masters.types.new')}</Button>
-			{/if}
-		</div>
-
-		{#if editingTypeRow !== undefined}
-			<form class="bg-muted/40 mb-4 space-y-3 rounded-lg border p-4" onsubmit={saveType} novalidate data-testid="type-form" use:focusFirst>
-				<h3 class="font-medium">{tx(editingTypeRow ? 'invoice.masters.types.formEdit' : 'invoice.masters.types.formNew')}</h3>
-				<div class="grid gap-3 sm:grid-cols-3">
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.masters.types.name')}</span>
-						<Input bind:value={typeForm.name} maxlength={100} aria-invalid={typeSubmitted && !typeForm.name.trim()} aria-describedby={typeSubmitted && !typeForm.name.trim() ? 'type-name-error' : undefined} data-testid="type-name" />
-						{#if typeSubmitted && !typeForm.name.trim()}<span id="type-name-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.problem.name')}</span>{/if}
-					</label>
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.masters.types.kind')}</span>
-						<select class={selectClass} bind:value={typeForm.kind} disabled={editingTypeRow !== null} aria-describedby={editingTypeRow ? 'type-kind-locked' : undefined} data-testid="type-kind">
-							{#each ALL_KINDS as kind (kind)}<option value={kind}>{kindName(kind)}</option>{/each}
-						</select>
-						{#if editingTypeRow}<span id="type-kind-locked" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.masters.types.kindLocked')}</span>{/if}
-					</label>
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.masters.types.series')}</span>
-						<select class={selectClass} bind:value={typeForm.seriesId} aria-describedby={typeForm.seriesId ? undefined : 'type-no-series'} data-testid="type-series">
-							<option value="">{tx('invoice.masters.types.seriesNone')}</option>
-							{#each selectableSeries as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-						</select>
-					</label>
-				</div>
-				{#if !typeForm.seriesId}
-					<p id="type-no-series" class="text-sm text-amber-800 dark:text-amber-300" data-testid="type-no-series">{tx('invoice.masters.types.noSeriesWarn')}</p>
+	{#if showLists}
+		<section class="panel mb-5" aria-labelledby="types-title" data-testid="types-section">
+			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+				<h2 id="types-title" class="panel-title">{tx('invoice.masters.types.title')}</h2>
+				{#if canManage && editingTypeRow === undefined}
+					<Button type="button" variant="outline" size="sm" onclick={() => startType(null)} data-testid="type-new">{tx('invoice.masters.types.new')}</Button>
 				{/if}
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" class="size-4" bind:checked={typeForm.active} data-testid="type-active" />
-					{tx('invoice.masters.types.activeLabel')}
-				</label>
-				<ErrorBanner message={typeError} />
-				<div class="flex flex-wrap gap-2">
-					<Button type="submit" disabled={typeSaving} data-testid="type-save">
-						{typeSaving ? tx('invoice.masters.saving') : tx(editingTypeRow ? 'invoice.masters.save' : 'invoice.masters.types.create')}
-					</Button>
-					<Button type="button" variant="outline" onclick={() => (editingTypeRow = undefined)} data-testid="type-cancel">{tx('invoice.masters.cancel')}</Button>
-				</div>
-			</form>
-		{/if}
+			</div>
 
-		{#if types.length === 0}
-			<p class="text-muted-foreground text-sm" data-testid="types-empty">{tx('invoice.masters.types.empty')}</p>
-		{:else}
-			<table class="table-cards w-full text-left text-sm" data-testid="types-table">
-				<caption class="sr-only">{tx('invoice.masters.types.title')}</caption>
-				<thead>
-					<tr class="text-muted-foreground border-b">
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.types.col.name')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.types.col.kind')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.types.col.series')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.types.col.state')}</th>
-						{#if canManage}<th scope="col" class="py-2"><span class="sr-only">{tx('invoice.masters.edit')}</span></th>{/if}
-					</tr>
-				</thead>
-				<tbody>
-					{#each types as row (row.id)}
-						{@const sName = seriesName(row.default_series_id)}
-						<tr class="border-b last:border-b-0" data-testid="type-row">
-							<td class="py-2 pr-3 font-medium break-words">{row.name}</td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.types.col.kind')}>{kindName(row.kind)}</td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.types.col.series')}>
-								{#if sName}{sName}{:else}<span class="text-amber-800 dark:text-amber-300"><span class="font-medium">{tx('invoice.masters.types.noSeries')}</span><span class="block text-xs">{tx('invoice.masters.types.noSeriesRow')}</span></span>{/if}
-							</td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.types.col.state')}>
-								<span class={`${badge} ${row.active ? 'bg-secondary text-secondary-foreground' : 'border text-muted-foreground'}`}>{tx(row.active ? 'invoice.masters.active' : 'invoice.masters.inactive')}</span>
-							</td>
-							{#if canManage}
-								<td class="py-2">
-									<div class="flex flex-wrap justify-end gap-2">
-										<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.types.editLabel', { name: row.name })} onclick={() => startType(row)} data-testid="type-edit">{tx('invoice.masters.edit')}</Button>
-										<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.types.deleteLabel', { name: row.name })} onclick={() => ((deleting = { what: 'types', id: row.id, name: row.name }), (deleteError = null))} data-testid="type-delete">{tx('invoice.masters.delete')}</Button>
-									</div>
-								</td>
-							{/if}
+			{#if editingTypeRow !== undefined}
+				<form class="bg-muted/40 mb-4 space-y-3 rounded-lg border p-4" onsubmit={saveType} novalidate data-testid="type-form" use:focusFirst>
+					<h3 class="font-medium">{tx(editingTypeRow ? 'invoice.masters.types.formEdit' : 'invoice.masters.types.formNew')}</h3>
+					<div class="grid gap-3 sm:grid-cols-3">
+						<label class="block text-sm">
+							<span class="mb-1 block">{tx('invoice.masters.types.name')}</span>
+							<Input bind:value={typeForm.name} maxlength={100} aria-invalid={typeSubmitted && !typeForm.name.trim()} aria-describedby={typeSubmitted && !typeForm.name.trim() ? 'type-name-error' : undefined} data-testid="type-name" />
+							{#if typeSubmitted && !typeForm.name.trim()}<span id="type-name-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.problem.name')}</span>{/if}
+						</label>
+						<label class="block text-sm">
+							<span class="mb-1 block">{tx('invoice.masters.types.kind')}</span>
+							<select class={selectClass} bind:value={typeForm.kind} disabled={editingTypeRow !== null} aria-describedby={editingTypeRow ? 'type-kind-locked' : undefined} data-testid="type-kind">
+								{#each ALL_KINDS as kind (kind)}<option value={kind}>{kindName(kind)}</option>{/each}
+							</select>
+							{#if editingTypeRow}<span id="type-kind-locked" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.masters.types.kindLocked')}</span>{/if}
+						</label>
+						<label class="block text-sm">
+							<span class="mb-1 block">{tx('invoice.masters.types.series')}</span>
+							<select class={selectClass} bind:value={typeForm.seriesId} aria-describedby={typeForm.seriesId ? undefined : 'type-no-series'} data-testid="type-series">
+								<option value="">{tx('invoice.masters.types.seriesNone')}</option>
+								{#each selectableSeries as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+							</select>
+						</label>
+					</div>
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+						{#if !typeForm.seriesId}
+							<p id="type-no-series" class="text-sm text-amber-800 dark:text-amber-300" data-testid="type-no-series">{tx('invoice.masters.types.noSeriesWarn')}</p>
+						{/if}
+						<Button type="button" variant="outline" size="sm" onclick={newSeriesFromType} data-testid="type-series-new">{tx('invoice.masters.types.seriesNew')}</Button>
+					</div>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" class="size-4" bind:checked={typeForm.active} data-testid="type-active" />
+						{tx('invoice.masters.types.activeLabel')}
+					</label>
+					<ErrorBanner message={typeError} />
+					<div class="flex flex-wrap gap-2">
+						<Button type="submit" disabled={typeSaving} data-testid="type-save">
+							{typeSaving ? tx('invoice.masters.saving') : tx(editingTypeRow ? 'invoice.masters.save' : 'invoice.masters.types.create')}
+						</Button>
+						<Button type="button" variant="outline" onclick={() => (editingTypeRow = undefined)} data-testid="type-cancel">{tx('invoice.masters.cancel')}</Button>
+					</div>
+				</form>
+			{/if}
+
+			{#if types.length === 0}
+				<p class="text-muted-foreground text-sm" data-testid="types-empty">{tx('invoice.masters.types.empty')}</p>
+			{:else}
+				<table class="table-cards w-full text-left text-sm" data-testid="types-table">
+					<caption class="sr-only">{tx('invoice.masters.types.title')}</caption>
+					<thead>
+						<tr class="text-muted-foreground border-b">
+							<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.types.col.name')}</th>
+							<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.types.col.series')}</th>
+							{#if canManage}<th scope="col" class="py-2"><span class="sr-only">{tx('invoice.masters.edit')}</span></th>{/if}
 						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-	</section>
-
-	<section class="panel mb-5" aria-labelledby="series-title" data-testid="series-section">
-		<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-			<h2 id="series-title" class="panel-title">{tx('invoice.masters.series.title')}</h2>
-			{#if canManage && editingSeries === undefined}
-				<Button type="button" variant="outline" size="sm" onclick={() => startSeries(null)} data-testid="series-new">{tx('invoice.masters.series.new')}</Button>
+					</thead>
+					<tbody>
+						{#each types as row (row.id)}
+							{@const typeSeries = series.find((s) => s.id === row.default_series_id)}
+							<tr class="border-b last:border-b-0" data-testid="type-row">
+								<td class="py-2 pr-3 font-medium break-words">
+									{row.name}
+									{#if kindName(row.kind) !== row.name}<span class={note}>{kindName(row.kind)}</span>{/if}
+									{#if !row.active}<span class={note}>{tx('invoice.masters.inactive')}</span>{/if}
+								</td>
+								<td class="py-2 pr-3" data-label={tx('invoice.masters.types.col.series')}>
+									{#if typeSeries}
+										<span>{typeSeries.name}{#if typeSeries.next_number_preview}{' · '}<span class="text-muted-foreground whitespace-nowrap">{tx('invoice.masters.types.next', { number: typeSeries.next_number_preview })}</span>{/if}</span>
+									{:else}
+										<span class="text-amber-800 dark:text-amber-300"><span class="font-medium">{tx('invoice.masters.types.noSeries')}</span><span class="block text-xs">{tx('invoice.masters.types.noSeriesRow')}</span></span>
+									{/if}
+								</td>
+								{#if canManage}
+									<td class="py-2">
+										<div class="flex flex-wrap justify-end gap-2">
+											<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.types.editLabel', { name: row.name })} onclick={() => startType(row)} data-testid="type-edit">{tx('invoice.masters.edit')}</Button>
+											<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.types.deleteLabel', { name: row.name })} onclick={() => ((deleting = { what: 'types', id: row.id, name: row.name }), (deleteError = null))} data-testid="type-delete">{tx('invoice.masters.delete')}</Button>
+										</div>
+									</td>
+								{/if}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
 			{/if}
-		</div>
+		</section>
 
-		{#if editingSeries !== undefined}
-			<form class="bg-muted/40 mb-4 space-y-3 rounded-lg border p-4" onsubmit={saveSeries} novalidate data-testid="series-form" use:focusFirst>
-				<h3 class="font-medium">{tx(editingSeries ? 'invoice.masters.series.formEdit' : 'invoice.masters.series.formNew')}</h3>
-				<div class="grid gap-3 sm:grid-cols-2">
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.masters.series.name')}</span>
-						<Input bind:value={seriesForm.name} maxlength={100} aria-invalid={seriesSubmitted && !seriesForm.name.trim()} aria-describedby={seriesSubmitted && !seriesForm.name.trim() ? 'series-name-error' : undefined} data-testid="series-name" />
-						{#if seriesSubmitted && !seriesForm.name.trim()}<span id="series-name-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.problem.name')}</span>{/if}
-					</label>
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.masters.series.format')}</span>
-						<Input
-							bind:value={seriesForm.format}
-							disabled={formatLocked}
-							maxlength={100}
-							spellcheck={false}
-							autocomplete="off"
-							class="font-mono"
-							aria-invalid={formatIssueText !== null}
-							aria-describedby={formatLocked ? 'series-format-locked' : formatIssueText ? 'series-format-error series-format-help' : 'series-format-help'}
-							data-testid="series-format"
-						/>
-						{#if formatIssueText}<span id="series-format-error" class="text-destructive mt-1 block text-xs" data-testid="series-format-error">{formatIssueText}</span>{/if}
-					</label>
-				</div>
-				{#if formatLocked}
-					<p id="series-format-locked" class="text-muted-foreground text-xs" data-testid="series-format-locked">{tx('invoice.masters.series.formatLocked')}</p>
-				{:else}
-					<p id="series-format-help" class="text-muted-foreground text-xs">{tx('invoice.masters.series.formatHelp')}</p>
-				{/if}
-				{#if !editingSeries}
-					<label class="block max-w-xs text-sm">
-						<span class="mb-1 block">{tx('invoice.masters.series.start')}</span>
-						<Input bind:value={seriesForm.start} inputmode="numeric" aria-invalid={!startValid} aria-describedby={startValid ? 'series-start-help' : 'series-start-error series-start-help'} data-testid="series-start" />
-						{#if !startValid}<span id="series-start-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.series.problem.start')}</span>{/if}
-						<span id="series-start-help" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.masters.series.startHelp')}</span>
-					</label>
-				{/if}
-				<p class="text-sm" aria-live="polite">
-					<span class="text-muted-foreground">{tx('invoice.masters.series.example')}:</span>
-					{#if seriesExample}
-						<span class="font-mono font-semibold" data-testid="series-example">{seriesExample}</span>
-						{#if !formatIssue}<span class="text-muted-foreground"> · {tx(`invoice.masters.series.scope.${formatScope(seriesForm.format)}`)}</span>{/if}
-					{:else if !formatIssue}
-						<span class="text-muted-foreground">{tx('invoice.masters.series.exampleUnknown')}</span>
-					{:else}
-						<span class="text-muted-foreground">–</span>
+		<section class="panel mb-5" aria-labelledby="series-title" data-testid="series-section">
+			<details bind:open={seriesOpen} class="group">
+				<summary class="-m-1 flex cursor-pointer list-none items-center justify-between gap-2 rounded-md p-1 [&::-webkit-details-marker]:hidden" data-testid="series-toggle">
+					<h2 id="series-title" class="panel-title">{tx('invoice.masters.series.toggle', { count: series.length })}</h2>
+					<ChevronDown class="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+				</summary>
+				<div class="mt-3">
+					{#if canManage && editingSeries === undefined}
+						<Button type="button" variant="outline" size="sm" class="mb-3" onclick={() => startSeries(null)} data-testid="series-new">{tx('invoice.masters.series.new')}</Button>
 					{/if}
-				</p>
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" class="size-4" bind:checked={seriesForm.active} data-testid="series-active" />
-					{tx('invoice.masters.series.activeLabel')}
-				</label>
-				<ErrorBanner message={seriesError} />
-				<div class="flex flex-wrap gap-2">
-					<Button type="submit" disabled={seriesSaving} data-testid="series-save">
-						{seriesSaving ? tx('invoice.masters.saving') : tx(editingSeries ? 'invoice.masters.save' : 'invoice.masters.series.create')}
-					</Button>
-					<Button type="button" variant="outline" onclick={() => (editingSeries = undefined)} data-testid="series-cancel">{tx('invoice.masters.cancel')}</Button>
-				</div>
-			</form>
-		{/if}
 
-		{#if series.length === 0}
-			<p class="text-muted-foreground text-sm" data-testid="series-empty">{tx('invoice.masters.series.empty')}</p>
-		{:else}
-			<table class="table-cards w-full text-left text-sm" data-testid="series-table">
-				<caption class="sr-only">{tx('invoice.masters.series.title')}</caption>
-				<thead>
-					<tr class="text-muted-foreground border-b">
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.name')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.format')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.next')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.scope')}</th>
-						<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.state')}</th>
-						{#if canManage}<th scope="col" class="py-2"><span class="sr-only">{tx('invoice.masters.edit')}</span></th>{/if}
-					</tr>
-				</thead>
-				<tbody>
-					{#each series as row (row.id)}
-						<tr class="border-b last:border-b-0" data-testid="series-row">
-							<td class="py-2 pr-3 font-medium break-words">{row.name}</td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.format')}><span class="font-mono text-xs break-all">{row.number_format}</span></td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.next')}>
-								{#if row.next_number_preview}<span class="font-mono font-semibold">{row.next_number_preview}</span>{:else}<span class="text-muted-foreground">{tx('invoice.masters.series.noPreview')}</span>{/if}
-							</td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.scope')}>{tx(`invoice.masters.series.scope.${row.counter_scope}`)}</td>
-							<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.state')}>
-								<span class="inline-flex flex-wrap justify-end gap-1">
-									<span class={`${badge} ${row.active ? 'bg-secondary text-secondary-foreground' : 'border text-muted-foreground'}`}>{tx(row.active ? 'invoice.masters.active' : 'invoice.masters.inactive')}</span>
-									{#if row.in_use}<span class={`${badge} border`}>{tx('invoice.masters.series.inUse')}</span>{/if}
-								</span>
-							</td>
-							{#if canManage}
-								<td class="py-2">
-									<div class="flex flex-wrap justify-end gap-2">
-										<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.series.editLabel', { name: row.name })} onclick={() => startSeries(row)} data-testid="series-edit">{tx('invoice.masters.edit')}</Button>
-										{#if !row.in_use}
-											<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.series.deleteLabel', { name: row.name })} onclick={() => ((deleting = { what: 'series', id: row.id, name: row.name }), (deleteError = null))} data-testid="series-delete">{tx('invoice.masters.delete')}</Button>
-										{/if}
-									</div>
-								</td>
+					{#if editingSeries !== undefined}
+						<form class="bg-muted/40 mb-4 space-y-3 rounded-lg border p-4" onsubmit={saveSeries} novalidate data-testid="series-form" use:focusFirst>
+							<h3 class="font-medium">{tx(editingSeries ? 'invoice.masters.series.formEdit' : 'invoice.masters.series.formNew')}</h3>
+							<div class="grid gap-3 sm:grid-cols-2">
+								<label class="block text-sm">
+									<span class="mb-1 block">{tx('invoice.masters.series.name')}</span>
+									<Input bind:value={seriesForm.name} maxlength={100} aria-invalid={seriesSubmitted && !seriesForm.name.trim()} aria-describedby={seriesSubmitted && !seriesForm.name.trim() ? 'series-name-error' : undefined} data-testid="series-name" />
+									{#if seriesSubmitted && !seriesForm.name.trim()}<span id="series-name-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.problem.name')}</span>{/if}
+								</label>
+								<label class="block text-sm">
+									<span class="mb-1 block">{tx('invoice.masters.series.format')}</span>
+									<Input
+										bind:value={seriesForm.format}
+										disabled={formatLocked}
+										maxlength={100}
+										spellcheck={false}
+										autocomplete="off"
+										class="font-mono"
+										aria-invalid={formatIssueText !== null}
+										aria-describedby={formatLocked ? 'series-format-locked' : formatIssueText ? 'series-format-error series-format-help' : 'series-format-help'}
+										data-testid="series-format"
+									/>
+									{#if formatIssueText}<span id="series-format-error" class="text-destructive mt-1 block text-xs" data-testid="series-format-error">{formatIssueText}</span>{/if}
+								</label>
+							</div>
+							{#if formatLocked}
+								<p id="series-format-locked" class="text-muted-foreground text-xs" data-testid="series-format-locked">{lockedText}</p>
+							{:else}
+								<p id="series-format-help" class="text-muted-foreground text-xs" data-testid="series-format-help">{tx('invoice.masters.series.formatHelp')}</p>
 							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-	</section>
+							{#if !editingSeries}
+								<label class="block max-w-xs text-sm">
+									<span class="mb-1 block">{tx('invoice.masters.series.start')}</span>
+									<Input bind:value={seriesForm.start} inputmode="numeric" aria-invalid={!startValid} aria-describedby={startValid ? 'series-start-help' : 'series-start-error series-start-help'} data-testid="series-start" />
+									{#if !startValid}<span id="series-start-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.series.problem.start')}</span>{/if}
+									<span id="series-start-help" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.masters.series.startHelp')}</span>
+								</label>
+							{/if}
+							<p class="text-sm" aria-live="polite">
+								<span class="text-muted-foreground">{tx('invoice.masters.series.example')}:</span>
+								{#if seriesExample}
+									<span class="font-mono font-semibold" data-testid="series-example">{seriesExample}</span>
+									{#if !formatIssue}<span class="text-muted-foreground"> · {tx(`invoice.masters.series.scope.${formatScope(seriesForm.format)}`)}</span>{/if}
+								{:else if !formatIssue}
+									<span class="text-muted-foreground">{tx('invoice.masters.series.exampleUnknown')}</span>
+								{:else}
+									<span class="text-muted-foreground">–</span>
+								{/if}
+							</p>
+							<label class="flex items-center gap-2 text-sm">
+								<input type="checkbox" class="size-4" bind:checked={seriesForm.active} data-testid="series-active" />
+								{tx('invoice.masters.series.activeLabel')}
+							</label>
+							<ErrorBanner message={seriesError} />
+							<div class="flex flex-wrap gap-2">
+								<Button type="submit" disabled={seriesSaving} data-testid="series-save">
+									{seriesSaving ? tx('invoice.masters.saving') : tx(editingSeries ? 'invoice.masters.save' : 'invoice.masters.series.create')}
+								</Button>
+								<Button type="button" variant="outline" onclick={cancelSeries} data-testid="series-cancel">{tx('invoice.masters.cancel')}</Button>
+							</div>
+						</form>
+					{/if}
+
+					{#if series.length === 0}
+						<p class="text-muted-foreground text-sm" data-testid="series-empty">{tx('invoice.masters.series.empty')}</p>
+					{:else}
+						<table class="table-cards w-full text-left text-sm" data-testid="series-table">
+							<caption class="sr-only">{tx('invoice.masters.series.title')}</caption>
+							<thead>
+								<tr class="text-muted-foreground border-b">
+									<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.name')}</th>
+									<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.format')}</th>
+									<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.next')}</th>
+									<th scope="col" class="py-2 pr-3 font-medium">{tx('invoice.masters.series.col.scope')}</th>
+									{#if canManage}<th scope="col" class="py-2"><span class="sr-only">{tx('invoice.masters.edit')}</span></th>{/if}
+								</tr>
+							</thead>
+							<tbody>
+								{#each series as row (row.id)}
+									<tr class="border-b last:border-b-0" data-testid="series-row">
+										<td class="py-2 pr-3 font-medium break-words">
+											{row.name}
+											{#if !row.active}<span class={note}>{tx('invoice.masters.inactive')}</span>{/if}
+											{#if row.in_use}<span class={note}>{tx(row.numbers_issued ? 'invoice.masters.series.inUse' : 'invoice.masters.series.startSet')}</span>{/if}
+										</td>
+										<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.format')}><span class="font-mono text-xs break-all">{row.number_format}</span></td>
+										<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.next')}>
+											{#if row.next_number_preview}<span class="font-mono font-semibold">{row.next_number_preview}</span>{:else}<span class="text-muted-foreground">{tx('invoice.masters.series.noPreview')}</span>{/if}
+										</td>
+										<td class="py-2 pr-3" data-label={tx('invoice.masters.series.col.scope')}>{tx(`invoice.masters.series.scope.${row.counter_scope}`)}</td>
+										{#if canManage}
+											<td class="py-2">
+												<div class="flex flex-wrap justify-end gap-2">
+													<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.series.editLabel', { name: row.name })} onclick={() => startSeries(row)} data-testid="series-edit">{tx('invoice.masters.edit')}</Button>
+													{#if !row.in_use}
+														<Button type="button" size="sm" variant="outline" aria-label={tx('invoice.masters.series.deleteLabel', { name: row.name })} onclick={() => ((deleting = { what: 'series', id: row.id, name: row.name }), (deleteError = null))} data-testid="series-delete">{tx('invoice.masters.delete')}</Button>
+													{/if}
+												</div>
+											</td>
+										{/if}
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					{/if}
+				</div>
+			</details>
+		</section>
+	{/if}
 {/if}
+
+<!-- confirmation stays in view wherever the saved row is (fixed at the bottom, WP-F6m acceptance B7) -->
+<div role="status" class="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 lg:pl-68">
+	{#if status}
+		<p class="bg-background pointer-events-auto flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2 text-sm shadow-lg">
+			<span data-testid="invoice-masters-status">{status}</span>
+			{#if showDocumentsLink}<a href="/invoice" class="font-medium underline underline-offset-2" data-testid="invoice-masters-to-documents">{tx('invoice.masters.toDocuments')}</a>{/if}
+			<button type="button" class="text-muted-foreground hover:text-foreground -mr-1 rounded p-1" aria-label={tx('invoice.masters.closeStatus')} onclick={() => (status = null)} data-testid="invoice-masters-status-close">
+				<X class="size-4" aria-hidden="true" />
+			</button>
+		</p>
+	{/if}
+</div>
+{#if status}<div class="h-24 sm:h-16" aria-hidden="true"></div>{/if}
 
 <ConfirmDialog
 	open={deleting !== null}

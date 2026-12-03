@@ -223,6 +223,11 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await aEq((try await finalize(s, id2)).json["number"] as? String, "RE-0002")
         let ser = try await call(app1, .DELETE, base(s.w.tenantA) + "/series/\(s.seriesID)", token: s.w.alice.token)
         XCTAssertEqual(ser.status, .conflict); XCTAssertEqual(ser.problemCode, "series_in_use")
+        // WP-F6m: die Serie meldet jetzt tatsächlich vergebene Nummern (Liste und Einzelabruf)
+        let listed = try await call(app1, .GET, base(s.w.tenantA) + "/series", token: s.w.alice.token)
+        let row = (listed.json["items"] as? [[String: Any]])?.first { ($0["id"] as? String)?.lowercased() == s.seriesID.lowercased() }
+        XCTAssertEqual(row?["numbers_issued"] as? Bool, true)
+        try await aEq((try await call(app1, .GET, base(s.w.tenantA) + "/series/\(s.seriesID)", token: s.w.alice.token)).json["numbers_issued"] as? Bool, true)
         // Audit
         try await aEq(try await count("audit_log", where: "action = 'invoice.document.finalized'"), 2)
     }

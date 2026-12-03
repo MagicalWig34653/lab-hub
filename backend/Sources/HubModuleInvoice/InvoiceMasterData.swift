@@ -350,12 +350,17 @@ enum InvoiceSeries {
         return try await s.raw("SELECT 1 AS x FROM counters WHERE tenant_id = \(bind: tenant) AND (key = \(bind: prefix) OR key LIKE \(bind: prefix + "-%")) LIMIT 1").first() != nil
     }
 
-    /// Ergänzt je Serie `in_use`, `next_number` (nächste Zählernummer im laufenden Zeitraum) und `next_number_preview` (formatiert; `null`, wenn Kunden-/Projektwerte nötig sind).
+    /// Ergänzt je Serie `in_use`, `numbers_issued`, `next_number` (nächste Zählernummer im laufenden Zeitraum) und `next_number_preview` (formatiert; `null`, wenn Kunden-/Projektwerte nötig sind).
     static func enrich(_ rows: [String], tenant: UUID, on s: any SQLDatabase) async throws -> [String] {
         if rows.isEmpty { return rows }
         let counters = try await s.raw("SELECT key, value FROM counters WHERE tenant_id = \(bind: tenant) AND key LIKE 'invoice:%'").all()
         var values: [String: Int64] = [:]
         for c in counters { values[try c.decode(column: "key", as: String.self)] = try c.decode(column: "value", as: Int64.self) }
+        // Tatsächlich vergeben: ein Beleg trägt eine Nummer dieser Serie. `in_use` gilt schon ab gesetztem Zähler (erste Nummer über 1, Import).
+        var issued = Set<UUID>()
+        for r in try await s.raw("SELECT DISTINCT series_id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND number IS NOT NULL AND series_id IS NOT NULL").all() {
+            issued.insert(try r.decode(column: "series_id", as: UUID.self))
+        }
         let period = try await InvoiceNumbering.currentPeriod(on: s)
         let abbreviation = try await s.raw("SELECT abbreviation FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()
             .flatMap { try? $0.decode(column: "abbreviation", as: String?.self) } ?? nil
@@ -367,6 +372,7 @@ enum InvoiceSeries {
             let key = InvoiceNumbering.counterKey(series: id, scope: parsed.scope, year: period.year, month: period.month).rawValue
             let next = (values[key] ?? 0) + 1
             object["in_use"] = values.keys.contains { $0 == prefix || $0.hasPrefix(prefix + "-") }
+            object["numbers_issued"] = issued.contains(id)
             object["next_number"] = next
             object["next_number_preview"] = (try? parsed.format(counter: next, year: period.year, month: period.month, abbreviation: abbreviation, clientNumber: nil, projectCode: nil)) as Any? ?? NSNull()
             return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)

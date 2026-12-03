@@ -233,7 +233,7 @@ export const de = {
 	'error.csrf_invalid': 'Die Sicherheitsprüfung ist fehlgeschlagen. Bitte lade die Seite neu.',
 	'error.document_trashed': 'Das Dokument liegt im Papierkorb.',
 	'error.suggestion_decided': 'Der Vorschlag wurde schon entschieden.',
-	'error.series_in_use': 'Die Nummernserie hat bereits Nummern vergeben und kann nicht geändert oder gelöscht werden.',
+	'error.series_in_use': 'Die Nummernserie ist schon in Gebrauch (Nummern vergeben oder erste Nummer festgelegt). Muster und Löschen sind deshalb gesperrt.',
 	'error.document_final_immutable': 'Der Beleg ist finalisiert und kann nicht mehr geändert, gelöscht oder erneut finalisiert werden.',
 	'error.sync_device_required': 'Für die Erstübertragung ist ein Rechnungs-Gerätetoken erforderlich.',
 	'error.sync_snapshot_changed': 'Die Bestandskennung gehört bereits zu einem anderen Manifest.',

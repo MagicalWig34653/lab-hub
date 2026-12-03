@@ -50,6 +50,7 @@ interface Doc {
 	created_at: string;
 	from: string | null; // conversion source
 	counter: number | null;
+	series_id?: string | null; // set at finalize
 }
 
 interface Series {
@@ -168,6 +169,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			...series,
 			counter_scope: formatScope(series.number_format),
 			in_use: inUse(s, series),
+			numbers_issued: s.docs.some((d) => d.series_id === series.id && d.number !== null),
 			next_number: next,
 			next_number_preview: previewNumber(series.number_format, { counter: next, date: new Date() })
 		};
@@ -288,7 +290,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			document_type_id: doc.document_type_id,
 			kind: doc.kind,
 			contact_id: doc.contact_id,
-			series_id: null,
+			series_id: doc.series_id ?? null,
 			status: doc.status,
 			number: doc.number,
 			counter_value: doc.counter,
@@ -404,6 +406,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			const key = counterKey(series, date);
 			s.counters[key] = (s.counters[key] ?? 0) + 1;
 			doc.counter = s.counters[key];
+			doc.series_id = series.id;
 			doc.number = previewNumber(series.number_format, { counter: doc.counter, date: new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) });
 			doc.status = 'final';
 			ctx.send(200, view(s, doc, true));
@@ -426,7 +429,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				lines: doc.lines.map((l) => ({ ...l, id: randomUUID() })),
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
 				from: doc.id,
-				counter: null
+				counter: null,
+				series_id: null
 			};
 			s.docs.push(copy);
 			ctx.send(201, view(s, copy, true));
