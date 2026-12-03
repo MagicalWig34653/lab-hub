@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { workspace } from '#lib/workspace.svelte';
 	import { draftProblems, emptyLine, toInput, todayIso, typeForKind, type DraftForm, type DraftProblem, type EntryKind } from './documents';
 
 	let { tenant, kind }: { tenant: string; kind: EntryKind } = $props();
@@ -32,7 +33,10 @@
 	}
 	void load();
 
-	const documentType = $derived(typeForKind(types, kind));
+	// several active types of one kind (e.g. "Rechnung" and "Exportrechnung"): the user picks one, the first is preselected
+	const kindTypes = $derived(types.filter((t) => t.kind === kind && t.active));
+	let chosenTypeId = $state('');
+	const documentType = $derived(kindTypes.find((t) => t.id === chosenTypeId) ?? typeForKind(types, kind));
 	const problems = $derived(submitted ? draftProblems(form) : []);
 	const fieldLabel = (field: string) => tx(`invoice.form.line.${field === 'unitPrice' ? 'unitPrice' : field}`);
 	const describe = (p: DraftProblem): string =>
@@ -62,7 +66,14 @@
 {#if !ready}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
 {:else if !documentType}
-	<p class="text-muted-foreground" data-testid="invoice-no-type">{tx('invoice.form.noType')}</p>
+	<div class="panel max-w-2xl space-y-3" data-testid="invoice-no-type">
+		<p>{tx('invoice.form.noType')}</p>
+		{#if workspace.can('invoice.master.manage')}
+			<Button href="/invoice/masters" data-testid="invoice-setup-link">{tx('invoice.setup.link')}</Button>
+		{:else}
+			<p class="text-muted-foreground text-sm">{tx('invoice.masters.empty.readonly')}</p>
+		{/if}
+	</div>
 {:else}
 	<form class="max-w-3xl space-y-5" onsubmit={save} novalidate data-testid="invoice-form" data-kind={kind}>
 		{#if problems.length > 0}
@@ -74,6 +85,14 @@
 			</div>
 		{/if}
 		<div class="grid gap-4 sm:grid-cols-3">
+			{#if kindTypes.length > 1}
+				<label class="block text-sm sm:col-span-3">
+					<span class="mb-1 block">{tx('invoice.form.type')}</span>
+					<select class={selectClass} value={documentType.id} onchange={(e) => (chosenTypeId = e.currentTarget.value)} data-testid="invoice-type">
+						{#each kindTypes as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+					</select>
+				</label>
+			{/if}
 			<label class="block text-sm sm:col-span-3">
 				<span class="mb-1 block">{tx('invoice.form.contact')}</span>
 				<select class={selectClass} bind:value={form.contactId} data-testid="invoice-contact" aria-invalid={problems.includes('contact')}>

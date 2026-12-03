@@ -1,12 +1,12 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
-	import { invoiceApi, type InvoiceDocument } from '#lib/api/client';
+	import { invoiceApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { ENTRY_KINDS, orderStateKey } from './documents';
+	import { ENTRY_KINDS, orderStateKey, typeForKind } from './documents';
 
 	let { tenant }: { tenant: string } = $props();
 
@@ -26,6 +26,19 @@
 	}
 	void load();
 
+	// a fresh tenant has no document types: say so before the user runs into the empty form (card 3E3CDA78)
+	let types = $state<InvoiceDocumentType[] | null>(null);
+	async function loadTypes() {
+		if (!workspace.can('invoice.master.read')) return;
+		try {
+			types = (await invoiceApi.types(tenant)).items;
+		} catch {
+			types = null;
+		}
+	}
+	void loadTypes();
+	const needsSetup = $derived(types !== null && ENTRY_KINDS.some((kind) => !typeForKind(types!, kind)));
+
 	const canCreate = $derived(workspace.can('invoice.document.create'));
 	const money = (value: string, currency: string) => `${value} ${currency}`;
 </script>
@@ -35,7 +48,7 @@
 		<Button href="/invoice/foreign-orders" variant="outline" data-testid="invoice-fo-link">{tx('invoice.fo.link')}</Button>
 		{#if canCreate}
 			{#each ENTRY_KINDS as kind (kind)}
-				<Button href={`/invoice/new?kind=${kind}`} variant={kind === 'order_confirmation' ? 'default' : 'outline'} data-testid={`invoice-new-${kind}`}>
+				<Button href={`/invoice/new?kind=${kind}`} variant={kind === 'order_confirmation' && !needsSetup ? 'default' : 'outline'} data-testid={`invoice-new-${kind}`}>
 					{tx(`invoice.new.${kind}`)}
 				</Button>
 			{/each}
@@ -44,6 +57,17 @@
 </PageHeader>
 
 <ErrorBanner message={error} />
+
+{#if needsSetup}
+	<div class="panel mb-5 flex flex-wrap items-center justify-between gap-3" data-testid="invoice-setup-callout">
+		{#if workspace.can('invoice.master.manage')}
+			<p class="max-w-2xl text-sm">{tx('invoice.setup.callout')}</p>
+			<Button href="/invoice/masters" data-testid="invoice-setup-callout-link">{tx('invoice.setup.link')}</Button>
+		{:else}
+			<p class="max-w-2xl text-sm">{tx('invoice.setup.calloutReadonly')}</p>
+		{/if}
+	</div>
+{/if}
 
 {#if loading}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>

@@ -80,6 +80,7 @@ const OWNER_PERMISSIONS = [
 	...DMS_READ,
 	...INVOICE_WRITE,
 	'invoice.document.finalize',
+	'invoice.master.manage',
 	'contact.contact.read',
 	'dms.document.trash',
 	'dms.document.purge',
@@ -674,6 +675,12 @@ export function createMockApi(): MockApi {
 			if (path === '/api/__mock/dms/imports/deny' && req.method === 'POST') {
 				// Test helper: take the import permissions away (visibility and 403).
 				importsDenied = true;
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/invoice/fresh' && req.method === 'POST') {
+				// Test helper: tenants start without invoice document types and series, like a real fresh tenant (card 3E3CDA78).
+				invoice.fresh();
 				send(res, 204);
 				return true;
 			}
