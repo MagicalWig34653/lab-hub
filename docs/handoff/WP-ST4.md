@@ -15,6 +15,7 @@ Die Kartenbeschreibung („`.dark` definiert, kein Code setzt die Klasse“) sta
 - `pwa/mock/csp.ts`: dieselbe CSP wie `PWAStaticMiddleware` (Hash des Inline-Start-Skripts, kein `unsafe-inline` für Skripte); `mock/server.ts` sendet sie an alle PWA-Antworten. `mock/csp.test.ts` vergleicht die Direktiven mit der Swift-Quelle.
 - `static/theme-init.js` setzt zusätzlich `theme-color` (#09090b / #ffffff, wie `ThemeStore.apply`).
 - `e2e-mock/theme-screenshots.spec.ts`: Bilder 1280/390, hell/dunkel nach Systemeinstellung, axe `color-contrast` je Bild; Inventar `docs/screenshots/st4/INVENTAR.md`.
+- `e2e-mock/theme-evidence.spec.ts` (Nachforderung Abnahme f-b8be906a): Belegbilder mit Titel und „Hier prüfen“ im Bild: vor App-Start als Vergleich mit/ohne `theme-init.js`, Wahl Hell/Dunkel gegen das System vor und nach Neuladen (1280/390), Handy-Weg ☰ → Einstellungen → Darstellung.
 
 ## Tests
 

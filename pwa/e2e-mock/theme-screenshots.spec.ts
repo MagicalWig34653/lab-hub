@@ -26,22 +26,16 @@ for (const device of devices) {
 			await addVirtualAuthenticator(context, page);
 			const report: Record<string, string[]> = {};
 
-			async function shot(name: string, contrast = true) {
+			async function shot(name: string) {
 				await page.waitForLoadState('networkidle');
 				await page.mouse.move(0, 0);
 				expect(await page.evaluate(() => document.documentElement.classList.contains('dark')), name).toBe(mode === 'dark');
 				await page.screenshot({ path: `${dir}/${name}${device.suffix}-${mode}.png`, animations: 'disabled' });
-				if (!contrast) return;
 				const result = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
 				report[name] = result.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary}`));
 			}
 
-			// Before the app starts: only theme-init.js and the styles ran (no flash of the wrong scheme).
-			await page.route('**/_app/**/*.js', (route) => route.abort());
-			await page.goto('/login');
-			await shot('vor-app-start', false);
-			await page.unroute('**/_app/**/*.js');
-
+			// The moment before the app starts is shown as a labelled comparison in theme-evidence.spec.ts.
 			await page.goto('/login');
 			await expect(page.getByTestId('login-passkey')).toBeVisible();
 			await shot('anmeldung');
