@@ -144,6 +144,8 @@ test('AK-F6m-3 document types: create with kind and series, warning without seri
 	await page.goto('/invoice/masters');
 	await page.getByTestId('invoice-setup').click();
 	await expect(page.getByTestId('type-row')).toHaveCount(5);
+	await page.reload();
+	await expect(page.getByTestId('type-row')).toHaveCount(5);
 
 	await page.getByTestId('type-new').click();
 	await page.getByTestId('type-name').fill('Rechnung Ausland');
@@ -151,6 +153,9 @@ test('AK-F6m-3 document types: create with kind and series, warning without seri
 	await page.getByTestId('type-series').selectOption({ label: 'Rechnungen' });
 	await page.getByTestId('type-save').click();
 	await expect(page.getByTestId('type-row').filter({ hasText: 'Rechnung Ausland' })).toContainText('Rechnungen');
+	// a save without a setup in this visit offers the way to the documents too (phone and desktop alike)
+	await expect(page.getByTestId('invoice-masters-status')).toHaveText('Gespeichert.');
+	await expect(page.getByTestId('invoice-masters-to-documents')).toHaveAttribute('href', '/invoice');
 
 	await page.getByTestId('type-new').click();
 	await page.getByTestId('type-name').fill('Proforma');

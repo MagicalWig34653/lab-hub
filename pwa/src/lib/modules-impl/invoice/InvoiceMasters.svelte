@@ -32,7 +32,8 @@
 	let status = $state<string | null>(null);
 	let setupBusy = $state(false);
 	let setupError = $state<string | null>(null);
-	let showDocumentsLink = $state(false);
+	// every confirmation offers the way back to the documents once at least one type is usable (same on phone and desktop)
+	const showDocumentsLink = $derived(types.some((t) => t.active));
 
 	async function load() {
 		loadError = null;
@@ -72,7 +73,6 @@
 			const count = await applySetup(tenantId, setupPlan(t.items, s.items), invoiceMasterApi);
 			await load();
 			status = count === 1 ? tx('invoice.masters.setupDoneOne') : tx('invoice.masters.setupDone', { count });
-			showDocumentsLink = true;
 		} catch (e) {
 			setupError = errorMessage(e);
 			await load();
@@ -250,7 +250,7 @@
 {#if status}
 	<p role="status" class="mb-4 flex flex-wrap items-center gap-3 text-sm">
 		<span data-testid="invoice-masters-status">{status}</span>
-		{#if showDocumentsLink}<a href="/invoice" class="font-medium underline underline-offset-2">{tx('invoice.masters.toDocuments')}</a>{/if}
+		{#if showDocumentsLink}<a href="/invoice" class="font-medium underline underline-offset-2" data-testid="invoice-masters-to-documents">{tx('invoice.masters.toDocuments')}</a>{/if}
 	</p>
 {/if}
 

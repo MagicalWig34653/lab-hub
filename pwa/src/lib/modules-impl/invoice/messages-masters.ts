@@ -5,7 +5,7 @@ export const mastersDe = {
 	'invoice.nav.masters': 'Belegtypen und Serien',
 
 	'invoice.masters.title': 'Belegtypen und Nummernserien',
-	'invoice.masters.lead': 'Belegtypen legen fest, welche Belege du schreiben kannst. Ihre Nummernserie vergibt beim Abschließen die nächste Nummer nach ihrem Muster.',
+	'invoice.masters.lead': 'Belegtypen legen fest, welche Belege du schreiben kannst. Jeder Belegtyp bekommt beim Abschließen die nächste Nummer aus seiner Nummernserie.',
 	'invoice.masters.noPermission': 'Für die Belegtypen und Nummernserien fehlt die Berechtigung.',
 	'invoice.masters.readonly': 'Nur Ansicht: Ändern dürfen Inhaber und Buchhaltung.',
 	'invoice.masters.empty.title': 'Noch keine Belegtypen eingerichtet',
@@ -110,7 +110,7 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.nav.masters': 'Types and series',
 
 	'invoice.masters.title': 'Document types and number series',
-	'invoice.masters.lead': 'Document types decide which documents you can write. Their number series assigns the next number by its pattern when you finalize.',
+	'invoice.masters.lead': 'Document types decide which documents you can write. Each document type gets the next number from its number series when you finalize.',
 	'invoice.masters.noPermission': 'You lack the permission to view document types and number series.',
 	'invoice.masters.readonly': 'View only: owners and accountants may change this.',
 	'invoice.masters.empty.title': 'No document types yet',
