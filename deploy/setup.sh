@@ -215,7 +215,9 @@ case "$MODE" in
     done
     [ "$ok" = 1 ] || die "Migration nicht abgeschlossen: docker service logs ${STACK}_migrate"
     say "Migration abgeschlossen."
-    docker service scale --detach "${STACK}_backend=$REPLICAS" "${STACK}_worker=$WORKER_REPLICAS" >/dev/null
+    # Volle Konfiguration aus .env ausrollen statt nur zu skalieren: sonst bliebe HUB_REPLICAS=0 aus dem Erst-Deploy in der
+    # Dienst-Umgebung (Backend startet dann nicht). Läuft der Migrationsjob dabei erneut, ist das harmlos (idempotent, Advisory Lock).
+    docker stack deploy ${DETACH[@]+"${DETACH[@]}"} --with-registry-auth "${FILES[@]}" "$STACK" >/dev/null
     for _ in $(seq 1 60); do curl -fsS --max-time 3 "http://127.0.0.1:$BACKEND_PORT/ready" >/dev/null 2>&1 && break; sleep 5; done
     curl -fsS --max-time 3 "http://127.0.0.1:$BACKEND_PORT/ready" >/dev/null 2>&1 || die "Backend meldet nicht /ready: docker service logs ${STACK}_backend"
     say "Gestartet: $PUBLIC_URL (Reverse Proxy auf Port $BACKEND_PORT eines Knotens richten). Einstellungen: deploy/settings.sh" ;;
