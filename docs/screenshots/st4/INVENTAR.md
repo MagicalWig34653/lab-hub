@@ -30,14 +30,14 @@ Jedes Bild trägt Titel, nummerierte Teilbilder und eine Zeile „Hier prüfen�
 
 | Zustand | Bild | Hier prüfen |
 | --- | --- | --- |
-| Vor dem App-Start, Gerät dunkel, 390 px | beleg-vor-app-start-handy.png | Bild 2 (App lädt noch) ist schon dunkel wie Bild 3 (App fertig). Bild 1 ist nachgestellt: dieselbe Seite ohne `theme-init.js`, also weiß (das Aufblitzen). Ersetzt die vier einfarbigen `vor-app-start-*.png`. |
-| Vor dem App-Start, Gerät dunkel, 1280 px | beleg-vor-app-start.png | wie oben, Desktop |
+| Vor dem App-Start, Gerät dunkel, 390 px | beleg-vor-app-start-handy.png | Bild 2 (erster Moment, nur `theme-init.js` gelaufen) ist schon dunkel wie Bild 3 (App fertig). Bild 1 und 2 sind nachgestellt (App-Skripte angehalten), Bild 1 zusätzlich ohne `theme-init.js`, also weiß (das Aufblitzen). Ersetzt die vier einfarbigen `vor-app-start-*.png`. |
+| Vor dem App-Start, Gerät dunkel, 1280 px | beleg-vor-app-start.png | wie oben, Desktop (untereinander, volle Breite) |
 | Vor dem App-Start, Gerät hell, „Dunkel“ gewählt, 390 px | beleg-vor-app-start-wahl-dunkel-handy.png | Gespeicherte Wahl gegen das System wirkt schon im ersten Moment. |
 | Wahl „Hell“ bleibt, Gerät dunkel, 390 px | beleg-wahl-hell-bleibt-handy.png | 1 System, 2 „Hell“ angetippt, 3 nach Neuladen weiter „Hell“ gewählt und hell. |
 | Wahl „Hell“ bleibt, Gerät dunkel, 1280 px | beleg-wahl-hell-bleibt.png | wie oben, Desktop (untereinander) |
 | Wahl „Dunkel“ bleibt, Gerät hell, 390 px | beleg-wahl-dunkel-bleibt-handy.png | 1 System, 2 „Dunkel“ angetippt, 3 nach Neuladen weiter „Dunkel“ gewählt und dunkel. |
 | Wahl „Dunkel“ bleibt, Gerät hell, 1280 px | beleg-wahl-dunkel-bleibt.png | wie oben, Desktop (untereinander) |
-| Handy-Weg zur Darstellung, hell | beleg-handy-weg-light.png | ☰ → Abschnitt „Einstellungen“ → „Darstellung“ → Hell/Dunkel: drei Antipp-Schritte. Das Paletten-Symbol der Kopfzeile ist auf dem Handy ausgeblendet. |
+| Handy-Weg zur Darstellung, hell | beleg-handy-weg-light.png | Mit Modul „Dokumente“: ☰ → Knopf „Einstellungen“ (bleibt auf der Seite, zeigt die Liste) → „Darstellung“ → Hell/Dunkel. „Einstellungen“ steht im Menü nur einmal; früher führte der Knopf zu „Profil“ ohne Weg weiter (Abnahme f-b8be906a Runde 2, B3). Das Paletten-Symbol der Kopfzeile ist auf dem Handy ausgeblendet. |
 | Handy-Weg zur Darstellung, dunkel | beleg-handy-weg-dark.png | wie oben, dunkel |
 
 Angesehen am 03.12.2026: alle neun `beleg-*.png`, anmeldung-dark, anmeldung-handy-light, uebersicht-dark, uebersicht-handy-light, dokumente-light, dokumente-handy-dark, eingang-dark, profil-handy-dark, darstellung-handy-dark; keine Auffälligkeit.

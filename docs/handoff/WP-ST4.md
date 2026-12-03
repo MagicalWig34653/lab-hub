@@ -16,6 +16,7 @@ Die Kartenbeschreibung („`.dark` definiert, kein Code setzt die Klasse“) sta
 - `static/theme-init.js` setzt zusätzlich `theme-color` (#09090b / #ffffff, wie `ThemeStore.apply`).
 - `e2e-mock/theme-screenshots.spec.ts`: Bilder 1280/390, hell/dunkel nach Systemeinstellung, axe `color-contrast` je Bild; Inventar `docs/screenshots/st4/INVENTAR.md`.
 - `e2e-mock/theme-evidence.spec.ts` (Nachforderung Abnahme f-b8be906a): Belegbilder mit Titel und „Hier prüfen“ im Bild: vor App-Start als Vergleich mit/ohne `theme-init.js`, Wahl Hell/Dunkel gegen das System vor und nach Neuladen (1280/390), Handy-Weg ☰ → Einstellungen → Darstellung.
+- Handy-Menü (Abnahme Runde 2, B3): Der Knopf „Einstellungen“ unten im Menü führte zu „Profil“, von dort gab es auf dem Handy keinen Weg zu „Darstellung“, und daneben stand ein gleichnamiger Abschnittskopf. Jetzt ist die Einstellungsliste auf dem Handy immer offen, ihr Kopf ist dort ausgeblendet, und der Knopf scrollt die Liste ins Bild, statt zu navigieren (`(app)/+layout.svelte`). Zuerst rot: E2E `AK-ST4-1 on a 390 px phone the menu leads to "Darstellung" …` (Link „Einstellungen“ gefunden). `redesign-review.spec.ts` prüfte vorher nur `toBeVisible` im geschlossenen Menü und hat den toten Weg deshalb nicht bemerkt; jetzt `toBeInViewport`.
 
 ## Tests
 

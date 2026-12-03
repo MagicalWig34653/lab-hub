@@ -85,7 +85,7 @@ async function compose(context: BrowserContext, file: string, title: string, che
 test('Beleg vor App-Start: ohne und mit theme-init.js, System dunkel', async ({ page, context }) => {
 	test.setTimeout(60_000);
 	await page.emulateMedia({ colorScheme: 'dark' });
-	for (const [viewport, suffix, width] of [[PHONE, '-handy', 390], [DESKTOP, '', 620]] as const) {
+	for (const [viewport, suffix, width] of [[PHONE, '-handy', 390], [DESKTOP, '', 1280]] as const) {
 		await page.setViewportSize(viewport);
 		// What the first moment would look like without the early script: the stylesheet alone knows no system setting.
 		await page.route('**/_app/**/*.js', (route) => route.abort());
@@ -106,10 +106,10 @@ test('Beleg vor App-Start: ohne und mit theme-init.js, System dunkel', async ({ 
 			context,
 			`beleg-vor-app-start${suffix}.png`,
 			`Anmeldeseite beim Öffnen, ${viewport.width} px, Gerät steht auf „dunkel“`,
-			'Bild 2 (erster Moment, bevor die App läuft) ist schon so dunkel wie Bild 3 (App fertig), es blitzt nichts Weißes auf. Bild 1 ist zum Vergleich nachgestellt: dieselbe Seite ohne das neue Vorab-Farbskript.',
+			'Bild 2 (erster Moment, bevor die App läuft) ist schon so dunkel wie Bild 3 (App fertig), es blitzt nichts Weißes auf. Bild 1 und 2 sind nachgestellt, indem die App angehalten wurde; Bild 1 zusätzlich ohne das neue Vorab-Farbskript.',
 			[
 				{ label: 'Vergleich ohne Vorab-Farbskript: erster Moment weiß (das wäre das Aufblitzen)', png: without },
-				{ label: 'Jetzt: erster Moment, App lädt noch, Fläche schon dunkel', png: withInit },
+				{ label: 'Jetzt (nachgestellt: App angehalten, nur Vorab-Farbskript gelaufen): Fläche schon dunkel', png: withInit },
 				{ label: 'Kurz danach: App ist geladen, dunkel', png: started }
 			],
 			width
@@ -141,10 +141,10 @@ test('Beleg vor App-Start: gespeicherte Wahl „Dunkel“ gegen helles System', 
 		context,
 		'beleg-vor-app-start-wahl-dunkel-handy.png',
 		'Seite „Darstellung“ beim Öffnen, 390 px, Gerät hell, in der App „Dunkel“ gewählt',
-		'Obwohl das Gerät hell ist, ist die App nach der Wahl „Dunkel“ schon im ersten Moment dunkel (Bild 2), nicht erst nach dem Laden (Bild 3). Bild 1 ist zum Vergleich nachgestellt: ohne das neue Vorab-Farbskript.',
+		'Obwohl das Gerät hell ist, ist die App nach der Wahl „Dunkel“ schon im ersten Moment dunkel (Bild 2), nicht erst nach dem Laden (Bild 3). Bild 1 und 2 sind nachgestellt, indem die App angehalten wurde; Bild 1 zusätzlich ohne das neue Vorab-Farbskript.',
 		[
 			{ label: 'Vergleich ohne Vorab-Farbskript: erster Moment weiß (das wäre das Aufblitzen)', png: without },
-			{ label: 'Jetzt: erster Moment, App lädt noch, Fläche schon dunkel', png: withInit },
+			{ label: 'Jetzt (nachgestellt: App angehalten, nur Vorab-Farbskript gelaufen): Fläche schon dunkel', png: withInit },
 			{ label: 'App geladen, „Dunkel“ ist gewählt (rot umrandet)', png: started }
 		],
 		390
@@ -194,16 +194,22 @@ for (const mode of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: mode });
 		await page.setViewportSize(PHONE);
 		await bootstrap(page, context);
-		await page.goto('/dashboard');
+		// with the module "Dokumente" switched on, its open group pushes the settings list below the fold
+		await page.goto('/settings/modules');
+		await page.getByTestId('module-toggle-dms').click();
+		await expect(page.getByTestId('nav-dms')).toBeAttached();
+		await page.goto('/dms');
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 		await expect(page.getByTestId('header-appearance')).toBeHidden();
 		const start = await capture(page, page.getByTestId('menu-toggle'));
 		await page.getByTestId('menu-toggle').click();
 		await expect(page.getByTestId('sidebar')).toBeInViewport();
-		const menu = await capture(page, page.getByTestId('nav-settings'));
-		await page.getByTestId('nav-settings').click();
-		await expect(page.getByTestId('settings-tab-appearance')).toBeVisible();
-		const group = await capture(page, page.getByTestId('settings-tab-appearance'));
+		const menu = await capture(page, page.getByTestId('drawer-settings'));
+		await page.getByTestId('drawer-settings').click();
+		await expect(page).toHaveURL(/\/dms$/);
+		await expect(page.getByTestId('settings-tab-appearance')).toBeInViewport();
+		await page.waitForTimeout(400); // smooth scroll settles
+		const list = await capture(page, page.getByTestId('settings-tab-appearance'));
 		await page.getByTestId('settings-tab-appearance').click();
 		await expect(page).toHaveURL(/\/settings\/appearance$/);
 		await expect(page.getByTestId('theme-system')).toBeVisible();
@@ -212,11 +218,11 @@ for (const mode of ['light', 'dark'] as const) {
 			context,
 			`beleg-handy-weg-${mode}.png`,
 			`Weg zur Einstellung Hell/Dunkel auf dem Handy (390 px, Gerät ${mode === 'dark' ? 'dunkel' : 'hell'})`,
-			'Drei Antipp-Schritte von der Startseite bis zur Wahl (jeweils rot umrandet); in Bild 4 die drei Felder „System / Hell / Dunkel“. Das Paletten-Symbol der Kopfzeile gibt es nur am Desktop.',
+			'Drei Antipp-Schritte bis zur Wahl (jeweils rot umrandet). „Einstellungen“ gibt es im Menü nur einmal; der Knopf bleibt auf der Seite und zeigt die Liste mit „Darstellung“. In Bild 4 die drei Felder „System / Hell / Dunkel“.',
 			[
-				{ label: 'Startseite: Menü-Knopf ☰ oben links', png: start },
-				{ label: 'Menü offen: Abschnitt „Einstellungen“ aufklappen', png: menu },
-				{ label: 'Einstellungen aufgeklappt: „Darstellung“', png: group },
+				{ label: 'Seite „Dokumente“: Menü-Knopf ☰ oben links', png: start },
+				{ label: 'Menü offen: unten „Einstellungen“ antippen', png: menu },
+				{ label: 'Liste der Einstellungen: „Darstellung“', png: list },
 				{ label: 'Seite „Darstellung“: Hell oder Dunkel', png: target }
 			],
 			390
