@@ -12,5 +12,8 @@
 	}
 	var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 	root.classList.toggle('dark', !!dark);
+	// browser chrome and phone status bar, same colours as ThemeStore.apply()
+	var meta = document.querySelector('meta[name="theme-color"]');
+	if (meta) meta.setAttribute('content', dark ? '#09090b' : '#ffffff');
 	if (accent && /^#[0-9a-f]{6}$/.test(accent)) root.style.setProperty('--ui-accent', accent);
 })();

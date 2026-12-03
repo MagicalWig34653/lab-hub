@@ -83,7 +83,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | 7 Struktur | ST1 | GitHub-CI (Backend mit Postgres, PWA, Vertrag; ohne Image/Release) | – | S | P zu allen | fertig (b07afd5; Übergabe `docs/handoff/WP-ST1.md`) |
 |  | ST2 | Kern vom DMS-Modul entkoppeln (Job-Handler, Token-Scopes, Link-Schutz, Fehlertyp) | ST1 | M |  | fertig (7f53cff; Übergabe `docs/handoff/WP-ST2.md`) |
 |  | ST3 | Swift-Targets `HubCore`/`HubModule*` (F-14) | ST2 | M | nicht parallel zu Backend-WPs | fertig (c913d79; Übergabe `docs/handoff/WP-ST3.md`) |
-|  | ST4 | PWA Darstellung: System/Hell/Dunkel mit Einstellungsseite | – | S | P ST1–ST3 | fertig mit ST7 (488f6f6; Übergabe `docs/handoff/WP-ST7.md`) |
+|  | ST4 | PWA Darstellung: System/Hell/Dunkel mit Einstellungsseite | – | S | P ST1–ST3 | fertig mit ST7 (488f6f6), Nachtrag 03.12.2026: Mock-E2E unter Produktions-CSP, `theme-color` vor App-Start, Bilder 1280/390 mit Kontrast (Übergabe `docs/handoff/WP-ST4.md`) |
 |  | ST5 | PWA Grundbausteine: Fehlertexte, Versions-/Fähigkeitsprüfung, Betreiber-Modulschalter | ST4 | M | P ST2 | offen |
 |  | ST6 | PWA-Namen: „LAB hub“, Module „docs“ und „invoice“ (F-01) | – | S | P ST1–ST3 | fertig (171461b; Übergabe `docs/handoff/WP-ST6.md`) |
 |  | ST7 | PWA-Redesign nach Vorbild TimeTrack, Akzentfarbe je Benutzer | ST4 | M |  | umgesetzt (488f6f6, 1275fef), Abnahme durch den Nutzer offen (Übergabe `docs/handoff/WP-ST7.md`) |

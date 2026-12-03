@@ -99,6 +99,36 @@ test('AK-ST4-1/2 system by default, manual dark stays per device and applies bef
 	await expect.poll(() => isDark(page)).toBe(false);
 });
 
+test('AK-ST4-2 under the production CSP the first paint is already dark and no script is blocked', async ({ page, context }) => {
+	const violations: string[] = [];
+	page.on('console', (msg) => {
+		if (/Content Security Policy/i.test(msg.text())) violations.push(msg.text());
+	});
+	await page.emulateMedia({ colorScheme: 'dark' });
+
+	// Only the app's scripts are held back, styles load: this is what the user sees before the app starts.
+	await page.route('**/_app/**/*.js', (route) => route.abort());
+	const response = await page.goto('/login');
+	const csp = response?.headers()['content-security-policy'] ?? '';
+	const scriptSrc = csp.split(';').find((d) => d.trim().startsWith('script-src')) ?? '';
+	expect(scriptSrc).toMatch(/^\s*script-src 'self'( 'sha256-[A-Za-z0-9+/=]+')+$/);
+	expect(await isDark(page)).toBe(true);
+	await expect
+		.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+		.not.toMatch(/^(rgb\(255, 255, 255\)|oklch\(1 0 0\)|rgba\(0, 0, 0, 0\))$/);
+	expect(await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute('content'))).toBe('#09090b');
+	await page.unroute('**/_app/**/*.js');
+
+	// With the app running under the same CSP: sign in, choose light, reload.
+	await bootstrap(page, context);
+	await page.goto('/settings/appearance');
+	await page.getByTestId('theme-light').click();
+	await page.reload();
+	await expect(page.getByTestId('theme-light')).toHaveAttribute('aria-checked', 'true');
+	expect(await isDark(page)).toBe(false);
+	expect(violations).toEqual([]);
+});
+
 const CORE_PAGES = ['/dashboard', '/settings/appearance', '/settings/profile', '/settings/security', '/dms', '/dms/inbox'];
 
 async function enableDms(page: Page) {
@@ -125,6 +155,23 @@ test('AK-ST4-3 core pages have no serious accessibility findings in light and da
 				await page.waitForLoadState('networkidle');
 				await expectNoSeriousA11y(page);
 			}
+		}
+	}
+});
+
+test('AK-ST4-3 on a 390 px phone core pages have no serious accessibility findings, system light and system dark', async ({ page, context }) => {
+	test.setTimeout(90_000);
+	await bootstrap(page, context);
+	await enableDms(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		for (const path of CORE_PAGES) {
+			await page.goto(path);
+			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+			await page.waitForLoadState('networkidle');
+			expect(await isDark(page), path).toBe(mode === 'dark');
+			await expectNoSeriousA11y(page);
 		}
 	}
 });
