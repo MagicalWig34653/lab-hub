@@ -592,7 +592,7 @@ final class InvoiceRenderFileSafetyTests: InvoiceRenderTestBase {
         }
         try await waitFor("Sperre gehalten") { locked.value }
         let start = Date()
-        await DMSUpload.discardIfUnreferenced(stored.key, store: store, db: app1.db(.psql), logger: Logger(label: "test"))
+        await DMSUpload.discardIfUnreferenced(stored.key, storeFactory: Self.store, db: app1.db(.psql), logger: Logger(label: "test"))
         XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.3, "Aufräumen muss auf die Sperre warten")
         try await register.value
         let present = try await store.exists(stored.key)
@@ -633,7 +633,7 @@ final class InvoiceRenderFileSafetyTests: InvoiceRenderTestBase {
         XCTAssertTrue(awaited4)
 
         await DMSUpload.discardIfUnreferenced(key, config: ObjectStoreConfig(kind: .db), db: app1.db(.psql), logger: Logger(label: "test"))
-        await DMSUpload.discardIfUnreferenced(key, store: store, db: app1.db(.psql), logger: Logger(label: "test"))
+        await DMSUpload.discardIfUnreferenced(key, storeFactory: Self.store, db: app1.db(.psql), logger: Logger(label: "test"))
         let awaited5 = try await store.exists(key)
         XCTAssertTrue(awaited5, "Aufräumen nach fehlgeschlagenem Upload")
         let removed = try await DMSPurge.removeBlobIfUnreferenced(key, config: ObjectStoreConfig(kind: .db), db: app1.db(.psql))

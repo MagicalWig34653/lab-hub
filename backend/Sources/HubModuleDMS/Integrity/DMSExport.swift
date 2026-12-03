@@ -103,7 +103,7 @@ enum DMSExport {
     static func handler(tempRoot: String, quotaBytes: Int64 = DMSSourceLimits.fromEnvironment().quotaBytes, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
         return { job, s in
             guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }
-            try await process(job: job, payload: payload, tempRoot: tempRoot, quotaBytes: quotaBytes, store: try storeFactory(s), s: s)
+            try await process(job: job, payload: payload, tempRoot: tempRoot, quotaBytes: quotaBytes, store: try storeFactory(s), storeFactory: storeFactory, s: s)
         }
     }
 
@@ -116,7 +116,7 @@ enum DMSExport {
             """).run()
     }
 
-    private static func process(job: ClaimedJob, payload: Payload, tempRoot: String, quotaBytes: Int64, store: any ObjectStore, s: any SQLDatabase) async throws {
+    private static func process(job: ClaimedJob, payload: Payload, tempRoot: String, quotaBytes: Int64, store: any ObjectStore, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore, s: any SQLDatabase) async throws {
         let tenant = payload.tenant_id, id = payload.export_id
         guard let row = try await s.raw("""
             UPDATE dms_exports SET state = 'running' WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND state IN ('queued', 'running')
@@ -218,7 +218,7 @@ enum DMSExport {
         }
         } catch let e as HubError where e.code == "storage_quota_exceeded" {
             // Blob verwerfen (nur wenn nichts auf ihn zeigt), Export endgültig fehlgeschlagen: klarer Code statt stiller Umgehung der Quota
-            await DMSUpload.discardIfUnreferenced(storedKey, store: store, db: database, logger: Logger(label: "dms.export"))
+            await DMSUpload.discardIfUnreferenced(storedKey, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.export"))
             try await fail(id, tenant: tenant, code: "storage_quota_exceeded", on: s)
             throw PermanentJobError(code: "storage_quota_exceeded")
         }

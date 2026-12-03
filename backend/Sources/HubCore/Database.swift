@@ -27,7 +27,10 @@ public func configureDatabase(_ app: Application, _ config: HubConfig) throws {
     var pg = SQLPostgresConfiguration(hostname: config.dbHost, port: config.dbPort, username: config.dbUser,
                                       password: config.dbPassword, database: config.dbName, tls: tls)
     pg.coreConfiguration.options.connectTimeout = .seconds(5)
-    app.databases.use(.postgres(configuration: pg, connectionPoolTimeout: .seconds(5)), as: .psql)
+    // Frist für das Warten auf eine freie Verbindung (nicht für den Aufbau: der scheitert nach connectTimeout und weist Wartende sofort ab).
+    // Lückenlose Nummern serialisieren Finalisierungen je Mandant; der Pool hat eine Verbindung je Event-Loop, also warten parallele Anfragen
+    // die ganze Kette ab. 5 s reichten dafür unter Last nicht (50 parallele Finalisierungen: 500 mit ConnectionPoolTimeoutError).
+    app.databases.use(.postgres(configuration: pg, connectionPoolTimeout: .seconds(30)), as: .psql)
     // Der Lock hält eine Verbindung, während die Migration eine zweite braucht; ein Pool hat nur eine je Event-Loop
     // (auf einem Kern: Timeout). Wartende Läufe stehen hier an, daher die lange Frist. Verbindungen entstehen erst bei Bedarf.
     app.databases.use(.postgres(configuration: pg, connectionPoolTimeout: .minutes(10)), as: .migrationLock)
