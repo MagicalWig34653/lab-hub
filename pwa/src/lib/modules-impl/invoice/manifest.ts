@@ -1,13 +1,29 @@
+import Hash from '@lucide/svelte/icons/hash';
 import ReceiptText from '@lucide/svelte/icons/receipt-text';
+import Truck from '@lucide/svelte/icons/truck';
 import type { ModuleManifest } from '#lib/modules/manifest';
+import { mastersDe, mastersEn } from './messages-masters';
 
 /** Invoice hook-in (WP-F6a slice, the rest of WP-F6 follows): routes below `src/routes/(app)/invoice/`, components next to this file. */
 export const invoiceManifest: ModuleManifest = {
 	key: 'invoice',
 	routePrefix: '/invoice',
 	icon: ReceiptText,
+	// Sidebar (card 3E3CDA78): the documents keep the test id `nav-invoice`; master data is reachable without knowing the URL.
+	navigation: [
+		{
+			id: 'main',
+			labelKey: 'nav.invoice',
+			items: [
+				{ id: 'documents', path: '/invoice', labelKey: 'invoice.nav.documents', icon: ReceiptText, permission: 'invoice.document.read', testId: 'nav-invoice', matches: /^\/invoice(\/new|\/[0-9A-Fa-f-]{36})?$/ },
+				{ id: 'foreign', path: '/invoice/foreign-orders', labelKey: 'invoice.nav.foreign', icon: Truck, permission: 'invoice.document.read', testId: 'invoice-nav-foreign' },
+				{ id: 'masters', path: '/invoice/masters', labelKey: 'invoice.nav.masters', icon: Hash, permission: 'invoice.master.read', testId: 'invoice-nav-masters' }
+			]
+		}
+	],
 	messages: {
 		de: {
+			...mastersDe,
 			'nav.invoice': 'invoice',
 			'invoice.title': 'Belege',
 			'invoice.lead': 'Angebote und Aufträge anlegen, abschließen und in Lieferschein oder Rechnung umwandeln.',
@@ -60,7 +76,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.problem.issueDate': 'Bitte gib ein gültiges Belegdatum an.',
 			'invoice.form.problem.noLines': 'Bitte gib mindestens eine Position an.',
 			'invoice.form.problem.line': 'Position {n}: {field} ist ungültig.',
-			'invoice.form.noType': 'Für diese Belegart gibt es noch keinen Belegtyp mit Nummernserie. Lege ihn zuerst in den Stammdaten an (API: document-types und series).',
+			'invoice.form.noType': 'Für diese Belegart gibt es noch keinen aktiven Belegtyp mit Nummernserie.',
 
 			'invoice.detail.back': 'Zurück zu den Belegen',
 			'invoice.detail.customer': 'Kunde',
@@ -152,6 +168,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.fo.card.link': 'Zum Brett'
 		},
 		en: {
+			...mastersEn,
 			'nav.invoice': 'invoice',
 			'invoice.title': 'Documents',
 			'invoice.lead': 'Create quotes and orders, finalize them and turn them into a delivery note or an invoice.',
@@ -204,7 +221,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.problem.issueDate': 'Please enter a valid document date.',
 			'invoice.form.problem.noLines': 'Please enter at least one line.',
 			'invoice.form.problem.line': 'Line {n}: {field} is invalid.',
-			'invoice.form.noType': 'There is no document type with a number series for this kind yet. Create it in the master data first (API: document-types and series).',
+			'invoice.form.noType': 'There is no active document type with a number series for this kind yet.',
 
 			'invoice.detail.back': 'Back to the documents',
 			'invoice.detail.customer': 'Customer',

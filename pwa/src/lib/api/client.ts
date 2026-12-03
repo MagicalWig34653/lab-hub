@@ -29,6 +29,10 @@ export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
 export type InvoiceDocument = Schemas['InvoiceDocument'];
 export type InvoiceDocumentType = Schemas['InvoiceDocumentType'];
+export type InvoiceDocumentTypeInput = Schemas['InvoiceDocumentTypeInput'];
+export type InvoiceSeries = Schemas['InvoiceSeries'];
+export type InvoiceSeriesInput = Schemas['InvoiceSeriesInput'];
+export type InvoiceSettings = Schemas['InvoiceSettings'];
 export type InvoiceForeignOrder = Schemas['InvoiceForeignOrder'];
 export type InvoiceForeignOrderEvent = Schemas['InvoiceForeignOrderEvent'];
 export type InvoiceForeignOrderInput = Schemas['InvoiceForeignOrderInput'];
@@ -431,6 +435,20 @@ export const linkApi = {
 export const contactApi = {
 	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' } = {}) =>
 		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query }))
+};
+
+/** Invoice master data (WP-R1 routes): number series and document types; the settings only for the abbreviation in number examples. */
+export const invoiceMasterApi = {
+	series: (tenant: string) => request<{ items: InvoiceSeries[] }>('GET', `/tenants/${tenant}/invoice/series`),
+	createSeries: (tenant: string, input: InvoiceSeriesInput) => request<InvoiceSeries>('POST', `/tenants/${tenant}/invoice/series`, input),
+	updateSeries: (tenant: string, id: string, input: Partial<InvoiceSeriesInput>) => request<InvoiceSeries>('PATCH', `/tenants/${tenant}/invoice/series/${id}`, input),
+	deleteSeries: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invoice/series/${id}`),
+	types: (tenant: string) => request<{ items: InvoiceDocumentType[] }>('GET', `/tenants/${tenant}/invoice/document-types`),
+	createType: (tenant: string, input: InvoiceDocumentTypeInput) => request<InvoiceDocumentType>('POST', `/tenants/${tenant}/invoice/document-types`, input),
+	updateType: (tenant: string, id: string, input: Partial<InvoiceDocumentTypeInput>) =>
+		request<InvoiceDocumentType>('PATCH', `/tenants/${tenant}/invoice/document-types/${id}`, input),
+	deleteType: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invoice/document-types/${id}`),
+	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`)
 };
 
 /** Invoice documents (WP-R2/R3 routes, WP-F6a slice): list, read, create a draft, finalize, convert. Amounts are decimal strings; the server calculates. */

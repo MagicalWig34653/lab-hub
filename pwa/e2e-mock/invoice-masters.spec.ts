@@ -39,6 +39,7 @@ async function shot(page: Page, name: string) {
 	if (!shotDir) return;
 	await page.waitForLoadState('networkidle');
 	await page.mouse.move(0, 0);
+	await page.evaluate(() => window.scrollTo(0, 0));
 	await page.screenshot({ path: `${shotDir}/${name}.png`, animations: 'disabled', fullPage: true });
 }
 
@@ -92,7 +93,7 @@ test('AK-F6m-1 fresh tenant: the form points to the setup, the standard set crea
 	await expect(page.getByTestId('series-format-locked')).toBeVisible();
 });
 
-test('AK-F6m-2 own series: format check with example, start number, rename, deactivate and delete', async ({ page, context }) => {
+test('AK-F6m-2 own series: format check with example, start number locks the format, rename, deactivate, change format and delete', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/invoice/masters');
 	await page.getByTestId('series-new').click();
@@ -111,17 +112,31 @@ test('AK-F6m-2 own series: format check with example, start number, rename, deac
 	const row = page.getByTestId('series-row').filter({ hasText: 'Exportrechnungen' });
 	await expect(row).toContainText(`EX-${year}-005`);
 
+	// a start number above 1 sets the counter (backend: the series counts as used), so the format is fixed from now on
+	await expect(row).toContainText('Nummern vergeben');
+	await expect(row.getByTestId('series-delete')).toHaveCount(0);
 	await row.getByTestId('series-edit').click();
+	await expect(page.getByTestId('series-format')).toBeDisabled();
 	await page.getByTestId('series-name').fill('Export');
 	await page.getByTestId('series-active').uncheck();
 	await page.getByTestId('series-save').click();
-	const renamed = page.getByTestId('series-row').filter({ hasText: 'Export' });
-	await expect(renamed).toContainText('inaktiv');
+	await expect(page.getByTestId('series-row').filter({ hasText: 'Export' })).toContainText('inaktiv');
 
-	await renamed.getByTestId('series-delete').click();
-	await expect(page.getByRole('dialog')).toContainText('Export');
+	// a series without numbers can still change its format and be deleted
+	await page.getByTestId('series-new').click();
+	await page.getByTestId('series-name').fill('Testserie');
+	await page.getByTestId('series-format').fill('T-{N}');
+	await page.getByTestId('series-save').click();
+	const plain = page.getByTestId('series-row').filter({ hasText: 'Testserie' });
+	await expect(plain).toContainText('läuft immer weiter');
+	await plain.getByTestId('series-edit').click();
+	await page.getByTestId('series-format').fill('T-{YYYY}-{MM}-{N:2}');
+	await page.getByTestId('series-save').click();
+	await expect(plain).toContainText('jeden Monat neu');
+	await plain.getByTestId('series-delete').click();
+	await expect(page.getByRole('dialog')).toContainText('Testserie');
 	await page.getByRole('dialog').getByRole('button', { name: 'Nummernserie löschen' }).click();
-	await expect(page.getByTestId('series-row').filter({ hasText: 'Export' })).toHaveCount(0);
+	await expect(page.getByTestId('series-row').filter({ hasText: 'Testserie' })).toHaveCount(0);
 });
 
 test('AK-F6m-3 document types: create with kind and series, warning without series, type in use cannot be deleted', async ({ page, context }) => {

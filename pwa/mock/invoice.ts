@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { formatProblem, formatScope, previewNumber } from '../src/lib/modules-impl/invoice/masters.ts';
 import type { DmsContext } from './dms.ts';
 
 /**
  * Mock of the invoice document routes the WP-F6a slice uses (contracts/openapi.yaml: invoice/document-types, invoice/documents,
  * finalize, convert). Test double with synthetic data only. Mirrors the backend rules that the UI depends on: server-side totals,
  * numbers only at finalize (one series per kind: AN, AB, LS, RE, GS), conversions only along `CONVERSIONS`, `order_state` and
- * `order_origin` derived from the links (WP-R2b), final documents are immutable.
+ * `order_origin` derived from the links (WP-R2b), final documents are immutable. Master data (card 3E3CDA78): number series and
+ * document types with the backend rules (code unique, format checked, a series with numbers keeps its format and stays, a type
+ * used by documents stays); the number at finalize comes from the type's series. A tenant starts with one type and series per kind
+ * (`<PREFIX>-{N:4}`) unless `fresh()` was called: then it starts empty like a real tenant.
  */
 
 type Kind = 'quote' | 'order_confirmation' | 'delivery_note' | 'invoice' | 'credit_note';
@@ -45,10 +49,22 @@ interface Doc {
 	lines: Line[];
 	created_at: string;
 	from: string | null; // conversion source
+	counter: number | null;
+}
+
+interface Series {
+	id: string;
+	code: string;
+	name: string;
+	number_format: string;
+	active: boolean;
+	created_at: string;
+	updated_at: string;
 }
 
 interface TenantState {
 	types: { id: string; code: string; name: string; kind: Kind; default_series_id: string | null; active: boolean; created_at: string; updated_at: string }[];
+	series: Series[];
 	docs: Doc[];
 	counters: Record<string, number>;
 }
@@ -108,28 +124,150 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function createInvoiceMock(contactName: (tenantId: string, id: string) => string | undefined = () => undefined) {
 	const tenants = new Map<string, TenantState>();
 	const foreign = new Map<string, Foreign[]>();
+	let seedMasters = true;
 
 	function state(tenantId: string): TenantState {
 		let s = tenants.get(tenantId);
 		if (!s) {
 			const now = new Date().toISOString();
+			const kinds = seedMasters ? (Object.keys(PREFIX) as Kind[]) : [];
+			const series: Series[] = kinds.map((kind) => ({ id: randomUUID(), code: kind, name: kind, number_format: `${PREFIX[kind]}-{N:4}`, active: true, created_at: now, updated_at: now }));
 			s = {
-				types: (Object.keys(PREFIX) as Kind[]).map((kind) => ({
+				types: kinds.map((kind, i) => ({
 					id: randomUUID(),
 					code: kind,
 					name: kind,
 					kind,
-					default_series_id: randomUUID(),
+					default_series_id: series[i].id,
 					active: true,
 					created_at: now,
 					updated_at: now
 				})),
+				series,
 				docs: [],
 				counters: {}
 			};
 			tenants.set(tenantId, s);
 		}
 		return s;
+	}
+
+	/** Counter key like `InvoiceNumbering.counterKey`: per series and, by the format, per year or month (UTC). */
+	function counterKey(series: Series, date: Date): string {
+		const scope = formatScope(series.number_format);
+		const y = date.getUTCFullYear();
+		const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+		return scope === 'per_month' ? `${series.id}-${y}-${m}` : scope === 'per_year' ? `${series.id}-${y}` : series.id;
+	}
+	const inUse = (s: TenantState, series: Series) => Object.keys(s.counters).some((k) => k === series.id || k.startsWith(`${series.id}-`));
+	const byName = <T extends { name: string; id: string }>(list: T[]) => [...list].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
+
+	function seriesView(s: TenantState, series: Series) {
+		const next = (s.counters[counterKey(series, new Date())] ?? 0) + 1;
+		return {
+			...series,
+			counter_scope: formatScope(series.number_format),
+			in_use: inUse(s, series),
+			next_number: next,
+			next_number_preview: previewNumber(series.number_format, { counter: next, date: new Date() })
+		};
+	}
+
+	/** Series and document types (WP-R1 routes); returns false for other resources. */
+	function handleMasters(ctx: DmsContext, s: TenantState, resource: string, id: string | undefined): boolean {
+		if (resource !== 'series' && resource !== 'document-types') return false;
+		const can = (permission: string) => {
+			if (!ctx.permissions.includes(permission)) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
+		};
+		const b = ctx.json;
+		const now = new Date().toISOString();
+		const text = (key: string, max: number) => {
+			const v = b[key];
+			if (typeof v !== 'string' || !v.trim() || v.length > max) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			return v.trim();
+		};
+		const code = () => {
+			const v = b.code;
+			if (typeof v !== 'string' || !/^[a-z][a-z0-9_]{0,39}$/.test(v)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			return v;
+		};
+		if (ctx.method === 'GET' && !id) {
+			can('invoice.master.read');
+			ctx.send(200, { items: resource === 'series' ? byName(s.series).map((x) => seriesView(s, x)) : byName(s.types) });
+			return true;
+		}
+		can('invoice.master.manage');
+		if (resource === 'series') {
+			const format = () => {
+				const v = typeof b.number_format === 'string' ? b.number_format.trim() : '';
+				if (formatProblem(v)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+				return v;
+			};
+			if (ctx.method === 'POST' && !id) {
+				const series: Series = { id: randomUUID(), code: code(), name: text('name', 100), number_format: format(), active: b.active !== false, created_at: now, updated_at: now };
+				if (s.series.some((x) => x.code === series.code)) ctx.fail(409, 'conflict', 'Konflikt');
+				const start = b.start_number;
+				if (start !== undefined && (typeof start !== 'number' || !Number.isInteger(start) || start < 1)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+				s.series.push(series);
+				if (typeof start === 'number' && start > 1) s.counters[counterKey(series, new Date())] = start - 1;
+				ctx.send(201, seriesView(s, series));
+				return true;
+			}
+			const series = s.series.find((x) => x.id === id);
+			if (!series) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			if (ctx.method === 'PATCH') {
+				if ('number_format' in b) {
+					const next = format();
+					if (next !== series.number_format && inUse(s, series)) ctx.fail(409, 'series_in_use', 'Serie benutzt');
+					series.number_format = next;
+				}
+				if ('name' in b) series.name = text('name', 100);
+				if ('active' in b) series.active = b.active === true;
+				series.updated_at = now;
+				ctx.send(200, seriesView(s, series));
+				return true;
+			}
+			if (ctx.method === 'DELETE') {
+				if (inUse(s, series)) ctx.fail(409, 'series_in_use', 'Serie benutzt');
+				if (s.types.some((t) => t.default_series_id === series.id)) ctx.fail(409, 'conflict', 'Konflikt');
+				s.series = s.series.filter((x) => x !== series);
+				ctx.send(204);
+				return true;
+			}
+			return false;
+		}
+		const seriesRef = () => {
+			const v = b.default_series_id;
+			if (v === null || v === undefined) return null;
+			if (typeof v !== 'string' || !s.series.some((x) => x.id === v)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			return v;
+		};
+		if (ctx.method === 'POST' && !id) {
+			const kind = b.kind as Kind;
+			if (!(kind in PREFIX)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			const type = { id: randomUUID(), code: code(), name: text('name', 100), kind, default_series_id: seriesRef(), active: b.active !== false, created_at: now, updated_at: now };
+			if (s.types.some((x) => x.code === type.code)) ctx.fail(409, 'conflict', 'Konflikt');
+			s.types.push(type);
+			ctx.send(201, type);
+			return true;
+		}
+		const type = s.types.find((x) => x.id === id);
+		if (!type) ctx.fail(404, 'not_found', 'Nicht gefunden');
+		if (ctx.method === 'PATCH') {
+			if ('name' in b) type.name = text('name', 100);
+			if ('default_series_id' in b) type.default_series_id = seriesRef();
+			if ('active' in b) type.active = b.active === true;
+			type.updated_at = now;
+			ctx.send(200, type);
+			return true;
+		}
+		if (ctx.method === 'DELETE') {
+			if (s.docs.some((d) => d.document_type_id === type.id)) ctx.fail(409, 'conflict', 'Konflikt');
+			s.types = s.types.filter((x) => x !== type);
+			ctx.send(204);
+			return true;
+		}
+		return false;
 	}
 
 	/** Derived like the backend: only final orders have a state, drafts and other kinds none. */
@@ -153,7 +291,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			series_id: null,
 			status: doc.status,
 			number: doc.number,
-			counter_value: doc.number ? Number(doc.number.split('-')[1]) : null,
+			counter_value: doc.counter,
 			issue_date: doc.issue_date,
 			due_date: null,
 			delivery_date: doc.delivery_date,
@@ -192,11 +330,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		};
 		const [, resource, id, action] = ctx.parts;
 
-		if (ctx.method === 'GET' && resource === 'document-types' && !id) {
-			can('invoice.master.read');
-			ctx.send(200, { items: s.types });
-			return true;
-		}
+		if (handleMasters(ctx, s, resource, id)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource !== 'documents') return false;
 
@@ -249,7 +383,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 					discount_value: null
 				})),
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
-				from: null
+				from: null,
+				counter: null
 			};
 			s.docs.push(doc);
 			ctx.send(201, view(s, doc, true));
@@ -261,8 +396,15 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
 			if (!doc.contact_id) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
-			s.counters[doc.kind] = (s.counters[doc.kind] ?? 0) + 1;
-			doc.number = `${PREFIX[doc.kind]}-${String(s.counters[doc.kind]).padStart(4, '0')}`;
+			// number from the series of the type, counted per period of the document date (like the backend)
+			const type = s.types.find((t) => t.id === doc.document_type_id);
+			const series = s.series.find((x) => x.id === type?.default_series_id && x.active);
+			if (!series) ctx.fail(422, 'validation_failed', 'Keine aktive Nummernserie');
+			const date = new Date(`${doc.issue_date}T00:00:00Z`);
+			const key = counterKey(series, date);
+			s.counters[key] = (s.counters[key] ?? 0) + 1;
+			doc.counter = s.counters[key];
+			doc.number = previewNumber(series.number_format, { counter: doc.counter, date: new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) });
 			doc.status = 'final';
 			ctx.send(200, view(s, doc, true));
 			return true;
@@ -283,7 +425,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				number: null,
 				lines: doc.lines.map((l) => ({ ...l, id: randomUUID() })),
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
-				from: doc.id
+				from: doc.id,
+				counter: null
 			};
 			s.docs.push(copy);
 			ctx.send(201, view(s, copy, true));
@@ -446,6 +589,12 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		reset: () => {
 			tenants.clear();
 			foreign.clear();
+			seedMasters = true;
+		},
+		/** Test helper: tenants created from now on start without document types and series (a real fresh tenant). */
+		fresh: () => {
+			tenants.clear();
+			seedMasters = false;
 		}
 	};
 }

@@ -24,6 +24,7 @@ async function shots(page: Page, name: string) {
 		await page.emulateMedia({ colorScheme: mode });
 		await page.waitForLoadState('networkidle');
 		await page.mouse.move(0, 0);
+		await page.evaluate(() => window.scrollTo(0, 0));
 		await page.screenshot({ path: `${shotDir}/${name}-${mode}.png`, animations: 'disabled', fullPage: true });
 	}
 	await page.emulateMedia({ colorScheme: 'light' });
@@ -40,7 +41,7 @@ test('AK-F6m-6 real backend: fresh tenant -> standard set -> own series -> quote
 	await page.getByLabel('Kennung').fill('owner');
 	await page.getByLabel('Anzeigename').fill('Owner Test');
 	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
-	await expect(page).toHaveURL(/\/dashboard$/);
+	await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 });
 	await page.goto('/settings/modules');
 	await page.getByTestId('module-toggle-invoice').click();
 	await expect(page.getByTestId('nav-invoice')).toBeVisible();
@@ -72,7 +73,8 @@ test('AK-F6m-6 real backend: fresh tenant -> standard set -> own series -> quote
 
 	// 2. standard set: five types, each with its own series; the preview comes from the backend counter
 	await page.getByTestId('invoice-setup').click();
-	await expect(page.getByTestId('invoice-masters-status')).toHaveText('5 Belegtypen mit eigener Nummernserie angelegt.');
+	// ten sequential requests against the debug build: more time than the default 5 s
+	await expect(page.getByTestId('invoice-masters-status')).toHaveText('5 Belegtypen mit eigener Nummernserie angelegt.', { timeout: 30_000 });
 	await expect(page.getByTestId('series-row')).toHaveCount(5);
 	await expect(page.getByTestId('type-row')).toHaveCount(5);
 	await expect(page.getByTestId('series-row').filter({ hasText: 'Angebote' })).toContainText(`AN-${year}-0001`);
