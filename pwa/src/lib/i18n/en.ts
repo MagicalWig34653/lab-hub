@@ -235,7 +235,7 @@ export const en: Record<MessageKey, string> = {
 	'error.csrf_invalid': 'The security check failed. Please reload the page.',
 	'error.document_trashed': 'The document is in the trash.',
 	'error.suggestion_decided': 'The suggestion has already been decided.',
-	'error.series_in_use': 'The number series has already issued numbers and cannot be changed or deleted.',
+	'error.series_in_use': 'The number series is in use already (numbers issued or first number set). Pattern and delete are locked.',
 	'error.document_final_immutable': 'The document is final and can no longer be changed, deleted or finalized again.',
 	'error.sync_device_required': 'Initial transfer requires an invoice device token.',
 	'error.sync_snapshot_changed': 'This snapshot ID already belongs to a different manifest.',

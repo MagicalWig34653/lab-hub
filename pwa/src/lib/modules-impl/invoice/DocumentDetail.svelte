@@ -2,7 +2,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { goto } from '$app/navigation';
-	import { contactApi, invoiceApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
+	import { ApiError, contactApi, invoiceApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -17,6 +17,8 @@
 	let contactName = $state('');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	// finalize needs the tenant's sender data, which the PWA cannot edit yet (WP-F6m acceptance B2): say so instead of "invalid input"
+	let missingSender = $state(false);
 
 	async function load() {
 		try {
@@ -40,10 +42,12 @@
 	async function finalize() {
 		busy = true;
 		error = null;
+		missingSender = false;
 		try {
 			doc = await invoiceApi.finalize(tenant, id);
 		} catch (e) {
-			error = errorMessage(e);
+			if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;
+			else error = errorMessage(e);
 		} finally {
 			busy = false;
 		}
@@ -68,6 +72,11 @@
 </script>
 
 <ErrorBanner message={error} />
+{#if missingSender}
+	<p role="alert" class="mb-4 rounded-lg border border-amber-600/40 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="invoice-missing-sender">
+		{tx('invoice.detail.missingSender')}
+	</p>
+{/if}
 
 {#if doc}
 	<PageHeader title={`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim()} testid="invoice-detail-title">

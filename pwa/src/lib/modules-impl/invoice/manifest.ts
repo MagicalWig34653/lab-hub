@@ -13,7 +13,7 @@ export const invoiceManifest: ModuleManifest = {
 	navigation: [
 		{
 			id: 'main',
-			labelKey: 'nav.invoice',
+			labelKey: 'invoice.nav.group',
 			items: [
 				{ id: 'documents', path: '/invoice', labelKey: 'invoice.nav.documents', icon: ReceiptText, permission: 'invoice.document.read', testId: 'nav-invoice', matches: /^\/invoice(\/new|\/[0-9A-Fa-f-]{36})?$/ },
 				{ id: 'foreign', path: '/invoice/foreign-orders', labelKey: 'invoice.nav.foreign', icon: Truck, permission: 'invoice.document.read', testId: 'invoice-nav-foreign' },

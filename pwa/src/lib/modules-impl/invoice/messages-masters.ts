@@ -1,18 +1,20 @@
 /** Texts of the invoice master data page (document types, number series) and the invoice sidebar (card 3E3CDA78). */
 export const mastersDe = {
+	'invoice.nav.group': 'Rechnungen',
 	'invoice.nav.documents': 'Belege',
 	'invoice.nav.foreign': 'Fremdaufträge',
 	'invoice.nav.masters': 'Belegtypen und Serien',
 
 	'invoice.masters.title': 'Belegtypen und Nummernserien',
 	'invoice.masters.lead': 'Belegtypen legen fest, welche Belege du schreiben kannst. Jeder Belegtyp bekommt beim Abschließen die nächste Nummer aus seiner Nummernserie.',
-	'invoice.masters.noPermission': 'Für die Belegtypen und Nummernserien fehlt die Berechtigung.',
+	'invoice.masters.noPermission': 'Für die Belegtypen und Nummernserien fehlt dir die Berechtigung. Frag den Inhaber nach einer Rolle mit Zugriff auf die Rechnungs-Stammdaten.',
 	'invoice.masters.readonly': 'Nur Ansicht: Ändern dürfen Inhaber und Buchhaltung.',
 	'invoice.masters.empty.title': 'Noch keine Belegtypen eingerichtet',
 	'invoice.masters.empty.text':
 		'Ohne Belegtyp mit Nummernserie lassen sich keine Angebote, Aufträge oder Rechnungen schreiben. Der Standardsatz legt für Angebot, Auftrag, Lieferschein, Rechnung und Gutschrift je einen Belegtyp mit eigener Nummernserie an, zum Beispiel {example}. Namen und Muster kannst du danach jederzeit ändern.',
 	'invoice.masters.empty.readonly': 'Bitte die Buchhaltung oder den Inhaber, die Belegtypen einzurichten.',
 	'invoice.masters.setup': 'Standardsatz anlegen',
+	'invoice.masters.custom': 'Selbst einrichten',
 	'invoice.masters.setupMissing': 'Fehlende Belegtypen anlegen',
 	'invoice.masters.setupMissingText': 'Für {kinds} gibt es noch keinen aktiven Belegtyp. Der Standardsatz ergänzt nur diese.',
 	'invoice.masters.setupBusy': 'Lege an …',
@@ -27,10 +29,12 @@ export const mastersDe = {
 	'invoice.masters.saving': 'Speichere …',
 	'invoice.masters.cancel': 'Abbrechen',
 	'invoice.masters.saved': 'Gespeichert.',
+	'invoice.masters.closeStatus': 'Meldung schließen',
 	'invoice.masters.problem.name': 'Bitte gib einen Namen an.',
 	'invoice.masters.problem.duplicate': 'Diesen Namen gibt es schon. Bitte wähle einen anderen.',
 
 	'invoice.masters.series.title': 'Nummernserien',
+	'invoice.masters.series.toggle': 'Nummernserien ({count})',
 	'invoice.masters.series.new': 'Neue Nummernserie',
 	'invoice.masters.series.empty': 'Noch keine Nummernserie.',
 	'invoice.masters.series.col.name': 'Name',
@@ -42,6 +46,7 @@ export const mastersDe = {
 	'invoice.masters.series.scope.per_year': 'jedes Jahr neu',
 	'invoice.masters.series.scope.per_month': 'jeden Monat neu',
 	'invoice.masters.series.inUse': 'Nummern vergeben',
+	'invoice.masters.series.startSet': 'Erste Nummer festgelegt',
 	'invoice.masters.series.noPreview': 'erst am Beleg bekannt',
 	'invoice.masters.series.editLabel': 'Nummernserie „{name}“ bearbeiten',
 	'invoice.masters.series.deleteLabel': 'Nummernserie „{name}“ löschen',
@@ -50,9 +55,11 @@ export const mastersDe = {
 	'invoice.masters.series.name': 'Name',
 	'invoice.masters.series.format': 'Nummernmuster',
 	'invoice.masters.series.formatHelp':
-		'Platzhalter: {YYYY} Jahr, {YY} Jahr zweistellig, {MM} Monat, {N:4} laufende Nummer mit 4 Stellen, {ABBR} Kürzel aus den Einstellungen, {CLIENT} Kundennummer, {PROJECT} Projekt. Alles andere steht so in der Nummer.',
+		'Platzhalter: {YYYY} Jahr, {YY} Jahr zweistellig, {MM} Monat, {N:4} laufende Nummer mit 4 Stellen, {CLIENT} Kundennummer, {PROJECT} Projekt. Alles andere steht so in der Nummer.',
 	'invoice.masters.series.formatLocked':
-		'Diese Serie hat schon Nummern vergeben. Das Muster bleibt deshalb fest, damit alle Nummern eindeutig und lückenlos bleiben. Für ein neues Muster lege eine neue Serie an.',
+		'Diese Serie hat schon Nummern vergeben. Das Muster bleibt deshalb fest, damit alle Nummern eindeutig und lückenlos bleiben, und die Serie lässt sich nicht löschen. Für ein neues Muster lege eine neue Serie an.',
+	'invoice.masters.series.startLocked':
+		'Für diese Serie ist die erste Nummer schon festgelegt. Das Muster bleibt deshalb fest, und die Serie lässt sich nicht löschen. Für ein neues Muster lege eine neue Serie an.',
 	'invoice.masters.series.start': 'Erste Nummer',
 	'invoice.masters.series.startHelp': 'Nur beim Anlegen. Beim Wechsel aus einem anderen Programm hier die nächste freie Nummer eintragen. Ab einer ersten Nummer über 1 bleibt das Muster fest.',
 	'invoice.masters.series.example': 'Nächste Nummer',
@@ -91,6 +98,8 @@ export const mastersDe = {
 	'invoice.masters.types.series': 'Nummernserie',
 	'invoice.masters.types.seriesNone': 'keine',
 	'invoice.masters.types.noSeriesWarn': 'Ohne Nummernserie lässt sich ein Beleg dieses Typs nicht abschließen.',
+	'invoice.masters.types.seriesNew': 'Neue Nummernserie anlegen',
+	'invoice.masters.types.next': 'nächste {number}',
 	'invoice.masters.types.activeLabel': 'Aktiv (bei neuen Belegen wählbar)',
 	'invoice.masters.types.create': 'Belegtyp anlegen',
 	'invoice.masters.types.deleteTitle': 'Belegtyp löschen?',
@@ -101,23 +110,30 @@ export const mastersDe = {
 	'invoice.setup.callout': 'Bevor du Belege schreibst, richte Belegtypen und Nummernserien ein. Der Standardsatz braucht einen Klick.',
 	'invoice.setup.calloutReadonly': 'Es sind noch keine Belegtypen eingerichtet. Bitte die Buchhaltung oder den Inhaber, sie anzulegen.',
 	'invoice.setup.link': 'Belegtypen einrichten',
-	'invoice.form.type': 'Belegtyp'
+	'invoice.form.type': 'Belegtyp',
+	'invoice.form.noContacts.title': 'Noch keine Kunden',
+	'invoice.form.noContacts.text':
+		'Ein Beleg braucht einen Kunden. Kunden lassen sich in lab-hub noch nicht anlegen, eine eigene Seite dafür folgt. Bis dahin kann sie nur die Administration über die Schnittstelle (API) anlegen.',
+	'invoice.detail.missingSender':
+		'Zum Abschließen fehlen die Absenderdaten (Name und Anschrift deiner Firma). Sie lassen sich in lab-hub noch nicht eintragen, eine eigene Seite dafür folgt. Bis dahin trägt sie die Administration über die Schnittstelle (API) ein.'
 };
 
 export const mastersEn: Record<keyof typeof mastersDe, string> = {
+	'invoice.nav.group': 'Invoicing',
 	'invoice.nav.documents': 'Documents',
 	'invoice.nav.foreign': 'Outsourced jobs',
 	'invoice.nav.masters': 'Types and series',
 
 	'invoice.masters.title': 'Document types and number series',
 	'invoice.masters.lead': 'Document types decide which documents you can write. Each document type gets the next number from its number series when you finalize.',
-	'invoice.masters.noPermission': 'You lack the permission to view document types and number series.',
+	'invoice.masters.noPermission': 'You lack the permission to view document types and number series. Ask the owner for a role with access to the invoice master data.',
 	'invoice.masters.readonly': 'View only: owners and accountants may change this.',
 	'invoice.masters.empty.title': 'No document types yet',
 	'invoice.masters.empty.text':
 		'Without a document type with a number series you cannot write quotes, orders or invoices. The standard set creates one document type with its own number series for quote, order, delivery note, invoice and credit note, for example {example}. You can change names and patterns at any time.',
 	'invoice.masters.empty.readonly': 'Ask an accountant or the owner to set up the document types.',
 	'invoice.masters.setup': 'Create standard set',
+	'invoice.masters.custom': 'Set up yourself',
 	'invoice.masters.setupMissing': 'Create missing document types',
 	'invoice.masters.setupMissingText': 'There is no active document type for {kinds} yet. The standard set only adds these.',
 	'invoice.masters.setupBusy': 'Creating …',
@@ -132,10 +148,12 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.saving': 'Saving …',
 	'invoice.masters.cancel': 'Cancel',
 	'invoice.masters.saved': 'Saved.',
+	'invoice.masters.closeStatus': 'Close message',
 	'invoice.masters.problem.name': 'Please enter a name.',
 	'invoice.masters.problem.duplicate': 'This name exists already. Please choose another one.',
 
 	'invoice.masters.series.title': 'Number series',
+	'invoice.masters.series.toggle': 'Number series ({count})',
 	'invoice.masters.series.new': 'New number series',
 	'invoice.masters.series.empty': 'No number series yet.',
 	'invoice.masters.series.col.name': 'Name',
@@ -146,7 +164,8 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.series.scope.continuous': 'keeps counting',
 	'invoice.masters.series.scope.per_year': 'restarts every year',
 	'invoice.masters.series.scope.per_month': 'restarts every month',
-	'invoice.masters.series.inUse': 'numbers issued',
+	'invoice.masters.series.inUse': 'Numbers issued',
+	'invoice.masters.series.startSet': 'First number set',
 	'invoice.masters.series.noPreview': 'known on the document',
 	'invoice.masters.series.editLabel': 'Edit number series “{name}”',
 	'invoice.masters.series.deleteLabel': 'Delete number series “{name}”',
@@ -155,9 +174,11 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.series.name': 'Name',
 	'invoice.masters.series.format': 'Number pattern',
 	'invoice.masters.series.formatHelp':
-		'Placeholders: {YYYY} year, {YY} two-digit year, {MM} month, {N:4} running number with 4 digits, {ABBR} abbreviation from the settings, {CLIENT} customer number, {PROJECT} project. Everything else appears as written.',
+		'Placeholders: {YYYY} year, {YY} two-digit year, {MM} month, {N:4} running number with 4 digits, {CLIENT} customer number, {PROJECT} project. Everything else appears as written.',
 	'invoice.masters.series.formatLocked':
-		'This series has issued numbers already. The pattern stays fixed so that all numbers remain unique and without gaps. Create a new series for a new pattern.',
+		'This series has issued numbers already. The pattern stays fixed so that all numbers remain unique and without gaps, and the series cannot be deleted. Create a new series for a new pattern.',
+	'invoice.masters.series.startLocked':
+		'The first number of this series is set already. The pattern therefore stays fixed, and the series cannot be deleted. Create a new series for a new pattern.',
 	'invoice.masters.series.start': 'First number',
 	'invoice.masters.series.startHelp': 'Only when creating. When moving from another program, enter the next free number here. With a first number above 1 the pattern stays fixed.',
 	'invoice.masters.series.example': 'Next number',
@@ -196,6 +217,8 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.types.series': 'Number series',
 	'invoice.masters.types.seriesNone': 'none',
 	'invoice.masters.types.noSeriesWarn': 'Without a number series a document of this type cannot be finalized.',
+	'invoice.masters.types.seriesNew': 'Create new number series',
+	'invoice.masters.types.next': 'next {number}',
 	'invoice.masters.types.activeLabel': 'Active (selectable for new documents)',
 	'invoice.masters.types.create': 'Create document type',
 	'invoice.masters.types.deleteTitle': 'Delete document type?',
@@ -206,5 +229,10 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.setup.callout': 'Before you write documents, set up document types and number series. The standard set takes one click.',
 	'invoice.setup.calloutReadonly': 'No document types are set up yet. Ask an accountant or the owner to create them.',
 	'invoice.setup.link': 'Set up document types',
-	'invoice.form.type': 'Document type'
+	'invoice.form.type': 'Document type',
+	'invoice.form.noContacts.title': 'No customers yet',
+	'invoice.form.noContacts.text':
+		'A document needs a customer. Customers cannot be created in lab-hub yet, a page for them will follow. Until then only the administration can create them through the interface (API).',
+	'invoice.detail.missingSender':
+		'Finalizing needs the sender data (name and address of your company). They cannot be entered in lab-hub yet, a page for them will follow. Until then the administration enters them through the interface (API).'
 };

@@ -58,7 +58,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R6e | Vorhandene Layouts über die Sync-Schnittstelle, neue Belege genau wie in der App | R6d, R4a (F-09, F-31) | L–XL | | offen |
 | | R7 | Ausgaben, EÜR/USt-Berichte | R3 | L | | offen |
 | | F6a | Schnitt der Rechnungs-UI: Belegliste, „Neues Angebot“ und „Neuer Auftrag“, Formular, Detail mit Finalisieren und Umwandeln | F2, R2b | S | | fertig (Übergabe `docs/handoff/WP-R2b.md`); Rest von F6 offen |
-| | F6m | Stammdaten-UI: Belegtypen und Nummernserien (`/invoice/masters`), Standardsatz für frische Mandanten, Hinweis in Übersicht und Formular, Belegtyp-Auswahl im Formular | F6a, R1 | S | | fertig (E2E Mock und echtes Backend `test:e2e:invoice`) |
+| | F6m | Stammdaten-UI: Belegtypen und Nummernserien (`/invoice/masters`), Standardsatz für frische Mandanten, Hinweis in Übersicht und Formular, Belegtyp-Auswahl im Formular | F6a, R1 | S | | fertig (E2E Mock und echtes Image im Docker-Workflow; Abnahme-Nachbesserung: Vergabestand, Zustände, Hinweise zu Kunden und Absender) |
 | | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6 | L | P R3.. | offen (ohne F6a, F6m) |
 | | F7 | Layout-Verwaltung und Designer in der PWA | F6, R6 | L | | offen |
 | 5 Verknüpfung | X1 | Beleg↔Dokument, Events, Steuerberater-Export | D5, R3 | M | | offen |

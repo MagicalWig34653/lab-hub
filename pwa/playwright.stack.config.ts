@@ -7,7 +7,7 @@ const port = Number(process.env.E2E_PORT ?? 8080);
 
 export default defineConfig({
 	testDir: 'e2e',
-	testMatch: ['dms.spec.ts', 'stack-restart.spec.ts'],
+	testMatch: ['dms.spec.ts', 'stack-restart.spec.ts', 'invoice-masters.spec.ts'],
 	fullyParallel: false,
 	workers: 1,
 	retries: 0,

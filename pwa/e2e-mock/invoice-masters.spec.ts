@@ -286,7 +286,7 @@ test('AK-F6m-8 empty page shows one hint only, set up page keeps the series fold
 	await page.getByTestId('invoice-setup').click();
 	await expect(page.getByTestId('type-row')).toHaveCount(5);
 	// a type whose name equals its kind does not repeat the kind
-	await expect(page.getByTestId('type-row').filter({ hasText: 'Angebot' })).not.toContainText('Angebot Angebot');
+	await expect(page.getByTestId('type-row').filter({ hasText: 'Angebot' }).locator('td').first()).toHaveText('Angebot');
 	await expect(page.getByTestId('series-new')).toBeHidden();
 	await expect(page.getByTestId('series-toggle')).toContainText('Nummernserien (5)');
 	await expect(page.getByTestId('types-table')).not.toContainText('aktiv');
@@ -451,6 +451,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await expect(page.getByTestId('invoice-masters-loading')).toBeVisible();
 		await both('stammdaten-laden', { settle: false });
 		release();
+		await expect(page.getByTestId('type-row')).toHaveCount(5);
 		await page.unroute('**/invoice/series*');
 		await page.route('**/invoice/document-types*', (route) =>
 			route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ code: 'internal_error', title: 'Fehler', status: 500 }) })
