@@ -94,6 +94,8 @@ services:
       # WP-D6: Export-Verzeichnisse für den Paperless-Import, nur lesend: <DMS_IMPORT_ROOT>/<mandanten-uuid>/<Pfad>
       - ${DMS_IMPORT_SOURCE:-labhub-import}:/mnt/import:ro
       - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+      # Swarm kennt die Kurzform `tmpfs: ["/tmp:size=2g"]` nicht (Ziel wäre wörtlich "/tmp:size=2g", /tmp bliebe read-only): Langform
+      - { type: tmpfs, target: /tmp, tmpfs: { size: 2147483648 } }
     networks: [labhub]
     environment:
       SECRET_KEY_FILE: /run/secrets/lh_secret_key
@@ -129,7 +131,6 @@ services:
       OCR_MAX_PAGES: ${OCR_MAX_PAGES:-300}
     secrets: [lh_db_password, lh_secret_key]
     read_only: true
-    tmpfs: ["/tmp:size=2g"]
     stop_grace_period: 30s
     deploy:
       replicas: ${WORKER_REPLICAS:-1}
