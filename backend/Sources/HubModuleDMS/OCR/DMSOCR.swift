@@ -99,11 +99,11 @@ enum DMSOCR {
     static func handler(engine: any OCRExtracting, tempRoot: String, quotaBytes: Int64 = DMSSourceLimits.fromEnvironment().quotaBytes, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
         return { job, s in
             guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }
-            try await process(job: job, payload: payload, engine: engine, tempRoot: tempRoot, quotaBytes: quotaBytes, store: try storeFactory(s), s: s)
+            try await process(job: job, payload: payload, engine: engine, tempRoot: tempRoot, quotaBytes: quotaBytes, store: try storeFactory(s), storeFactory: storeFactory, s: s)
         }
     }
 
-    private static func process(job: ClaimedJob, payload: Payload, engine: any OCRExtracting, tempRoot: String, quotaBytes: Int64, store: any ObjectStore, s: any SQLDatabase) async throws {
+    private static func process(job: ClaimedJob, payload: Payload, engine: any OCRExtracting, tempRoot: String, quotaBytes: Int64, store: any ObjectStore, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore, s: any SQLDatabase) async throws {
         let tenant = payload.tenant_id, item = payload.ingest_item_id
         guard let row = try await s.raw("SELECT state, document_id FROM dms_ingest_items WHERE tenant_id = \(bind: tenant) AND id = \(bind: item)").first(),
               let document = try row.decode(column: "document_id", as: UUID?.self)
@@ -181,7 +181,7 @@ enum DMSOCR {
         }
         } catch let e as HubError where e.code == "storage_quota_exceeded" {
             // Archivdatei verwerfen (nur wenn nichts auf sie zeigt); Auftrag endgültig fehlgeschlagen, wiederholbar über `retryPermanent`, sobald Platz ist
-            if let archive { await DMSUpload.discardIfUnreferenced(archive.key, store: store, db: database, logger: Logger(label: "dms.ocr")) }
+            if let archive { await DMSUpload.discardIfUnreferenced(archive.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) }
             try await giveUp(item, tenant: tenant, code: "storage_quota_exceeded", job: job, permanent: true, on: s)
             throw PermanentJobError(code: "storage_quota_exceeded")
         }

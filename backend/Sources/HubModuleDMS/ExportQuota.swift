@@ -5,14 +5,15 @@ import HubCore
 
 // WP-H11: Quota-Prüfung für Worker-Jobs, die selbst Dateien des Mandanten erzeugen (Export-ZIP, OCR-Archivdatei).
 extension DMSUpload {
-    /// Variante von `discardIfUnreferenced` für Aufrufer mit Objektspeicher-Instanz statt Konfiguration.
-    static func discardIfUnreferenced(_ key: ObjectKey, store: any ObjectStore, db: any Database, logger: Logger) async {
+    /// Variante von `discardIfUnreferenced` für Worker mit Objektspeicher-Fabrik statt Konfiguration. Der Speicher entsteht auf der Transaktion: ein an den Pool
+    /// gebundener Speicher (OBJECT_STORE=db) bräuchte eine zweite Verbindung, während diese die Blob-Sperre hält (Warten bis zum Pool-Timeout, Blob bleibt liegen).
+    static func discardIfUnreferenced(_ key: ObjectKey, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore, db: any Database, logger: Logger) async {
         do {
             try await db.transaction { tx in
                 let s = try sql(tx)
                 try await lockBlob(tenant: key.tenantID, sha256: key.sha256, on: s)
                 if try await s.raw("SELECT 1 AS x FROM files WHERE tenant_id = \(bind: key.tenantID) AND sha256 = \(bind: key.sha256)").first() == nil {
-                    try await store.delete(key)
+                    try await storeFactory(s).delete(key)
                 }
             }
         } catch {
