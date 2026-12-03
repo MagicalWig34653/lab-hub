@@ -1,6 +1,6 @@
 # Bilder Rechnungs-Stammdaten (WP-F6m, Abnahme-Nachbesserung)
 
-Je Zustand vier Bilder: `<name>-light.png`, `<name>-dark.png` (1280 px) und `<name>-handy-light.png`, `<name>-handy-dark.png` (390 px). `echt-*` stammen vom gebauten Image im Docker-Workflow (`scripts/e2e-invoice-stack.sh`, Lauf zu 8648735), die übrigen vom Mock (`e2e-mock/invoice-masters.spec.ts` AK-F6m-5). Nur erfundene Daten.
+Je Zustand vier Bilder: `<name>-light.png`, `<name>-dark.png` (1280 px) und `<name>-handy-light.png`, `<name>-handy-dark.png` (390 px). `echt-*` stammen vom gebauten Image im Docker-Workflow (`scripts/e2e-invoice-stack.sh`, Docker-Lauf 47192265807 zu 298261f), die übrigen vom Mock (`e2e-mock/invoice-masters.spec.ts` AK-F6m-5). Nur erfundene Daten.
 
 | Zustand | Bild | Pfad | Hier prüfen |
 | --- | --- | --- | --- |
