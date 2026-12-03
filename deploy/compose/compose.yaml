@@ -1,0 +1,140 @@
+# Einzelner Docker-Host ohne Swarm: Postgres + Migration + Backend. Start über deploy/setup.sh oder:
+#   docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d
+# Secrets liegen als Dateien (Modus 0644 in einem 0700-Verzeichnis, damit der Container-Nutzer UID 10001 sie lesen kann) in deploy/compose/secrets/ (von setup.sh erzeugt, nicht im Git).
+name: ${LABHUB_STACK:-labhub}
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-labhub}
+      POSTGRES_USER: ${DB_USER:-labhub}
+      POSTGRES_PASSWORD_FILE: /run/secrets/lh_db_password
+    secrets: [lh_db_password]
+    volumes:
+      - labhub-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-labhub} -d ${DB_NAME:-labhub}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ${LABHUB_IMAGE:?LABHUB_IMAGE setzen}
+    command: ["migrate", "--env", "production"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment: &dbenv
+      DB_HOST: ${DB_HOST:-db}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-labhub}
+      DB_USER: ${DB_USER:-labhub}
+      DB_PASSWORD_FILE: /run/secrets/lh_db_password
+      DB_TLS: ${DB_TLS:-disable}
+      AUTO_MIGRATE: "false"
+    secrets: [lh_db_password]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: "no"
+
+  backend:
+    image: ${LABHUB_IMAGE:?LABHUB_IMAGE setzen}
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *dbenv
+      PUBLIC_URL: ${PUBLIC_URL:?PUBLIC_URL setzen}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?WEBAUTHN_RP_ID setzen}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      PWA_ENABLED: ${PWA_ENABLED:-true}
+      PWA_HSTS_MAX_AGE: ${PWA_HSTS_MAX_AGE:-}
+      OBJECT_STORE: ${OBJECT_STORE:-db}
+      OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
+      HUB_REPLICAS: ${BACKEND_REPLICAS:-1}
+      DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
+      DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
+      DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
+      DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
+      DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
+      DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
+      DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
+      # WP-PA7: false = Uploads reihen keinen OCR-Job ein (z. B. während eines großen Imports oder einer Messung); Standard an
+      DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
+      SECRET_KEY_FILE: /run/secrets/lh_secret_key
+    secrets: [lh_db_password, lh_secret_key]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+    ports:
+      - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+
+  # WP-O2: OCR-Worker (Dockerfile.worker). Gleiche Datenbank wie das Backend, kein Port, read-only Root, Schreiben nur nach /tmp (tmpfs).
+  # Objektspeicher: wie das Backend (OBJECT_STORE*); bei OBJECT_STORE=fs muss dasselbe Volume eingehängt werden (Betriebsart mit mehreren Hosts: S3).
+  worker:
+    image: ${LABHUB_WORKER_IMAGE:-${LABHUB_IMAGE:?LABHUB_IMAGE setzen}-worker}
+    # WP-D4: zusätzlich Prüf-/Export-Jobs (D5) und die Quellen Mail-Poll und Konsumordner. Mail-Passwörter werden mit SECRET_KEY entschlüsselt (Secret, nie als Wert in der Umgebung);
+    # der Konsumordner ist ein Volume NUR in diesem Dienst (ADR 0003: nichts im Backend-Container): <DMS_FOLDER_ROOT>/<mandanten-uuid>/<Pfad der Quelle>, schreibbar für Nutzer 10001.
+    command: ["worker", "--kinds", "dms.ocr,dms.verify,dms.export,dms.mail.poll,dms.folder.scan,dms.import.paperless,invoice.render,invoice.preview"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - ${DMS_FOLDER_SOURCE:-labhub-consume}:/mnt/consume
+      # WP-D6: Export-Verzeichnisse für den Paperless-Import, nur lesend: <DMS_IMPORT_ROOT>/<mandanten-uuid>/<Pfad>
+      - ${DMS_IMPORT_SOURCE:-labhub-import}:/mnt/import:ro
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+    environment:
+      <<: *dbenv
+      SECRET_KEY_FILE: /run/secrets/lh_secret_key
+      OBJECT_STORE: ${OBJECT_STORE:-db}
+      OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
+      DMS_FOLDER_ROOT: /mnt/consume
+      DMS_IMPORT_ROOT: /mnt/import
+      DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
+      DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
+      DMS_MAIL_TLS_VERIFY: ${DMS_MAIL_TLS_VERIFY:-true}
+      DMS_MAIL_CA_PATH: ${DMS_MAIL_CA_PATH:-}
+      DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
+      DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
+      DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
+      DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
+      # WP-PA7: Prüflauf je Mandant alle N Stunden (Standard 168, 0 = aus); fertige Export-ZIPs nach N Tagen entfernen (Standard 30, 0 = nie)
+      DMS_VERIFY_INTERVAL_HOURS: ${DMS_VERIFY_INTERVAL_HOURS:-}
+      DMS_EXPORT_RETENTION_DAYS: ${DMS_EXPORT_RETENTION_DAYS:-}
+      DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
+      OCR_TMPDIR: /tmp
+      # WP-R6c: PDF-Erzeugung der Belege (Typst, qpdf, Schriften liegen im Worker-Image); Arbeitsverzeichnis auf tmpfs
+      RENDER_TMPDIR: /tmp
+      RENDER_TIMEOUT_SECONDS: ${RENDER_TIMEOUT_SECONDS:-60}
+      OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-600}
+      OCR_MEMORY_MB: ${OCR_MEMORY_MB:-4096}
+      OCR_MAX_PAGES: ${OCR_MAX_PAGES:-300}
+    secrets: [lh_db_password, lh_secret_key]
+    read_only: true
+    tmpfs: ["/tmp:size=2g"]
+    stop_grace_period: 30s
+    mem_limit: ${OCR_WORKER_MEMORY:-6g}
+    cpus: ${OCR_WORKER_CPUS:-2.0}
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+secrets:
+  lh_db_password:
+    file: ./secrets/lh_db_password
+  lh_secret_key:
+    file: ./secrets/lh_secret_key
+volumes:
+  labhub-db:
+  labhub-objects:
+  labhub-consume:
+  labhub-import:
