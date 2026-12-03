@@ -84,10 +84,12 @@ jobs:
           cache-from: type=gha,scope=worker-${{ matrix.pair }}
           cache-to: type=gha,mode=max,scope=worker-${{ matrix.pair }}
       - name: Smoke-Test Swarm (setup.sh, Migration, /ready, settings.sh, Update-Rollout)
+        timeout-minutes: 30
         env:
           LH_SMOKE_SWARM_INIT: "1"
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 1
       - name: Smoke-Test Compose
+        timeout-minutes: 20
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 3
       - name: Anmeldung an GHCR
         if: env.PUSH == 'true'

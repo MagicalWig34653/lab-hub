@@ -214,7 +214,9 @@ case "$MODE" in
     die "Backend meldet nicht /ready: docker compose -f $HERE/compose/compose.yaml logs backend" ;;
   1|2)
     FILES=(-c "$HERE/swarm/stack.yaml"); [ "$MODE" = 1 ] && FILES+=(-c "$HERE/swarm/stack.db.yaml")
-    docker stack deploy --with-registry-auth "${FILES[@]}" "$STACK"
+    # Nicht auf Konvergenz warten (neuere Docker-Versionen tun das sonst, ohne Zeitlimit); Swarm rollt im Hintergrund aus
+    DETACH=(); docker stack deploy --help 2>/dev/null | grep -q -- '--detach' && DETACH=(--detach=true)
+    docker stack deploy ${DETACH[@]+"${DETACH[@]}"} --with-registry-auth "${FILES[@]}" "$STACK"
     say "Angewendet (rollierend). Status: docker service ps ${STACK}_backend" ;;
   *) die "LABHUB_MODE in $ENV_FILE ungültig" ;;
 esac

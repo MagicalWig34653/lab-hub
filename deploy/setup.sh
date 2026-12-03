@@ -200,8 +200,10 @@ case "$MODE" in
         die "Der Datenbankdienst braucht einen Knoten mit Label: docker node update --label-add labhub-db=true <knoten>"
       fi
     fi
-    # Erst-Deploy: Backend und Worker mit 0 Repliken, Migration abwarten, dann hochskalieren
-    BACKEND_REPLICAS=0 WORKER_REPLICAS=0 docker stack deploy --with-registry-auth "${FILES[@]}" "$STACK"
+    # Erst-Deploy: Backend und Worker mit 0 Repliken, Migration abwarten, dann hochskalieren.
+    # Nicht auf Konvergenz warten (neuere Docker-Versionen tun das sonst, ohne Zeitlimit); Migration und /ready prüft das Skript selbst.
+    DETACH=(); docker stack deploy --help 2>/dev/null | grep -q -- '--detach' && DETACH=(--detach=true)
+    BACKEND_REPLICAS=0 WORKER_REPLICAS=0 docker stack deploy ${DETACH[@]+"${DETACH[@]}"} --with-registry-auth "${FILES[@]}" "$STACK"
     say "Warte auf den Migrationsjob …"
     # Der Job wiederholt sich bei Fehlern (z. B. Datenbank startet noch); Erfolg = eine Aufgabe ist Complete
     ok=0
@@ -213,7 +215,7 @@ case "$MODE" in
     done
     [ "$ok" = 1 ] || die "Migration nicht abgeschlossen: docker service logs ${STACK}_migrate"
     say "Migration abgeschlossen."
-    docker service scale "${STACK}_backend=$REPLICAS" "${STACK}_worker=$WORKER_REPLICAS" >/dev/null
+    docker service scale --detach "${STACK}_backend=$REPLICAS" "${STACK}_worker=$WORKER_REPLICAS" >/dev/null
     for _ in $(seq 1 60); do curl -fsS --max-time 3 "http://127.0.0.1:$BACKEND_PORT/ready" >/dev/null 2>&1 && break; sleep 5; done
     curl -fsS --max-time 3 "http://127.0.0.1:$BACKEND_PORT/ready" >/dev/null 2>&1 || die "Backend meldet nicht /ready: docker service logs ${STACK}_backend"
     say "Gestartet: $PUBLIC_URL (Reverse Proxy auf Port $BACKEND_PORT eines Knotens richten). Einstellungen: deploy/settings.sh" ;;
