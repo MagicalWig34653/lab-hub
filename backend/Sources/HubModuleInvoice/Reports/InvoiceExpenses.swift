@@ -42,6 +42,7 @@ enum InvoiceExpenses {
         case .success(let r): return r
         case .failure(.grossAmount): throw InvoiceError.invalid("gross_amount")
         case .failure(.taxAmount): throw InvoiceError.invalid("tax_amount")
+        case .failure(.taxRate): throw InvoiceError.invalid("tax_rate")
         }
     }
 

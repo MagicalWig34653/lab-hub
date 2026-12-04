@@ -29,3 +29,10 @@ struct CreateInvoiceExpenses: AsyncMigration {
         try await run(db, ["DROP TABLE invoice_expenses"])
     }
 }
+
+// WP-R7b (2): Stub, Umsetzung folgt.
+struct CreateInvoiceExpenseReverseCharge: AsyncMigration {
+    let name = "invoice_044_expense_reverse_charge"
+    func prepare(on db: any Database) async throws {}
+    func revert(on db: any Database) async throws {}
+}

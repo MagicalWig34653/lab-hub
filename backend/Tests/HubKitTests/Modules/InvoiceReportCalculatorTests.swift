@@ -32,7 +32,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
         i.expenses = (v["expenses"] as! [[String: Any]]).map { e in
             InvoiceReportExpense(id: e["id"] as! String, expenseDate: e["expense_date"] as! String, paidOn: e["paid_on"] as? String,
                                  category: InvoiceExpenseCategory(rawValue: e["category"] as! String)!, regime: InvoiceTaxRegime(rawValue: e["regime"] as! String)!,
-                                 net: dec(e["net"]), tax: dec(e["tax"]), gross: dec(e["gross"]))
+                                 net: dec(e["net"]), tax: dec(e["tax"]), gross: dec(e["gross"]), reverseCharge: e["reverse_charge"] as? Bool ?? false)
         }
         return i
     }
@@ -58,17 +58,18 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// AK-R7-2: Netto und Vorsteuer einer Ausgabe aus Brutto und Satz (kaufmännisch gerundet), abweichende Belegsteuer erlaubt, Unsinn abgelehnt.
     func testAKR7_2_ExpenseAmounts() throws {
         let all = try root()["expense_vectors"] as! [[String: Any]]
-        XCTAssertEqual(all.count, 7)
+        XCTAssertEqual(all.count, 10)
         for v in all {
             let id = v["id"] as! String
-            let r = InvoiceExpenseAmounts.derive(gross: dec(v["gross"]), rate: dec(v["rate"]), tax: (v["given_tax"] as? String).map { dec($0) })
+            let r = InvoiceExpenseAmounts.derive(gross: dec(v["gross"]), rate: dec(v["rate"]), tax: (v["given_tax"] as? String).map { dec($0) },
+                                                 reverseCharge: v["reverse_charge"] as? Bool ?? false)
             switch (r, v["invalid"] as? String) {
             case (.success(let ok), nil):
                 XCTAssertEqual(ok.tax, dec(v["tax"]), id)
                 XCTAssertEqual(ok.net, dec(v["net"]), id)
                 XCTAssertEqual(ok.gross, dec(v["gross"]), id)
             case (.failure(let f), let field?):
-                XCTAssertEqual(f, field == "tax_amount" ? .taxAmount : .grossAmount, id)
+                XCTAssertEqual(f, ["tax_amount": .taxAmount, "tax_rate": .taxRate][field] ?? .grossAmount, id)
             default:
                 XCTFail("\(id): \(r)")
             }
@@ -78,7 +79,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// AK-R7-3: EÜR nach Zahlung (Zufluss/Abfluss) und AK-R7-4: USt nach Soll und Ist stimmen mit allen Berichtsvektoren überein; jede Summe nennt ihre Herkunftsposten.
     func testAKR7_3_4_ReportsMatchVectors() throws {
         let all = try root()["vectors"] as! [[String: Any]]
-        XCTAssertEqual(all.count, 14)
+        XCTAssertEqual(all.count, 17)
         for v in all {
             let id = v["id"] as! String, e = v["expected"] as! [String: Any]
             let period = try XCTUnwrap(InvoiceReportPeriod.parse(v["period"] as! String), id)
@@ -104,6 +105,9 @@ final class InvoiceReportCalculatorTests: XCTestCase {
                 XCTAssertEqual(r.outputs, outputs, "\(id) outputs")
                 XCTAssertEqual(r.outputTax, dec(e["output_tax"]), "\(id) output_tax")
                 XCTAssertEqual(r.inputTax, dec(e["input_tax"]), "\(id) input_tax")
+                XCTAssertEqual(r.reverseChargeNet, dec(e["reverse_charge_net"] ?? "0.00"), "\(id) reverse_charge_net")
+                XCTAssertEqual(r.reverseChargeTax, dec(e["reverse_charge_tax"] ?? "0.00"), "\(id) reverse_charge_tax")
+                XCTAssertEqual(r.sources.filter { $0.bucket == "reverse_charge" }.reduce(0) { $0 + $1.tax }, r.reverseChargeTax, "\(id) § 13b aus Posten")
                 XCTAssertEqual(r.payable, dec(e["payable"]), "\(id) payable")
                 XCTAssertEqual(r.smallBusinessRevenue, dec(e["small_business_revenue"]), "\(id) small_business_revenue")
                 XCTAssertEqual(r.zeroRateUndecided, dec(e["zero_rate_undecided"]), "\(id) zero_rate_undecided")
@@ -154,7 +158,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// Nachforderung 2 und Nit: Die Annahmen nennen Skonto und alles, was der Bericht nicht enthält; ein leerer Zeitraum ergibt Nullsummen ohne Posten.
     func testAKR7_12_NotesNameGapsAndEmptyPeriodIsZero() throws {
         let notes = InvoiceReportCalculator.notes.joined(separator: "\n")
-        for word in ["Skonto", "Nicht enthalten", "§ 13b", "AfA", "GWG"] { XCTAssertTrue(notes.contains(word), word) }
+        for word in ["Skonto", "Nicht enthalten", "AfA", "GWG"] { XCTAssertTrue(notes.contains(word), word) }
         XCTAssertFalse(notes.contains("Abschnitt 19"))
         let p = try XCTUnwrap(InvoiceReportPeriod.parse("2026"))
         let e = InvoiceReportCalculator.euer(InvoiceReportInput(), period: p)
@@ -188,4 +192,29 @@ final class InvoiceReportCalculatorTests: XCTestCase {
         XCTAssertFalse(gaps.contains("Rückzahlung"), gaps); XCTAssertFalse(gaps.contains("Erstattung"), gaps)
         XCTAssertTrue(InvoiceReportCalculator.notes.contains { $0.contains("Rückzahlungen an Kunden") && $0.contains("Erstattungen des Finanzamts") })
     }
+
+    // MARK: WP-R7b (2) § 13b UStG
+
+    /// AK-R7b-5: § 13b UStG an der Ausgabe: Steuer nach § 13b und Vorsteuer in gleicher Höhe im Zeitraum des Rechnungsdatums (Regelbesteuerung),
+    /// unter § 19 UStG nur die Steuer; beide Posten nennen § 13b. Der Fall steht nicht mehr unter „Nicht enthalten“.
+    func testAKR7b_5_ReverseChargeNamesItsMethod() throws {
+        let all = try root()["vectors"] as! [[String: Any]]
+        let v = try XCTUnwrap(all.first { $0["id"] as? String == "vat-reverse-charge-standard" })
+        let r = InvoiceReportCalculator.vat(input(v), period: try XCTUnwrap(InvoiceReportPeriod.parse("2026-Q1")), basis: .accrual)
+        let e1 = r.sources.filter { $0.id == "E1" }
+        XCTAssertEqual(Set(e1.map(\.bucket)), ["reverse_charge", "input"])
+        for s in e1 { XCTAssertEqual(s.tax, 190); XCTAssertEqual(s.net, 1000); XCTAssertTrue(s.method.contains("§ 13b"), s.method) }
+        let small = try XCTUnwrap(all.first { $0["id"] as? String == "vat-reverse-charge-small-business" })
+        let rs = InvoiceReportCalculator.vat(input(small), period: try XCTUnwrap(InvoiceReportPeriod.parse("2026-Q1")), basis: .cash)
+        XCTAssertEqual(rs.sources.map(\.bucket), ["reverse_charge"])
+        XCTAssertTrue(rs.sources[0].method.contains("§ 19"), rs.sources[0].method)
+        let euer = try XCTUnwrap(all.first { $0["id"] as? String == "euer-reverse-charge" })
+        let re = InvoiceReportCalculator.euer(input(euer), period: try XCTUnwrap(InvoiceReportPeriod.parse("2026")))
+        let ex = try XCTUnwrap(re.sources.first { $0.id == "E1" })
+        XCTAssertEqual(ex.tax, 0); XCTAssertEqual(ex.amount, 1000); XCTAssertTrue(ex.method.contains("§ 13b"), ex.method)
+        let gaps = try XCTUnwrap(InvoiceReportCalculator.notes.first { $0.hasPrefix("Nicht enthalten") })
+        XCTAssertFalse(gaps.contains("13b"), gaps)
+        XCTAssertTrue(InvoiceReportCalculator.notes.contains { $0.contains("§ 13b UStG") && $0.contains("Vorsteuer in gleicher Höhe") })
+    }
 }
+

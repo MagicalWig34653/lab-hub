@@ -39,9 +39,9 @@ enum InvoiceExpenseCategory: String, Sendable, CaseIterable {
 /// Netto und Vorsteuer einer Ausgabe aus Brutto und Satz; eine abweichende Steuer vom Beleg darf angegeben werden.
 enum InvoiceExpenseAmounts {
     struct Result: Equatable { let net: Decimal; let tax: Decimal; let gross: Decimal }
-    enum Failure: Error, Equatable { case grossAmount, taxAmount }
+    enum Failure: Error, Equatable { case grossAmount, taxAmount, taxRate }
 
-    static func derive(gross: Decimal, rate: Decimal, tax given: Decimal?) -> Swift.Result<Result, Failure> {
+    static func derive(gross: Decimal, rate: Decimal, tax given: Decimal?, reverseCharge: Bool = false) -> Swift.Result<Result, Failure> {
         guard gross > 0 else { return .failure(.grossAmount) }
         let tax = given ?? InvoiceReportCalculator.cents(gross * rate / (100 + rate))
         guard tax >= 0, tax <= gross, rate > 0 || tax == 0 else { return .failure(.taxAmount) }
@@ -79,6 +79,7 @@ struct InvoiceReportExpense: Sendable {
     let net: Decimal, tax: Decimal, gross: Decimal
     var supplier: String? = nil, reference: String? = nil
     var rev: Int? = nil
+    var reverseCharge = false  // WP-R7b (2): Stub, Umsetzung folgt
 }
 
 struct InvoiceReportInput: Sendable {
@@ -124,6 +125,7 @@ struct InvoiceVatReport: Sendable {
     let basis: Basis
     var outputs: [Output] = []
     var inputTax: Decimal = 0
+    var reverseChargeNet: Decimal = 0, reverseChargeTax: Decimal = 0  // WP-R7b (2): Stub
     var smallBusinessRevenue: Decimal = 0
     var zeroRateUndecided: Decimal = 0
     var sources: [InvoiceReportSource] = []

@@ -23,7 +23,10 @@
     { "id": "derive-zero", "gross": "12.00", "rate": "0", "tax": "0.00", "net": "12.00" },
     { "id": "tax-above-gross", "gross": "10.00", "rate": "19", "given_tax": "10.01", "invalid": "tax_amount" },
     { "id": "tax-at-zero-rate", "gross": "10.00", "rate": "0", "given_tax": "0.50", "invalid": "tax_amount" },
-    { "id": "gross-zero", "gross": "0", "rate": "19", "invalid": "gross_amount" }
+    { "id": "gross-zero", "gross": "0", "rate": "19", "invalid": "gross_amount" },
+    { "id": "reverse-charge-19", "gross": "1000.00", "rate": "19", "reverse_charge": true, "tax": "190.00", "net": "1000.00" },
+    { "id": "reverse-charge-7-rounding", "gross": "10.05", "rate": "7", "reverse_charge": true, "tax": "0.70", "net": "10.05" },
+    { "id": "reverse-charge-zero-rate", "gross": "100.00", "rate": "0", "reverse_charge": true, "invalid": "tax_rate" }
   ],
   "vectors": [
     {
@@ -288,6 +291,46 @@
       "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
       "expenses": [],
       "expected": { "outputs": [{ "rate": "19", "net": "50.00", "tax": "9.50" }, { "rate": "7", "net": "10.00", "tax": "0.70" }], "output_tax": "10.20", "input_tax": "0.00", "payable": "10.20", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "D2"] }
+    },
+    {
+      "id": "vat-reverse-charge-standard",
+      "report": "vat", "period": "2026-Q1", "basis": "accrual",
+      "why": "WP-R7b (2). Rechnung 119 (19 %): USt 19. Eingangsleistung nach § 13b UStG vom 10.02.: Lieferant stellt 1.000 netto ohne Steuer in Rechnung; der Empfänger schuldet 1.000 × 19 % = 190 und zieht sie in gleicher Höhe als Vorsteuer ab (§ 15 Abs. 1 Nr. 4 UStG). Steuer nach § 13b 190, Vorsteuer 190, Zahllast 19 + 190 - 190 = 19. Eine normale Ausgabe 59,50 (19 %) mit Rechnungsdatum 10.04. gehört nicht in Q1.",
+      "documents": [
+        { "id": "D1", "number": "RE-0050", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] }
+      ],
+      "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-02-10", "paid_on": "2026-02-20", "category": "services", "regime": "standard", "reverse_charge": true, "net": "1000.00", "tax": "190.00", "gross": "1000.00" },
+        { "id": "E2", "expense_date": "2026-04-10", "paid_on": "2026-04-10", "category": "office", "regime": "standard", "net": "50.00", "tax": "9.50", "gross": "59.50" }
+      ],
+      "expected": { "outputs": [{ "rate": "19", "net": "100.00", "tax": "19.00" }], "output_tax": "19.00", "reverse_charge_net": "1000.00", "reverse_charge_tax": "190.00", "input_tax": "190.00", "payable": "19.00", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "E1"] }
+    },
+    {
+      "id": "vat-reverse-charge-small-business",
+      "report": "vat", "period": "2026-Q1", "basis": "cash",
+      "why": "WP-R7b (2). Unter § 19 UStG schuldet der Empfänger die Steuer nach § 13b trotzdem (§ 19 Abs. 1 UStG nimmt § 13b nicht aus), darf sie aber nicht als Vorsteuer abziehen. Eingangsleistung 500 netto zu 19 % am 05.03.: Steuer nach § 13b 95, Vorsteuer 0, Zahllast 95. Die Ist-Versteuerung ändert daran nichts (die Steuer entsteht mit der Rechnung).",
+      "documents": [],
+      "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-03-05", "paid_on": null, "category": "services", "regime": "small_business", "reverse_charge": true, "net": "500.00", "tax": "95.00", "gross": "500.00" }
+      ],
+      "expected": { "outputs": [], "output_tax": "0.00", "reverse_charge_net": "500.00", "reverse_charge_tax": "95.00", "input_tax": "0.00", "payable": "95.00", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["E1"] }
+    },
+    {
+      "id": "euer-reverse-charge",
+      "report": "euer", "period": "2026",
+      "why": "WP-R7b (2). Zufluss 119 (netto 100, USt 19). Eingangsleistung nach § 13b, 1.000 netto bezahlt am 20.02.: Ausgabe ist der gezahlte Betrag 1.000; die Steuer nach § 13b fließt nicht an den Lieferanten und ist keine Vorsteuer in der EÜR (sie geht über die USt-Voranmeldung, eine Zahlung an das Finanzamt bleibt Kategorie vat_payment). Gewinn 119 - 1.000 = -881.",
+      "documents": [
+        { "id": "D1", "number": "RE-0050", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] }
+      ],
+      "allocations": [ { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-05", "amount": "119.00" } ],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-02-10", "paid_on": "2026-02-20", "category": "services", "regime": "standard", "reverse_charge": true, "net": "1000.00", "tax": "190.00", "gross": "1000.00" }
+      ],
+      "expected": { "income_net": "100.00", "income_vat": "19.00", "income_total": "119.00", "expense_net": "1000.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "1000.00", "profit": "-881.00", "sources": ["A1", "E1"] }
     }
   ]
 }

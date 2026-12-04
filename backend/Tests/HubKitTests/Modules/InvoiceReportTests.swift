@@ -184,9 +184,11 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_042_expenses'"), 1)
         let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_042_expenses" } as? any AsyncMigration), database = app1.db(.psql)
+        try await CreateInvoiceExpenseReverseCharge().revert(on: database)
         try await m.revert(on: database)
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 0)
         try await m.prepare(on: database)
+        try await CreateInvoiceExpenseReverseCharge().prepare(on: database)
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
     }
 
@@ -369,6 +371,72 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq(try await count("information_schema.columns", where: columns), 0)
         try await m.prepare(on: database)
         try await aEq(try await count("information_schema.columns", where: columns), 2)
+    }
+
+    // MARK: WP-R7b (2) § 13b UStG
+
+    /// AK-R7b-6: Ausgabe mit `reverse_charge: true` über HTTP: Server rechnet die Steuer nach § 13b auf den Nettobetrag (netto = Brutto = gezahlter Betrag);
+    /// USt-Bericht mit Steuer nach § 13b und gleicher Vorsteuer, unter § 19 ohne Vorsteuer; EÜR zählt nur den gezahlten Betrag. Prüfungen, Audit.
+    func testAKR7b_6_ReverseChargeOverHttp() async throws {
+        let s = try await setup()
+        let rc = try await expense(s, "1000.00", date: "2026-02-10", paid: "2026-02-20", category: "services", extra: ["reverse_charge": true])
+        XCTAssertEqual(rc["reverse_charge"] as? Bool, true)
+        XCTAssertEqual(num(rc["tax_amount"]), dec("190")); XCTAssertEqual(num(rc["net_amount"]), dec("1000")); XCTAssertEqual(num(rc["gross_amount"]), dec("1000"))
+        let plain = try await expense(s, "59.50", date: "2026-02-11", paid: "2026-02-12")
+        XCTAssertEqual(plain["reverse_charge"] as? Bool, false)
+        // Prüfungen: § 13b braucht einen Steuersatz und ist keine USt-Zahlung
+        let base: [String: Any] = ["expense_date": "2026-02-10", "category": "services", "gross_amount": "100.00", "tax_rate": "19", "reverse_charge": true]
+        func post(_ change: [String: Any]) async throws -> Resp {
+            var b = base; for (k, v) in change { b[k] = v }
+            return try await call(app1, .POST, expenses(s), json: b, token: s.token)
+        }
+        assertField(try await post(["tax_rate": "0"]), "tax_rate", "invalid")
+        assertField(try await post(["category": "vat_payment"]), "reverse_charge", "invalid")
+        assertField(try await post(["reverse_charge": "yes"]), "reverse_charge", "invalid")
+        // Umschalten per PATCH rechnet die Steuer neu
+        let id = try XCTUnwrap(plain["id"] as? String)
+        let patched = try await call(app2, .PATCH, expenses(s) + "/\(id)", json: ["reverse_charge": true, "gross_amount": "50.00"], token: s.token)
+        XCTAssertEqual(patched.status, .ok, "\(patched.json)")
+        XCTAssertEqual(num(patched.json["tax_amount"]), dec("9.50")); XCTAssertEqual(num(patched.json["net_amount"]), dec("50"))
+        let back = try await call(app1, .PATCH, expenses(s) + "/\(id)", json: ["reverse_charge": false, "gross_amount": "59.50"], token: s.token)
+        XCTAssertEqual(num(back.json["tax_amount"]), dec("9.50")); XCTAssertEqual(num(back.json["net_amount"]), dec("50"))
+        // USt Q1: Steuer nach § 13b 190, Vorsteuer 190 + 9,50
+        let q1 = try await report(s, "vat?period=2026-Q1")
+        XCTAssertEqual(q1.status, .ok, "\(q1.json)")
+        XCTAssertEqual(num(sub(q1, "reverse_charge")["net"]), dec("1000")); XCTAssertEqual(num(sub(q1, "reverse_charge")["tax"]), dec("190"))
+        XCTAssertEqual(num(q1.json["input_tax"]), dec("199.50")); XCTAssertEqual(num(q1.json["payable"]), dec("-9.50"))
+        let buckets = (q1.json["sources"] as? [[String: Any]] ?? []).filter { ($0["id"] as? String)?.uppercased() == (rc["id"] as? String)?.uppercased() }.compactMap { $0["bucket"] as? String }
+        XCTAssertEqual(Set(buckets), ["reverse_charge", "input"])
+        // EÜR: gezahlter Betrag ohne Vorsteuer
+        let euer = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(sub(euer, "expenses")["net"]), dec("1050")); XCTAssertEqual(num(sub(euer, "expenses")["input_vat"]), dec("9.50"))
+        XCTAssertEqual(num(sub(euer, "expenses")["total"]), dec("1059.50"))
+        // § 19 UStG: Steuer nach § 13b ohne Vorsteuer
+        let period = try await call(app1, .POST, s.base + "/tax-periods", json: ["regime": "small_business", "valid_from": "2026-07-01", "valid_to": "2026-12-31"], token: s.token)
+        XCTAssertEqual(period.status, .created, "\(period.json)")
+        _ = try await expense(s, "500.00", date: "2026-08-05", paid: nil, category: "services", extra: ["reverse_charge": true])
+        let q3 = try await report(s, "vat?period=2026-Q3&basis=cash")
+        XCTAssertEqual(num(sub(q3, "reverse_charge")["tax"]), dec("95")); XCTAssertEqual(num(q3.json["input_tax"]), 0); XCTAssertEqual(num(q3.json["payable"]), dec("95"))
+        let gaps = (q3.json["notes"] as? [String] ?? []).first { $0.hasPrefix("Nicht enthalten") } ?? ""
+        XCTAssertFalse(gaps.contains("13b"))
+        // Audit hält das Merkmal fest
+        let meta = try await scalar("SELECT meta::text AS v FROM audit_log WHERE action = 'invoice.expense.updated' AND upper(subject_id) = '\(id.uppercased())' ORDER BY id LIMIT 1", as: String.self)
+        XCTAssertTrue(meta.contains("\"reverse_charge\":\"true\"") && meta.contains("\"old_reverse_charge\":\"false\""), meta)
+    }
+
+    /// AK-R7b-7: Migration `invoice_044_expense_reverse_charge` ist Expand-only, rückbaubar und wieder anwendbar; die Datenbank verbietet § 13b ohne Satz.
+    func testAKR7b_7_ReverseChargeMigrationAndInvariant() async throws {
+        let s = try await setup()
+        let t = s.w.tenantA
+        await expectSQLFailure("INSERT INTO invoice_expenses (tenant_id, expense_date, category, gross_amount, tax_rate, tax_amount, reverse_charge) VALUES ('\(t)', '2026-01-01', 'services', 100, 0, 0, true)")
+        await expectSQLFailure("INSERT INTO invoice_expenses (tenant_id, expense_date, category, gross_amount, tax_rate, tax_amount, reverse_charge) VALUES ('\(t)', '2026-01-01', 'vat_payment', 100, 19, 19, true)")
+        let column = "table_name = 'invoice_expenses' AND column_name = 'reverse_charge'"
+        try await aEq(try await count("information_schema.columns", where: column), 1)
+        let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_044_expense_reverse_charge" } as? any AsyncMigration), database = app1.db(.psql)
+        try await m.revert(on: database)
+        try await aEq(try await count("information_schema.columns", where: column), 0)
+        try await m.prepare(on: database)
+        try await aEq(try await count("information_schema.columns", where: column), 1)
     }
 }
 

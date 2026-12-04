@@ -372,6 +372,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_028_documents'"), 1)
         let m = CreateInvoiceDocuments(), database = app1.db(.psql)
+        try await CreateInvoiceExpenseReverseCharge().revert(on: database)
         try await CreateInvoicePaymentDirection().revert(on: database)
         try await CreateInvoiceExpenses().revert(on: database)
         try await CreateInvoiceForeignOrders().revert(on: database)
@@ -394,6 +395,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await CreateInvoiceForeignOrders().prepare(on: database)
         try await CreateInvoiceExpenses().prepare(on: database)
         try await CreateInvoicePaymentDirection().prepare(on: database)
+        try await CreateInvoiceExpenseReverseCharge().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
     }
 }
