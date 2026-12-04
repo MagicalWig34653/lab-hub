@@ -35,8 +35,8 @@ cleanup() {
     echo "--- Hub-Log ---" >&2; tail -20 "$workdir/serve.log" >&2 2>/dev/null || true
   fi
   [ -z "$hub_pid" ] || kill "$hub_pid" 2> /dev/null || true
-  docker rm -f "$RUN-bridge" "$RUN-escl" "$RUN-db" > /dev/null 2>&1 || true
-  docker volume rm "$RUN-spool" > /dev/null 2>&1 || true
+  docker rm -f "$RUN-bridge" "$RUN-escl" "$RUN-db" "$RUN-cfg-helper" > /dev/null 2>&1 || true
+  docker volume rm "$RUN-spool" "$RUN-cfg" > /dev/null 2>&1 || true
   docker network rm "$RUN" > /dev/null 2>&1 || true
   rm -rf "$workdir"
 }
@@ -96,14 +96,20 @@ mkdir -p "$workdir/sane"
 printf 'test\nairscan\n' > "$workdir/sane/dll.conf"
 printf '[devices]\n"E2E eSCL" = http://%s:8090/eSCL, eSCL\n\n[options]\ndiscovery = disable\n' "$RUN-escl" > "$workdir/sane/airscan.conf"
 chmod -R a+rX "$workdir/sane"
+# Token und SANE-Konfiguration über ein eigenes Volume statt Bind-Mount: unter colima/Docker Desktop ist $TMPDIR nicht in der VM freigegeben
+docker volume create "$RUN-cfg" > /dev/null
+docker create --name "$RUN-cfg-helper" -v "$RUN-cfg:/cfg" "$BRIDGE_IMAGE" > /dev/null
+docker cp -q "$workdir/hub-token" "$RUN-cfg-helper:/cfg/hub-token"
+docker cp -q "$workdir/sane" "$RUN-cfg-helper:/cfg/sane"
+docker rm "$RUN-cfg-helper" > /dev/null
 
 # 4. Bridge-Container: read-only Root, tmpfs, Zwischenablage als Volume, http nur ausdrücklich für diesen lokalen Test
 docker volume create "$RUN-spool" > /dev/null
 docker run -d --name "$RUN-bridge" --network "$RUN" --add-host host.docker.internal:host-gateway \
   --read-only --tmpfs /tmp:rw,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges \
-  -v "$RUN-spool:/var/lib/lab-hub-bridge/spool" -v "$workdir/hub-token:/run/secrets/hub-token:ro" -v "$workdir/sane:/etc/lab-hub-sane:ro" \
-  -e HUB_URL="http://host.docker.internal:$PORT" -e BRIDGE_ALLOW_HTTP=true -e HUB_TENANT_ID="$TENANT" -e HUB_TOKEN_FILE=/run/secrets/hub-token \
-  -e BRIDGE_NAME="E2E Bridge" -e BRIDGE_POLL_SECONDS=1 -e SANE_CONFIG_DIR=/etc/lab-hub-sane \
+  -v "$RUN-spool:/var/lib/lab-hub-bridge/spool" -v "$RUN-cfg:/run/lab-hub-cfg:ro" \
+  -e HUB_URL="http://host.docker.internal:$PORT" -e BRIDGE_ALLOW_HTTP=true -e HUB_TENANT_ID="$TENANT" -e HUB_TOKEN_FILE=/run/lab-hub-cfg/hub-token \
+  -e BRIDGE_NAME="E2E Bridge" -e BRIDGE_POLL_SECONDS=1 -e SANE_CONFIG_DIR=/run/lab-hub-cfg/sane \
   "$BRIDGE_IMAGE" > /dev/null
 
 # 5. Geräte beim Hub (gemeldet über die Bridge)
