@@ -46,6 +46,21 @@ enum StandardLayoutFixture {
         return InvoiceRenderLayout(key: "sample-" + base, version: 1, params: try InvoiceLayoutParams.parse(p), logo: logo, logoType: logo == nil ? nil : "image/png")
     }
 
+    /// Beleg für die Beispiele mit stimmigen Steuerdaten: dieselbe Firma ist überall regelbesteuert und schreibt an einen Inlandskunden.
+    /// Die Referenz-Fixtures behalten ihre Sonderfälle (Auslandskunde, Kleinunternehmer) für die Referenztests.
+    static func sampleDocument(_ name: String) throws -> Data {
+        let domestic = try XCTUnwrap(try JSONSerialization.jsonObject(with: RenderFixtures.data("invoice.json")) as? [String: Any])["recipient"]
+        return try RenderFixtures.document(name) { doc in
+            doc["recipient"] = domestic
+            guard name == "credit_note" else { return }
+            // Gutschrift über 1.234,50 € netto mit 19 %: 234,555 → 234,56 € (kaufmännisch gerundet)
+            doc["tax_regime"] = "standard"
+            doc["lines"] = (doc["lines"] as? [[String: Any]] ?? []).map { var l = $0; l["tax_rate"] = "19.0000"; return l }
+            doc["tax_total"] = "-234.56"; doc["gross_total"] = "-1469.06"
+            doc["tax_totals"] = [["rate": "19.0000", "net": "-1234.50", "tax": "-234.56", "gross": "-1469.06"]]
+        }
+    }
+
     /// Langer Beleg mit gleichmäßigen, einzeiligen Positionstexten (60 Positionen) für die Beispiele.
     static func longDocument() throws -> Data {
         try RenderFixtures.document("order_confirmation") { doc in
@@ -199,11 +214,15 @@ final class InvoiceRenderStandardLayoutToolTests: XCTestCase {
         for base in StandardLayoutFixture.bases {
             let layout = try StandardLayoutFixture.sampleLayout(base, logo: logo, align: align[base] ?? "right")
             for name in RenderFixtures.cases {
-                let pdf = try await renderer.render(RenderFixtures.document(name), layout: layout)
+                let pdf = try await renderer.render(StandardLayoutFixture.sampleDocument(name), layout: layout)
                 try RenderFixtures.keep(pdf, as: "sample-\(base)-\(name)")
                 let text = try await RenderFixtures.extract(pdf)
                 XCTAssertTrue(text.contains("Seite 1 von"), "\(base)/\(name)")
                 XCTAssertFalse(text.contains("#read"), "\(base)/\(name): kein Testtext")
+                // stimmige Steuerdaten: dieselbe Firma ist überall regelbesteuert, Kunde im Inland
+                XCTAssertFalse(text.contains("ATU"), "\(base)/\(name): kein Auslandskunde mit deutscher USt")
+                XCTAssertFalse(text.contains("§ 19 UStG"), "\(base)/\(name): kein Kleinunternehmerhinweis")
+                if name == "credit_note" { XCTAssertTrue(text.contains("19 %"), "\(base): Gutschrift mit 19 % USt") }
                 XCTAssertTrue(String(decoding: pdf, as: UTF8.self).contains("/Image"), "\(base)/\(name): Logo")
             }
             let long = try await renderer.render(StandardLayoutFixture.longDocument(), layout: layout)
