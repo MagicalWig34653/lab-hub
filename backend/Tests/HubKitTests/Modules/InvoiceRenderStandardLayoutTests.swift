@@ -40,7 +40,7 @@ enum StandardLayoutFixture {
     /// Layout für Beispiel-Belege: normaler Kopf- und Fußtext (der Escape-Test steht in den anderen Tests), optional Logo und Schrift.
     static func sampleLayout(_ base: String, font: String = "Inter", logo: Data? = nil, align: String = "right") throws -> InvoiceRenderLayout {
         var p: [String: Any] = ["schema": 1, "base": base, "font": font, "colors": ["accent": "#1F4E79", "text": "#202020"],
-                                "texts": ["header": "Vielen Dank für Ihren Auftrag. Wir berechnen Ihnen wie folgt ({{number}}):",
+                                "texts": ["header": "Bitte geben Sie bei Rückfragen die Nummer {{number}} an.",
                                           "footer": "Bei Fragen erreichen Sie uns unter kontakt@example.org. {{sender}}"]]
         if let logo { p["logo"] = ["sha256": RenderFixtures.sha256(logo), "width_mm": 45, "align": align] }
         return InvoiceRenderLayout(key: "sample-" + base, version: 1, params: try InvoiceLayoutParams.parse(p), logo: logo, logoType: logo == nil ? nil : "image/png")
