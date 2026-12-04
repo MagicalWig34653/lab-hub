@@ -6046,7 +6046,7 @@ components:
       additionalProperties: false
       properties:
         schema: { type: integer, enum: [1] }
-        base: { type: string, enum: [standard] }
+        base: { type: string, enum: [standard, compact, classic], description: "Standardlayout (WP-R6): standard, compact (kleinere Schrift und Raender), classic (Briefkopf mittig, Tabelle mit Gitter)" }
         font: { type: string, enum: [Inter, Libertinus Serif, New Computer Modern] }
         colors:
           type: object

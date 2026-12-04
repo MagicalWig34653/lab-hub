@@ -41,7 +41,7 @@ enum StandardLayoutFixture {
 
 // MARK: Ohne Werkzeuge
 
-final class InvoiceStandardLayoutsTests: XCTestCase {
+final class InvoiceRenderStandardLayoutTests: XCTestCase {
     /// AK-R6-1: jedes Standardlayout ist ein gültiges `base`, bleibt beim Speichern (kanonische Form) und Laden erhalten; Unbekanntes wird abgelehnt.
     func testAKR6_1_modelAcceptsEveryStandardLayout() throws {
         XCTAssertEqual(InvoiceLayoutParams.bases, StandardLayoutFixture.bases)
@@ -70,7 +70,7 @@ final class InvoiceStandardLayoutsTests: XCTestCase {
 
 // MARK: Echter Renderer (Typst)
 
-final class InvoiceStandardLayoutsRenderTests: XCTestCase {
+final class InvoiceRenderStandardLayoutToolTests: XCTestCase {
     private var renderer: InvoiceRenderer { InvoiceRenderer(tools: RenderFixtures.tools) }
 
     /// AK-R6-2: jedes Standardlayout rendert den langen Referenzfall (60 Positionen) mehrseitig: Tabellenkopf, Kopfzeile mit Belegnummer und Fußzeile

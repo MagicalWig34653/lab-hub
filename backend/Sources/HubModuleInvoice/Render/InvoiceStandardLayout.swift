@@ -13,8 +13,12 @@ enum InvoiceStandardLayout {
     #let ink = if L != none { (fill: rgb(L.text)) } else { (:) }
     #let accent = if L != none { (fill: rgb(L.accent)) } else { (:) }
     #let preview = d.at("preview", default: none) == true
+    // WP-R6: Standardlayout (`standard` ohne Layout und für R6d-Layouts; `compact`, `classic`)
+    #let base = if L != none { L.at("base", default: "standard") } else { "standard" }
+    #let compact = base == "compact"
+    #let classic = base == "classic"
     #set document(title: d.title + " " + d.number, author: d.senderName, date: auto)
-    #set text(font: if L != none { L.font } else { "Inter" }, size: 9pt, lang: "de", hyphenate: false, ligatures: false, features: (calt: 0), ..ink)
+    #set text(font: if L != none { L.font } else { "Inter" }, size: if compact { 8pt } else { 9pt }, lang: "de", hyphenate: false, ligatures: false, features: (calt: 0), ..ink)
     #set par(leading: 0.55em)
 
     #let footer = context {
@@ -25,7 +29,7 @@ enum InvoiceStandardLayout {
     }
     #set page(
       paper: "a4",
-      margin: (left: 22mm, right: 18mm, top: 22mm, bottom: 36mm),
+      margin: if compact { (left: 15mm, right: 15mm, top: 15mm, bottom: 32mm) } else { (left: 22mm, right: 18mm, top: 22mm, bottom: 36mm) },
       footer: footer,
       header: context if preview { align(center, text(size: 10pt, weight: "bold", fill: rgb("#B00020"))[ENTWURF – Vorschau, kein gültiger Beleg]) } else if counter(page).get().first() > 1 { align(right, text(size: 8pt, fill: luma(80))[#d.title #d.number]) },
     )
@@ -40,12 +44,25 @@ enum InvoiceStandardLayout {
       v(3mm)
     }
 
-    // Briefkopf
-    #align(right)[
-      #text(size: 14pt, weight: "bold", ..accent)[#d.senderName] \
-      #text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(linebreak()))
+    // Briefkopf: rechts (standard), links in einer Zeile (compact), mittig mit Linie (classic)
+    #if compact [
+      #text(size: 12pt, weight: "bold", ..accent)[#d.senderName] \
+      #text(size: 7pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · "))
+      #v(4mm)
+    ] else if classic [
+      #align(center)[
+        #text(size: 16pt, weight: "bold", ..accent)[#d.senderName] \
+        #text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · "))
+      ]
+      #line(length: 100%, stroke: 0.8pt + if L != none { rgb(L.accent) } else { black })
+      #v(4mm)
+    ] else [
+      #align(right)[
+        #text(size: 14pt, weight: "bold", ..accent)[#d.senderName] \
+        #text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(linebreak()))
+      ]
+      #v(6mm)
     ]
-    #v(6mm)
 
     // Anschrift und Kopfdaten
     #grid(
@@ -61,9 +78,9 @@ enum InvoiceStandardLayout {
         ..d.meta.map(m => ([#m.label], [#m.value])).flatten(),
       )),
     )
-    #v(10mm)
+    #v(if compact { 6mm } else { 10mm })
 
-    #text(size: 13pt, weight: "bold", ..accent)[#d.title #d.number]
+    #text(size: if compact { 12pt } else { 13pt }, weight: "bold", ..accent)[#d.title #d.number]
     #v(3mm)
     #if L != none and L.at("headerText", default: none) != none [
       #L.headerText
@@ -80,8 +97,10 @@ enum InvoiceStandardLayout {
     #table(
       columns: d.columns.map(c => widths.at(c.key)),
       align: (x, y) => if d.columns.at(x).key in left-aligned { left + top } else { right + top },
-      inset: (x: 3pt, y: 4pt),
-      stroke: (x, y) => (bottom: if y == 0 { 0.8pt } else { 0.3pt + luma(200) }),
+      inset: (x: 3pt, y: if compact { 2.5pt } else { 4pt }),
+      // compact: Zeilen abwechselnd hinterlegt; classic: Gitter und hinterlegter Kopf
+      fill: (x, y) => if classic and y == 0 { luma(235) } else if compact and calc.even(y) and y > 0 { luma(245) } else { none },
+      stroke: (x, y) => if classic { 0.4pt + luma(140) } else { (bottom: if y == 0 { 0.8pt } else { 0.3pt + luma(200) }) },
       table.header(..d.columns.map(c => text(weight: "bold")[#c.label])),
       ..d.rows.map(row => {
         if row.kind == "text" {

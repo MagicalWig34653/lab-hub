@@ -4685,8 +4685,11 @@ export interface components {
         InvoiceLayoutParams: {
             /** @enum {integer} */
             schema: 1;
-            /** @enum {string} */
-            base: "standard";
+            /**
+             * @description Standardlayout (WP-R6): standard, compact (kleinere Schrift und Raender), classic (Briefkopf mittig, Tabelle mit Gitter)
+             * @enum {string}
+             */
+            base: "standard" | "compact" | "classic";
             /** @enum {string} */
             font: "Inter" | "Libertinus Serif" | "New Computer Modern";
             colors: {
