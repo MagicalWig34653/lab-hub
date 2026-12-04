@@ -177,7 +177,7 @@ enum InvoicePayments {
             else { throw InvoiceError.invalid("document_id", refund ? "not_a_credit_note" : "not_an_invoice") }
             guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
             if refund {
-                try await checkRefund(payment: id, creditNote: document, amount: amount, skonto: skonto, overpayment: overpayment, on: s)
+                try await checkRefund(tenant: tenant, payment: id, creditNote: document, amount: amount, skonto: skonto, overpayment: overpayment, on: s)
                 return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: 0, exceeds: false, actor: actor, requestID: requestID, on: s)
             }
 
@@ -208,7 +208,7 @@ enum InvoicePayments {
 
     /// WP-R7b: Grenzen einer Rückzahlung (Zahlung `out` auf eine finale Gutschrift): gleiche Währung, kein Skonto, kein Überzahlungskennzeichen,
     /// höchstens der freie Zahlbetrag und höchstens der noch nicht zurückgezahlte Gutschriftbetrag. Die Datenbank prüft dasselbe noch einmal.
-    private static func checkRefund(payment id: UUID, creditNote document: UUID, amount: Decimal, skonto: Decimal, overpayment: Bool, on s: any SQLDatabase) async throws {
+    private static func checkRefund(tenant: UUID, payment id: UUID, creditNote document: UUID, amount: Decimal, skonto: Decimal, overpayment: Bool, on s: any SQLDatabase) async throws {
         guard skonto == 0 else { throw InvoiceError.invalid("skonto_amount", "skonto_not_allowed") }
         guard !overpayment else { throw InvoiceError.invalid("overpayment") }
         let a = InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql
@@ -216,7 +216,7 @@ enum InvoicePayments {
         q += "EXISTS (SELECT 1 FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.document_id = d.id AND x.revoked_at IS NULL) AS duplicate, "
         q += "(SELECT coalesce(sum(amount), 0) FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.revoked_at IS NULL) + "; q += a; q += " > p.amount AS over_payment, "
         q += "(SELECT coalesce(sum(amount), 0) FROM invoice_payment_allocations x WHERE x.document_id = d.id AND x.revoked_at IS NULL) + "; q += a
-        q += " > -d.gross_total AS over_refund FROM invoice_payments p, invoice_documents d WHERE p.id = \(bind: id) AND d.id = \(bind: document)"
+        q += " > -d.gross_total AS over_refund FROM invoice_payments p, invoice_documents d WHERE p.tenant_id = \(bind: tenant) AND p.id = \(bind: id) AND d.tenant_id = \(bind: tenant) AND d.id = \(bind: document)"
         guard let c = try await s.raw(q).first() else { throw Abort(.internalServerError) }
         guard try c.decode(column: "same_currency", as: Bool.self) else { throw InvoiceError.invalid("document_id", "currency_mismatch") }
         if try c.decode(column: "duplicate", as: Bool.self) { throw InvoiceError.duplicate }
