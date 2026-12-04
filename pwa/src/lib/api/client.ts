@@ -153,6 +153,15 @@ export const meApi = {
 	updatePreferences: (body: Preferences) => request<Preferences>('PUT', '/me/preferences', body)
 };
 
+export type InstalledModule = JsonOf<Ops['listModules']['responses'][200]>['items'][number];
+
+/** Installation-wide module switch (K3); `setInstalled` is allowed for the operator only. */
+export const operatorApi = {
+	modules: () => request<{ items: InstalledModule[] }>('GET', '/modules'),
+	setInstalled: (module: string, enabled: boolean) =>
+		request<{ key: string; installed: boolean }>('PUT', `/modules/${module}`, { enabled })
+};
+
 /** Tenant-scoped routes (WP-K2/K3): the tenant id is always part of the path. */
 export const tenantApi = {
 	list: () => request<{ items: TenantMembership[] }>('GET', '/tenants'),

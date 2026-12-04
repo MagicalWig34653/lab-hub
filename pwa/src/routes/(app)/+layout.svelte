@@ -66,7 +66,7 @@
 			resolved: workspace.navigation,
 			manifests: registry,
 			can: (permission) => workspace.can(permission),
-			core: { start: coreStart, settings: coreSettings((permission) => workspace.can(permission)) }
+			core: { start: coreStart, settings: coreSettings((permission) => workspace.can(permission), session.current?.user.is_operator ?? false) }
 		})
 	);
 	const OPEN_KEY = 'lh.nav.open';

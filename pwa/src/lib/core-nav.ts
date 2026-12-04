@@ -11,7 +11,8 @@ import type { SidebarGroup, SidebarItem } from '#lib/modules/sidebar';
 /** Core part of the sidebar: the start page and the settings group (WP-F4c). Modules add their own groups between them. */
 export const coreStart: SidebarItem = { id: 'core.dashboard', path: '/dashboard', labelKey: 'nav.dashboard', icon: LayoutDashboard, testId: 'nav-dashboard' };
 
-export function coreSettings(can: (permission: string) => boolean): SidebarGroup {
+/** `isOperator`: the operator also reaches the module page without a tenant permission (installation switch, WP-ST5). */
+export function coreSettings(can: (permission: string) => boolean, isOperator = false): SidebarGroup {
 	const defs = [
 		{ id: 'profile', labelKey: 'settings.profile', icon: UserRound },
 		{ id: 'appearance', labelKey: 'settings.appearance', icon: Palette },
@@ -27,7 +28,7 @@ export function coreSettings(can: (permission: string) => boolean): SidebarGroup
 		defaultOpen: false,
 		toggleTestId: 'nav-settings',
 		items: defs
-			.filter((d) => !('permission' in d) || can(d.permission))
+			.filter((d) => !('permission' in d) || can(d.permission) || (isOperator && d.id === 'modules'))
 			.map((d) => ({ id: `core.${d.id}`, path: `/settings/${d.id}`, labelKey: d.labelKey, icon: d.icon, testId: `settings-tab-${d.id}`, exact: true }))
 	};
 }
