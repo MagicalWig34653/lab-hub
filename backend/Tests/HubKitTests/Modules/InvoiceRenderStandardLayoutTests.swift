@@ -17,8 +17,51 @@ enum StandardLayoutFixture {
         InvoiceRenderLayout(key: "test-" + base, version: 1, params: try InvoiceLayoutParams.parse(params(base)))
     }
 
+    /// Erfundenes Logo („BW Beispiel Werkstatt“), mit Typst als PNG erzeugt (keine Binärdatei im Repo); besteht die Upload-Prüfung.
+    static func logo() async throws -> Data {
+        let dir = try RenderFixtures.scratch(); defer { try? FileManager.default.removeItem(at: dir) }
+        let source = """
+        #set page(width: auto, height: auto, margin: 2pt, fill: white)
+        #set text(font: "Inter", fill: rgb("#1F4E79"))
+        #box(fill: rgb("#1F4E79"), inset: 6pt, radius: 3pt, text(fill: white, weight: "bold", size: 20pt)[BW])
+        #h(4pt)
+        #box(baseline: -4pt, text(size: 13pt, weight: "bold")[Beispiel Werkstatt])
+        """
+        try Data(source.utf8).write(to: dir.appendingPathComponent("logo.typ"))
+        let tools = RenderFixtures.tools
+        let result = try await ToolProcess.run(tools.typst, ["compile", "--ignore-system-fonts", "--font-path", tools.fontDirectory, "--ppi", "300",
+                                                             "logo.typ", "logo.png"], workDir: dir, timeout: 60)
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let png = try Data(contentsOf: dir.appendingPathComponent("logo.png"))
+        _ = try InvoiceLogo.inspect(png, contentType: "image/png")
+        return png
+    }
+
+    /// Layout für Beispiel-Belege: normaler Kopf- und Fußtext (der Escape-Test steht in den anderen Tests), optional Logo und Schrift.
+    static func sampleLayout(_ base: String, font: String = "Inter", logo: Data? = nil, align: String = "right") throws -> InvoiceRenderLayout {
+        var p: [String: Any] = ["schema": 1, "base": base, "font": font, "colors": ["accent": "#1F4E79", "text": "#202020"],
+                                "texts": ["header": "Vielen Dank für Ihren Auftrag. Wir berechnen Ihnen wie folgt ({{number}}):",
+                                          "footer": "Bei Fragen erreichen Sie uns unter kontakt@example.org. {{sender}}"]]
+        if let logo { p["logo"] = ["sha256": RenderFixtures.sha256(logo), "width_mm": 45, "align": align] }
+        return InvoiceRenderLayout(key: "sample-" + base, version: 1, params: try InvoiceLayoutParams.parse(p), logo: logo, logoType: logo == nil ? nil : "image/png")
+    }
+
+    /// Langer Beleg mit gleichmäßigen, einzeiligen Positionstexten (60 Positionen) für die Beispiele.
+    static func longDocument() throws -> Data {
+        try RenderFixtures.document("order_confirmation") { doc in
+            doc["lines"] = (doc["lines"] as? [[String: Any]] ?? []).enumerated().map { index, line in
+                var l = line; l["description"] = String(format: "Position %02d: Montage Innenausbau", index + 1); return l
+            }
+        }
+    }
+
     /// Mitte (x in pt) der ersten Wortfolge `first … last` auf Seite 1, aus `pdftotext -bbox`.
     static func center(of first: String, to last: String, in pdf: Data) async throws -> Double? {
+        try await box(of: first, to: last, in: pdf)?.center
+    }
+
+    /// Mitte (x) und Oberkante (y, von oben) der ersten Wortfolge `first … last` auf Seite 1.
+    static func box(of first: String, to last: String, in pdf: Data) async throws -> (center: Double, top: Double)? {
         let dir = try RenderFixtures.scratch(); defer { try? FileManager.default.removeItem(at: dir) }
         try pdf.write(to: dir.appendingPathComponent("in.pdf"))
         let result = try await ToolProcess.run("pdftotext", ["-bbox", "-f", "1", "-l", "1", "in.pdf", "out.html"], workDir: dir, timeout: 60)
@@ -28,12 +71,12 @@ enum StandardLayoutFixture {
             guard let r = line.range(of: name + "=\""), let end = line[r.upperBound...].firstIndex(of: "\"") else { return nil }
             return Double(line[r.upperBound..<end])
         }
-        var left: Double?
+        var left: Double?, top: Double?
         for line in html.split(separator: "\n") where line.contains("<word ") {
             guard let open = line.range(of: "\">"), let close = line.range(of: "</word>") else { continue }
             let word = line[open.upperBound..<close.lowerBound]
-            if left == nil, word == first { left = attr(line, "xMin") }
-            if let left, word == last, let right = attr(line, "xMax") { return (left + right) / 2 }
+            if left == nil, word == first { left = attr(line, "xMin"); top = attr(line, "yMin") }
+            if let left, let top, word == last, let right = attr(line, "xMax") { return ((left + right) / 2, top) }
         }
         return nil
     }
@@ -127,6 +170,57 @@ final class InvoiceRenderStandardLayoutToolTests: XCTestCase {
                 XCTAssertTrue(text.contains("Beschreibung"), "\(base)/\(name)")
                 if name == "delivery_note" { XCTAssertFalse(text.contains("€"), "\(base): Lieferschein ohne Preise") }
             }
+        }
+    }
+
+    /// AK-R6-2: „Klassisch“ mit Logo: das Logo steht links oder rechts neben dem mittigen Briefkopf, schiebt ihn nicht nach unten und nicht aus der Mitte.
+    func testAKR6_2_classicLogoSitsBesideCenteredLetterhead() async throws {
+        try await RenderFixtures.requireTools(qpdf: true)
+        let logo = try await StandardLayoutFixture.logo()
+        let plain = try await renderer.render(RenderFixtures.document("invoice"), layout: StandardLayoutFixture.sampleLayout("classic"))
+        let plainBox = try await StandardLayoutFixture.box(of: "Beispiel", to: "GmbH", in: plain)
+        let without = try XCTUnwrap(plainBox)
+        for align in ["left", "right"] {
+            let pdf = try await renderer.render(RenderFixtures.document("invoice"), layout: StandardLayoutFixture.sampleLayout("classic", logo: logo, align: align))
+            XCTAssertTrue(String(decoding: pdf, as: UTF8.self).contains("/Image"), "\(align): Logo eingebettet")
+            let found = try await StandardLayoutFixture.box(of: "Beispiel", to: "GmbH", in: pdf)
+            let with = try XCTUnwrap(found, align)
+            XCTAssertEqual(with.center, 595.3 / 2, accuracy: 20, "\(align): Briefkopf bleibt mittig")
+            XCTAssertEqual(with.top, without.top, accuracy: 3, "\(align): Logo in derselben Zeile wie der Briefkopf")
+        }
+    }
+
+    /// Beispiel-Belege für die Abnahme (gehen mit `LH_RENDER_OUT` auch an veraPDF): jede Belegart in jedem Standardlayout mit Logo, der lange Beleg
+    /// mehrseitig, die beiden anderen Schriften und die Vorschau mit Entwurfshinweis. Nur erfundene Daten, normaler Fußtext.
+    func testAKR6_4_sampleDocumentsForEveryLayoutKindFontAndPreview() async throws {
+        try await RenderFixtures.requireTools(qpdf: true)
+        let logo = try await StandardLayoutFixture.logo()
+        let align = ["standard": "right", "compact": "left", "classic": "left"]
+        for base in StandardLayoutFixture.bases {
+            let layout = try StandardLayoutFixture.sampleLayout(base, logo: logo, align: align[base] ?? "right")
+            for name in RenderFixtures.cases {
+                let pdf = try await renderer.render(RenderFixtures.document(name), layout: layout)
+                try RenderFixtures.keep(pdf, as: "sample-\(base)-\(name)")
+                let text = try await RenderFixtures.extract(pdf)
+                XCTAssertTrue(text.contains("Seite 1 von"), "\(base)/\(name)")
+                XCTAssertFalse(text.contains("#read"), "\(base)/\(name): kein Testtext")
+                XCTAssertTrue(String(decoding: pdf, as: UTF8.self).contains("/Image"), "\(base)/\(name): Logo")
+            }
+            let long = try await renderer.render(StandardLayoutFixture.longDocument(), layout: layout)
+            try RenderFixtures.keep(long, as: "sample-\(base)-long")
+            let text = try await RenderFixtures.extract(long)
+            XCTAssertFalse(text.hasPrefix("Seiten: 1\n"), "\(base): mehrseitig")
+            XCTAssertTrue(text.contains("Seite 2 von"), base)
+
+            let preview = try await renderer.render(RenderFixtures.document("invoice") { $0["status"] = "preview"; $0["number"] = "ENTWURF" }, layout: layout)
+            try RenderFixtures.keep(preview, as: "sample-\(base)-preview")
+            let previewText = try await RenderFixtures.extract(preview)
+            XCTAssertTrue(previewText.contains("ENTWURF – Vorschau, kein gültiger Beleg"), base)
+        }
+        for (base, font, embedded) in [("classic", "Libertinus Serif", "LibertinusSerif"), ("compact", "New Computer Modern", "NewCM")] {
+            let pdf = try await renderer.render(RenderFixtures.document("invoice"), layout: StandardLayoutFixture.sampleLayout(base, font: font, logo: logo, align: "right"))
+            try RenderFixtures.keep(pdf, as: "sample-\(base)-font-\(embedded)")
+            XCTAssertTrue(String(decoding: pdf, as: UTF8.self).contains(embedded), "\(base): \(font) eingebettet")
         }
     }
 }
