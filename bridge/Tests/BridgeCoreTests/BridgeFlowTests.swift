@@ -63,7 +63,8 @@ final class BridgeFlowTests: XCTestCase {
         XCTAssertEqual(pdfPageCount(uploads[0].bytes), 4)
         let done = await hub.lastReport(j.id, state: "done")
         XCTAssertEqual(done?.pages, 4)
-        XCTAssertEqual(done?.documentID, await hub.documents[uploads[0].key])
+        let v1 = await hub.documents[uploads[0].key]
+        XCTAssertEqual(done?.documentID, v1)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: spool.path), [], "Zwischenablage nach Erfolg leer")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: work.path), [], "Arbeitsverzeichnis aufgeräumt")
     }
@@ -83,8 +84,10 @@ final class BridgeFlowTests: XCTestCase {
         await hub.enqueue(j)
         await hub.script(j.id, [["cancel"]])
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.states(j.id), ["scanning", "waiting_for_page", "cancelled"])
-        XCTAssertEqual(await hub.uploads.count, 0)
+        let v2 = await hub.states(j.id)
+        XCTAssertEqual(v2, ["scanning", "waiting_for_page", "cancelled"])
+        let v3 = await hub.uploads.count
+        XCTAssertEqual(v3, 0)
     }
 
     func testCancelDuringScanStopsTheScanner() async throws {
@@ -97,8 +100,10 @@ final class BridgeFlowTests: XCTestCase {
         await hub.enqueue(j)
         await hub.script(j.id, [[], ["cancel"]])   // Lebenszeichen während des Scans melden den Abbruch
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.states(j.id), ["scanning", "cancelled"])
-        XCTAssertEqual(await hub.uploads.count, 0)
+        let v4 = await hub.states(j.id)
+        XCTAssertEqual(v4, ["scanning", "cancelled"])
+        let v5 = await hub.uploads.count
+        XCTAssertEqual(v5, 0)
     }
 
     func testPageWaitTimeoutFinishesWithScannedPages() async throws {
@@ -108,7 +113,8 @@ final class BridgeFlowTests: XCTestCase {
         let j = job(ScanParams(source: "flatbed", resolution: 150, color: "gray", format: "a4", archive: false))
         await hub.enqueue(j)
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.states(j.id), ["scanning", "waiting_for_page", "uploading", "done"], "gescannte Seiten gehen nicht verloren")
+        let v6 = await hub.states(j.id)
+        XCTAssertEqual(v6, ["scanning", "waiting_for_page", "uploading", "done"], "gescannte Seiten gehen nicht verloren")
     }
 
     func testUnknownDeviceAndInvalidParamsFail() async throws {
@@ -121,8 +127,10 @@ final class BridgeFlowTests: XCTestCase {
         await hub.enqueue(invalid)
         _ = try await b.pollOnce()
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.lastReport(unknown.id, state: "failed")?.errorCode, "device_unknown")
-        XCTAssertEqual(await hub.lastReport(invalid.id, state: "failed")?.errorCode, "params_invalid")
+        let v7 = await hub.lastReport(unknown.id, state: "failed")?.errorCode
+        XCTAssertEqual(v7, "device_unknown")
+        let v8 = await hub.lastReport(invalid.id, state: "failed")?.errorCode
+        XCTAssertEqual(v8, "params_invalid")
     }
 
     func testTooManyPagesFails() async throws {
@@ -132,8 +140,10 @@ final class BridgeFlowTests: XCTestCase {
         let j = job(ScanParams(source: "adf", resolution: 150, color: "gray", format: "a4", archive: false))
         await hub.enqueue(j)
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.lastReport(j.id, state: "failed")?.errorCode, "too_many_pages")
-        XCTAssertEqual(await hub.uploads.count, 0)
+        let v9 = await hub.lastReport(j.id, state: "failed")?.errorCode
+        XCTAssertEqual(v9, "too_many_pages")
+        let v10 = await hub.uploads.count
+        XCTAssertEqual(v10, 0)
     }
 
     func testTooLargeFails() async throws {
@@ -144,7 +154,8 @@ final class BridgeFlowTests: XCTestCase {
         await hub.enqueue(j)
         await hub.script(j.id, [["finish"]])
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.lastReport(j.id, state: "failed")?.errorCode, "too_large")
+        let v11 = await hub.lastReport(j.id, state: "failed")?.errorCode
+        XCTAssertEqual(v11, "too_large")
     }
 
     /// AK-BR2-5: Upload bricht ab, Prozess endet; ein neuer Prozess mit derselben Zwischenablage lädt genau einmal unter demselben Schlüssel hoch.
@@ -157,8 +168,10 @@ final class BridgeFlowTests: XCTestCase {
         await hub.enqueue(j)
         await hub.script(j.id, [["finish"]])
         _ = try await first.pollOnce()
-        XCTAssertEqual(await hub.states(j.id), ["scanning", "waiting_for_page", "uploading"], "nach dem Abbruch kein done und kein failed")
-        XCTAssertEqual(await hub.uploads.count, 0)
+        let v12 = await hub.states(j.id)
+        XCTAssertEqual(v12, ["scanning", "waiting_for_page", "uploading"], "nach dem Abbruch kein done und kein failed")
+        let v13 = await hub.uploads.count
+        XCTAssertEqual(v13, 0)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: spool.path)), ["\(j.id.uuidString.lowercased()).pdf", "\(j.id.uuidString.lowercased()).json"])
 
         // „Neustart“: neue Instanz, gleiche Zwischenablage; Arbeitsverzeichnis (tmpfs) ist leer
@@ -171,7 +184,8 @@ final class BridgeFlowTests: XCTestCase {
         XCTAssertEqual(uploads.count, 1)
         XCTAssertEqual(uploads[0].key, "scan-\(j.id.uuidString.lowercased())")
         XCTAssertEqual(pdfPageCount(uploads[0].bytes), 2)
-        XCTAssertEqual(await hub.lastReport(j.id, state: "done")?.pages, 2)
+        let v14 = await hub.lastReport(j.id, state: "done")?.pages
+        XCTAssertEqual(v14, 2)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: spool.path), [])
     }
 
@@ -185,13 +199,16 @@ final class BridgeFlowTests: XCTestCase {
         await hub.script(j.id, [["finish"]])
         await hub.setFailDone(1)   // die Meldung `done` scheitert einmal (Antwort verloren)
         _ = try await b.pollOnce()
-        XCTAssertNil(await hub.lastReport(j.id, state: "done"))
+        let v15 = await hub.lastReport(j.id, state: "done")
+        XCTAssertNil(v15)
         await b.deliverSpool()
         let uploads = await hub.uploads
         XCTAssertEqual(uploads.count, 2, "erneuter Upload unter demselben Schlüssel")
         XCTAssertEqual(Set(uploads.map(\.key)).count, 1)
-        XCTAssertEqual(await hub.documents.count, 1, "genau ein Dokument")
-        XCTAssertNotNil(await hub.lastReport(j.id, state: "done"))
+        let v16 = await hub.documents.count
+        XCTAssertEqual(v16, 1, "genau ein Dokument")
+        let v17 = await hub.lastReport(j.id, state: "done")
+        XCTAssertNotNil(v17)
     }
 
     func testRejectedUploadFailsJobAndClearsSpool() async throws {
@@ -203,7 +220,8 @@ final class BridgeFlowTests: XCTestCase {
         await hub.enqueue(j)
         await hub.script(j.id, [["finish"]])
         _ = try await b.pollOnce()
-        XCTAssertEqual(await hub.lastReport(j.id, state: "failed")?.errorCode, "upload_rejected")
+        let v18 = await hub.lastReport(j.id, state: "failed")?.errorCode
+        XCTAssertEqual(v18, "upload_rejected")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: spool.path), [])
     }
 
@@ -217,7 +235,8 @@ final class BridgeFlowTests: XCTestCase {
         await hub.script(j.id, [["finish"]])
         _ = try await b.pollOnce()
         await b.deliverSpool()
-        XCTAssertEqual(await hub.lastReport(j.id, state: "failed")?.errorCode, "upload_expired")
+        let v19 = await hub.lastReport(j.id, state: "failed")?.errorCode
+        XCTAssertEqual(v19, "upload_expired")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: spool.path), [])
     }
 }
