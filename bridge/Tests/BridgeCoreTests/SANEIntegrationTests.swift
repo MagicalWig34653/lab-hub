@@ -18,8 +18,11 @@ final class SANEIntegrationTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        fake?.terminate()
-        fake?.waitUntilExit()
+        // kein waitUntilExit: unter Linux blieb ein synchrones Warten im Test hängen; begrenzt auf das Ende der Attrappe warten
+        if let fake, fake.isRunning {
+            fake.terminate()
+            for _ in 0..<50 where fake.isRunning { Thread.sleep(forTimeInterval: 0.1) }
+        }
         if let configDir { try? FileManager.default.removeItem(at: configDir) }
         if let work { try? FileManager.default.removeItem(at: work) }
     }
@@ -44,7 +47,7 @@ final class SANEIntegrationTests: XCTestCase {
         let out = work.appendingPathComponent("scan.pdf")
         try PDFWriter.write(pages: adf + flatbed, fallbackDPI: 75, to: out)
         XCTAssertEqual(pdfPageCount(try Data(contentsOf: out)), 11)
-        try assertQPDFAccepts(out, pages: 11)
+        try await assertQPDFAccepts(out, pages: 11)
     }
 
     func testESCLFakeThroughFixedAirscanEntry() async throws {
@@ -74,7 +77,7 @@ final class SANEIntegrationTests: XCTestCase {
         XCTAssertEqual(pages.count, 3, "die Attrappe liefert drei Seiten aus dem Einzug")
         let out = work.appendingPathComponent("escl.pdf")
         try PDFWriter.write(pages: pages, fallbackDPI: 75, to: out)
-        try assertQPDFAccepts(out, pages: 3)
+        try await assertQPDFAccepts(out, pages: 3)
 
         // die Parameter kamen als eSCL-Einstellungen an
         let jobs = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: state)) as? [[String: Any]])
@@ -84,19 +87,14 @@ final class SANEIntegrationTests: XCTestCase {
         XCTAssertEqual(first["resolution"] as? Int, 75)
     }
 
-    private func assertQPDFAccepts(_ pdf: URL, pages: Int) throws {
+    /// qpdf über denselben ToolRunner wie scanimage (asynchron, mit Zeitlimit; ein synchrones waitUntilExit blieb unter Linux hängen).
+    private func assertQPDFAccepts(_ pdf: URL, pages: Int) async throws {
         let qpdf = "/usr/bin/qpdf"
         guard FileManager.default.isExecutableFile(atPath: qpdf) else { return }
-        let check = Process()
-        check.executableURL = URL(fileURLWithPath: qpdf)
-        check.arguments = ["--check", pdf.path]
-        let out = Pipe()
-        check.standardOutput = out
-        check.standardError = out
-        try check.run()
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        check.waitUntilExit()
-        XCTAssertEqual(check.terminationStatus, 0, text)
+        let result = try await ToolRunner.run(qpdf, ["--check", pdf.path], environment: [:], timeoutSeconds: 60, scratch: work)
+        let text = result.stdout + result.stderr
+        XCTAssertFalse(result.timedOut, "qpdf Zeitlimit")
+        XCTAssertEqual(result.status, 0, text)
         XCTAssertFalse(text.contains("WARNING"), text)
         XCTAssertTrue(text.contains("No syntax or stream encoding errors found"), text)
         XCTAssertEqual(pdfPageCount(try Data(contentsOf: pdf)), pages)
