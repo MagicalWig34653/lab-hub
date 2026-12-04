@@ -46,10 +46,14 @@ public struct InvoiceModule: HubModule {
          // WP-R3: Zahlungen lesen wie Belege; erfassen, zuordnen und stornieren nur Buchhaltung und Owner.
          PermissionDefinition("invoice.payment.read", roles: [.accountant, .member, .taxAdvisor]),
          PermissionDefinition("invoice.payment.write", roles: [.accountant]),
-         PermissionDefinition("invoice.sync.import", roles: [.accountant])]
+         PermissionDefinition("invoice.sync.import", roles: [.accountant]),
+         // WP-R7: Ausgaben lesen und Berichte wie Zahlungen; Ausgaben erfassen, ändern, löschen nur Buchhaltung und Owner.
+         PermissionDefinition("invoice.expense.read", roles: [.accountant, .member, .taxAdvisor]),
+         PermissionDefinition("invoice.expense.write", roles: [.accountant]),
+         PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -130,5 +134,13 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "payments", ":id", "allocations", permission: "invoice.payment.write") { req in try await InvoicePayments.allocate(req) }
         routes.on(.DELETE, "payments", ":id", "allocations", ":allocation", permission: "invoice.payment.write") { req in try await InvoicePayments.revoke(req) }
         routes.on(.POST, "payments", ":id", "void", permission: "invoice.payment.write") { req in try await InvoicePayments.void(req) }
+        // WP-R7: Ausgaben und Berichte EÜR/USt (reine Berechnung, MODUL-RECHNUNG.md Abschnitt 19)
+        routes.on(.GET, "expenses", permission: "invoice.expense.read") { req in try await InvoiceExpenses.list(req) }
+        routes.on(.POST, "expenses", permission: "invoice.expense.write", body: .collect(maxSize: "16kb")) { req in try await InvoiceExpenses.create(req) }
+        routes.on(.GET, "expenses", ":id", permission: "invoice.expense.read") { req in try await InvoiceExpenses.get(req) }
+        routes.on(.PATCH, "expenses", ":id", permission: "invoice.expense.write", body: .collect(maxSize: "16kb")) { req in try await InvoiceExpenses.update(req) }
+        routes.on(.DELETE, "expenses", ":id", permission: "invoice.expense.write") { req in try await InvoiceExpenses.delete(req) }
+        routes.on(.GET, "reports", "euer", permission: "invoice.report.read") { req in try await InvoiceReportRoutes.euer(req) }
+        routes.on(.GET, "reports", "vat", permission: "invoice.report.read") { req in try await InvoiceReportRoutes.vat(req) }
     }
 }

@@ -107,7 +107,7 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual(num(sub(r, "expenses")["vat_payments"]), dec("9.50")); XCTAssertEqual(num(sub(r, "expenses")["total"]), dec("69"))
         XCTAssertEqual(num(r.json["profit"]), dec("50"))
         XCTAssertEqual((r.json["period"] as? [String: Any])?["from"] as? String, "2026-01-01")
-        let allocationID = try XCTUnwrap((alloc.json["id"] as? String)?.uppercased())
+        let allocationID = try XCTUnwrap(((alloc.json["allocations"] as? [[String: Any]])?.first?["id"] as? String)?.uppercased())
         XCTAssertEqual(sourceIDs(r), [allocationID, (e1["id"] as? String ?? "").uppercased(), (e2["id"] as? String ?? "").uppercased()])
         let income = try XCTUnwrap((r.json["sources"] as? [[String: Any]])?.first { $0["kind"] as? String == "allocation" })
         XCTAssertEqual((income["document_id"] as? String)?.uppercased(), doc.uppercased())

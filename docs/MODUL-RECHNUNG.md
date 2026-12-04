@@ -84,7 +84,7 @@ Formate: XRechnung 3.0.x, ZUGFeRD/Factur-X, Validierung (KoSIT-Validator/Schemat
 
 ## 7. EÜR/USt-Berichte (Phase 2)
 
-Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?period=` mit demselben Rechenkern (Abschnitt 3). Ergebnisse sind Berechnungen aus Daten (reproduzierbar), kein gespeicherter Zustand; Export CSV/PDF nach Renderer-Entscheidung. Steuerberater-Export: Belegliste + verknüpfte Dokumente (`MODUL-DMS.md` Abschnitt 11). Fachliche Freigabe durch Steuerberater offen.
+Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?period=` mit demselben Rechenkern (Abschnitt 3); umgesetzt in R7 (Abschnitt 20). Ergebnisse sind Berechnungen aus Daten (reproduzierbar), kein gespeicherter Zustand; Export CSV/PDF nach Renderer-Entscheidung. Steuerberater-Export: Belegliste + verknüpfte Dokumente (`MODUL-DMS.md` Abschnitt 11). Fachliche Freigabe durch Steuerberater offen.
 
 ## 8. Übernahme aus der bisherigen App
 
@@ -263,3 +263,29 @@ Ein Auftrag (Belegart `order_confirmation`) kann direkt angelegt werden; ein Ang
 - Tests: `InvoiceOrderTests` (AK-R2b-1 bis -4), PWA: `invoice-order.spec.ts` (Mock-E2E, hell/dunkel), `documents.test.ts`.
 - Nicht Teil von R2b: Fremdaufträge (Konzept `KONZEPT-FREMDAUFTRAEGE.md`, wartet auf Freigabe), Stammdaten-Oberfläche für Belegarten.
 
+## 20. R7 – Ausgaben, EÜR- und USt-Bericht (WP-R7, 04.12.2026)
+
+Teil 1, nur Backend (die Oberfläche folgt in F6). Migration `invoice_042_expenses` (Expand-only, Revert vorhanden): Tabelle `invoice_expenses`. Code unter `backend/Sources/HubModuleInvoice/Reports/`.
+
+| Route (Basis `/api/v1/tenants/{t}/invoice`) | Berechtigung | Inhalt |
+| --- | --- | --- |
+| `GET/POST expenses`, `GET/PATCH/DELETE expenses/{id}` | `invoice.expense.read` (Buchhaltung, Mitglied, Steuerberatung), `invoice.expense.write` (Buchhaltung, Owner) | Ausgaben: Rechnungsdatum, Zahldatum (optional), Kategorie, Lieferant, Beschreibung, Belegnummer, Währung, Brutto, Steuersatz, Steuer |
+| `GET reports/euer?period=` (oder `year=`) | `invoice.report.read` (Buchhaltung, Mitglied, Steuerberatung) | Einnahmen, Ausgaben je Kategorie, Gewinn |
+| `GET reports/vat?period=&basis=accrual\|cash` | `invoice.report.read` | Umsatzsteuer je Satz, Vorsteuer, Zahllast |
+
+- **Zeitraum:** `JJJJ`, `JJJJ-Qn` oder `JJJJ-MM` (Grenzen einschließlich, Schaltjahr). Andere Werte sind 422.
+- **Ausgaben:** Der Client sendet Brutto und Satz, optional die Steuer laut Beleg (0 bis Brutto; bei 0 % nur 0). Ohne Angabe rechnet der Server die Steuer: Brutto × Satz / (100 + Satz), kaufmännisch auf Cent. Netto ist keine Spalte, sondern immer Brutto minus Steuer. Beträge sind ganze Cent. Löschen ist endgültig, mit Audit-Ereignis `invoice.expense.deleted`.
+- **Herkunft:** Jeder Bericht liefert `sources` (Zuordnung, Beleg oder Ausgabe mit Datum, Topf, Satz, Netto, Steuer und Rechenweg `method`) und `notes` (Annahmen). Jede Summe lässt sich so bis zum Beleg zurückverfolgen. Es wird nichts gespeichert; jede Instanz rechnet gleich.
+- **Währung:** Es zählt nur die Währung der Rechnungseinstellungen (Standard EUR); `notes` sagt das, eine Umrechnung gibt es nicht.
+- Rechenkern `InvoiceReportCalculator` ohne Datenbank, geprüft gegen die synthetischen Vektoren `backend/Tests/Fixtures/report-vectors/reports.json`.
+
+**Annahmen (keine Steuerberatung, fachliche Freigabe offen):**
+1. EÜR nach Zahlungsdatum (§ 11 EStG). Einnahmen sind aktive Zuordnungen nicht stornierter Zahlungen auf finale Rechnungen und Gutschriften. Eine nicht zugeordnete Zahlung fehlt. Die 10-Tage-Regel ist nicht abgebildet (F-42).
+2. Die Aufteilung einer Teilzahlung auf Steuersätze erfolgt im Verhältnis der Bruttosummen je Satz; der Rest geht an den größten Satz, dann folgt die Steuer je Satz auf Cent.
+3. USt Soll (`accrual`, Standard bis F-41): finale Rechnungen und Gutschriften nach Leistungsdatum, sonst Belegdatum. Ist (`cash`): wie bei der EÜR nach Zahlungseingang. Gutschriften sind negative Belege.
+4. Vorsteuer wird nach dem Rechnungsdatum der Ausgabe gezogen. Die Kategorie `vat_payment` (an das Finanzamt gezahlte USt) ist eine EÜR-Ausgabe, aber keine Vorsteuer.
+5. § 19 UStG: Für Belege mit `tax_regime = small_business` gibt es keine Umsatzsteuer; sie stehen in `small_business_revenue`. Für Ausgaben in einem Kleinunternehmer-Steuerzeitraum am Rechnungsdatum gibt es keinen Vorsteuerabzug; die Ausgabe zählt brutto.
+6. 0 % in der Regelbesteuerung landet ohne Fallzuordnung gesondert in `zero_rate_undecided` (`EINVOICE-STEUERKATEGORIEN.md`, F-40).
+7. Erwartungswerte sind von Hand nachgerechnet. Der Abgleich mit Referenzwerten der bisherigen Rechnungs-App ist offen (F-43).
+
+- Tests: `InvoiceReportCalculatorTests` (AK-R7-1 bis -4, Vektoren), `InvoiceReportTests` (AK-R7-5 bis -9: CRUD, Prüfungen, Mandantentrennung, Rechte, EÜR und USt über HTTP gegen Postgres, zwei Instanzen, Migration Revert/Reapply).

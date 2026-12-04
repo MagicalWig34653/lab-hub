@@ -2,9 +2,30 @@ import Fluent
 import SQLKit
 import HubCore
 
-// WP-R7: Ausgaben (`invoice_expenses`). Gerüst für die roten Tests; die Tabelle folgt mit der Umsetzung.
+// WP-R7: Ausgaben (`invoice_expenses`). Modul-Migration, Expand-only: eine neue Tabelle, `schema_version` unverändert.
+// Invarianten in der Datenbank: Brutto > 0, Steuer zwischen 0 und Brutto, ohne Steuersatz keine Steuer, Beträge `numeric`.
+// Netto ist keine Spalte, sondern immer Brutto minus Steuer (eine Wahrheit).
 struct CreateInvoiceExpenses: AsyncMigration {
     let name = "invoice_042_expenses"
-    func prepare(on db: any Database) async throws {}
-    func revert(on db: any Database) async throws {}
+
+    static let categories = InvoiceExpenseCategory.allCases.map { "'\($0.rawValue)'" }.joined(separator: ", ")
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, [
+            """
+            CREATE TABLE invoice_expenses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL REFERENCES tenants (id),
+              expense_date date NOT NULL, paid_on date, category text NOT NULL CHECK (category IN (\(Self.categories))),
+              supplier text CHECK (supplier IS NULL OR char_length(supplier) <= 200), description text CHECK (description IS NULL OR char_length(description) <= 2000),
+              reference text CHECK (reference IS NULL OR char_length(reference) <= 200), currency text NOT NULL DEFAULT 'EUR' CHECK (currency ~ '^[A-Z]{3}$'),
+              gross_amount numeric(18,4) NOT NULL CHECK (gross_amount > 0), tax_rate numeric(7,4) NOT NULL CHECK (tax_rate BETWEEN 0 AND 100),
+              tax_amount numeric(18,4) NOT NULL CHECK (tax_amount >= 0 AND tax_amount <= gross_amount), CHECK (tax_rate > 0 OR tax_amount = 0),
+              rev integer NOT NULL DEFAULT 1, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), UNIQUE (tenant_id, id))
+            """,
+            "CREATE INDEX invoice_expenses_date ON invoice_expenses (tenant_id, expense_date)",
+            "CREATE INDEX invoice_expenses_paid ON invoice_expenses (tenant_id, paid_on) WHERE paid_on IS NOT NULL"])
+    }
+
+    func revert(on db: any Database) async throws {
+        try await run(db, ["DROP TABLE invoice_expenses"])
+    }
 }

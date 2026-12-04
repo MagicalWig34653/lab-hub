@@ -2884,6 +2884,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ausgaben (Berechtigung invoice.expense.read)
+         * @description WP-R7: neueste Rechnungsdaten zuerst, hoechstens 1000; optional from/to (Rechnungsdatum, einschliesslich).
+         */
+        get: operations["listInvoiceExpenses"];
+        put?: never;
+        /**
+         * Ausgabe erfassen (Berechtigung invoice.expense.write)
+         * @description Brutto und Steuersatz Pflicht; tax_amount optional (Steuer laut Beleg), sonst rechnet der Server sie kaufmaennisch auf Cent. Netto rechnet immer der Server (net_amount ist kein Eingabefeld). Optional Idempotency-Key.
+         */
+        post: operations["createInvoiceExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/expenses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ausgabe (Berechtigung invoice.expense.read) */
+        get: operations["getInvoiceExpense"];
+        put?: never;
+        post?: never;
+        /** Ausgabe loeschen (Berechtigung invoice.expense.write) */
+        delete: operations["deleteInvoiceExpense"];
+        options?: never;
+        head?: never;
+        /**
+         * Ausgabe aendern (Berechtigung invoice.expense.write)
+         * @description Teilweise; aendern sich Brutto, Satz oder Steuer ohne Angabe von tax_amount (oder mit null), rechnet der Server die Steuer neu.
+         */
+        patch: operations["updateInvoiceExpense"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/reports/euer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Einnahmen-Ueberschuss-Rechnung (Berechtigung invoice.report.read)
+         * @description WP-R7: reine Berechnung nach Zahlungsdatum (Zufluss/Abfluss) in der Waehrung der Einstellungen. period (JJJJ, JJJJ-Qn, JJJJ-MM) oder year. Jede Summe nennt ihre Herkunftsposten (sources) mit Rechenweg (method); Annahmen in notes. Keine Steuerberatung.
+         */
+        get: operations["getInvoiceEuerReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/reports/vat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Umsatzsteuer je Zeitraum (Berechtigung invoice.report.read)
+         * @description WP-R7: basis accrual (Soll, Leistungs- sonst Belegdatum, Standard) oder cash (Ist, Zahlungseingang); Vorsteuer nach Rechnungsdatum der Ausgabe, unter Paragraf 19 UStG keine. Umsaetze nach Paragraf 19 und zu 0 Prozent in der Regelbesteuerung stehen gesondert. Keine Steuerberatung.
+         */
+        get: operations["getInvoiceVatReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/foreign-orders": {
         parameters: {
             query?: never;
@@ -4929,6 +5015,146 @@ export interface components {
         };
         InvoicePaymentVoidInput: {
             reason: string;
+        };
+        InvoiceExpense: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description Rechnungsdatum (Vorsteuer)
+             */
+            expense_date: string;
+            /**
+             * Format: date
+             * @description Zahlungsdatum (EUeR); null = unbezahlt
+             */
+            paid_on: string | null;
+            category: components["schemas"]["InvoiceExpenseCategory"];
+            supplier: string | null;
+            description: string | null;
+            reference: string | null;
+            currency: string;
+            gross_amount: string;
+            tax_rate: string;
+            tax_amount: string;
+            /** @description Brutto minus Steuer (vom Server) */
+            net_amount: string;
+            rev: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description vat_payment = an das Finanzamt gezahlte Umsatzsteuer (EUeR-Ausgabe, keine Vorsteuer)
+         * @enum {string}
+         */
+        InvoiceExpenseCategory: "goods" | "services" | "rent" | "travel" | "vehicle" | "office" | "telecom" | "insurance" | "fees" | "vat_payment" | "other";
+        InvoiceExpenseInput: {
+            /** Format: date */
+            expense_date: string;
+            /** Format: date */
+            paid_on?: string | null;
+            category: components["schemas"]["InvoiceExpenseCategory"];
+            supplier?: string | null;
+            description?: string | null;
+            reference?: string | null;
+            /** @default EUR */
+            currency: string;
+            /** @description groesser 0 */
+            gross_amount: string;
+            /** @description 0 bis 100 */
+            tax_rate: string;
+            /** @description Steuer laut Beleg, 0 bis Brutto; bei Satz 0 nur 0 */
+            tax_amount?: string | null;
+        };
+        InvoiceExpensePatch: {
+            /** Format: date */
+            expense_date?: string;
+            /** Format: date */
+            paid_on?: string | null;
+            category?: components["schemas"]["InvoiceExpenseCategory"];
+            supplier?: string | null;
+            description?: string | null;
+            reference?: string | null;
+            currency?: string;
+            gross_amount?: string;
+            tax_rate?: string;
+            tax_amount?: string | null;
+        };
+        InvoiceReportPeriod: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        /** @description Herkunftsposten: Zuordnung einer Zahlung, finaler Beleg oder Ausgabe, mit Rechenweg */
+        InvoiceReportSource: {
+            /** @enum {string} */
+            kind: "allocation" | "document" | "expense";
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            document_id: string | null;
+            number: string | null;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            bucket: "income" | "expense" | "vat_payment" | "output" | "input" | "small_business" | "zero_rate_undecided";
+            rate: string | null;
+            net: string;
+            tax: string;
+            amount: string;
+            method: string;
+        };
+        InvoiceEuerReport: {
+            /** @enum {string} */
+            report: "euer";
+            currency: string;
+            period: components["schemas"]["InvoiceReportPeriod"];
+            income: {
+                net: string;
+                vat: string;
+                total: string;
+            };
+            expenses: {
+                net: string;
+                input_vat: string;
+                vat_payments: string;
+                total: string;
+            };
+            expense_categories: {
+                category: string;
+                net: string;
+                tax: string;
+                total: string;
+            }[];
+            profit: string;
+            sources: components["schemas"]["InvoiceReportSource"][];
+            notes: string[];
+        };
+        InvoiceVatReport: {
+            /** @enum {string} */
+            report: "vat";
+            currency: string;
+            period: components["schemas"]["InvoiceReportPeriod"];
+            /** @enum {string} */
+            basis: "accrual" | "cash";
+            outputs: {
+                rate: string;
+                net: string;
+                tax: string;
+            }[];
+            output_tax: string;
+            input_tax: string;
+            /** @description Umsatzsteuer minus Vorsteuer; negativ = Erstattung */
+            payable: string;
+            /** @description Umsaetze nach Paragraf 19 UStG (ohne Steuer) */
+            small_business_revenue: string;
+            /** @description 0 Prozent in der Regelbesteuerung ohne Fallzuordnung (netto) */
+            zero_rate_undecided: string;
+            sources: components["schemas"]["InvoiceReportSource"][];
+            notes: string[];
         };
         InvoiceAllocationSuggestion: {
             /** Format: uuid */
@@ -11078,6 +11304,214 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listInvoiceExpenses: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ausgaben */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["InvoiceExpense"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createInvoiceExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceExpenseInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceExpense"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ausgabe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceExpense"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    deleteInvoiceExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceExpensePatch"];
+            };
+        };
+        responses: {
+            /** @description Geaendert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceExpense"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceEuerReport: {
+        parameters: {
+            query?: {
+                period?: string;
+                year?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description EUeR */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceEuerReport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceVatReport: {
+        parameters: {
+            query: {
+                period: string;
+                basis?: "accrual" | "cash";
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description USt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceVatReport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };
