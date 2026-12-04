@@ -25,7 +25,7 @@ enum InvoiceReportRoutes {
         let inPeriod: (String) -> SQLQueryString = { col in "\(unsafeRaw: col) BETWEEN \(bind: p.from)::text::date AND \(bind: p.to)::text::date" }
         var input = InvoiceReportInput()
         var aq: SQLQueryString = """
-            SELECT upper(a.id::text) AS id, upper(a.payment_id::text) AS pid, upper(a.document_id::text) AS did, p.paid_on::text AS paid_on, a.amount::text AS amount
+            SELECT upper(a.id::text) AS id, upper(a.payment_id::text) AS pid, upper(a.document_id::text) AS did, p.paid_on::text AS paid_on, a.amount::text AS amount, a.skonto_amount::text AS skonto
             FROM invoice_payment_allocations a JOIN invoice_payments p ON p.id = a.payment_id AND p.tenant_id = a.tenant_id
             WHERE a.tenant_id = \(bind: tenant) AND a.revoked_at IS NULL AND p.voided_at IS NULL AND p.currency = \(bind: currency) AND
             """
@@ -34,7 +34,7 @@ enum InvoiceReportRoutes {
         for r in try await s.raw(aq).all() {
             input.allocations.append(InvoiceReportAllocation(id: try r.decode(column: "id", as: String.self), paymentID: try r.decode(column: "pid", as: String.self),
                                                              documentID: try r.decode(column: "did", as: String.self), paidOn: try r.decode(column: "paid_on", as: String.self),
-                                                             amount: try dec(r, "amount")))
+                                                             amount: try dec(r, "amount"), skonto: try dec(r, "skonto")))
         }
         var dq: SQLQueryString = """
             SELECT upper(d.id::text) AS id, d.number, d.kind, d.issue_date::text AS issue_date, d.delivery_date::text AS delivery_date, coalesce(d.tax_regime, 'standard') AS regime,
@@ -59,7 +59,7 @@ enum InvoiceReportRoutes {
         }
         // Steuerregime einer Ausgabe: Steuerzeitraum am Rechnungsdatum, sonst Regelbesteuerung (wie beim Finalisieren eines Belegs).
         var eq: SQLQueryString = """
-            SELECT upper(e.id::text) AS id, e.expense_date::text AS expense_date, e.paid_on::text AS paid_on, e.category, e.gross_amount::text AS gross, e.tax_amount::text AS tax,
+            SELECT upper(e.id::text) AS id, e.expense_date::text AS expense_date, e.paid_on::text AS paid_on, e.category, e.gross_amount::text AS gross, e.tax_amount::text AS tax, e.supplier, e.reference, e.rev,
               coalesce((SELECT tp.regime FROM invoice_tax_periods tp WHERE tp.tenant_id = e.tenant_id AND daterange(tp.valid_from, tp.valid_to, '[]') @> e.expense_date
                         ORDER BY tp.valid_from DESC LIMIT 1), 'standard') AS regime
             FROM invoice_expenses e WHERE e.tenant_id = \(bind: tenant) AND e.currency = \(bind: currency) AND (
@@ -72,7 +72,8 @@ enum InvoiceReportRoutes {
             input.expenses.append(InvoiceReportExpense(id: try r.decode(column: "id", as: String.self), expenseDate: try r.decode(column: "expense_date", as: String.self),
                                                        paidOn: try r.decode(column: "paid_on", as: String?.self), category: category,
                                                        regime: InvoiceTaxRegime(rawValue: try r.decode(column: "regime", as: String.self)) ?? .standard,
-                                                       net: gross - tax, tax: tax, gross: gross))
+                                                       net: gross - tax, tax: tax, gross: gross, supplier: try r.decode(column: "supplier", as: String?.self),
+                                                       reference: try r.decode(column: "reference", as: String?.self), rev: try r.decode(column: "rev", as: Int.self)))
         }
         return (input, currency)
     }
@@ -81,7 +82,7 @@ enum InvoiceReportRoutes {
 
     private static func sources(_ list: [InvoiceReportSource]) -> [[String: Any]] {
         list.map { s in
-            ["kind": s.kind.rawValue, "id": s.id, "document_id": s.documentID ?? NSNull(), "number": s.number ?? NSNull(), "date": s.date, "bucket": s.bucket,
+            ["kind": s.kind.rawValue, "id": s.id, "document_id": s.documentID ?? NSNull(), "number": s.number ?? NSNull(), "supplier": s.supplier ?? NSNull(), "rev": s.rev ?? NSNull(), "date": s.date, "bucket": s.bucket,
              "rate": s.rate.map { "\($0)" } ?? NSNull(), "net": money(s.net), "tax": money(s.tax), "amount": money(s.amount), "method": s.method]
         }
     }

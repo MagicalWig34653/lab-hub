@@ -23,7 +23,8 @@ final class InvoiceReportCalculatorTests: XCTestCase {
                                   taxTotals: (d["tax_totals"] as! [[String: Any]]).map { InvoiceReportTaxTotal(rate: dec($0["rate"]), net: dec($0["net"]), tax: dec($0["tax"]), gross: dec($0["gross"])) })
         }
         i.allocations = (v["allocations"] as! [[String: Any]]).map { a in
-            InvoiceReportAllocation(id: a["id"] as! String, paymentID: a["payment_id"] as! String, documentID: a["document_id"] as! String, paidOn: a["paid_on"] as! String, amount: dec(a["amount"]))
+            InvoiceReportAllocation(id: a["id"] as! String, paymentID: a["payment_id"] as! String, documentID: a["document_id"] as! String, paidOn: a["paid_on"] as! String, amount: dec(a["amount"]),
+                                    skonto: dec(a["skonto_amount"] ?? "0.00"))
         }
         i.expenses = (v["expenses"] as! [[String: Any]]).map { e in
             InvoiceReportExpense(id: e["id"] as! String, expenseDate: e["expense_date"] as! String, paidOn: e["paid_on"] as? String,
@@ -74,7 +75,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// AK-R7-3: EÜR nach Zahlung (Zufluss/Abfluss) und AK-R7-4: USt nach Soll und Ist stimmen mit allen Berichtsvektoren überein; jede Summe nennt ihre Herkunftsposten.
     func testAKR7_3_4_ReportsMatchVectors() throws {
         let all = try root()["vectors"] as! [[String: Any]]
-        XCTAssertEqual(all.count, 6)
+        XCTAssertEqual(all.count, 10)
         for v in all {
             let id = v["id"] as! String, e = v["expected"] as! [String: Any]
             let period = try XCTUnwrap(InvoiceReportPeriod.parse(v["period"] as! String), id)
@@ -121,5 +122,40 @@ final class InvoiceReportCalculatorTests: XCTestCase {
         let r = InvoiceReportCalculator.euer(i, period: period)
         XCTAssertEqual(r.incomeNet, 10)
         XCTAssertEqual(r.incomeVat, 0)
+    }
+
+    /// Nachforderung 1: Skonto mindert im Soll Entgelt und USt im Zeitraum der Zahlung (§ 17 UStG); der Rechenweg nennt es.
+    func testAKR7_10_SkontoCorrectionNamesItsMethod() throws {
+        let v = try XCTUnwrap((try root()["vectors"] as! [[String: Any]]).first { $0["id"] as? String == "vat-accrual-skonto-next-quarter" })
+        let r = InvoiceReportCalculator.vat(input(v), period: try XCTUnwrap(InvoiceReportPeriod.parse("2026-Q2")), basis: .accrual)
+        XCTAssertEqual(r.sources.count, 2)
+        for s in r.sources {
+            XCTAssertEqual(s.bucket, "output"); XCTAssertEqual(s.documentID, "D1"); XCTAssertEqual(s.number, "RE-0030")
+            XCTAssertTrue(s.method.contains("Skonto"), s.method); XCTAssertTrue(s.method.contains("§ 17 UStG"), s.method)
+            XCTAssertLessThan(s.tax, 0)
+        }
+    }
+
+    /// Nachforderung 3: Ausgabeposten nennen Lieferant, Belegnummer und Revision der Ausgabe (nachvollziehbar ohne Folgeaufruf).
+    func testAKR7_11_ExpenseSourcesNameSupplierReferenceRevision() throws {
+        var i = InvoiceReportInput()
+        i.expenses = [InvoiceReportExpense(id: "X1", expenseDate: "2026-03-15", paidOn: "2026-03-20", category: .office, regime: .standard,
+                                           net: 50, tax: Decimal(string: "9.50")!, gross: Decimal(string: "59.50")!, supplier: "Bürobedarf Muster", reference: "R-77", rev: 3)]
+        let p = try XCTUnwrap(InvoiceReportPeriod.parse("2026-03"))
+        for s in InvoiceReportCalculator.euer(i, period: p).sources + InvoiceReportCalculator.vat(i, period: p, basis: .accrual).sources {
+            XCTAssertEqual(s.supplier, "Bürobedarf Muster"); XCTAssertEqual(s.number, "R-77"); XCTAssertEqual(s.rev, 3)
+        }
+    }
+
+    /// Nachforderung 2 und Nit: Die Annahmen nennen Skonto und alles, was der Bericht nicht enthält; ein leerer Zeitraum ergibt Nullsummen ohne Posten.
+    func testAKR7_12_NotesNameGapsAndEmptyPeriodIsZero() throws {
+        let notes = InvoiceReportCalculator.notes.joined(separator: "\n")
+        for word in ["Skonto", "Nicht enthalten", "Rückzahlung", "Erstattung", "§ 13b", "AfA", "GWG"] { XCTAssertTrue(notes.contains(word), word) }
+        XCTAssertFalse(notes.contains("Abschnitt 19"))
+        let p = try XCTUnwrap(InvoiceReportPeriod.parse("2026"))
+        let e = InvoiceReportCalculator.euer(InvoiceReportInput(), period: p)
+        XCTAssertEqual(e.incomeTotal, 0); XCTAssertEqual(e.expenseTotal, 0); XCTAssertEqual(e.profit, 0); XCTAssertTrue(e.sources.isEmpty)
+        let v = InvoiceReportCalculator.vat(InvoiceReportInput(), period: p, basis: .accrual)
+        XCTAssertTrue(v.outputs.isEmpty); XCTAssertEqual(v.payable, 0); XCTAssertTrue(v.sources.isEmpty)
     }
 }

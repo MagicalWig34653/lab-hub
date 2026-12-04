@@ -35,6 +35,13 @@ Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehe
 - F-42: 10-Tage-Regel, Frage EED5FDF2
 - F-43: Referenzwerte, Frage C7DFDFC5, entschieden 04.12.2026: synthetische Vektoren, Nachrechnung durch den Nutzer
 
+## Nachforderung der Abnahme (04.12.2026)
+- Skonto im Soll: Korrektur im Zeitraum der Zahlung (§ 17 UStG), Vektoren für Soll (Folgequartal, Jahr), Ist und EÜR.
+- „Nicht enthalten“ in `notes` und in den Annahmen: Rückzahlungen, Erstattungen des Finanzamts, § 13b bei Eingangsleistungen, AfA/GWG (F-44, Frage F99686F6).
+- Ausgabeposten mit Lieferant, Belegnummer und Revision; Audit mit Beträgen vorher/nachher.
+- Leerer Zeitraum getestet; Kommentare verweisen auf Abschnitt 20.
+- Kriterium 2 der Karte (Abgleich mit dem Referenzwerkzeug) bleibt offen, bis die Nachrechnung des Nutzers vorliegt.
+
 ## Offen
 - Oberfläche (F6), Export CSV/PDF, Steuerberater-Export.
 - Nachrechnung der Vektoren durch den Nutzer im Referenzwerkzeug (F-43, entschieden); Abweichungen werden dann als neue Vektoren nachgezogen.

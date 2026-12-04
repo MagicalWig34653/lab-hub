@@ -156,6 +156,62 @@
         "output_tax": "13.00", "input_tax": "9.50", "payable": "3.50", "small_business_revenue": "100.00", "zero_rate_undecided": "0.00",
         "sources": ["A1", "A4", "X1"]
       }
+    },
+    {
+      "id": "vat-accrual-skonto-next-quarter",
+      "report": "vat", "period": "2026-Q2", "basis": "accrual",
+      "why": "Skonto 2 % auf 226,00 = 4,52, gezahlt 221,48 am 05.04. Aufteilung je Satz nach Bruttoanteil: Skonto 4,52 × 119/226 = 2,38 (USt 2,38 × 19/119 = 0,38) und 4,52 × 107/226 = 2,14 (USt 2,14 × 7/107 = 0,14); Zahlung 221,48 × 119/226 = 116,62 (USt 18,62) und × 107/226 = 104,86 (USt 6,86). Soll: Die Rechnung (März) zählt im Q1 voll; das Skonto mindert Entgelt und USt im Zeitraum der Zahlung (§ 17 UStG), also im Q2: 19 % netto -2,00 USt -0,38, 7 % netto -2,00 USt -0,14, Zahllast -0,52.",
+      "documents": [
+        { "id": "D1", "number": "RE-0030", "kind": "invoice", "issue_date": "2026-03-25", "regime": "standard", "gross_total": "226.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "100.00", "tax": "7.00", "gross": "107.00" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-04-05", "amount": "221.48", "skonto_amount": "4.52" }
+      ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "-2.00", "tax": "-0.38" }, { "rate": "7", "net": "-2.00", "tax": "-0.14" }], "output_tax": "-0.52", "input_tax": "0.00", "payable": "-0.52", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A1"] }
+    },
+    {
+      "id": "vat-accrual-skonto-year",
+      "report": "vat", "period": "2026", "basis": "accrual",
+      "why": "Skonto 2 % auf 226,00 = 4,52, gezahlt 221,48 am 05.04. Aufteilung je Satz nach Bruttoanteil: Skonto 4,52 × 119/226 = 2,38 (USt 2,38 × 19/119 = 0,38) und 4,52 × 107/226 = 2,14 (USt 2,14 × 7/107 = 0,14); Zahlung 221,48 × 119/226 = 116,62 (USt 18,62) und × 107/226 = 104,86 (USt 6,86). Soll übers Jahr: Rechnung voll (19,00 + 7,00) minus Skonto (0,38 + 0,14) = 18,62 + 6,86 = 25,48, gleich wie Ist.",
+      "documents": [
+        { "id": "D1", "number": "RE-0030", "kind": "invoice", "issue_date": "2026-03-25", "regime": "standard", "gross_total": "226.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "100.00", "tax": "7.00", "gross": "107.00" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-04-05", "amount": "221.48", "skonto_amount": "4.52" }
+      ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "98.00", "tax": "18.62" }, { "rate": "7", "net": "98.00", "tax": "6.86" }], "output_tax": "25.48", "input_tax": "0.00", "payable": "25.48", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "A1"] }
+    },
+    {
+      "id": "vat-cash-skonto",
+      "report": "vat", "period": "2026-Q2", "basis": "cash",
+      "why": "Skonto 2 % auf 226,00 = 4,52, gezahlt 221,48 am 05.04. Aufteilung je Satz nach Bruttoanteil: Skonto 4,52 × 119/226 = 2,38 (USt 2,38 × 19/119 = 0,38) und 4,52 × 107/226 = 2,14 (USt 2,14 × 7/107 = 0,14); Zahlung 221,48 × 119/226 = 116,62 (USt 18,62) und × 107/226 = 104,86 (USt 6,86). Ist: Es zählt nur der gezahlte Betrag 221,48; das Skonto ist nie zugeflossen und braucht keine Korrektur.",
+      "documents": [
+        { "id": "D1", "number": "RE-0030", "kind": "invoice", "issue_date": "2026-03-25", "regime": "standard", "gross_total": "226.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "100.00", "tax": "7.00", "gross": "107.00" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-04-05", "amount": "221.48", "skonto_amount": "4.52" }
+      ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "98.00", "tax": "18.62" }, { "rate": "7", "net": "98.00", "tax": "6.86" }], "output_tax": "25.48", "input_tax": "0.00", "payable": "25.48", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A1"] }
+    },
+    {
+      "id": "euer-skonto",
+      "report": "euer", "period": "2026",
+      "why": "Skonto 2 % auf 226,00 = 4,52, gezahlt 221,48 am 05.04. Aufteilung je Satz nach Bruttoanteil: Skonto 4,52 × 119/226 = 2,38 (USt 2,38 × 19/119 = 0,38) und 4,52 × 107/226 = 2,14 (USt 2,14 × 7/107 = 0,14); Zahlung 221,48 × 119/226 = 116,62 (USt 18,62) und × 107/226 = 104,86 (USt 6,86). EÜR: Einnahme ist der Zufluss 221,48 (netto 196,00, USt 25,48); das Skonto ist keine Ausgabe.",
+      "documents": [
+        { "id": "D1", "number": "RE-0030", "kind": "invoice", "issue_date": "2026-03-25", "regime": "standard", "gross_total": "226.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "100.00", "tax": "7.00", "gross": "107.00" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-04-05", "amount": "221.48", "skonto_amount": "4.52" }
+      ],
+      "expenses": [],
+      "expected": { "income_net": "196.00", "income_vat": "25.48", "income_total": "221.48", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "0.00", "profit": "221.48", "sources": ["A1"] }
     }
   ]
 }

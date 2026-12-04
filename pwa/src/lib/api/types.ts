@@ -5088,7 +5088,7 @@ export interface components {
             /** Format: date */
             to: string;
         };
-        /** @description Herkunftsposten: Zuordnung einer Zahlung, finaler Beleg oder Ausgabe, mit Rechenweg */
+        /** @description Herkunftsposten: Zuordnung einer Zahlung (auch Skonto-Korrektur im Soll), finaler Beleg oder Ausgabe, mit Rechenweg */
         InvoiceReportSource: {
             /** @enum {string} */
             kind: "allocation" | "document" | "expense";
@@ -5096,7 +5096,12 @@ export interface components {
             id: string;
             /** Format: uuid */
             document_id: string | null;
+            /** @description Belegnummer; bei Ausgaben die Belegnummer des Lieferanten (reference) */
             number: string | null;
+            /** @description Lieferant einer Ausgabe, sonst null */
+            supplier: string | null;
+            /** @description Revision der Ausgabe zum Zeitpunkt des Berichts (Audit invoice.expense.* haelt die Werte je Revision), sonst null */
+            rev: number | null;
             /** Format: date */
             date: string;
             /** @enum {string} */
