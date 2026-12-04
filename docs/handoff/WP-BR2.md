@@ -18,12 +18,12 @@ Stand 04.12.2026. Eigenes Swift-Paket `bridge/` (AGPL-3.0-only, keine Fremdpaket
 | BR2-3 eSCL-Attrappe über festen Eintrag | `testESCLFakeThroughFixedAirscanEntry` (`airscan.conf` `[devices]` mit `discovery = disable`, Gerät `airscan:e0:…`, 3 Seiten, Einstellungen an der Attrappe geprüft); im E2E als eigener Container: Einzug Farbe 150 dpi ⇒ Dokument mit 3 Seiten, Attrappe meldet `Feeder`/`RGB24`/150 |
 | BR2-4 Parameter nur aus Positivliste, kein Shell-Aufruf | `testRejectsValuesOutsideAllowlistOrCapabilities` (nicht gemeldete Quelle, Auflösung, Farbe; Format außerhalb der Liste; `flatbed; rm -rf /`; `--device-name=x`), `testUnknownDeviceAndInvalidParamsFail`, `testNoShellInvocationInSources` (Quellen ohne `/bin/sh`, `-c`, `system(`, `popen(`), `testDeviceLabelIsCleanedForTheHub`; E2E prüft, dass weder Adresse noch SANE-Name im Hub erscheinen |
 | BR2-5 Upload-Abbruch und Neustart ohne Verlust und ohne Doppel | `testUploadAbortAndRestartWithoutLossOrDuplicate` (Upload scheitert, neue `Bridge`-Instanz auf derselben Zwischenablage liefert mit demselben `Idempotency-Key` genau ein Dokument), `testLostDoneReportRetriesIdempotently`, `testRejectedUploadFailsJobAndClearsSpool`, `testExpiredSpoolEntryFails`; Idempotenz auf Hub-Seite ist aus WP-BR1 belegt (`DMSScanResultTests`). E2E: Neustart der Bridge ohne Doppel |
-| BR2-6 Image amd64 und arm64 lokal gebaut, kein Push | LAUFBELEG_IMAGES |
+| BR2-6 Image amd64 und arm64 lokal gebaut, kein Push | lokal (macOS, colima) 04.12.2026: `labhub-bridge:e2e` linux/arm64 (nativ) und `labhub-bridge:e2e-amd64` linux/amd64 (emuliert), je `lab-hub-bridge 0.1.0`, im amd64-Image `sane-utils` 1.2.1-7build4, `sane-airscan` 0.99.29-0ubuntu4; CI baut beide nativ. Kein Push |
 
-- **Rot zuerst:** LAUFBELEG_ROT
-- **Grün:** LAUFBELEG_GRUEN
-- **E2E lokal:** LAUFBELEG_E2E
-- **CI:** LAUFBELEG_CI
+- **Rot zuerst:** Commit `246e1bb` (nur Tests, Paketbeschreibung, Fixtures, Attrappe). Lauf auf macOS gegen eine Kopie ohne Umsetzung: Build bricht ab, 22 Fehler, u. a. `cannot find type 'HubAPI' / 'BridgeConfig' / 'ClaimedJob' / 'DeviceRegistration' / 'JobReport' in scope`.
+- **Grün lokal (macOS):** Stand `c1a58a6`, `swift test` in `bridge/`: 31 Tests, 0 Fehler, 2 übersprungen (SANE-Tests, nur im Linux-Test-Image). Erster Grün-Versuch scheiterte am Testcode (`await` in `XCTAssert…`), behoben in `70f6f5a`.
+- **E2E lokal:** `scripts/e2e-scan-bridge-sane.sh` mit Hub-Binary (macOS) und Bridge-Container linux/arm64: alle 31 Prüfungen bestanden (drei Geräte online, test-Gerät 10 + 10 Seiten ⇒ Dokument mit 20 Seiten, Titel übernommen, eSCL 3 Seiten mit `Feeder`/`RGB24`/150, Abbruch ohne Dokument, Zwischenablage leer, Neustart ohne Doppel). Damit ist auch der Hub-Client (`URLSession`) unter Linux belegt.
+- **CI:** PR #18, `bridge.yml` (Tests mit echtem SANE und Image-Bau nativ auf amd64 und arm64, E2E auf amd64) und `ci.yml`; Ergebnisse stehen im PR. Vorher gefundene Linux-Fehler: fehlender Import `FoundationNetworking` im Test (`c1a58a6`); `URLSession` im SANE-Test blieb hängen, der Job lief 90 min bis zum Abbruch; jetzt Zustandsdatei der Attrappe statt HTTP und Zeitlimit 20 min für den Testschritt (`3856b05`).
 
 ## Eigene Entscheidungen (auch in `docs/entscheidungen.md`)
 
@@ -40,4 +40,4 @@ Stand 04.12.2026. Eigenes Swift-Paket `bridge/` (AGPL-3.0-only, keine Fremdpaket
 - **PWA** (Scanner wählen, Knöpfe) folgt mit WP-BR3; das E2E steuert über die Nutzer-API mit Sitzung.
 - **Betrieb, Lizenztexte im Image, SBOM, Compose-Beispiel** folgen mit WP-BR4.
 
-Lehre: LEHRE
+Lehre: XCTest-Ausgabe unter Linux ist gepuffert; ein Hänger zeigt sich nicht am letzten gedruckten Test. Prozesse im laufenden Container ansehen (`docker top`, `/proc/<pid>/task/*/wchan`) fand die Stelle in Minuten. Testschritte in der CI brauchen ein eigenes Zeitlimit. Unter colima sind nur Pfade unter dem Home-Verzeichnis in der VM sichtbar, Dateien für Container daher über ein Volume übergeben.
