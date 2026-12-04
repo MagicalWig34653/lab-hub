@@ -12,26 +12,33 @@ enum InvoicePayments {
         .init(name: "amount", kind: .decimal(intDigits: 14, min: Decimal(string: "0.01"), max: nil), required: true), .init(name: "paid_on", kind: .date, required: true),
         .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "method", kind: .oneOf(["bank_transfer", "cash", "card", "direct_debit", "other"]), defaultValue: .text("bank_transfer")),
-        .init(name: "reference", kind: .text(max: 500)), .init(name: "note", kind: .text(max: 5000)), .init(name: "contact_id", kind: .ref(table: "contacts"))], order: "")
+        .init(name: "reference", kind: .text(max: 500)), .init(name: "note", kind: .text(max: 5000)), .init(name: "contact_id", kind: .ref(table: "contacts")),
+        // WP-R7b: Rückzahlung an den Kunden (`out`) und Erstattung durch das Finanzamt (`tax_refund`, immer eingehend).
+        .init(name: "direction", kind: .oneOf(["in", "out"]), defaultValue: .text("in")),
+        .init(name: "kind", kind: .oneOf(["customer", "tax_refund"]), defaultValue: .text("customer"))], order: "")
 
     // MARK: Salden (in der Datenbank gerechnet)
 
-    /// Je finaler Rechnung: bezahlt, Skonto, Gutschriften (positiv), Restbetrag und höchstens zulässiges Skonto. Referenz: `balances.json`.
+    /// Je finaler Rechnung: bezahlt, Skonto, Gutschriften (positiv), an den Kunden zurückgezahlt (WP-R7b), Restbetrag und höchstens zulässiges Skonto.
+    /// Referenz: `balances.json`. Eine Rückzahlung auf eine Gutschrift gleicht deren Guthaben aus und zählt deshalb wieder zum Rest.
     static let balances = """
-        SELECT d.*, p.paid, p.skonto, c.credited, d.gross_total - p.paid - p.skonto - c.credited AS remaining,
+        SELECT d.*, p.paid, p.skonto, c.credited, r.refunded, d.gross_total - p.paid - p.skonto - c.credited + r.refunded AS remaining,
                round((d.gross_total - c.credited) * d.skonto_percent / 100, 2) AS skonto_max, d.issue_date + d.skonto_days AS skonto_deadline
         FROM invoice_documents d
         CROSS JOIN LATERAL (SELECT coalesce(sum(a.amount), 0) AS paid, coalesce(sum(a.skonto_amount), 0) AS skonto
                             FROM invoice_payment_allocations a WHERE a.document_id = d.id AND a.revoked_at IS NULL) p
         CROSS JOIN LATERAL (SELECT coalesce(-sum(n.gross_total), 0) AS credited FROM invoice_document_links l JOIN invoice_documents n ON n.id = l.to_document_id
                             WHERE l.from_document_id = d.id AND l.kind = 'credit_note' AND n.status = 'final') c
+        CROSS JOIN LATERAL (SELECT coalesce(sum(a.amount), 0) AS refunded FROM invoice_document_links l
+                            JOIN invoice_payment_allocations a ON a.document_id = l.to_document_id AND a.revoked_at IS NULL
+                            WHERE l.from_document_id = d.id AND l.kind = 'credit_note') r
         """
 
     // MARK: Antwort-JSON
 
     static let paymentJSON = """
         jsonb_build_object('id', upper(r.id::text), 'contact_id', upper(r.contact_id::text), 'paid_on', r.paid_on::text, 'amount', round(r.amount, 2)::text, 'currency', r.currency,
-          'method', r.method, 'reference', r.reference, 'note', r.note, 'created_at', r.created_at, 'created_by', upper(r.created_by::text),
+          'method', r.method, 'direction', r.direction, 'kind', r.kind, 'reference', r.reference, 'note', r.note, 'created_at', r.created_at, 'created_by', upper(r.created_by::text),
           'voided_at', r.voided_at, 'voided_by', upper(r.voided_by::text), 'void_reason', r.void_reason,
           'allocated', round(x.allocated, 2)::text, 'unallocated', round(CASE WHEN r.voided_at IS NULL THEN r.amount - x.allocated ELSE 0 END, 2)::text,
           'allocations', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'document_id', upper(a.document_id::text), 'document_number', d.number,
@@ -50,10 +57,13 @@ enum InvoicePayments {
     }
 
     /// Sperrt die Zahlung; Rückgabe: storniert?
-    private static func lock(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
-        guard let row = try await s.raw("SELECT voided_at IS NOT NULL AS voided FROM invoice_payments WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first()
+    private static func lock(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool { try await locked(id, tenant: tenant, on: s).voided }
+
+    /// Sperrt die Zahlung; Rückgabe: storniert, Richtung, Zahlungsart.
+    private static func locked(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> (voided: Bool, direction: String, kind: String) {
+        guard let row = try await s.raw("SELECT voided_at IS NOT NULL AS voided, direction, kind FROM invoice_payments WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first()
         else { throw InvoiceError.notFound }
-        return try row.decode(column: "voided", as: Bool.self)
+        return (try row.decode(column: "voided", as: Bool.self), try row.decode(column: "direction", as: String.self), try row.decode(column: "kind", as: String.self))
     }
 
     private static func onlyKeys(_ body: [String: InvoiceJSON], _ allowed: Set<String>) throws {
@@ -75,7 +85,9 @@ enum InvoicePayments {
         var q: SQLQueryString = "SELECT \(unsafeRaw: paymentJSON) AS j FROM \(unsafeRaw: paymentFrom) WHERE r.tenant_id = \(bind: tenant)"
         if let raw: String = req.query["unassigned"] {
             guard raw == "true" || raw == "false" else { throw InvoiceError.invalid("unassigned") }
-            q += raw == "true" ? " AND r.voided_at IS NULL AND r.amount > x.allocated" : " AND (r.voided_at IS NOT NULL OR r.amount <= x.allocated)"
+            // Erstattungen des Finanzamts werden nie zugeordnet und sind deshalb nie „offen“.
+            q += raw == "true" ? " AND r.voided_at IS NULL AND r.kind = 'customer' AND r.amount > x.allocated"
+                               : " AND (r.voided_at IS NOT NULL OR r.kind <> 'customer' OR r.amount <= x.allocated)"
         }
         if let contact: String = req.query["contact_id"] {
             guard let id = UUID(uuidString: contact) else { throw InvoiceError.invalid("contact_id") }
@@ -97,6 +109,7 @@ enum InvoicePayments {
         return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
             let v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
             _ = try money(body, "amount", min: 0)
+            if v["kind"]?.string == "tax_refund", v["direction"]?.string == "out" { throw InvoiceError.invalid("kind") }
             if case .uuid(let contact)? = v["contact_id"] {
                 guard try await s.raw("SELECT 1 AS x FROM contacts WHERE tenant_id = \(bind: tenant) AND id = \(bind: contact) AND deleted_at IS NULL AND merged_into IS NULL").first() != nil
                 else { throw InvoiceError.invalid("contact_id", "not_found") }
@@ -120,7 +133,8 @@ enum InvoicePayments {
         let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req), s = try sql(req.db)
         guard try await s.raw("SELECT 1 AS x FROM invoice_payments WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() != nil else { throw InvoiceError.notFound }
         let rows = try await s.raw("""
-            WITH p AS (SELECT r.*, r.amount - x.allocated AS free FROM \(unsafeRaw: paymentFrom) WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id) AND r.voided_at IS NULL),
+            WITH p AS (SELECT r.*, r.amount - x.allocated AS free FROM \(unsafeRaw: paymentFrom) WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id) AND r.voided_at IS NULL
+                  AND r.direction = 'in' AND r.kind = 'customer'),
             c AS (SELECT b.id, b.number, b.issue_date, b.contact_id, b.remaining, b.skonto_max, p.free,
                     coalesce(p.reference ~* ('(^|[^[:alnum:]])' || regexp_replace(b.number, '([^[:alnum:]])', '\\\\\\1', 'g') || '($|[^[:alnum:]])'), false) AS by_number,
                     p.free = b.remaining AS by_amount,
@@ -144,7 +158,7 @@ enum InvoicePayments {
         let id = try InvoiceValidation.id(req)
         let body = try InvoiceValidation.body(req)
         return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let voided = try await lock(id, tenant: tenant, on: s)
+            let (voided, direction, paymentKind) = try await locked(id, tenant: tenant, on: s)
             try onlyKeys(body, ["document_id", "amount", "skonto_amount", "overpayment", "confirmed"])
             guard body["confirmed"] == .bool(true) else { throw InvoiceError.invalid("confirmed", "required") }
             guard case .string(let rawDocument)? = body["document_id"] else { throw InvoiceError.invalid("document_id", "required") }
@@ -154,11 +168,18 @@ enum InvoicePayments {
             var overpayment = false
             if let raw = body["overpayment"], raw != .null { guard case .bool(let flag) = raw else { throw InvoiceError.invalid("overpayment") }; overpayment = flag }
             if voided { throw HubError(.conflict, "payment_voided") }
+            guard paymentKind == "customer" else { throw InvoiceError.invalid("kind", "not_allocatable") }
 
             guard let doc = try await s.raw("SELECT kind, status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first()
             else { throw InvoiceError.invalid("document_id", "not_found") }
-            guard try doc.decode(column: "kind", as: String.self) == "invoice" else { throw InvoiceError.invalid("document_id", "not_an_invoice") }
+            let refund = direction == "out"
+            guard try doc.decode(column: "kind", as: String.self) == (refund ? "credit_note" : "invoice")
+            else { throw InvoiceError.invalid("document_id", refund ? "not_a_credit_note" : "not_an_invoice") }
             guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
+            if refund {
+                try await checkRefund(tenant: tenant, payment: id, creditNote: document, amount: amount, skonto: skonto, overpayment: overpayment, on: s)
+                return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: 0, exceeds: false, actor: actor, requestID: requestID, on: s)
+            }
 
             let a = InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql, k = InvoiceValue.decimal(InvoiceDecimal.string(skonto, scale: 2)).sql
             var q: SQLQueryString = "SELECT p.currency = b.currency AS same_currency, "
@@ -181,14 +202,37 @@ enum InvoicePayments {
             }
             let exceeds = try flag("over_invoice")
             if exceeds, !overpayment { throw InvoiceError.invalid("amount", "exceeds_open_amount") }
-
-            var i: SQLQueryString = "INSERT INTO invoice_payment_allocations (tenant_id, payment_id, document_id, amount, skonto_amount, overpayment, confirmed_by) VALUES (\(bind: tenant), \(bind: id), \(bind: document), "
-            i += a; i += ", "; i += k; i += ", \(bind: exceeds), \(bind: actor)) RETURNING id"
-            guard let row = try await s.raw(i).first() else { throw Abort(.internalServerError) }
-            try await AuditLog.record(AuditEvent(action: "invoice.payment.allocated", actor: actor, tenant: tenant, subjectType: "invoice.payment_allocation",
-                                                 subjectID: try row.decode(column: "id", as: UUID.self).uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+            return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: skonto, exceeds: exceeds, actor: actor, requestID: requestID, on: s)
         }
+    }
+
+    /// WP-R7b: Grenzen einer Rückzahlung (Zahlung `out` auf eine finale Gutschrift): gleiche Währung, kein Skonto, kein Überzahlungskennzeichen,
+    /// höchstens der freie Zahlbetrag und höchstens der noch nicht zurückgezahlte Gutschriftbetrag. Die Datenbank prüft dasselbe noch einmal.
+    private static func checkRefund(tenant: UUID, payment id: UUID, creditNote document: UUID, amount: Decimal, skonto: Decimal, overpayment: Bool, on s: any SQLDatabase) async throws {
+        guard skonto == 0 else { throw InvoiceError.invalid("skonto_amount", "skonto_not_allowed") }
+        guard !overpayment else { throw InvoiceError.invalid("overpayment") }
+        let a = InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql
+        var q: SQLQueryString = "SELECT p.currency = d.currency AS same_currency, "
+        q += "EXISTS (SELECT 1 FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.document_id = d.id AND x.revoked_at IS NULL) AS duplicate, "
+        q += "(SELECT coalesce(sum(amount), 0) FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.revoked_at IS NULL) + "; q += a; q += " > p.amount AS over_payment, "
+        q += "(SELECT coalesce(sum(amount), 0) FROM invoice_payment_allocations x WHERE x.document_id = d.id AND x.revoked_at IS NULL) + "; q += a
+        q += " > -d.gross_total AS over_refund FROM invoice_payments p, invoice_documents d WHERE p.tenant_id = \(bind: tenant) AND p.id = \(bind: id) AND d.tenant_id = \(bind: tenant) AND d.id = \(bind: document)"
+        guard let c = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+        guard try c.decode(column: "same_currency", as: Bool.self) else { throw InvoiceError.invalid("document_id", "currency_mismatch") }
+        if try c.decode(column: "duplicate", as: Bool.self) { throw InvoiceError.duplicate }
+        if try c.decode(column: "over_payment", as: Bool.self) { throw InvoiceError.invalid("amount", "exceeds_payment") }
+        if try c.decode(column: "over_refund", as: Bool.self) { throw InvoiceError.invalid("amount", "exceeds_refundable") }
+    }
+
+    private static func insertAllocation(tenant: UUID, payment id: UUID, document: UUID, amount: Decimal, skonto: Decimal, exceeds: Bool, actor: UUID, requestID: String?,
+                                         on s: any SQLDatabase) async throws -> String {
+        let a = InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql, k = InvoiceValue.decimal(InvoiceDecimal.string(skonto, scale: 2)).sql
+        var i: SQLQueryString = "INSERT INTO invoice_payment_allocations (tenant_id, payment_id, document_id, amount, skonto_amount, overpayment, confirmed_by) VALUES (\(bind: tenant), \(bind: id), \(bind: document), "
+        i += a; i += ", "; i += k; i += ", \(bind: exceeds), \(bind: actor)) RETURNING id"
+        guard let row = try await s.raw(i).first() else { throw Abort(.internalServerError) }
+        try await AuditLog.record(AuditEvent(action: "invoice.payment.allocated", actor: actor, tenant: tenant, subjectType: "invoice.payment_allocation",
+                                             subjectID: try row.decode(column: "id", as: UUID.self).uuidString, requestID: requestID), on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 
     /// Zuordnung zurücknehmen (bleibt in der Historie).
@@ -237,7 +281,7 @@ enum InvoicePayments {
         guard try doc.decode(column: "kind", as: String.self) == "invoice" else { throw InvoiceError.invalid("id", "not_an_invoice") }
         guard let row = try await s.raw("""
             SELECT jsonb_build_object('document_id', upper(b.id::text), 'currency', b.currency, 'gross_total', round(b.gross_total, 2)::text, 'paid', round(b.paid, 2)::text,
-              'skonto', round(b.skonto, 2)::text, 'credited', round(b.credited, 2)::text, 'open_balance', round(b.gross_total - b.paid - b.skonto, 2)::text,
+              'skonto', round(b.skonto, 2)::text, 'credited', round(b.credited, 2)::text, 'refunded', round(b.refunded, 2)::text, 'open_balance', round(b.gross_total - b.paid - b.skonto, 2)::text,
               'total_balance', round(b.remaining, 2)::text,
               'payment_status', CASE WHEN b.remaining < 0 THEN 'overpaid' WHEN b.remaining = 0 THEN 'settled' WHEN b.paid + b.skonto + b.credited > 0 THEN 'partial' ELSE 'open' END,
               'skonto_terms', CASE WHEN b.skonto_percent IS NULL THEN NULL ELSE jsonb_build_object('percent', b.skonto_percent::text, 'days', b.skonto_days,

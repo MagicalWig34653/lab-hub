@@ -13,6 +13,36 @@ import HubCore
 struct CreateInvoicePayments: AsyncMigration {
     let name = "invoice_029_payments"
 
+    /// Zuordnungs-Trigger in der Fassung von WP-R3 (WP-R7b ersetzt ihn mit `invoice_043_payment_direction` und stellt ihn beim Revert wieder her).
+    static let allocationsGuard = """
+        CREATE OR REPLACE FUNCTION invoice_allocations_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE p invoice_payments%ROWTYPE; d invoice_documents%ROWTYPE; used numeric; settled numeric; credits numeric;
+        BEGIN
+          IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'allocations are never deleted' USING ERRCODE = '23000'; END IF;
+          IF TG_OP = 'UPDATE' THEN
+            IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL OR (to_jsonb(NEW) - 'revoked_at' - 'revoked_by') IS DISTINCT FROM (to_jsonb(OLD) - 'revoked_at' - 'revoked_by') THEN
+              RAISE EXCEPTION 'allocation is immutable' USING ERRCODE = '23000';
+            END IF;
+            RETURN NEW;
+          END IF;
+          SELECT * INTO p FROM invoice_payments WHERE id = NEW.payment_id AND tenant_id = NEW.tenant_id FOR UPDATE;
+          IF NOT FOUND OR p.voided_at IS NOT NULL OR NEW.revoked_at IS NOT NULL THEN RAISE EXCEPTION 'payment cannot be allocated' USING ERRCODE = '23000'; END IF;
+          SELECT * INTO d FROM invoice_documents WHERE id = NEW.document_id AND tenant_id = NEW.tenant_id FOR UPDATE;
+          IF NOT FOUND OR d.status <> 'final' OR d.kind <> 'invoice' OR d.currency <> p.currency THEN
+            RAISE EXCEPTION 'document cannot receive payments' USING ERRCODE = '23000';
+          END IF;
+          SELECT coalesce(sum(amount), 0) INTO used FROM invoice_payment_allocations WHERE payment_id = NEW.payment_id AND revoked_at IS NULL;
+          IF used + NEW.amount > p.amount THEN RAISE EXCEPTION 'allocations exceed the payment' USING ERRCODE = '23000'; END IF;
+          IF NOT NEW.overpayment THEN
+            SELECT coalesce(sum(amount + skonto_amount), 0) INTO settled FROM invoice_payment_allocations WHERE document_id = NEW.document_id AND revoked_at IS NULL;
+            SELECT coalesce(sum(c.gross_total), 0) INTO credits FROM invoice_document_links l JOIN invoice_documents c ON c.id = l.to_document_id
+              WHERE l.from_document_id = NEW.document_id AND l.kind = 'credit_note' AND c.status = 'final';
+            IF settled + NEW.amount + NEW.skonto_amount > d.gross_total + credits THEN RAISE EXCEPTION 'allocations exceed the invoice' USING ERRCODE = '23000'; END IF;
+          END IF;
+          RETURN NEW;
+        END $$
+        """
+
     func prepare(on db: any Database) async throws {
         try await run(db, [
             """
@@ -88,34 +118,7 @@ struct CreateInvoicePayments: AsyncMigration {
             """,
             "CREATE TRIGGER invoice_payments_guard BEFORE INSERT OR UPDATE OR DELETE ON invoice_payments FOR EACH ROW EXECUTE FUNCTION invoice_payments_guard()",
             // Die Zeilensperren (erst Zahlung, dann Beleg) serialisieren parallele Zuordnungen auch am Dienst vorbei.
-            """
-            CREATE OR REPLACE FUNCTION invoice_allocations_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-            DECLARE p invoice_payments%ROWTYPE; d invoice_documents%ROWTYPE; used numeric; settled numeric; credits numeric;
-            BEGIN
-              IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'allocations are never deleted' USING ERRCODE = '23000'; END IF;
-              IF TG_OP = 'UPDATE' THEN
-                IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL OR (to_jsonb(NEW) - 'revoked_at' - 'revoked_by') IS DISTINCT FROM (to_jsonb(OLD) - 'revoked_at' - 'revoked_by') THEN
-                  RAISE EXCEPTION 'allocation is immutable' USING ERRCODE = '23000';
-                END IF;
-                RETURN NEW;
-              END IF;
-              SELECT * INTO p FROM invoice_payments WHERE id = NEW.payment_id AND tenant_id = NEW.tenant_id FOR UPDATE;
-              IF NOT FOUND OR p.voided_at IS NOT NULL OR NEW.revoked_at IS NOT NULL THEN RAISE EXCEPTION 'payment cannot be allocated' USING ERRCODE = '23000'; END IF;
-              SELECT * INTO d FROM invoice_documents WHERE id = NEW.document_id AND tenant_id = NEW.tenant_id FOR UPDATE;
-              IF NOT FOUND OR d.status <> 'final' OR d.kind <> 'invoice' OR d.currency <> p.currency THEN
-                RAISE EXCEPTION 'document cannot receive payments' USING ERRCODE = '23000';
-              END IF;
-              SELECT coalesce(sum(amount), 0) INTO used FROM invoice_payment_allocations WHERE payment_id = NEW.payment_id AND revoked_at IS NULL;
-              IF used + NEW.amount > p.amount THEN RAISE EXCEPTION 'allocations exceed the payment' USING ERRCODE = '23000'; END IF;
-              IF NOT NEW.overpayment THEN
-                SELECT coalesce(sum(amount + skonto_amount), 0) INTO settled FROM invoice_payment_allocations WHERE document_id = NEW.document_id AND revoked_at IS NULL;
-                SELECT coalesce(sum(c.gross_total), 0) INTO credits FROM invoice_document_links l JOIN invoice_documents c ON c.id = l.to_document_id
-                  WHERE l.from_document_id = NEW.document_id AND l.kind = 'credit_note' AND c.status = 'final';
-                IF settled + NEW.amount + NEW.skonto_amount > d.gross_total + credits THEN RAISE EXCEPTION 'allocations exceed the invoice' USING ERRCODE = '23000'; END IF;
-              END IF;
-              RETURN NEW;
-            END $$
-            """,
+            Self.allocationsGuard,
             "CREATE TRIGGER invoice_allocations_guard BEFORE INSERT OR UPDATE OR DELETE ON invoice_payment_allocations FOR EACH ROW EXECUTE FUNCTION invoice_allocations_guard()"])
     }
 
