@@ -32,7 +32,8 @@ final class InvoiceReportCalculatorTests: XCTestCase {
         i.expenses = (v["expenses"] as! [[String: Any]]).map { e in
             InvoiceReportExpense(id: e["id"] as! String, expenseDate: e["expense_date"] as! String, paidOn: e["paid_on"] as? String,
                                  category: InvoiceExpenseCategory(rawValue: e["category"] as! String)!, regime: InvoiceTaxRegime(rawValue: e["regime"] as! String)!,
-                                 net: dec(e["net"]), tax: dec(e["tax"]), gross: dec(e["gross"]), reverseCharge: e["reverse_charge"] as? Bool ?? false)
+                                 net: dec(e["net"]), tax: dec(e["tax"]), gross: dec(e["gross"]), reverseCharge: e["reverse_charge"] as? Bool ?? false,
+                                 usefulLifeYears: e["useful_life_years"] as? Int)
         }
         return i
     }
@@ -79,7 +80,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// AK-R7-3: EÜR nach Zahlung (Zufluss/Abfluss) und AK-R7-4: USt nach Soll und Ist stimmen mit allen Berichtsvektoren überein; jede Summe nennt ihre Herkunftsposten.
     func testAKR7_3_4_ReportsMatchVectors() throws {
         let all = try root()["vectors"] as! [[String: Any]]
-        XCTAssertEqual(all.count, 17)
+        XCTAssertEqual(all.count, 19)
         for v in all {
             let id = v["id"] as! String, e = v["expected"] as! [String: Any]
             let period = try XCTUnwrap(InvoiceReportPeriod.parse(v["period"] as! String), id)
@@ -93,6 +94,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
                 XCTAssertEqual(r.expenseNet, dec(e["expense_net"]), "\(id) expense_net")
                 XCTAssertEqual(r.expenseInputVat, dec(e["expense_input_vat"]), "\(id) expense_input_vat")
                 XCTAssertEqual(r.expenseVatPayments, dec(e["expense_vat_payments"]), "\(id) expense_vat_payments")
+                XCTAssertEqual(r.expenseDepreciation, dec(e["expense_depreciation"] ?? "0.00"), "\(id) expense_depreciation")
                 XCTAssertEqual(r.expenseTotal, dec(e["expense_total"]), "\(id) expense_total")
                 XCTAssertEqual(r.profit, dec(e["profit"]), "\(id) profit")
                 // Rechenweg: die Posten ergeben genau die Summen.
@@ -216,5 +218,38 @@ final class InvoiceReportCalculatorTests: XCTestCase {
         XCTAssertFalse(gaps.contains("13b"), gaps)
         XCTAssertTrue(InvoiceReportCalculator.notes.contains { $0.contains("§ 13b UStG") && $0.contains("Vorsteuer in gleicher Höhe") })
     }
-}
 
+    // MARK: WP-R7b (3) AfA/GWG
+
+    /// AK-R7b-8: Anlagegüter: lineare AfA monatsgenau über die Nutzungsdauer (Posten `depreciation` mit Rechenweg), GWG bis 800 EUR netto voll im Anschaffungsjahr,
+    /// Vorsteuer bleibt im Zahljahr. Über alle Jahre ergibt die AfA genau die Anschaffungskosten. AfA/GWG stehen nicht mehr unter „Nicht enthalten“.
+    func testAKR7b_8_DepreciationAndGwgNameTheirMethod() throws {
+        let all = try root()["vectors"] as! [[String: Any]]
+        let v = try XCTUnwrap(all.first { $0["id"] as? String == "euer-depreciation-2026" })
+        let r = InvoiceReportCalculator.euer(input(v), period: try XCTUnwrap(InvoiceReportPeriod.parse("2026")))
+        let e1 = r.sources.filter { $0.id == "E1" }
+        XCTAssertEqual(Set(e1.map(\.bucket)), ["expense", "depreciation"])
+        let afa = try XCTUnwrap(e1.first { $0.bucket == "depreciation" })
+        XCTAssertEqual(afa.amount, 375); XCTAssertEqual(afa.tax, 0)
+        for word in ["AfA linear", "3 Jahre", "1500.00", "9 / 36"] { XCTAssertTrue(afa.method.contains(word), "\(word): \(afa.method)") }
+        let vat = try XCTUnwrap(e1.first { $0.bucket == "expense" })
+        XCTAssertEqual(vat.tax, 285); XCTAssertEqual(vat.net, 0)
+        let gwg = try XCTUnwrap(r.sources.first { $0.id == "E2" })
+        XCTAssertEqual(gwg.bucket, "expense"); XCTAssertEqual(gwg.net, 800)
+        XCTAssertTrue(gwg.method.contains("GWG") && gwg.method.contains("800.00"), gwg.method)
+        let e4 = try XCTUnwrap(r.sources.first { $0.id == "E4" })
+        XCTAssertEqual(e4.amount, Decimal(string: "297.50")); XCTAssertTrue(e4.method.contains("1190.00"), e4.method)
+        XCTAssertFalse(r.sources.contains { $0.id == "E5" && $0.bucket != "depreciation" })
+        // Summe über die ganze Nutzungsdauer = Anschaffungskosten
+        var e3: Decimal = 0
+        for year in 2025...2029 {
+            let y = InvoiceReportCalculator.euer(input(v), period: try XCTUnwrap(InvoiceReportPeriod.parse("\(year)")))
+            e3 += y.sources.filter { $0.id == "E3" && $0.bucket == "depreciation" }.reduce(0) { $0 + $1.amount }
+            XCTAssertTrue(y.sources.allSatisfy { y.period.contains($0.date) }, "\(year): Posten im Zeitraum")
+        }
+        XCTAssertEqual(e3, 1000)
+        let gaps = try XCTUnwrap(InvoiceReportCalculator.notes.first { $0.hasPrefix("Nicht enthalten") })
+        XCTAssertFalse(gaps.contains("GWG-Regeln") || gaps.contains("jede Ausgabe zählt voll"), gaps)
+        XCTAssertTrue(InvoiceReportCalculator.notes.contains { $0.contains("§ 6 Abs. 2 EStG") && $0.contains("800") })
+    }
+}

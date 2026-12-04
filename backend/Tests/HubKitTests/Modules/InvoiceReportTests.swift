@@ -184,11 +184,13 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_042_expenses'"), 1)
         let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_042_expenses" } as? any AsyncMigration), database = app1.db(.psql)
+        try await CreateInvoiceExpenseUsefulLife().revert(on: database)
         try await CreateInvoiceExpenseReverseCharge().revert(on: database)
         try await m.revert(on: database)
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 0)
         try await m.prepare(on: database)
         try await CreateInvoiceExpenseReverseCharge().prepare(on: database)
+        try await CreateInvoiceExpenseUsefulLife().prepare(on: database)
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
     }
 
@@ -438,5 +440,67 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await m.prepare(on: database)
         try await aEq(try await count("information_schema.columns", where: column), 1)
     }
-}
 
+    // MARK: WP-R7b (3) AfA/GWG
+
+    /// AK-R7b-9: Ausgabe als Anlagegut (`useful_life_years`) über HTTP: EÜR mit AfA-Zeile `expenses.depreciation` im Anschaffungsjahr und in Folgejahren
+    /// (auch ohne Datum im Zeitraum), GWG voll im Anschaffungsjahr, Vorsteuer im Zahljahr. Prüfungen, PATCH, Audit.
+    func testAKR7b_9_DepreciationOverHttp() async throws {
+        let s = try await setup()
+        let asset = try await expense(s, "1785.00", date: "2026-04-15", paid: "2026-04-20", extra: ["useful_life_years": 3])
+        XCTAssertEqual(asset["useful_life_years"] as? Int, 3)
+        XCTAssertEqual(num(asset["net_amount"]), dec("1500"))
+        let gwg = try await expense(s, "952.00", date: "2026-05-10", paid: "2026-05-10", extra: ["useful_life_years": 5])
+        let plain = try await expense(s, "59.50", date: "2026-05-11", paid: "2026-05-12")
+        XCTAssertTrue(plain["useful_life_years"] is NSNull, "\(plain)")
+        // Prüfungen: Nutzungsdauer 1 bis 50 Jahre, nicht für USt-Zahlungen
+        let base: [String: Any] = ["expense_date": "2026-04-15", "category": "office", "gross_amount": "1785.00", "tax_rate": "19", "useful_life_years": 3]
+        func post(_ change: [String: Any]) async throws -> Resp {
+            var b = base; for (k, v) in change { b[k] = v }
+            return try await call(app1, .POST, expenses(s), json: b, token: s.token)
+        }
+        assertField(try await post(["useful_life_years": 0]), "useful_life_years", "invalid")
+        assertField(try await post(["useful_life_years": 51]), "useful_life_years", "invalid")
+        assertField(try await post(["useful_life_years": "3"]), "useful_life_years", "invalid")
+        assertField(try await post(["category": "vat_payment"]), "useful_life_years", "invalid")
+        // EÜR 2026: GWG 800 + gewöhnliche Ausgabe 50 netto, Vorsteuer 285 + 152 + 9,50, AfA 1500 × 9 / 36 = 375
+        let y26 = try await report(s, "euer?year=2026")
+        XCTAssertEqual(y26.status, .ok, "\(y26.json)")
+        XCTAssertEqual(num(sub(y26, "expenses")["net"]), dec("850")); XCTAssertEqual(num(sub(y26, "expenses")["input_vat"]), dec("446.50"))
+        XCTAssertEqual(num(sub(y26, "expenses")["depreciation"]), dec("375")); XCTAssertEqual(num(sub(y26, "expenses")["total"]), dec("1671.50"))
+        let afa = (y26.json["sources"] as? [[String: Any]] ?? []).first { ($0["id"] as? String)?.uppercased() == (asset["id"] as? String)?.uppercased() && $0["bucket"] as? String == "depreciation" }
+        XCTAssertTrue((afa?["method"] as? String ?? "").contains("AfA linear"), "\(String(describing: afa))")
+        let gwgSource = (y26.json["sources"] as? [[String: Any]] ?? []).first { ($0["id"] as? String)?.uppercased() == (gwg["id"] as? String)?.uppercased() }
+        XCTAssertTrue((gwgSource?["method"] as? String ?? "").contains("GWG"), "\(String(describing: gwgSource))")
+        // Folgejahr ohne Datum im Zeitraum: 1500 × 21 / 36 − 375 = 500
+        let y27 = try await report(s, "euer?year=2027")
+        XCTAssertEqual(num(sub(y27, "expenses")["depreciation"]), dec("500")); XCTAssertEqual(num(sub(y27, "expenses")["total"]), dec("500"))
+        // PATCH: kein Anlagegut mehr, dann zählt die Ausgabe wieder voll im Zahljahr
+        let id = try XCTUnwrap(asset["id"] as? String)
+        let patched = try await call(app2, .PATCH, expenses(s) + "/\(id)", json: ["useful_life_years": NSNull()], token: s.token)
+        XCTAssertEqual(patched.status, .ok, "\(patched.json)")
+        // Merkmale mit Standardwert lassen sich nicht auf null setzen (422 statt Datenbankfehler)
+        assertField(try await call(app1, .PATCH, expenses(s) + "/\(id)", json: ["reverse_charge": NSNull()], token: s.token), "reverse_charge", "required")
+        let again = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(sub(again, "expenses")["depreciation"]), 0); XCTAssertEqual(num(sub(again, "expenses")["net"]), dec("2350"))
+        let meta = try await scalar("SELECT meta::text AS v FROM audit_log WHERE action = 'invoice.expense.updated' AND upper(subject_id) = '\(id.uppercased())' ORDER BY id LIMIT 1", as: String.self)
+        XCTAssertTrue(meta.contains("\"useful_life_years\":\"none\"") && meta.contains("\"old_useful_life_years\":\"3\""), meta)
+        let gaps = (again.json["notes"] as? [String] ?? []).first { $0.hasPrefix("Nicht enthalten") } ?? ""
+        XCTAssertFalse(gaps.contains("GWG-Regeln"), gaps)
+    }
+
+    /// AK-R7b-10: Migration `invoice_045_expense_useful_life` ist Expand-only, rückbaubar und wieder anwendbar; die Datenbank begrenzt die Nutzungsdauer.
+    func testAKR7b_10_UsefulLifeMigrationAndInvariant() async throws {
+        let s = try await setup()
+        let t = s.w.tenantA
+        await expectSQLFailure("INSERT INTO invoice_expenses (tenant_id, expense_date, category, gross_amount, tax_rate, tax_amount, useful_life_years) VALUES ('\(t)', '2026-01-01', 'office', 100, 19, 15.97, 0)")
+        await expectSQLFailure("INSERT INTO invoice_expenses (tenant_id, expense_date, category, gross_amount, tax_rate, tax_amount, useful_life_years) VALUES ('\(t)', '2026-01-01', 'vat_payment', 100, 0, 0, 3)")
+        let column = "table_name = 'invoice_expenses' AND column_name = 'useful_life_years'"
+        try await aEq(try await count("information_schema.columns", where: column), 1)
+        let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_045_expense_useful_life" } as? any AsyncMigration), database = app1.db(.psql)
+        try await m.revert(on: database)
+        try await aEq(try await count("information_schema.columns", where: column), 0)
+        try await m.prepare(on: database)
+        try await aEq(try await count("information_schema.columns", where: column), 1)
+    }
+}

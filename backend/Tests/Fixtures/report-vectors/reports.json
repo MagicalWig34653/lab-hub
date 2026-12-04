@@ -331,6 +331,34 @@
         { "id": "E1", "expense_date": "2026-02-10", "paid_on": "2026-02-20", "category": "services", "regime": "standard", "reverse_charge": true, "net": "1000.00", "tax": "190.00", "gross": "1000.00" }
       ],
       "expected": { "income_net": "100.00", "income_vat": "19.00", "income_total": "119.00", "expense_net": "1000.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "1000.00", "profit": "-881.00", "sources": ["A1", "E1"] }
+    },
+    {
+      "id": "euer-depreciation-2026",
+      "why": "WP-R7b (3): Anlagegüter. E1 Regelbesteuerung, netto 1500 über 3 Jahre ab April 2026: 1500 × 9 / 36 = 375,00; Vorsteuer 285 im Zahljahr. E2 netto 800 = GWG (§ 6 Abs. 2 EStG, bis 800 EUR netto): voll im Anschaffungsjahr. E3 aus November 2025, netto 1000 über 36 Monate: kumuliert Ende 2026 1000 × 14 / 36 = 388,89 minus Ende 2025 1000 × 2 / 36 = 55,56 = 333,33; Vorsteuer schon 2025. E4 unter § 19: Anschaffungskosten brutto 1190 (netto 1000 über der GWG-Grenze), 24 Monate ab Juli: 1190 × 6 / 24 = 297,50. E5 unbezahlt, netto 2000 über 48 Monate ab Oktober: 2000 × 3 / 48 = 125,00 (AfA unabhängig von der Zahlung, Vorsteuer erst mit Zahlung). AfA 375 + 333,33 + 297,50 + 125 = 1130,83; Ausgaben 800 + Vorsteuer 285 + 152 = 437; Summe 2367,83.",
+      "report": "euer", "period": "2026",
+      "documents": [], "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-04-15", "paid_on": "2026-04-20", "category": "office", "regime": "standard", "useful_life_years": 3, "net": "1500.00", "tax": "285.00", "gross": "1785.00" },
+        { "id": "E2", "expense_date": "2026-05-10", "paid_on": "2026-05-10", "category": "office", "regime": "standard", "useful_life_years": 5, "net": "800.00", "tax": "152.00", "gross": "952.00" },
+        { "id": "E3", "expense_date": "2025-11-03", "paid_on": "2025-11-10", "category": "goods", "regime": "standard", "useful_life_years": 3, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E4", "expense_date": "2026-07-01", "paid_on": "2026-07-01", "category": "office", "regime": "small_business", "useful_life_years": 2, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E5", "expense_date": "2026-10-05", "paid_on": null, "category": "vehicle", "regime": "standard", "useful_life_years": 4, "net": "2000.00", "tax": "380.00", "gross": "2380.00" }
+      ],
+      "expected": { "income_net": "0.00", "income_vat": "0.00", "income_total": "0.00", "expense_net": "800.00", "expense_input_vat": "437.00", "expense_vat_payments": "0.00", "expense_depreciation": "1130.83", "expense_total": "2367.83", "profit": "-2367.83", "sources": ["E1", "E2", "E3", "E4", "E5"] }
+    },
+    {
+      "id": "euer-depreciation-2028",
+      "why": "WP-R7b (3): dieselben Anlagegüter 2028. E1: kumuliert Ende 2028 1500 × 33 / 36 = 1375,00 minus Ende 2027 1500 × 21 / 36 = 875,00 = 500,00. E3 endet im Oktober 2028: 1000 (voll) minus Ende 2027 1000 × 26 / 36 = 722,22 = 277,78 (Summe über 2025 bis 2028 genau 1000,00). E2 (GWG) zählt 2028 nicht. E4 ist Ende Juni 2028 fertig: 1190 minus Ende 2027 1190 × 18 / 24 = 892,50 = 297,50. E5: 2000 × 27 / 48 = 1125,00 minus 2000 × 15 / 48 = 625,00 = 500,00. AfA 500 + 277,78 + 297,50 + 500 = 1575,28.",
+      "report": "euer", "period": "2028",
+      "documents": [], "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-04-15", "paid_on": "2026-04-20", "category": "office", "regime": "standard", "useful_life_years": 3, "net": "1500.00", "tax": "285.00", "gross": "1785.00" },
+        { "id": "E2", "expense_date": "2026-05-10", "paid_on": "2026-05-10", "category": "office", "regime": "standard", "useful_life_years": 5, "net": "800.00", "tax": "152.00", "gross": "952.00" },
+        { "id": "E3", "expense_date": "2025-11-03", "paid_on": "2025-11-10", "category": "goods", "regime": "standard", "useful_life_years": 3, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E4", "expense_date": "2026-07-01", "paid_on": "2026-07-01", "category": "office", "regime": "small_business", "useful_life_years": 2, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E5", "expense_date": "2026-10-05", "paid_on": null, "category": "vehicle", "regime": "standard", "useful_life_years": 4, "net": "2000.00", "tax": "380.00", "gross": "2380.00" }
+      ],
+      "expected": { "income_net": "0.00", "income_vat": "0.00", "income_total": "0.00", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_depreciation": "1575.28", "expense_total": "1575.28", "profit": "-1575.28", "sources": ["E1", "E3", "E4", "E5"] }
     }
   ]
 }

@@ -88,6 +88,7 @@ struct InvoiceReportExpense: Sendable {
     var rev: Int? = nil
     /// § 13b UStG (WP-R7b): `net` = `gross` (gezahlt), `tax` = Steuer des Leistungsempfängers.
     var reverseCharge = false
+    var usefulLifeYears: Int? = nil  // WP-R7b (3): Stub, Umsetzung folgt
 }
 
 struct InvoiceReportInput: Sendable {
@@ -120,6 +121,7 @@ struct InvoiceEuerReport: Sendable {
     let period: InvoiceReportPeriod
     var incomeNet: Decimal = 0, incomeVat: Decimal = 0, incomeTaxRefunds: Decimal = 0
     var expenseNet: Decimal = 0, expenseInputVat: Decimal = 0, expenseVatPayments: Decimal = 0
+    var expenseDepreciation: Decimal = 0  // WP-R7b (3): Stub
     var sources: [InvoiceReportSource] = []
     var incomeTotal: Decimal { incomeNet + incomeVat + incomeTaxRefunds }
     var expenseTotal: Decimal { expenseNet + expenseInputVat + expenseVatPayments }
