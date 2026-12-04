@@ -799,4 +799,36 @@ final class InvoiceRenderWorkerE2ETests: InvoiceRenderTestBase {
         XCTAssertEqual(state.layoutKey, layoutID.lowercased()); XCTAssertEqual(state.layoutVersion, 1); XCTAssertEqual(state.pdfSHA, sha(final.body))
         XCTAssertTrue(a.isRunning && b.isRunning)
     }
+
+    /// AK-R6-3: E2E mit zwei echten `App worker`-Prozessen: Standardlayout `classic` über die API wählen und zuordnen, finalisieren, genau ein finales PDF
+    /// im gewählten Layout (Briefkopf mittig, Platzhalter gefüllt), Layout und Version in der Zustandszeile.
+    func testAKR6_3_e2eChosenStandardLayoutInFinalPDF() async throws {
+        try await RenderFixtures.requireTools(qpdf: true)
+        let s = try await setup()
+        let base = "api/v1/tenants/\(s.w.tenantA)/invoice"
+        let layout = try await call(app1, .POST, base + "/layouts", json: ["name": "Klassisch", "params": StandardLayoutFixture.params("classic")], token: s.w.alice.token)
+        XCTAssertEqual(layout.status, .created, "\(layout.json)")
+        XCTAssertEqual((layout.json["params"] as? [String: Any])?["base"] as? String, "classic")
+        let layoutID = try XCTUnwrap(layout.json["id"] as? String)
+        let assigned = try await call(app2, .PUT, base + "/layout-assignments", json: ["items": [["document_kind": "invoice", "layout_id": layoutID]]], token: s.w.alice.token)
+        XCTAssertEqual(assigned.status, .ok, "\(assigned.json)")
+        let doc = try await draft(s)
+
+        let a = try startWorker(kinds: "invoice.render"), b = try startWorker(kinds: "invoice.render")
+        defer { for p in [a, b] where p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        let fin = try await finalize(s, doc, via: app2)
+        XCTAssertEqual(fin.status, .ok, "\(fin.json)")
+        let number = try XCTUnwrap(fin.json["number"] as? String)
+        try await waitFor("finales PDF", timeout: 120) { try await count("invoice_render_states") == 1 }
+        let final = try await pdf(s, doc, via: app1)
+        XCTAssertEqual(final.status, .ok)
+        let text = try await RenderFixtures.extract(final.body)
+        XCTAssertTrue(text.contains("Kopftext \(number) für"), text)
+        let center = try await StandardLayoutFixture.center(of: "Muster", to: "GmbH", in: final.body)
+        XCTAssertEqual(try XCTUnwrap(center, text), 595.3 / 2, accuracy: 20, "Briefkopf mittig (classic)")
+        let rows = try await states(doc)
+        XCTAssertEqual(rows.count, 1, "genau ein PDF")
+        XCTAssertEqual(rows.first?.layoutKey, layoutID.lowercased()); XCTAssertEqual(rows.first?.layoutVersion, 1)
+        XCTAssertTrue(a.isRunning && b.isRunning)
+    }
 }

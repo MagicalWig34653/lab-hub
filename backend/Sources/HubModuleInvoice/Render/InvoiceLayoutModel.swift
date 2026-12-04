@@ -2,7 +2,7 @@ import Foundation
 import HubCore
 
 // WP-R6d: Layoutmodell V1 (FRONTEND.md Abschnitt 13 Stufe 1). Ein Layout ist eine Mandantenzeile mit unveränderlichen, fortlaufend nummerierten Versionen;
-// jede Version hält ihre Parameter als JSON-Dokument mit `schema`. Schema 1 = Standardlayout (`base: standard`) plus Parameter: Schrift aus der freigegebenen
+// jede Version hält ihre Parameter als JSON-Dokument mit `schema`. Schema 1 = eines der Standardlayouts (`base`, WP-R6) plus Parameter: Schrift aus der freigegebenen
 // Liste, Akzent- und Textfarbe, Logo (Verweis auf ein geprüftes Bild des Mandanten), Kopf- und Fußtext mit Platzhaltern. Der Designer (WP-F7b) teilt das Modell:
 // er führt ein neues `schema` (Elemente, Ebenen, Seiten) im selben Versionsdokument ein; Schema 1 bleibt renderbar, weil finale Belege ihre Version behalten.
 // Die Prüfung ist streng (unbekannte Felder werden abgelehnt), gespeichert wird die kanonische Form (sortierte Schlüssel): Speichern → Laden liefert dasselbe.
@@ -28,10 +28,14 @@ struct InvoiceLayoutParams: Equatable, Sendable {
     static let schema = 1
     /// Schriften im Worker-Image: Inter (gepinnt, `Dockerfile.worker`), Libertinus Serif und New Computer Modern (im Typst-Binary eingebettet, `docs/LIZENZEN.md`).
     static let fonts = ["Inter", "Libertinus Serif", "New Computer Modern"]
+    /// WP-R6: Standardlayouts zur Auswahl (gleiche Parameter, gleicher Seitenumbruch): `standard` (R6b), `compact` (kleinere Schrift und Ränder,
+    /// Briefkopf links), `classic` (Briefkopf mittig mit Linie, Tabelle mit Gitter).
+    static let bases = ["standard", "compact", "classic"]
     static let placeholders = ["number", "issue_date", "due_date", "sender", "recipient"]
     static let maxText = 2000
     static let logoWidthMM = 10...80
 
+    var base = "standard"
     var font = "Inter"
     var accent = "#000000"
     var text = "#000000"
@@ -57,8 +61,8 @@ struct InvoiceLayoutParams: Equatable, Sendable {
         guard case .object(let o) = value else { throw InvoiceError.invalid("params", "invalid") }
         for key in o.keys.sorted() where !["schema", "base", "font", "colors", "logo", "texts"].contains(key) { fail(key, "unknown") }
         if o["schema"] != .int(schema) { fail("schema", o["schema"] == nil ? "required" : "unsupported") }
-        if o["base"] != .string("standard") { fail("base", o["base"] == nil ? "required" : "unsupported") }
         var p = InvoiceLayoutParams()
+        if case .string(let base)? = o["base"], bases.contains(base) { p.base = base } else { fail("base", o["base"] == nil ? "required" : "unsupported") }
         if case .string(let font)? = o["font"], fonts.contains(font) { p.font = font } else { fail("font", o["font"] == nil ? "required" : "not_allowed") }
 
         if case .object(let colors)? = o["colors"] {
@@ -119,7 +123,7 @@ struct InvoiceLayoutParams: Equatable, Sendable {
 
     /// Dokument in kanonischer Form (wie gespeichert und ausgeliefert).
     var document: [String: Any] {
-        var o: [String: Any] = ["schema": Self.schema, "base": "standard", "font": font, "colors": ["accent": accent, "text": text]]
+        var o: [String: Any] = ["schema": Self.schema, "base": base, "font": font, "colors": ["accent": accent, "text": text]]
         if let logo { o["logo"] = ["sha256": logo.sha256, "width_mm": logo.widthMM, "align": logo.align] }
         var texts: [String: Any] = [:]
         if let headerText { texts["header"] = headerText }

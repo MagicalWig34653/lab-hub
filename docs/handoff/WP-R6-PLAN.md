@@ -73,6 +73,15 @@ Akzeptanz: Roundtrip speichern → laden → rendern ohne Verlust; finale Belege
 
 Offen in R6d (entschieden): Das API-Image hat kein Typst. Die Vorschau läuft über den Worker; Ablage in der Datenbank, Ablauf 15 Minuten, Aufräumen beim nächsten Anfordern und mit jedem Vorschau-Job (ADR 0008 Nachtrag R6d).
 
+## Nachtrag 4.12.2026 – Standardlayouts zur Auswahl
+
+FRONTEND.md Abschnitt 13 V1 verlangt „Standardlayouts wählen“; bis dahin gab es nur `base: standard`. Schema 1 kennt jetzt `standard`, `compact` und `classic` (`InvoiceLayoutParams.bases`); dieselbe Vorlage, dieselben Parameter, Platzhalter, derselbe Render-Job. Ohne Layout und für bestehende Layouts bleibt das PDF bytegleich (Referenzprüfsummen unverändert). Keine Migration: die Versionen speichern `base` schon.
+
+Akzeptanz (Tests `InvoiceRenderStandardLayoutTests.swift`, E2E in `InvoiceRenderJobTests.swift`):
+- AK-R6-1: jedes Standardlayout wird angenommen, gespeichert und geladen; unbekannte `base` → `unsupported`; die Aufbereitung gibt `base` und gefüllte Platzhalter an die Vorlage.
+- AK-R6-2: jedes Standardlayout bricht den langen Referenzfall (60 Positionen) sauber um (Tabellenkopf, Kopfzeile mit Nummer, Fußzeile, „Seite x von y“ je Seite, keine Position fehlt), bytegleich bei gleicher Eingabe; Briefkopf rechts/links/mittig; alle fünf Belegarten in jedem Layout. PDFs gehen über `LH_RENDER_OUT` an veraPDF.
+- AK-R6-3: E2E mit zwei echten `App worker`-Prozessen: `classic` über die API wählen, zuordnen, finalisieren, genau ein PDF im gewählten Layout.
+
 ## R6e – Import vorhandener Layouts
 
 Dokumentiertes Importformat → Layoutmodell, nur synthetische Fixtures, Bericht über nicht übertragbare Elemente. Blockiert, bis das Importformat feststeht (F-09, F-31). Private Kundenlayouts werden nie gelesen.

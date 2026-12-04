@@ -38,6 +38,8 @@ struct InvoiceRenderData: Encodable, Sendable {
     struct Layout: Encodable, Sendable {
         struct Logo: Encodable, Sendable { let file: String; let width: Int; let align: String }
         let font: String, accent: String, text: String
+        /// WP-R6: Standardlayout (`InvoiceLayoutParams.bases`).
+        var base = "standard"
         var logo: Logo?
         var headerText: String?, footerText: String?
     }
@@ -186,6 +188,7 @@ struct InvoiceRenderData: Encodable, Sendable {
             let values = ["number": number, "issue_date": InvoiceRenderFormat.date(doc.issue_date), "due_date": doc.due_date.map(InvoiceRenderFormat.date) ?? "",
                           "sender": data.senderName, "recipient": data.recipientLines.first ?? ""]
             var l = Layout(font: params.font, accent: params.accent, text: params.text)
+            l.base = params.base
             if let logo = params.logo, let file = layout?.logoFileName { l.logo = .init(file: file, width: logo.widthMM, align: logo.align) }
             l.headerText = params.headerText.map { InvoiceLayoutParams.fill($0, values) }
             l.footerText = params.footerText.map { InvoiceLayoutParams.fill($0, values) }
