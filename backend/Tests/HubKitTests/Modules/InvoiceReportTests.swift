@@ -189,4 +189,79 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await m.prepare(on: database)
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
     }
+
+    // MARK: Nachforderung (Abnahme f-b2d17cd9)
+
+    /// Nachforderung 1 und 3: Skonto über HTTP. Soll korrigiert Entgelt und USt im Zeitraum der Zahlung (§ 17 UStG), Ist und EÜR zählen nur den Zufluss.
+    /// Ausgabeposten nennen Lieferant, Belegnummer und Revision. Mit `LABHUB_REPORT_EVIDENCE=<Datei>` wird die Q2-Antwort als Nachweis gespeichert.
+    func testAKR7_13_SkontoAndExpenseSourcesOverHttp() async throws {
+        let s = try await setup()
+        let doc = try await invoice(s, "100", extra: ["issue_date": "2026-03-25", "skonto_percent": "2", "skonto_days": 14,
+                                                       "lines": [["kind": "item", "description": "Beratung", "quantity": "1", "unit_price": "100", "tax_rate": "19"]]])
+        let pid = try await payment(s, "116.62", on: "2026-04-05")
+        let alloc = try await allocate(s, pid, doc, "116.62", extra: ["skonto_amount": "2.38"])
+        XCTAssertEqual(alloc.status, .created, "\(alloc.json)")
+        _ = try await expense(s, "59.50", date: "2026-04-10", paid: "2026-04-12", extra: ["reference": "R-2026-041"])
+
+        let q1 = try await report(s, "vat?period=2026-Q1")
+        XCTAssertEqual(num(q1.json["output_tax"]), dec("19"))
+        let q2 = try await report(s, "vat?period=2026-Q2")
+        XCTAssertEqual(q2.status, .ok, "\(q2.json)")
+        XCTAssertEqual(num(q2.json["output_tax"]), dec("-0.38")); XCTAssertEqual(num(q2.json["input_tax"]), dec("9.50")); XCTAssertEqual(num(q2.json["payable"]), dec("-9.88"))
+        let sources = q2.json["sources"] as? [[String: Any]] ?? []
+        let skonto = sources.first { $0["kind"] as? String == "allocation" }
+        XCTAssertTrue((skonto?["method"] as? String ?? "").contains("Skonto"), "\(skonto ?? [:])")
+        XCTAssertEqual(num(skonto?["net"]), dec("-2.00")); XCTAssertEqual(num(skonto?["tax"]), dec("-0.38")); XCTAssertEqual(skonto?["number"] as? String, "RE-0001")
+        let ex = sources.first { $0["kind"] as? String == "expense" }
+        XCTAssertEqual(ex?["supplier"] as? String, "Bürobedarf Muster"); XCTAssertEqual(ex?["number"] as? String, "R-2026-041"); XCTAssertEqual(ex?["rev"] as? Int, 1)
+        XCTAssertTrue((q2.json["notes"] as? [String] ?? []).contains { $0.contains("Skonto") })
+        XCTAssertTrue((q2.json["notes"] as? [String] ?? []).contains { $0.hasPrefix("Nicht enthalten") })
+
+        let year = try await report(s, "vat?period=2026"), cash = try await report(s, "vat?period=2026-Q2&basis=cash"), euer = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(year.json["output_tax"]), dec("18.62")); XCTAssertEqual(num(cash.json["output_tax"]), dec("18.62"))
+        XCTAssertEqual(num(sub(euer, "income")["total"]), dec("116.62"))
+
+        if let path = ProcessInfo.processInfo.environment["LABHUB_REPORT_EVIDENCE"], !path.isEmpty {
+            let data = try JSONSerialization.data(withJSONObject: q2.json, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            try data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    /// Nit: Ein Zeitraum ohne Daten liefert Nullsummen, leere Posten und trotzdem die Annahmen.
+    func testAKR7_14_EmptyPeriodOverHttp() async throws {
+        let s = try await setup()
+        let e = try await report(s, "euer?year=2025")
+        XCTAssertEqual(e.status, .ok, "\(e.json)")
+        XCTAssertEqual(num(sub(e, "income")["total"]), 0); XCTAssertEqual(num(sub(e, "expenses")["total"]), 0); XCTAssertEqual(num(e.json["profit"]), 0)
+        XCTAssertEqual((e.json["sources"] as? [Any])?.count, 0); XCTAssertEqual((e.json["expense_categories"] as? [Any])?.count, 0)
+        let v = try await report(s, "vat?period=2025-Q1")
+        XCTAssertEqual(v.status, .ok, "\(v.json)")
+        XCTAssertEqual((v.json["outputs"] as? [Any])?.count, 0); XCTAssertEqual(num(v.json["payable"]), 0); XCTAssertEqual((v.json["sources"] as? [Any])?.count, 0)
+        XCTAssertFalse((v.json["notes"] as? [String] ?? []).isEmpty)
+    }
+
+    /// Nachforderung 3: Das Audit hält Beträge, Satz, Daten, Kategorie und Revision je Änderung fest (vorher und nachher, kein Freitext).
+    /// Damit lässt sich ein früher abgerufener Berichtswert auch nach PATCH oder DELETE nachvollziehen.
+    func testAKR7_15_ExpenseAuditKeepsAmounts() async throws {
+        let s = try await setup()
+        let id = (try await expense(s, "59.50", extra: ["reference": "R-1"]))["id"] as? String ?? ""
+        let one = expenses(s) + "/\(id)"
+        try await aEq((try await call(app1, .PATCH, one, json: ["gross_amount": "119.00"], token: s.token)).status, .ok)
+        try await aEq((try await call(app1, .DELETE, one, token: s.token)).status, .noContent)
+        func meta(_ action: String) async throws -> [String: Any] {
+            let text = try await scalar("SELECT meta::text AS v FROM audit_log WHERE action = '\(action)' AND upper(subject_id) = '\(id.uppercased())'", as: String.self)
+            return (try JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
+        }
+        let created = try await meta("invoice.expense.created")
+        XCTAssertEqual(created["gross_amount"] as? String, "59.50"); XCTAssertEqual(created["tax_amount"] as? String, "9.50")
+        XCTAssertEqual(created["tax_rate"] as? String, "19"); XCTAssertEqual(created["expense_date"] as? String, "2026-03-11")
+        XCTAssertEqual(created["paid_on"] as? String, "2026-03-12"); XCTAssertEqual(created["category"] as? String, "office"); XCTAssertEqual(created["rev"] as? Int, 1)
+        let updated = try await meta("invoice.expense.updated")
+        XCTAssertEqual(updated["old_gross_amount"] as? String, "59.50"); XCTAssertEqual(updated["gross_amount"] as? String, "119.00")
+        XCTAssertEqual(updated["old_tax_amount"] as? String, "9.50"); XCTAssertEqual(updated["tax_amount"] as? String, "19.00")
+        XCTAssertEqual(updated["old_rev"] as? Int, 1); XCTAssertEqual(updated["rev"] as? Int, 2)
+        let deleted = try await meta("invoice.expense.deleted")
+        XCTAssertEqual(deleted["old_gross_amount"] as? String, "119.00"); XCTAssertEqual(deleted["old_expense_date"] as? String, "2026-03-11"); XCTAssertEqual(deleted["old_rev"] as? Int, 2)
+        for m in [created, updated, deleted] { XCTAssertNil(m["supplier"]); XCTAssertNil(m["reference"]); XCTAssertNil(m["old_supplier"]) }
+    }
 }

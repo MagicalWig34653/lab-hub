@@ -58,13 +58,19 @@ struct InvoiceReportDocument: Sendable {
     let taxTotals: [InvoiceReportTaxTotal]
 }
 
-struct InvoiceReportAllocation: Sendable { let id: String, paymentID: String, documentID: String, paidOn: String; let amount: Decimal }
+struct InvoiceReportAllocation: Sendable {
+    let id: String, paymentID: String, documentID: String, paidOn: String; let amount: Decimal
+    /// Bei dieser Zuordnung gewährtes Skonto (R3, `skonto_amount`); mindert das Entgelt, ist aber nicht zugeflossen.
+    var skonto: Decimal = 0
+}
 
 struct InvoiceReportExpense: Sendable {
     let id: String, expenseDate: String, paidOn: String?
     let category: InvoiceExpenseCategory
     let regime: InvoiceTaxRegime
     let net: Decimal, tax: Decimal, gross: Decimal
+    var supplier: String? = nil, reference: String? = nil
+    var rev: Int? = nil
 }
 
 struct InvoiceReportInput: Sendable {
@@ -87,6 +93,9 @@ struct InvoiceReportSource: Sendable, Equatable {
     let tax: Decimal
     let amount: Decimal
     let method: String
+    /// Lieferant und Revision einer Ausgabe (bei Belegen und Zuordnungen `nil`).
+    var supplier: String? = nil
+    var rev: Int? = nil
 }
 
 struct InvoiceEuerReport: Sendable {
