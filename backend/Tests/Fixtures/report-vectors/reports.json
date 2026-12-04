@@ -1,0 +1,161 @@
+{
+  "format": "labhub-report-vectors/1",
+  "note": "WP-R7: synthetische Fälle für EÜR und USt. Erwartungswerte von Hand nachgerechnet (Rechenweg je Fall in 'why'); Abgleich mit der Referenz der bisherigen App offen (Karte WP-R7, Frage C7DFDFC5). Beträge als Dezimal-Strings, Vergleich numerisch.",
+  "period_vectors": [
+    { "input": "2026", "from": "2026-01-01", "to": "2026-12-31" },
+    { "input": "2026-Q1", "from": "2026-01-01", "to": "2026-03-31" },
+    { "input": "2026-Q2", "from": "2026-04-01", "to": "2026-06-30" },
+    { "input": "2026-Q4", "from": "2026-10-01", "to": "2026-12-31" },
+    { "input": "2026-02", "from": "2026-02-01", "to": "2026-02-28" },
+    { "input": "2024-02", "from": "2024-02-01", "to": "2024-02-29" },
+    { "input": "2026-12", "from": "2026-12-01", "to": "2026-12-31" },
+    { "input": "2026-13", "invalid": true },
+    { "input": "2026-Q5", "invalid": true },
+    { "input": "2026-Q0", "invalid": true },
+    { "input": "26", "invalid": true },
+    { "input": "2026-1", "invalid": true },
+    { "input": "", "invalid": true }
+  ],
+  "expense_vectors": [
+    { "id": "derive-19", "gross": "59.50", "rate": "19", "tax": "9.50", "net": "50.00" },
+    { "id": "derive-7-rounding", "gross": "10.00", "rate": "7", "tax": "0.65", "net": "9.35" },
+    { "id": "derive-explicit-tax", "gross": "10.00", "rate": "7", "given_tax": "0.66", "tax": "0.66", "net": "9.34" },
+    { "id": "derive-zero", "gross": "12.00", "rate": "0", "tax": "0.00", "net": "12.00" },
+    { "id": "tax-above-gross", "gross": "10.00", "rate": "19", "given_tax": "10.01", "invalid": "tax_amount" },
+    { "id": "tax-at-zero-rate", "gross": "10.00", "rate": "0", "given_tax": "0.50", "invalid": "tax_amount" },
+    { "id": "gross-zero", "gross": "0", "rate": "19", "invalid": "gross_amount" }
+  ],
+  "vectors": [
+    {
+      "id": "euer-basic-standard",
+      "report": "euer", "period": "2026",
+      "why": "Zufluss 119 (19 %): netto 100, USt 19. Ausgabe 59,50 (19 %): netto 50, Vorsteuer 9,50. USt-Zahlung an das Finanzamt 9,50. Gewinn 119 - 69 = 50.",
+      "documents": [
+        { "id": "D1", "number": "RE-0001", "kind": "invoice", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] }
+      ],
+      "allocations": [ { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-03-10", "amount": "119.00" } ],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-03-11", "paid_on": "2026-03-12", "category": "office", "regime": "standard", "net": "50.00", "tax": "9.50", "gross": "59.50" },
+        { "id": "E2", "expense_date": "2026-04-10", "paid_on": "2026-04-10", "category": "vat_payment", "regime": "standard", "net": "9.50", "tax": "0.00", "gross": "9.50" }
+      ],
+      "expected": { "income_net": "100.00", "income_vat": "19.00", "income_total": "119.00",
+                    "expense_net": "50.00", "expense_input_vat": "9.50", "expense_vat_payments": "9.50", "expense_total": "69.00", "profit": "50.00",
+                    "sources": ["A1", "E1", "E2"] }
+    },
+    {
+      "id": "euer-year-boundary",
+      "report": "euer", "period": "2026",
+      "why": "Nur Zahlungen vom 01.01. bis 31.12. zählen: zwei Zuflüsse je 59,50 (je 50 netto, 9,50 USt). Ausgabe vom 31.12.2025 und unbezahlte Ausgabe zählen nicht, Ausgabe vom 31.12.2026 (23,80, 19 %) zählt. Gewinn 119 - 23,80 = 95,20.",
+      "documents": [
+        { "id": "D1", "number": "RE-0002", "kind": "invoice", "issue_date": "2025-12-01", "regime": "standard", "gross_total": "238.00",
+          "tax_totals": [{ "rate": "19", "net": "200.00", "tax": "38.00", "gross": "238.00" }] }
+      ],
+      "allocations": [
+        { "id": "A0", "payment_id": "P0", "document_id": "D1", "paid_on": "2025-12-31", "amount": "59.50" },
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-01-01", "amount": "59.50" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D1", "paid_on": "2026-12-31", "amount": "59.50" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D1", "paid_on": "2027-01-01", "amount": "59.50" }
+      ],
+      "expenses": [
+        { "id": "E0", "expense_date": "2025-12-30", "paid_on": "2025-12-31", "category": "office", "regime": "standard", "net": "10.00", "tax": "1.90", "gross": "11.90" },
+        { "id": "E1", "expense_date": "2026-05-01", "paid_on": null, "category": "office", "regime": "standard", "net": "20.00", "tax": "3.80", "gross": "23.80" },
+        { "id": "E2", "expense_date": "2026-12-30", "paid_on": "2026-12-31", "category": "office", "regime": "standard", "net": "20.00", "tax": "3.80", "gross": "23.80" }
+      ],
+      "expected": { "income_net": "100.00", "income_vat": "19.00", "income_total": "119.00",
+                    "expense_net": "20.00", "expense_input_vat": "3.80", "expense_vat_payments": "0.00", "expense_total": "23.80", "profit": "95.20",
+                    "sources": ["A1", "A2", "E2"] }
+    },
+    {
+      "id": "euer-small-business",
+      "report": "euer", "period": "2026",
+      "why": "§ 19 UStG: Zufluss 100 ohne USt. Ausgabe 119 mit ausgewiesener USt: kein Vorsteuerabzug, die volle Ausgabe ist Betriebsausgabe. Gewinn 100 - 119 = -19.",
+      "documents": [
+        { "id": "D1", "number": "RE-0003", "kind": "invoice", "issue_date": "2026-01-20", "regime": "small_business", "gross_total": "100.00",
+          "tax_totals": [{ "rate": "0", "net": "100.00", "tax": "0.00", "gross": "100.00" }] }
+      ],
+      "allocations": [ { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-01", "amount": "100.00" } ],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-02-02", "paid_on": "2026-02-02", "category": "goods", "regime": "small_business", "net": "100.00", "tax": "19.00", "gross": "119.00" }
+      ],
+      "expected": { "income_net": "100.00", "income_vat": "0.00", "income_total": "100.00",
+                    "expense_net": "119.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "119.00", "profit": "-19.00",
+                    "sources": ["A1", "E1"] }
+    },
+    {
+      "id": "euer-partial-mixed-rates",
+      "report": "euer", "period": "2026",
+      "why": "Beleg 226 (19 %: 100/19/119, 7 %: 100/7/107). Teilzahlung 113: Bruttoanteile 59,50 und 53,50, USt 9,50 und 3,50. Teilzahlung 100: Bruttoanteile 52,65 (100*119/226) und 47,35, USt 8,41 (52,65*19/119) und 3,10 (47,35*7/107), netto 44,24 und 44,25. Summe netto 188,49, USt 24,51.",
+      "documents": [
+        { "id": "D1", "number": "RE-0004", "kind": "invoice", "issue_date": "2026-05-20", "regime": "standard", "gross_total": "226.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "100.00", "tax": "7.00", "gross": "107.00" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-06-01", "amount": "113.00" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D1", "paid_on": "2026-06-02", "amount": "100.00" }
+      ],
+      "expenses": [],
+      "expected": { "income_net": "188.49", "income_vat": "24.51", "income_total": "213.00",
+                    "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "0.00", "profit": "213.00",
+                    "sources": ["A1", "A2"] }
+    },
+    {
+      "id": "vat-accrual-quarter",
+      "report": "vat", "period": "2026-Q1", "basis": "accrual",
+      "why": "Soll: Zeitpunkt ist das Leistungsdatum, sonst das Belegdatum. D1 (31.03.) und D2 (Leistung 31.03., Beleg 01.04.) zählen, D3 (Leistung 01.04.) nicht. Gutschrift D4 mindert 19 %. 19 %: netto 100 - 50 = 50, USt 9,50; 7 %: 50, 3,50. § 19-Beleg D5 nur als Umsatz ohne Steuer, 0 % in Regelbesteuerung (D6) gesondert. Vorsteuer nur X1 (Regelbesteuerung, im Zeitraum, keine USt-Zahlung): 19. Zahllast 13 - 19 = -6.",
+      "documents": [
+        { "id": "D1", "number": "RE-0010", "kind": "invoice", "issue_date": "2026-03-30", "delivery_date": "2026-03-31", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] },
+        { "id": "D2", "number": "RE-0011", "kind": "invoice", "issue_date": "2026-04-01", "delivery_date": "2026-03-31", "regime": "standard", "gross_total": "53.50",
+          "tax_totals": [{ "rate": "7", "net": "50.00", "tax": "3.50", "gross": "53.50" }] },
+        { "id": "D3", "number": "RE-0012", "kind": "invoice", "issue_date": "2026-03-31", "delivery_date": "2026-04-01", "regime": "standard", "gross_total": "238.00",
+          "tax_totals": [{ "rate": "19", "net": "200.00", "tax": "38.00", "gross": "238.00" }] },
+        { "id": "D4", "number": "GS-0001", "kind": "credit_note", "issue_date": "2026-02-15", "regime": "standard", "gross_total": "-59.50",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }] },
+        { "id": "D5", "number": "RE-0013", "kind": "invoice", "issue_date": "2026-01-10", "regime": "small_business", "gross_total": "300.00",
+          "tax_totals": [{ "rate": "0", "net": "300.00", "tax": "0.00", "gross": "300.00" }] },
+        { "id": "D6", "number": "RE-0014", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "80.00",
+          "tax_totals": [{ "rate": "0", "net": "80.00", "tax": "0.00", "gross": "80.00" }] }
+      ],
+      "allocations": [],
+      "expenses": [
+        { "id": "X1", "expense_date": "2026-03-31", "paid_on": null, "category": "office", "regime": "standard", "net": "100.00", "tax": "19.00", "gross": "119.00" },
+        { "id": "X2", "expense_date": "2026-04-01", "paid_on": "2026-03-20", "category": "office", "regime": "standard", "net": "10.00", "tax": "1.90", "gross": "11.90" },
+        { "id": "X3", "expense_date": "2026-02-10", "paid_on": "2026-02-10", "category": "vat_payment", "regime": "standard", "net": "50.00", "tax": "0.00", "gross": "50.00" },
+        { "id": "X4", "expense_date": "2026-01-05", "paid_on": "2026-01-05", "category": "office", "regime": "small_business", "net": "20.00", "tax": "3.80", "gross": "23.80" }
+      ],
+      "expected": {
+        "outputs": [ { "rate": "19", "net": "50.00", "tax": "9.50" }, { "rate": "7", "net": "50.00", "tax": "3.50" } ],
+        "output_tax": "13.00", "input_tax": "19.00", "payable": "-6.00", "small_business_revenue": "300.00", "zero_rate_undecided": "80.00",
+        "sources": ["D1", "D2", "D4", "D5", "D6", "X1"]
+      }
+    },
+    {
+      "id": "vat-cash-month",
+      "report": "vat", "period": "2026-03", "basis": "cash",
+      "why": "Ist: Zeitpunkt ist der Zahlungseingang. A1 (01.03.) zählt: 59,50 und 53,50 brutto, USt 9,50 und 3,50. A2 (01.04.) und A3 (28.02.) zählen nicht. § 19-Zahlung A4 (31.03.) nur als Umsatz. Vorsteuer bleibt beim Rechnungsdatum (X1 im März, bezahlt im April): 9,50. Zahllast 13 - 9,50 = 3,50.",
+      "documents": [
+        { "id": "D1", "number": "RE-0020", "kind": "invoice", "issue_date": "2026-02-20", "regime": "standard", "gross_total": "226.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "100.00", "tax": "7.00", "gross": "107.00" }] },
+        { "id": "D2", "number": "RE-0021", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] },
+        { "id": "D3", "number": "RE-0022", "kind": "invoice", "issue_date": "2026-03-01", "regime": "small_business", "gross_total": "100.00",
+          "tax_totals": [{ "rate": "0", "net": "100.00", "tax": "0.00", "gross": "100.00" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-03-01", "amount": "113.00" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D1", "paid_on": "2026-04-01", "amount": "100.00" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-02-28", "amount": "119.00" },
+        { "id": "A4", "payment_id": "P4", "document_id": "D3", "paid_on": "2026-03-31", "amount": "100.00" }
+      ],
+      "expenses": [
+        { "id": "X1", "expense_date": "2026-03-15", "paid_on": "2026-04-20", "category": "office", "regime": "standard", "net": "50.00", "tax": "9.50", "gross": "59.50" }
+      ],
+      "expected": {
+        "outputs": [ { "rate": "19", "net": "50.00", "tax": "9.50" }, { "rate": "7", "net": "50.00", "tax": "3.50" } ],
+        "output_tax": "13.00", "input_tax": "9.50", "payable": "3.50", "small_business_revenue": "100.00", "zero_rate_undecided": "0.00",
+        "sources": ["A1", "A4", "X1"]
+      }
+    }
+  ]
+}

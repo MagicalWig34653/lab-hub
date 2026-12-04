@@ -555,6 +555,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await aEq((try await call(app1, .GET, "ready")).status, .ok)
         let migration = CreateInvoiceMaster()
         let database = app1.db(.psql)
+        try await CreateInvoiceExpenses().revert(on: database)
         try await CreateInvoiceForeignOrders().revert(on: database)
         try await CreateInvoiceSyncDevices().revert(on: database)
         try await CreateInvoiceChangeFeedCoreLinks().revert(on: database)
@@ -585,6 +586,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceChangeFeedCoreLinks().prepare(on: database)
         try await CreateInvoiceSyncDevices().prepare(on: database)
         try await CreateInvoiceForeignOrders().prepare(on: database)
+        try await CreateInvoiceExpenses().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await scalar("SELECT max(version)::int AS v FROM schema_version", as: Int.self), versionBefore)
         XCTAssertFalse(w.tenantA.isEmpty)
