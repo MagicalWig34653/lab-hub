@@ -38,8 +38,9 @@ enum InvoiceStandardLayout {
       pdf.attach("factur-x.xml", relationship: "alternative", mime-type: "text/xml", description: "Factur-X E-Rechnung")
     }
 
-    // Logo (Dateiname kommt aus dem Code, nie vom Nutzer)
-    #if L != none and L.at("logo", default: none) != none {
+    // Logo (Dateiname kommt aus dem Code, nie vom Nutzer); bei `classic` steht es neben dem mittigen Briefkopf
+    #let has-logo = L != none and L.at("logo", default: none) != none
+    #if has-logo and not classic {
       align(if L.logo.align == "left" { left } else { right }, image(L.logo.file, width: L.logo.width * 1mm))
       v(3mm)
     }
@@ -50,10 +51,15 @@ enum InvoiceStandardLayout {
       #text(size: 7pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · "))
       #v(4mm)
     ] else if classic [
-      #align(center)[
-        #text(size: 16pt, weight: "bold", ..accent)[#d.senderName] \
-        #text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · "))
-      ]
+      // drei Spalten, die äußeren gleich breit: der Name bleibt mittig, das Logo steht links oder rechts und wird höchstens so breit wie seine Spalte
+      #let logo-cell(side) = if has-logo and L.logo.align == side {
+        layout(size => image(L.logo.file, width: calc.min(L.logo.width * 1mm, size.width)))
+      }
+      #grid(
+        columns: (1fr, auto, 1fr), column-gutter: 4mm, align: (left + top, center + top, right + top),
+        logo-cell("left"), text(size: 16pt, weight: "bold", ..accent)[#d.senderName], logo-cell("right"),
+      )
+      #align(center, text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · ")))
       #line(length: 100%, stroke: 0.8pt + if L != none { rgb(L.accent) } else { black })
       #v(4mm)
     ] else [
