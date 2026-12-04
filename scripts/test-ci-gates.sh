@@ -195,5 +195,34 @@ if grep -q '^TRUSTED_PROXIES=\|^SETUP_TOKEN=' "$W/settings/deploy/.env"; then fa
 printf 'DB_PASSWORD=klartext\n' >> "$W/settings/deploy/.env"
 expect 1 "AK-ST8 --check findet Klartext-Passwort in .env" "$S" --check
 
+# ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
+for f in ci.yml docker.yml; do
+  code=$(sed 's/^[[:space:]]*#.*$//' ".github/workflows/$f")
+  if awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code" | grep -qx '    branches: \[main\]'; then ok "3ADDF454 $f: push nur auf main"; else fail "3ADDF454 $f: push nicht auf main begrenzt"; fi
+  if grep -q '^  pull_request:' <<< "$code" && grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 $f: PR-Läufe mit concurrency"; else fail "3ADDF454 $f: pull_request oder concurrency fehlt"; fi
+done
+
+# ---- Karte 3ADDF454: ein roter Test steht am Ende von ci-backend.sh, nicht nur tausende Zeilen weiter oben (CI 2.12.) ----
+# docker ist hier ein Ersatz, der nur den Testlauf nachstellt; alles danach läuft wie echt durch das Skript.
+mkdir -p "$W/bin"
+cat > "$W/bin/docker" << 'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  run) case "$*" in *"swift test"*)
+      echo "/x/ExtractionRedosTests.swift:66: error: ExtractionRedosTests.testSlow : XCTAssertLessThan failed"
+      echo "Test Case 'ExtractionRedosTests.testSlow' failed (4.7 seconds)"
+      echo "Test Case 'PostgresTests.testReady' passed (0.1 seconds)"
+      echo "	 Executed 2 tests, with 1 failure (0 unexpected) in 4.8 (4.8) seconds" ;;
+    esac ;;
+  create) echo helper ;;
+esac
+EOF
+chmod +x "$W/bin/docker"
+backend_stub() { env PATH="$W/bin:$PATH" GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="" LH_CI_TEST_LOG="$W/backend.log" scripts/ci-backend.sh; }
+expect 1 "3ADDF454 roter Test macht ci-backend rot" backend_stub
+tail -n 5 "$W/out" > "$W/tail"; cp "$W/tail" "$W/out"
+contains "ci-backend: ROT" "3ADDF454 letzte Zeilen nennen, dass der Lauf rot ist"
+contains "::error::/x/ExtractionRedosTests.swift:66: error: ExtractionRedosTests.testSlow" "3ADDF454 letzte Zeilen nennen den roten Test (Annotation)"
+
 if [ "$fails" != 0 ]; then echo "test-ci-gates: $fails Fehler" >&2; exit 1; fi
 echo "test-ci-gates: ok"
