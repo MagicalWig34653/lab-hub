@@ -63,6 +63,16 @@ class DMSOCRTestBase: DMSTestBase {
     }
 }
 
+/// Karte 3ADDF454: Ist /tmp read-only, darf der Worker-Start nicht „Werkzeug fehlt … pdftotext“ melden (so geschehen im Swarm-Smoke).
+final class DMSOCRPreflightTests: XCTestCase {
+    func testUnwritableWorkDirectoryIsNamedInsteadOfAMissingTool() async {
+        var config = OCRConfig()
+        config.tempRoot = "/nonexistent-lh-ocr-tmp"
+        let problem = await OCRToolEngine.preflight(config: config, workDir: URL(fileURLWithPath: config.tempRoot, isDirectory: true))
+        XCTAssertEqual(problem, "Arbeitsverzeichnis nicht beschreibbar: /nonexistent-lh-ocr-tmp")
+    }
+}
+
 final class DMSOCRPipelineTests: DMSOCRTestBase {
 
     /// Upload mit Worker-Anbindung: Antwort enthält `ingest_item_id`, der Job `dms.ocr` (Priorität manuell) liegt in derselben Transaktion, Item steht auf `ocr_queued`.
