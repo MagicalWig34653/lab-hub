@@ -25,8 +25,8 @@ Der Hub muss **vollständig ohne Swift-App** funktionieren: Alles, was die Apps 
 | `backend/Sources/HubModule<Name>/` | je ein Modul; importiert paketintern nur `HubCore` (ADR 0004, WP-ST3). Vom Modul genutzte Kern-Deklarationen sind `package` oder `public` |
 | `backend/Sources/HubKit/` | Zusammenbau: Modulliste, Routen, `configure` |
 | `backend/Tests/` | XCTest/XCTVapor, Postgres-Tests gegen echte Datenbank |
-| `pwa/` | SvelteKit + shadcn-svelte (Zielstruktur `docs/FRONTEND.md`, noch ohne Code) |
-| `contracts/` | OpenAPI-Vertrag (entsteht mit WP-K4) |
+| `pwa/` | SvelteKit + shadcn-svelte (Struktur `docs/FRONTEND.md`; Build, Unit- und E2E-Tests siehe Abschnitt 3) |
+| `contracts/` | OpenAPI-Vertrag `openapi.yaml` (WP-K4; Typen der PWA werden daraus erzeugt) und `invoice-sync/` |
 | `bridge/` | Scan-Bridge (WP-BR2): eigenes Swift-Paket ohne Fremdpakete, ruft `scanimage` als Prozess auf; Image `bridge/Dockerfile` |
 | `deploy/` | `setup.sh`, `update.sh`, Compose-/Swarm-Dateien |
 | `docs/` | Konzept, Module, Roadmap, ADRs |
@@ -78,7 +78,7 @@ Eine Instanz hält keinen korrektheitsrelevanten Zustand. Verboten: In-Memory-Ca
 - Remote: **öffentliches** GitHub-Repo `MagicalWig34653/lab-hub` (Nutzer 25.11.2026: Absicht), Branch `main`. Sichtbarkeit nie ändern. Jeder Push ist sofort weltweit lesbar und bleibt in der Historie: vorher Abschnitt 5 prüfen (`gitleaks git --redact`), auch Doku, Bilder und Commit-Nachrichten.
 - Vor Commit `git status` und `git diff --cached --stat` prüfen. Keine Binärdateien, Archive, Builds, `.env`, Schlüssel, Kundendateien.
 - Commit-Nachricht: kurzer englischer Betreff mit WP-ID (z. B. `WP-K2: tenants and roles`). Nach jedem abgeschlossenen WP `git push origin main`. Nie `--force`.
-- Lizenz AGPL-3.0-only. Neue Abhängigkeiten: Lizenz prüfen und in `docs/LIZENZEN.md` (entsteht mit WP-H1) eintragen. **Lizenzprüfung BoringSSL (WP-K0, Rechtsfrage nicht abschließend geklärt):** BoringSSL steht upstream seit dem Commit „Switch the license to Apache 2.0, matching OpenSSL upstream“ (`boringssl.googlesource.com/boringssl/+/33d1049b1f730d2725bb09b2256fd5fe4c46b17e`) unter Apache-2.0, das mit AGPLv3 kompatibel ist. Offen ist, ob die in `swift-nio-ssl` gebündelte Kopie (`CNIOBoringSSL`) der im Hub aufgelösten Version diesen Stand hat (ältere Checkouts tragen noch den Header „Licensed under the OpenSSL license“). Prüfauftrag und Rückfalloptionen: `docs/OFFENE-FRAGEN.md` F-03. Stand 20.11.2026: `swift-nio-ssl` 2.37.6 (BoringSSL `8eb25be6`, Apache-2.0) ist gepinnt, die Lizenztexte liegen in `legal/` und werden in die Images kopiert (`docs/LIZENZEN.md`, `scripts/check-third-party-notices.sh`); die Rechtsfrage bleibt keine Rechtsberatung.
+- Lizenz AGPL-3.0-only. Neue Abhängigkeiten: Lizenz prüfen und in `docs/LIZENZEN.md` eintragen (Inventar zwischen Marken, erzeugt und geprüft von `scripts/generate-sbom.mjs`). **Lizenzprüfung BoringSSL (WP-K0, Rechtsfrage nicht abschließend geklärt):** BoringSSL steht upstream seit dem Commit „Switch the license to Apache 2.0, matching OpenSSL upstream“ (`boringssl.googlesource.com/boringssl/+/33d1049b1f730d2725bb09b2256fd5fe4c46b17e`) unter Apache-2.0, das mit AGPLv3 kompatibel ist. Offen ist, ob die in `swift-nio-ssl` gebündelte Kopie (`CNIOBoringSSL`) der im Hub aufgelösten Version diesen Stand hat (ältere Checkouts tragen noch den Header „Licensed under the OpenSSL license“). Prüfauftrag und Rückfalloptionen: `docs/OFFENE-FRAGEN.md` F-03. Stand 20.11.2026: `swift-nio-ssl` 2.37.6 (BoringSSL `8eb25be6`, Apache-2.0) ist gepinnt, die Lizenztexte liegen in `legal/` und werden in die Images kopiert (`docs/LIZENZEN.md`, `scripts/check-third-party-notices.sh`); die Rechtsfrage bleibt keine Rechtsberatung.
 - Paperless-ngx steht unter GPL-3.0: keinen Code, keine Texte, keine Testdaten übernehmen; nur Funktionen sind Vorbild.
 
 ## 7. Arbeitsweise und TDD
