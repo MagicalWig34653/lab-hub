@@ -34,6 +34,24 @@ describe('AK-F1-4 i18n completeness', () => {
 		}
 	});
 
+	it('AK-ST5-1 every problem code the backend throws is part of the contract', () => {
+		const root = join(process.cwd(), '..', 'backend', 'Sources');
+		const swift = (dir: string): string[] =>
+			readdirSync(dir).flatMap((name) => {
+				const path = join(dir, name);
+				if (statSync(path).isDirectory()) return swift(path);
+				return path.endsWith('.swift') ? [readFileSync(path, 'utf8')] : [];
+			});
+		const thrown = swift(root).flatMap((source) =>
+			[...source.matchAll(/(?:HubError\(\s*\.\w+\s*,\s*|(?:HubError|DMSError|InvoiceError)\.conflict\()"(\w+)"/g)].map((m) => m[1])
+		);
+		expect(thrown.length).toBeGreaterThan(50);
+		const yaml = readFileSync(join(process.cwd(), '..', 'contracts', 'openapi.yaml'), 'utf8');
+		const block = /    Problem:\n[\s\S]*?code:\n[\s\S]*?enum:\n((?:\s+- \w+\n)+)/.exec(yaml)!;
+		const contract = new Set([...block[1].matchAll(/- (\w+)/g)].map((m) => m[1]));
+		expect([...new Set(thrown)].filter((code) => !contract.has(code))).toEqual([]);
+	});
+
 	it('error.<key> entries beyond the contract exist for client codes and common statuses', () => {
 		for (const key of ['error.network_error', 'error.session_ended', 'error.generic', 'error.status_500']) {
 			expect(key in de).toBe(true);
@@ -72,6 +90,14 @@ describe('no user-facing text in components (heuristic)', () => {
 describe('i18n helpers', () => {
 	it('format replaces placeholders and leaves unknown ones', () => {
 		expect(format('Hi {name}, {x}', { name: 'Ada' })).toBe('Hi Ada, {x}');
+	});
+
+	it('AK-ST5-1 server errors carry the request id as a reference, client errors do not', () => {
+		i18n.set('de');
+		expect(errorMessage(new ApiError(500, 'internal_error', 'x', 'req-1'))).toBe(`${de['error.internal_error']} (Referenz: req-1)`);
+		expect(errorMessage(new ApiError(502, 'http_502', 'x', 'req-2'))).toBe(`${de['error.generic']} (Referenz: req-2)`);
+		expect(errorMessage(new ApiError(404, 'not_found', 'x', 'req-3'))).toBe(de['error.not_found']);
+		expect(errorMessage(new ApiError(500, 'internal_error'))).toBe(de['error.internal_error']);
 	});
 
 	it('detectLocale prefers stored choice, then browser language, then de', () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './layout.css';
 	import { onMount } from 'svelte';
+	import ApiVersionNotice from '#lib/components/app/ApiVersionNotice.svelte';
 	import { theme } from '#lib/theme/theme.svelte';
 	import { i18n } from '#lib/i18n/index.svelte';
 
@@ -14,3 +15,4 @@
 </script>
 
 {@render children()}
+<ApiVersionNotice />

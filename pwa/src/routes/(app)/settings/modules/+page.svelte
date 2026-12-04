@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { tenantApi } from '#lib/api/client';
+	import { operatorApi, tenantApi, type InstalledModule } from '#lib/api/client';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
@@ -7,7 +8,9 @@
 	import { errorMessage, t } from '#lib/i18n/index.svelte';
 	import { moduleLabel } from '#lib/modules/label';
 	import { registry } from '#lib/modules/registry';
+	import { session } from '#lib/session.svelte';
 	import { workspace } from '#lib/workspace.svelte';
+	import { onMount } from 'svelte';
 
 	let error = $state<string | null>(null);
 	let busy = $state<string | null>(null);
@@ -16,6 +19,38 @@
 	const items = $derived(workspace.modules?.items ?? []);
 	const label = moduleLabel;
 	const hasManifest = (key: string) => registry.some((m) => m.key === key);
+
+	// Operator part (WP-ST5): switches a module for the whole installation; the backend enforces the operator right.
+	const isOperator = $derived(session.current?.user.is_operator ?? false);
+	let installation = $state<InstalledModule[]>([]);
+	let installationError = $state<string | null>(null);
+	let installationBusy = $state(false);
+	let confirmKey = $state<string | null>(null);
+
+	async function loadInstallation() {
+		try {
+			installation = (await operatorApi.modules()).items;
+		} catch (e) {
+			installationError = errorMessage(e);
+		}
+	}
+	onMount(() => {
+		if (isOperator) void loadInstallation();
+	});
+
+	async function setInstalled(key: string, enabled: boolean) {
+		installationBusy = true;
+		installationError = null;
+		try {
+			await operatorApi.setInstalled(key, enabled);
+		} catch (e) {
+			installationError = errorMessage(e);
+		} finally {
+			confirmKey = null;
+			await Promise.all([loadInstallation(), workspace.refreshModules()]);
+			installationBusy = false;
+		}
+	}
 
 	async function toggle(key: string, enabled: boolean) {
 		const tenant = workspace.activeId;
@@ -36,9 +71,9 @@
 
 <svelte:head><title>{t('settings.modules')} · {t('app.name')}</title></svelte:head>
 
-{#if !canManage}
+{#if !canManage && !isOperator}
 	<Alert.Root data-testid="modules-forbidden"><Alert.Description>{t('error.forbidden')}</Alert.Description></Alert.Root>
-{:else}
+{:else if canManage}
 	<Card.Root>
 		<Card.Header>
 			<Card.Title><h2 class="panel-title">{t('modules.title')}</h2></Card.Title>
@@ -88,4 +123,49 @@
 			{/if}
 		</Card.Content>
 	</Card.Root>
+{/if}
+
+{#if isOperator}
+	<Card.Root class={canManage ? 'mt-4' : ''} data-testid="installation-modules">
+		<Card.Header>
+			<Card.Title><h2 class="panel-title">{t('installation.title')}</h2></Card.Title>
+			<Card.Description>{t('installation.description')}</Card.Description>
+		</Card.Header>
+		<Card.Content class="space-y-4">
+			<ErrorBanner message={installationError} />
+			<ul class="divide-y">
+				{#each installation as item (item.key)}
+					<li class="flex flex-wrap items-center justify-between gap-2 py-3" data-installation={item.key}>
+						<div>
+							<div class="font-medium">{label(item.key)}</div>
+							<div class="text-muted-foreground text-xs">{item.installed ? t('installation.on') : t('installation.off')}</div>
+						</div>
+						<Button
+							variant={item.installed ? 'outline' : 'default'}
+							size="sm"
+							disabled={installationBusy}
+							aria-pressed={item.installed}
+							onclick={() => (item.installed ? (confirmKey = item.key) : setInstalled(item.key, true))}
+							data-testid={`installation-toggle-${item.key}`}
+						>
+							{item.installed ? t('modules.disable') : t('modules.enable')}
+						</Button>
+					</li>
+				{/each}
+			</ul>
+		</Card.Content>
+	</Card.Root>
+
+	<ConfirmDialog
+		open={confirmKey !== null}
+		title={t('installation.confirmTitle', { module: confirmKey ? label(confirmKey) : '' })}
+		confirmLabel={t('modules.disable')}
+		busy={installationBusy}
+		destructive
+		testid="installation-confirm"
+		onconfirm={() => confirmKey && setInstalled(confirmKey, false)}
+		oncancel={() => (confirmKey = null)}
+	>
+		<p>{t('installation.confirmText')}</p>
+	</ConfirmDialog>
 {/if}

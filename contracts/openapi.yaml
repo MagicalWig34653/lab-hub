@@ -4820,6 +4820,9 @@ components:
             - bad_request
             - conflict
             - contact_merged
+            - cursor_expired
+            - invalid_kinds
+            - order_not_final
             - csrf_invalid
             - document_final_immutable
             - document_link_locked

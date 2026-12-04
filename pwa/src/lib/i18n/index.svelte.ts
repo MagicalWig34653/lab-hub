@@ -77,14 +77,22 @@ export const tx = (key: string, params?: Record<string, string | number>) => i18
 
 export const t = (key: MessageKey, params?: Record<string, string | number>) => i18n.t(key, params);
 
-/** Maps an error to a user text: API code -> `error.<code>`, then `error.status_<n>`, then generic. */
+function apiErrorText(error: ApiError): string {
+	const byCode = `error.${error.code}`;
+	if (i18n.has(byCode)) return i18n.t(byCode);
+	const byStatus = `error.status_${error.status}`;
+	if (i18n.has(byStatus)) return i18n.t(byStatus);
+	return i18n.t('error.generic');
+}
+
+/**
+ * The one description of an error: API code -> `error.<code>`, then `error.status_<n>`, then generic. Server errors (5xx)
+ * add the request id, so the operator can find the log line.
+ */
 export function errorMessage(error: unknown): string {
 	if (error instanceof ApiError) {
-		const byCode = `error.${error.code}`;
-		if (i18n.has(byCode)) return i18n.t(byCode);
-		const byStatus = `error.status_${error.status}`;
-		if (i18n.has(byStatus)) return i18n.t(byStatus);
-		return i18n.t('error.generic');
+		const text = apiErrorText(error);
+		return error.status >= 500 && error.requestId ? `${text} ${i18n.t('error.reference', { id: error.requestId })}` : text;
 	}
 	if (error instanceof WebAuthnError) return i18n.t(`webauthn.${error.kind}` as MessageKey);
 	return i18n.t('error.generic');

@@ -91,11 +91,11 @@ test('tenant switch changes role, permissions, modules and remembers the choice'
 	await page.getByTestId('tenant-switch').selectOption({ label: 'Zweitmandant' });
 	await expect(page.getByTestId('profile-role')).toHaveText('Mitglied');
 	await expect(page.getByTestId('nav-dms')).toHaveCount(0);
-	// Member: no module management tab; members may be read but not managed.
-	await expect(page.getByTestId('settings-tab-modules')).toHaveCount(0);
+	// Member: no tenant module management; members may be read but not managed. The operator keeps the tab (WP-ST5).
 	await expect(page.getByTestId('settings-tab-members')).toBeVisible();
 	await page.goto('/settings/modules');
-	await expect(page.getByTestId('modules-forbidden')).toBeVisible();
+	await expect(page.getByTestId('installation-modules')).toBeVisible();
+	await expect(page.getByTestId('module-list')).toHaveCount(0);
 	await page.goto('/settings/members');
 	await expect(page.getByTestId('member-list')).toContainText('Root');
 	await expect(page.getByTestId('invite-create')).toHaveCount(0);
