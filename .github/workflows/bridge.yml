@@ -1,0 +1,108 @@
+# WP-BR2: Scan-Bridge (bridge/). Je Architektur nativ: Tests mit echten SANE-Werkzeugen (Backend `test`, sane-airscan gegen die eSCL-Attrappe)
+# und Bau des Bridge-Images. amd64 zusätzlich E2E Hub + Bridge-Container + test-Gerät (scripts/e2e-scan-bridge-sane.sh).
+# Nur Leserechte, keine Secrets, kein Image-Push (für die Bridge hat der Nutzer kein Image-Ziel festgelegt), kein Release.
+name: Bridge
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bridge/**"
+      - "scripts/e2e-scan-bridge-sane.sh"
+      - "backend/Sources/HubModuleDMS/Scan/**"
+      - ".github/workflows/bridge.yml"
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "scripts/e2e-scan-bridge-sane.sh"
+      - "backend/Sources/HubModuleDMS/Scan/**"
+      - ".github/workflows/bridge.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bridge:
+    name: Bridge (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            pair: linux-amd64
+            e2e: true
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            pair: linux-arm64
+            e2e: false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Test-Image (Swift, SANE, sane-airscan, qpdf, python3)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: bridge
+          target: test
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: labhub-bridge-test:ci
+          cache-from: type=gha,scope=bridge-test-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=bridge-test-${{ matrix.pair }}
+      - name: Tests (Einheiten, Ablauf, SANE test-Backend, eSCL über sane-airscan)
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          docker run --rm labhub-bridge-test:ci swift test 2>&1 | tee "$RUNNER_TEMP/bridge-test.log"
+          # die SANE-Tests dürfen hier nicht übersprungen werden
+          if grep -iE "SANEIntegrationTests.*skipped" "$RUNNER_TEMP/bridge-test.log"; then echo "::error::SANE-Tests übersprungen"; exit 1; fi
+      - name: Bridge-Image bauen
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: bridge
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: labhub-bridge:e2e
+          cache-from: type=gha,scope=bridge-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=bridge-${{ matrix.pair }}
+      - name: Bridge-Image prüfen (Version, SANE-Pakete, Nutzer)
+        run: |
+          docker run --rm labhub-bridge:e2e --version
+          docker run --rm --entrypoint dpkg-query labhub-bridge:e2e -W sane-utils libsane1 sane-airscan
+          test "$(docker run --rm --entrypoint id labhub-bridge:e2e -u)" = 10001
+      - name: eSCL-Attrappe bauen
+        if: matrix.e2e
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: bridge
+          target: escl-fake
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: labhub-bridge-escl:e2e
+      - name: Hub-Binary bauen (Stufe build des Backend-Images)
+        if: matrix.e2e
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: build
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: labhub-hub-build:e2e
+          cache-from: type=gha,scope=backend-${{ matrix.pair }}
+      - name: E2E Hub + Bridge-Container + test-Gerät und eSCL-Attrappe
+        if: matrix.e2e
+        timeout-minutes: 20
+        run: |
+          id=$(docker create labhub-hub-build:e2e)
+          docker cp "$id:/src/.build/release/App" "$RUNNER_TEMP/App"
+          docker rm "$id" > /dev/null
+          E2E_APP_BIN="$RUNNER_TEMP/App" scripts/e2e-scan-bridge-sane.sh

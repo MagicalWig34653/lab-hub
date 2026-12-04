@@ -152,6 +152,21 @@ Nur das Worker-Image enthält sie (`Dockerfile.worker`, Stufen `worker-tools`, `
 
 Pflichten bei **Weitergabe** des Worker-Images: die Lizenztexte reisen mit (`/usr/share/doc/lab-hub/legal/`); Typst steht unter Apache-2.0 (kein Quellangebot nötig), die OFL-Schriften dürfen mit dem Programm weitergegeben werden. Offen wie bei WP-O2: Bestätigung durch den Nutzer/Juristen, SBOM-Erweiterung um Image-Pakete.
 
+## Scan-Bridge (WP-BR2, 04.12.2026, keine Rechtsberatung)
+
+Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64 und linux/arm64, nicht veröffentlicht). Der Bridge-Code (`bridge/`, AGPL-3.0-only) hat **keine Fremdpakete** (nur Foundation der Swift-Toolchain, statisch gelinkt wie beim Hub) und linkt nicht gegen libsane. Er startet `scanimage` als eigenen Prozess mit Argumentliste (nie über eine Shell) und liest dessen PNG-Dateien; das PDF schreibt die Bridge selbst. Lizenzangaben aus `/usr/share/doc/<paket>/copyright` im Image gelesen.
+
+| Komponente | Version (Ubuntu 24.04) | Lizenz laut copyright | Einordnung |
+| --- | --- | --- | --- |
+| `sane-utils` (`scanimage`) | 1.2.1-7build4 | `frontend/scanimage.c`: GPL-2.0-or-later | nur als eigener Prozess gestartet |
+| `libsane1`, `libsane-common` (SANE-Backends, darunter `test`) | 1.2.1-7build4 | überwiegend GPL-2.0-or-later mit SANE-Ausnahme (`backend/test.*`: mit Ausnahme), einzelne Dateien GPL-2.0+/GPL-3.0+/LGPL-2.1+/Artistic | lädt nur `scanimage`; `dll.conf` im Image nennt kein Backend außer sane-airscan (über `dll.d`) |
+| `sane-airscan` (eSCL, WSD) | 0.99.29-0ubuntu4 | GPL-2.0-or-later; `http_parser.*` MIT (Expat) | wie oben, nur von `scanimage` geladen |
+| übrige Pakete (`ca-certificates`, `libcurl4t64` für die HTTPS-Verbindung der Foundation, Abhängigkeiten von SANE wie Avahi, libpng, libjpeg) | Ubuntu 24.04, insgesamt 191 Pakete im Laufzeit-Image (`dpkg-query -W`) | Distributionslizenzen | wie beim Worker-Image; vollständige Liste und SBOM des Images folgen mit WP-BR4 |
+| Nur Tests: `qpdf` 11.9 (Apache-2.0), `python3` 3.12 (PSF-2.0) für die eSCL-Attrappe `bridge/test-support/escl_fake.py` (eigener Code, nur Standardbibliothek) | Stufen `test` und `escl-fake` | – | nicht im Laufzeit-Image der Bridge |
+
+- **Nicht übernommen:** `img2pdf` (Vorschlag aus `docs/SCAN-BRIDGE.md`) und die PDF-Ausgabe von `scanimage` werden nicht genutzt; scanimage 1.2.1 schrieb in der Probe beschädigte PDFs (fehlender `startxref`, `qpdf --check` mit Warnungen). Damit entfällt eine Python-Abhängigkeit im Laufzeit-Image.
+- **Einordnung (wie `docs/SCAN-BRIDGE.md` Abschnitt 7):** Programmaufruf, Argumente und Dateien; das gemeinsame Verteilen im Image gilt nach üblicher Lesart als bloße Zusammenstellung. **Pflichten bei Weitergabe** des Bridge-Images (Lizenztexte, Quellenangebot der GPL-Pakete über die Distribution) sind Teil von WP-BR4 und vor einer Veröffentlichung vom Nutzer zu bestätigen.
+
 ## SPDX-Inventar und SBOM (WP-H1, 20.11.2026, ergänzt 04.12.2026; keine Rechtsberatung, keine rechtliche Freigabe)
 
 - **Datei:** `legal/sbom/lab-hub.cdx.json` (CycloneDX 1.5, JSON, wird mit `legal/` in die Images kopiert). Je Komponente: `purl`, Version, SPDX-Lizenz (`licenses`), bei npm der SHA-512 aus dem Lockfile, bei SwiftPM die aufgelöste Revision.

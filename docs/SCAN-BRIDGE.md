@@ -1,6 +1,6 @@
 # Scan-Bridge: Netzwerkscanner über SANE (eSCL/WSD)
 
-Status, Stand 27.11.2026: **Hub-Seite (WP-BR1) umgesetzt** (Abschnitt 3 ist jetzt Teil von `contracts/openapi.yaml`, Belege `docs/handoff/WP-BR1.md`); Bridge-Dienst, PWA und Betrieb (BR2–BR4) sind Planung, noch kein Code. Arbeitspakete in `ROADMAP.md`, Phase 8.
+Status, Stand 04.12.2026: **Hub-Seite (WP-BR1) und Bridge-Dienst (WP-BR2) umgesetzt** (Abschnitt 3 ist Teil von `contracts/openapi.yaml`; Bridge in `bridge/`, Belege `docs/handoff/WP-BR1.md` und `docs/handoff/WP-BR2.md`); PWA und Betrieb (BR3, BR4) sind Planung. Arbeitspakete in `ROADMAP.md`, Phase 8.
 
 ## 1. Ziel und Abgrenzung
 
@@ -76,11 +76,37 @@ Alle Pfade unter `/api/v1/tenants/{tenant}/dms/scan`.
 - Eigenes Swift-Paket `bridge/` im Repo (gleicher Stack, AGPL-3.0-only), keine Abhängigkeit von `HubKit`, kein Link gegen `libsane`.
 - Ruft **`scanimage`** als eigenen Prozess mit Argumentliste auf (nie über eine Shell): Geräteliste, Optionen je Gerät, Seiten als Bilddateien (`--batch`). Die genauen Optionsnamen und Exit-Codes je Gerät werden in BR2 an den installierten Versionen geprüft, nicht angenommen.
 - Parameter kommen nur aus einer Positivliste, abgeglichen mit den gemeldeten Fähigkeiten (Quelle Flachbett/Einzug/Duplex, Auflösung, Farbe/Grau/Schwarzweiß, A4/Letter).
-- Seiten werden zu **einem PDF** zusammengefügt (Vorschlag `img2pdf` als weiterer eigener Prozess; Lizenz in BR2 prüfen). OCR macht wie bisher der Hub-Worker.
+- Seiten werden zu **einem PDF** zusammengefügt. Umgesetzt (WP-BR2): `scanimage` liefert PNG, die Bridge schreibt das PDF selbst (Bilddaten verlustfrei übernommen, kein `img2pdf`, siehe unten). OCR macht wie bisher der Hub-Worker.
 - Grenzen: Seiten je Auftrag, Gesamtgröße ≤ `DMS_MAX_UPLOAD_BYTES` (Standard 100 MiB), Zeitlimit je Scan, temporäre Dateien in `tmpfs`.
 - Ist der Hub beim Upload nicht erreichbar, bleibt das PDF in einem Zwischenablage-Volume (Zustand ist **in der Bridge** erlaubt) mit Wiederholung und Löschfrist (Vorschlag 24 h); danach `failed`.
 - Konfiguration nur über Umgebung: `HUB_URL`, `HUB_TOKEN_FILE`, `BRIDGE_NAME`, Grenzen, Poll-Intervall. Keine eigene Weboberfläche, kein offener Port außer optional lokalem Healthcheck.
 - Der Dienst läuft ohne Root; `https` zum Hub ist Pflicht (Ausnahme nur ausdrücklich für lokale Tests).
+
+### Umsetzung (WP-BR2)
+
+- **Ablauf:** Geräte melden (`PUT scan/bridge`, beim Start und alle 300 s), Aufträge abholen (`POST scan/bridge/claim`, Abstand `BRIDGE_POLL_SECONDS`, ohne Auftrag bis 15 s), je Runde `scanning` → `scanimage --batch` → `waiting_for_page`; dann wartet die Bridge auf `next_page`, `finish` oder `cancel` des Nutzers. Während eines Scans schickt sie alle 15 s ein Lebenszeichen (Lease 60 s) und bricht `scanimage` bei `cancel` ab.
+- **Wartezeit auf den Nutzer** (`BRIDGE_PAGE_WAIT_SECONDS`, Standard 600 s): danach wird mit den bisherigen Seiten abgeschlossen wie bei `finish`, nichts geht verloren.
+- **Geräte:** Name und Fähigkeiten aus `scanimage --formatted-device-list` und `scanimage --all-options`; gemeldet werden nur Werte der Positivliste (Quelle flatbed/adf/adf_duplex, Farbe color/gray/bw, Format a4/letter nach maximaler Fläche, Auflösungen 75–1200 aus Liste oder Bereich). Die Gerätekennung ist SHA-256 des SANE-Namens; Adresse und SANE-Name verlassen die Bridge nie.
+- **Aufruf:** `scanimage` mit Argumentliste (`Process`, keine Shell), Werte nur aus der Positivliste, zusätzlich gegen die gemeldeten Fähigkeiten geprüft, sonst `params_invalid`. Zeitlimit `BRIDGE_SCAN_TIMEOUT_SECONDS`.
+- **PDF:** PNG-Seiten (Grau oder RGB, 1/8/16 Bit) werden als Flate-Bild mit PNG-Prädiktor übernommen, Seitengröße aus der Auflösung. Grund: Die PDF-Ausgabe von scanimage 1.2.1 war in der Probe beschädigt (kein `startxref`), und so entfällt `img2pdf` samt Python im Laufzeit-Image.
+- **Zwischenablage:** Das fertige PDF und eine kleine JSON-Datei liegen in `BRIDGE_SPOOL_DIR` (Volume), bis der Hub `done` bestätigt hat. Upload mit `Idempotency-Key: scan-<job>`; nach Neustart oder verlorener Antwort wird mit demselben Schlüssel wiederholt (ein Dokument). Nach 24 h ohne Erfolg `failed`/`upload_expired`. Der Hub weist ab ⇒ `failed`/`upload_rejected`.
+- **Fehlercodes an den Hub:** `device_unknown`, `params_invalid`, `scan_failed`, `scan_timeout`, `no_documents`, `too_many_pages`, `too_large`, `page_invalid`, `pdf_failed`, `upload_rejected`, `upload_expired`, `bridge_error`.
+- **Image** (`bridge/Dockerfile`, Ubuntu 24.04): `scanimage`, SANE-Backends, sane-airscan; `dll.conf` lädt nur sane-airscan, eigene Geräte und Backends über `SANE_CONFIG_DIR`. Nutzer 10001, Spool-Volume `/var/lib/lab-hub-bridge/spool`. Stufen `test` (Swift-Tests mit echtem SANE) und `escl-fake` (eSCL-Attrappe für das E2E).
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `HUB_URL` | – (Pflicht) | Basis-URL des Hubs, `https` |
+| `HUB_TENANT_ID` | – (Pflicht) | Mandant (UUID) |
+| `HUB_TOKEN_FILE` | – (Pflicht) | Datei mit dem API-Token (Scopes `dms.scan.bridge`, `dms.upload`) |
+| `BRIDGE_ALLOW_HTTP` | `false` | `http` zum Hub nur für lokale Tests |
+| `BRIDGE_NAME` | `Scan-Bridge` | Anzeigename im Hub |
+| `BRIDGE_POLL_SECONDS` | `3` | Abstand beim Abholen und beim Warten auf Befehle |
+| `BRIDGE_MAX_PAGES` | `100` | Seiten je Auftrag |
+| `BRIDGE_MAX_UPLOAD_BYTES` | `104857600` | Größe des PDFs (wie `DMS_MAX_UPLOAD_BYTES`) |
+| `BRIDGE_SCAN_TIMEOUT_SECONDS` | `300` | Zeitlimit je `scanimage`-Lauf |
+| `BRIDGE_PAGE_WAIT_SECONDS` | `600` | Wartezeit auf „nächste Seite“/„fertig“ |
+| `BRIDGE_SPOOL_DIR` | `/var/lib/lab-hub-bridge/spool` | Zwischenablage für fertige PDFs |
+| `SANE_CONFIG_DIR` | Image-Standard | eigene `dll.conf`/`airscan.conf` (wird von `scanimage` gelesen) |
 
 ### Geräte finden
 
@@ -124,7 +150,7 @@ Quellen am 25.11.2026 gelesen: `LICENSE` von sane-backends (gitlab.com/sane-proj
 | SANE-Backend-Bibliotheken | GPL mit SANE-Linking-Ausnahme; laut `LICENSE` **nicht alle** Backends mit Ausnahme, einige mit Zusatzbedingungen | werden nur von `scanimage` geladen, nie von unserem Prozess |
 | SANE-API/-Protokoll | gemeinfrei erklärt | – |
 | sane-airscan | GPL-2.0-oder-später mit Linking-Ausnahme | wie oben |
-| `img2pdf`, Avahi, Bildbibliotheken | noch zu prüfen | in BR2 in `docs/LIZENZEN.md` und SBOM |
+| Avahi, Bildbibliotheken (Distributionspakete) | Versionen und Lizenzen in `docs/LIZENZEN.md` (WP-BR2) | SBOM mit BR4; `img2pdf` wird nicht genutzt |
 | Bridge-Code | AGPL-3.0-only | wie der Hub |
 
 - **Einordnung:** Die Bridge spricht mit den GPL-Programmen nur über Programmaufruf, Argumente und Dateien. Nach üblicher Lesart sind das getrennte Werke; das gemeinsame Verteilen in einem Image ist „bloße Zusammenstellung“ (GPLv2 Abschnitt 2). Die FAQ der FSF dazu konnte am 25.11. nicht abgerufen werden (HTTP 403) und ist damit nicht belegt.
@@ -142,7 +168,7 @@ Quellen am 25.11.2026 gelesen: `LICENSE` von sane-backends (gitlab.com/sane-proj
 | WP | Inhalt | Abh. |
 | --- | --- | --- |
 | BR1 | Hub: Tabellen, Routen, Scope `dms.scan.bridge`, Berechtigung `dms.scan.use`, Vertrag (**fertig 27.11.2026**) | ST2 |
-| BR2 | Bridge-Dienst mit SANE, Container, E2E mit `test`-Backend, Lizenzeintrag | BR1 |
+| BR2 | Bridge-Dienst mit SANE, Container, E2E mit `test`-Backend, Lizenzeintrag (**fertig 04.12.2026**) | BR1 |
 | BR3 | PWA: Scanner wählen, Scan starten, nächste Seite/Fertig/Abbrechen, Status; hell und dunkel | BR2, ST4 |
 | BR4 | Betrieb: Anleitung, `airscan.conf`, SBOM/Hinweise, optionaler Ordner-Eingang (F-22) | BR2 |
 
