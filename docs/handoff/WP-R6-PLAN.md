@@ -81,7 +81,6 @@ Akzeptanz (Tests `InvoiceRenderStandardLayoutTests.swift`, E2E in `InvoiceRender
 - AK-R6-1: jedes Standardlayout wird angenommen, gespeichert und geladen; unbekannte `base` → `unsupported`; die Aufbereitung gibt `base` und gefüllte Platzhalter an die Vorlage.
 - AK-R6-2: jedes Standardlayout bricht den langen Referenzfall (60 Positionen) sauber um (Tabellenkopf, Kopfzeile mit Nummer, Fußzeile, „Seite x von y“ je Seite, keine Position fehlt), bytegleich bei gleicher Eingabe; Briefkopf rechts/links/mittig; alle fünf Belegarten in jedem Layout. PDFs gehen über `LH_RENDER_OUT` an veraPDF.
 - AK-R6-3: E2E mit zwei echten `App worker`-Prozessen: `classic` über die API wählen, zuordnen, finalisieren, genau ein PDF im gewählten Layout.
-- Abnahme-Nachforderung (4.12.2026): In `classic` steht das Logo links oder rechts neben dem mittigen Absendernamen (drei Spalten, äußere gleich breit; das Logo wird höchstens so breit wie seine Spalte) statt darüber (`testAKR6_2_classicLogoSitsBesideCenteredLetterhead`). `testAKR6_4_sampleDocumentsForEveryLayoutKindFontAndPreview` erzeugt die Beispiel-Belege für die Abnahme (jede Belegart × Layout mit Logo, lange Belege, Schriften, Vorschau; mit `LH_RENDER_OUT` auch für veraPDF).
 
 ## R6e – Import vorhandener Layouts
 
