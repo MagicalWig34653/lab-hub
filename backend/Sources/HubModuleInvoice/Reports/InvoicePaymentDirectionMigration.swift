@@ -27,7 +27,7 @@ struct CreateInvoicePaymentDirection: AsyncMigration {
             RAISE EXCEPTION 'payment cannot be allocated' USING ERRCODE = '23000';
           END IF;
           SELECT * INTO d FROM invoice_documents WHERE id = NEW.document_id AND tenant_id = NEW.tenant_id FOR UPDATE;
-          IF NOT FOUND OR d.status <> 'final' OR d.kind <> CASE p.direction WHEN 'out' THEN 'credit_note' ELSE 'invoice' END OR d.currency <> p.currency THEN
+          IF NOT FOUND OR d.status <> 'final' OR d.kind <> (CASE p.direction WHEN 'out' THEN 'credit_note' ELSE 'invoice' END) OR d.currency <> p.currency THEN
             RAISE EXCEPTION 'document cannot receive payments' USING ERRCODE = '23000';
           END IF;
           SELECT coalesce(sum(amount), 0) INTO used FROM invoice_payment_allocations WHERE payment_id = NEW.payment_id AND revoked_at IS NULL;
