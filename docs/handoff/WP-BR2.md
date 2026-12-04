@@ -1,6 +1,6 @@
 # WP-BR2: Scan-Bridge, Bridge-Dienst mit SANE, Container, E2E
 
-Stand 04.12.2026. Eigenes Swift-Paket `bridge/` (AGPL-3.0-only, keine Fremdpakete, kein Link gegen libsane), Image `bridge/Dockerfile`, E2E `scripts/e2e-scan-bridge-sane.sh`, CI `.github/workflows/bridge.yml`. **Keine Änderung am Hub** (die Bridge nutzt nur die Routen aus WP-BR1 und die bestehende Scan-API). Kein Deploy, kein Image-Push (kein Ziel festgelegt). Beschreibung der Umsetzung: `docs/SCAN-BRIDGE.md` Abschnitt 4 „Umsetzung (WP-BR2)“.
+Stand 04.12.2026, auf `main` (Merge `8d1d576`, PR #18). Eigenes Swift-Paket `bridge/` (AGPL-3.0-only, keine Fremdpakete, kein Link gegen libsane), Image `bridge/Dockerfile`, E2E `scripts/e2e-scan-bridge-sane.sh`, CI `.github/workflows/bridge.yml`. **Keine Änderung am Hub** (die Bridge nutzt nur die Routen aus WP-BR1 und die bestehende Scan-API). Kein Deploy, kein Image-Push (kein Ziel festgelegt). Beschreibung der Umsetzung: `docs/SCAN-BRIDGE.md` Abschnitt 4 „Umsetzung (WP-BR2)“.
 
 ## Was gebaut ist
 
@@ -23,7 +23,9 @@ Stand 04.12.2026. Eigenes Swift-Paket `bridge/` (AGPL-3.0-only, keine Fremdpaket
 - **Rot zuerst:** Commit `246e1bb` (nur Tests, Paketbeschreibung, Fixtures, Attrappe). Lauf auf macOS gegen eine Kopie ohne Umsetzung: Build bricht ab, 22 Fehler, u. a. `cannot find type 'HubAPI' / 'BridgeConfig' / 'ClaimedJob' / 'DeviceRegistration' / 'JobReport' in scope`.
 - **Grün lokal (macOS):** Stand `c1a58a6`, `swift test` in `bridge/`: 31 Tests, 0 Fehler, 2 übersprungen (SANE-Tests, nur im Linux-Test-Image). Erster Grün-Versuch scheiterte am Testcode (`await` in `XCTAssert…`), behoben in `70f6f5a`.
 - **E2E lokal:** `scripts/e2e-scan-bridge-sane.sh` mit Hub-Binary (macOS) und Bridge-Container linux/arm64: alle 31 Prüfungen bestanden (drei Geräte online, test-Gerät 10 + 10 Seiten ⇒ Dokument mit 20 Seiten, Titel übernommen, eSCL 3 Seiten mit `Feeder`/`RGB24`/150, Abbruch ohne Dokument, Zwischenablage leer, Neustart ohne Doppel). Damit ist auch der Hub-Client (`URLSession`) unter Linux belegt.
-- **CI:** PR #18, `bridge.yml` (Tests mit echtem SANE und Image-Bau nativ auf amd64 und arm64, E2E auf amd64) und `ci.yml`; Ergebnisse stehen im PR. Vorher gefundene Linux-Fehler: fehlender Import `FoundationNetworking` im Test (`c1a58a6`); `URLSession` im SANE-Test blieb hängen, der Job lief 90 min bis zum Abbruch; jetzt Zustandsdatei der Attrappe statt HTTP und Zeitlimit 20 min für den Testschritt (`3856b05`).
+- **CI (Linux, PR #18, Lauf 47397687504 auf `7d0a9e2`, grün):** `bridge.yml` amd64 und arm64 je 32 Tests, 0 Fehler, beide SANE-Integrationstests gelaufen (nicht übersprungen); E2E auf amd64 „alle Prüfungen bestanden“; `ci.yml` grün.
+- **In der CI gefundene Linux-Fehler:** fehlender Import `FoundationNetworking` im Test (`c1a58a6`); der Testschritt hing (90 min, dann 20-min-Limit). Befund im hängenden Container: die eSCL-Attrappe lief nach dem Test weiter. `SIGTERM` an einen aus einem Dispatch-Thread gestarteten Prozess kam nicht an; die Attrappe hielt die Ausgabe-Pipe von `swift test` offen. Behoben in `7d0a9e2`: `ToolRunner` schickt nach `SIGTERM` nach 2 s `SIGKILL` (gilt auch für `scanimage` bei Zeitlimit und Abbruch, Test `testToolRunnerStopsChildThatIgnoresSIGTERM`), die Tests beenden die Attrappe mit `SIGKILL` und lösen ihre Ausgabe. Zwischenschritte `3856b05`, `4571a4b` (kein HTTP-Client und kein `waitUntilExit` im Test) bleiben als Vereinfachung.
+- **Lokal nach den Linux-Korrekturen:** nicht erneut gelaufen (sparsam-Warteschlange voll; die lokalen Images hat zwischenzeitlich ein fremdes Aufräumen entfernt). Linux-Beleg für den Endstand ist die CI.
 
 ## Eigene Entscheidungen (auch in `docs/entscheidungen.md`)
 
