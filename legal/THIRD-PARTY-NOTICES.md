@@ -2,7 +2,7 @@
 
 lab-hub (AGPL-3.0-only) is shipped with statically linked third-party code. This file and the
 `third-party/` directory travel with every release image (`/usr/share/doc/lab-hub/legal/`).
-Stand: 27.11.2026. Keine Rechtsberatung.
+Stand: 04.12.2026. Keine Rechtsberatung.
 
 ## BoringSSL (statically linked via `swift-nio-ssl`)
 
@@ -48,6 +48,20 @@ BoringSSL revision is `third-party/boringssl/LICENSE`.
 Apache License 2.0: `third-party/swift-nio-ssl/LICENSE.txt` (verbatim) and
 `third-party/swift-nio-ssl/NOTICE.txt` (verbatim, see above).
 
+## BoringSSL (statically linked via `swift-crypto`, Linux builds and images)
+
+| Item | Value |
+| --- | --- |
+| Carrier package | `swift-crypto` 4.5.2 (`backend/Package.resolved`); its `Package.swift` builds `CCryptoBoringSSL` only on Linux, Android, Windows, WASI and OpenBSD, so it is part of the images |
+| Bundled source | `Sources/CCryptoBoringSSL`, "derived from BoringSSL ... at revision `0226f30467f540a3f62ef48d453f93927da199b6`" (`hash.txt`) |
+| Upstream license | Apache License 2.0. The BoringSSL `LICENSE` at this revision (`https://boringssl.googlesource.com/boringssl/+/0226f30467f540a3f62ef48d453f93927da199b6/LICENSE`) is byte-identical to `third-party/boringssl/LICENSE` (SHA-256 `827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f`, checked 04.12.2026); that file covers both bundled revisions. |
+| Findings | 621 source files, 0 with the old header "Licensed under the OpenSSL license", 491 with the Apache-2.0 header. |
+
+## swift-crypto itself
+
+Apache License 2.0: `third-party/swift-crypto/LICENSE.txt` (verbatim) and
+`third-party/swift-crypto/NOTICE.txt` (verbatim) of `swift-crypto` 4.5.2.
+
 ## Render tools in the worker image (WP-R6b, ADR 0008)
 
 Only the worker image (`Dockerfile.worker`, stages `worker-tools`, `worker`, `worker-test`) carries these tools; the API image does not. They run as separate
@@ -63,10 +77,10 @@ processes and are never linked.
 ## Other dependencies
 
 The complete inventory with SPDX identifiers and an SBOM is tracked in WP-H1 (`docs/LIZENZEN.md`);
-this directory covers the BoringSSL / swift-nio-ssl finding F-03 and the render tools above.
+this directory covers the BoringSSL finding F-03 (swift-nio-ssl and swift-crypto) and the render tools above.
 
 ## Verification
 
 `scripts/check-third-party-notices.sh` checks that the pinned `swift-nio-ssl` version is at least
-2.37.6, that the files in `third-party/` match the checked-out package (NOTICE, LICENSE) and the
+2.37.6 and `swift-crypto` is exactly the reviewed 4.5.2, that the files in `third-party/` match the checked-out package (NOTICE, LICENSE) and the
 recorded checksums, and that the bundled BoringSSL sources contain no OpenSSL-license headers.

@@ -33,6 +33,7 @@ cd backend
 swift build --scratch-path "$LH_SCRATCH" --explicit-target-dependency-import-check=error
 swift test --scratch-path "$LH_SCRATCH" --explicit-target-dependency-import-check=error
 cd ..
+scripts/test-third-party-notices.sh   # WP-H1/F-03: Tests der Lizenzdatei-Prüfung
 scripts/check-third-party-notices.sh "$LH_SCRATCH/checkouts/swift-nio-ssl"
 # WP-H1: Lizenzprüfung (Test, dann SBOM/SPDX-Inventar reproduzierbar und vollständig; Quelle: Package.resolved, package-lock.json, Checkouts des Builds)
 if command -v node >/dev/null 2>&1; then
