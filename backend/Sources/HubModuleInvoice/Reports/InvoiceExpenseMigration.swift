@@ -47,9 +47,19 @@ struct CreateInvoiceExpenseReverseCharge: AsyncMigration {
     }
 }
 
-// WP-R7b (3): Stub, Umsetzung folgt.
+// WP-R7b (3): Anlagegut mit Nutzungsdauer an der Ausgabe. Expand-only: eine Spalte ohne Standardwert (null = kein Anlagegut), ein Check.
+// Die Nutzungsdauer gilt in ganzen Jahren (AfA-Tabellen); eine USt-Zahlung ist nie ein Anlagegut.
 struct CreateInvoiceExpenseUsefulLife: AsyncMigration {
     let name = "invoice_045_expense_useful_life"
-    func prepare(on db: any Database) async throws {}
-    func revert(on db: any Database) async throws {}
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["""
+            ALTER TABLE invoice_expenses ADD COLUMN useful_life_years integer,
+              ADD CONSTRAINT invoice_expenses_useful_life CHECK (useful_life_years IS NULL OR (useful_life_years BETWEEN 1 AND 50 AND category <> 'vat_payment'))
+            """])
+    }
+
+    func revert(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE invoice_expenses DROP CONSTRAINT invoice_expenses_useful_life, DROP COLUMN useful_life_years"])
+    }
 }

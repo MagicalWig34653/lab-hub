@@ -5068,6 +5068,8 @@ export interface components {
             net_amount: string;
             /** @description Paragraf 13b UStG (WP-R7b): Brutto = gezahlter Nettobetrag, tax_amount = Steuer des Leistungsempfaengers (Netto mal Satz) */
             reverse_charge: boolean;
+            /** @description Anlagegut (WP-R7b): Nutzungsdauer in Jahren; bis 800 EUR netto GWG, darueber lineare AfA monatsgenau; null = gewoehnliche Ausgabe */
+            useful_life_years: number | null;
             rev: number;
             /** Format: date-time */
             created_at: string;
@@ -5101,6 +5103,8 @@ export interface components {
              * @default false
              */
             reverse_charge: boolean;
+            /** @description Anlagegut mit Nutzungsdauer in Jahren; nicht fuer vat_payment */
+            useful_life_years?: number | null;
         };
         InvoiceExpensePatch: {
             /** Format: date */
@@ -5116,6 +5120,7 @@ export interface components {
             tax_rate?: string;
             tax_amount?: string | null;
             reverse_charge?: boolean;
+            useful_life_years?: number | null;
         };
         InvoiceReportPeriod: {
             /** Format: date */
@@ -5143,7 +5148,7 @@ export interface components {
             /** Format: date */
             date: string;
             /** @enum {string} */
-            bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "reverse_charge" | "input" | "small_business" | "zero_rate_undecided";
+            bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "reverse_charge" | "input" | "depreciation" | "small_business" | "zero_rate_undecided";
             rate: string | null;
             net: string;
             tax: string;
@@ -5162,10 +5167,12 @@ export interface components {
                 tax_refunds: string;
                 total: string;
             };
+            /** @description net enthaelt GWG im Anschaffungsjahr; depreciation = AfA der Anlagegueter im Zeitraum (WP-R7b) */
             expenses: {
                 net: string;
                 input_vat: string;
                 vat_payments: string;
+                depreciation: string;
                 total: string;
             };
             expense_categories: {

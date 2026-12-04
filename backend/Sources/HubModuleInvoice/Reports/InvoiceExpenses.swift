@@ -16,13 +16,15 @@ enum InvoiceExpenses {
         .init(name: "tax_rate", kind: .decimal(intDigits: 3, min: 0, max: 100), required: true),
         .init(name: "tax_amount", kind: .decimal(intDigits: 14, min: 0, max: nil)),
         // WP-R7b: § 13b UStG (Steuerschuld des Leistungsempfängers); Brutto ist dann der gezahlte Nettobetrag.
-        .init(name: "reverse_charge", kind: .bool, defaultValue: .bool(false))], order: "r.expense_date DESC, r.id")
+        .init(name: "reverse_charge", kind: .bool, defaultValue: .bool(false)),
+        // WP-R7b: Anlagegut mit Nutzungsdauer in Jahren (null = gewöhnliche Ausgabe).
+        .init(name: "useful_life_years", kind: .int(1...50))], order: "r.expense_date DESC, r.id")
 
     static let json = """
         jsonb_build_object('id', upper(r.id::text), 'expense_date', r.expense_date::text, 'paid_on', r.paid_on::text, 'category', r.category,
           'supplier', r.supplier, 'description', r.description, 'reference', r.reference, 'currency', r.currency,
           'gross_amount', round(r.gross_amount, 2)::text, 'tax_rate', r.tax_rate::text, 'tax_amount', round(r.tax_amount, 2)::text,
-          'net_amount', round(CASE WHEN r.reverse_charge THEN r.gross_amount ELSE r.gross_amount - r.tax_amount END, 2)::text, 'reverse_charge', r.reverse_charge, 'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at)::text
+          'net_amount', round(CASE WHEN r.reverse_charge THEN r.gross_amount ELSE r.gross_amount - r.tax_amount END, 2)::text, 'reverse_charge', r.reverse_charge, 'useful_life_years', r.useful_life_years, 'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at)::text
         """
 
     private static func fetch(_ id: UUID, tenant: UUID, on s: any SQLDatabase, lock: Bool = false) async throws -> String {
@@ -49,6 +51,11 @@ enum InvoiceExpenses {
         }
     }
 
+    /// WP-R7b: Eine an das Finanzamt gezahlte Umsatzsteuer ist nie ein Anlagegut.
+    private static func assetAllowed(life: InvoiceValue?, category: String?) throws {
+        if let life, life != .null, category == InvoiceExpenseCategory.vatPayment.rawValue { throw InvoiceError.invalid("useful_life_years") }
+    }
+
     /// Audit-Werte einer Ausgabe: Beträge, Satz, Daten, Kategorie und Revision, damit ein früherer Berichtswert nachvollziehbar bleibt.
     /// Lieferant, Beschreibung und Belegnummer sind Freitext und bleiben draußen (AK-K1-8: Audit ohne Nutzdaten).
     private static func auditMeta(_ json: String, prefix: String = "") -> [String: AuditValue] {
@@ -57,6 +64,7 @@ enum InvoiceExpenses {
         for k in ["gross_amount", "tax_amount", "expense_date", "paid_on", "category"] { m[prefix + k] = .safe(o[k] as? String ?? "none") }
         m[prefix + "tax_rate"] = .safe((o["tax_rate"] as? String).flatMap(InvoiceDecimal.parse).map { "\($0)" } ?? "none")
         m[prefix + "reverse_charge"] = .safe((o["reverse_charge"] as? Bool ?? false) ? "true" : "false")
+        m[prefix + "useful_life_years"] = .safe((o["useful_life_years"] as? Int).map { "\($0)" } ?? "none")
         if let rev = o["rev"] as? Int { m[prefix + "rev"] = .number(Int64(rev)) }
         return m
     }
@@ -86,6 +94,7 @@ enum InvoiceExpenses {
             var v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
             guard let gross = try cents(v["gross_amount"], "gross_amount"), let rate = v["tax_rate"]?.string.flatMap(InvoiceDecimal.parse) else { throw InvoiceError.invalid("gross_amount", "required") }
             let a = try amounts(gross: gross, rate: rate, tax: try cents(v["tax_amount"], "tax_amount"), reverseCharge: v["reverse_charge"] == .bool(true), category: v["category"]?.string)
+            try assetAllowed(life: v["useful_life_years"], category: v["category"]?.string)
             v["tax_amount"] = .decimal(InvoiceDecimal.string(a.tax, scale: 2))
             var columns: [String] = [], binds: [SQLQueryString] = []
             for f in spec.fields { if let x = v[f.name], x != .null { columns.append(f.name); binds.append(x.sql) } }
@@ -121,6 +130,7 @@ enum InvoiceExpenses {
                 let a = try amounts(gross: gross, rate: rate, tax: given, reverseCharge: reverseCharge, category: v["category"]?.string ?? current["category"] as? String)
                 v["tax_amount"] = .decimal(InvoiceDecimal.string(a.tax, scale: 2))
             }
+            try assetAllowed(life: v["useful_life_years"] ?? (current["useful_life_years"] as? Int).map { InvoiceValue.int($0) }, category: v["category"]?.string ?? current["category"] as? String)
             var q: SQLQueryString = "UPDATE invoice_expenses SET updated_at = now(), rev = rev + 1"
             for f in spec.fields { if let x = v[f.name] { q += ", \(unsafeRaw: f.name) = "; q += x.sql } }
             q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"

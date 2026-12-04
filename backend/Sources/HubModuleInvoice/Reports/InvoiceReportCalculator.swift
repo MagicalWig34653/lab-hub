@@ -88,7 +88,8 @@ struct InvoiceReportExpense: Sendable {
     var rev: Int? = nil
     /// § 13b UStG (WP-R7b): `net` = `gross` (gezahlt), `tax` = Steuer des Leistungsempfängers.
     var reverseCharge = false
-    var usefulLifeYears: Int? = nil  // WP-R7b (3): Stub, Umsetzung folgt
+    /// Anlagegut (WP-R7b): Nutzungsdauer in Jahren; `nil` = gewöhnliche Ausgabe.
+    var usefulLifeYears: Int? = nil
 }
 
 struct InvoiceReportInput: Sendable {
@@ -121,10 +122,11 @@ struct InvoiceEuerReport: Sendable {
     let period: InvoiceReportPeriod
     var incomeNet: Decimal = 0, incomeVat: Decimal = 0, incomeTaxRefunds: Decimal = 0
     var expenseNet: Decimal = 0, expenseInputVat: Decimal = 0, expenseVatPayments: Decimal = 0
-    var expenseDepreciation: Decimal = 0  // WP-R7b (3): Stub
+    /// AfA der Anlagegüter im Zeitraum (WP-R7b); GWG zählen unter `expenseNet`.
+    var expenseDepreciation: Decimal = 0
     var sources: [InvoiceReportSource] = []
     var incomeTotal: Decimal { incomeNet + incomeVat + incomeTaxRefunds }
-    var expenseTotal: Decimal { expenseNet + expenseInputVat + expenseVatPayments }
+    var expenseTotal: Decimal { expenseNet + expenseInputVat + expenseVatPayments + expenseDepreciation }
     var profit: Decimal { incomeTotal - expenseTotal }
 }
 
@@ -155,7 +157,8 @@ enum InvoiceReportCalculator {
         "Skonto mindert das Entgelt: Soll korrigiert Entgelt und Umsatzsteuer im Zeitraum der Zahlung (§ 17 UStG), je Steuersatz nach Bruttoanteil; Ist und EÜR zählen nur den gezahlten Betrag.",
         "Rückzahlungen an Kunden (Zahlung mit Richtung „aus“ zu einer Gutschrift) mindern Einnahmen und im Ist die Umsatzsteuer im Zeitraum der Rückzahlung, je Steuersatz nach Bruttoanteil der Gutschrift; im Soll hat schon die Gutschrift das Entgelt gemindert. Erstattungen des Finanzamts sind Betriebseinnahme in eigener Zeile und keine Umsatzsteuer.",
         "§ 13b UStG (Ausgabe mit reverse_charge): Steuer nach § 13b und Vorsteuer in gleicher Höhe im Zeitraum des Rechnungsdatums, unter § 19 UStG nur die Steuer; die EÜR zählt den gezahlten Nettobetrag, die Steuer geht über die Voranmeldung (Zahlung an das Finanzamt: Kategorie vat_payment).",
-        "Nicht enthalten: Abschreibungen (AfA) und GWG-Regeln; jede Ausgabe zählt voll im Zahljahr. Diese Fälle außerhalb des Hubs berücksichtigen."
+        "Anlagegüter (Ausgabe mit useful_life_years): bis 800 EUR netto GWG (§ 6 Abs. 2 EStG), voll im Anschaffungsjahr (Rechnungsdatum); darüber lineare AfA monatsgenau ab dem Anschaffungsmonat über die Nutzungsdauer, unabhängig von der Zahlung. Die Vorsteuer bleibt Ausgabe im Zahljahr; unter § 19 UStG gehört die Steuer zu den Anschaffungskosten.",
+        "Nicht enthalten: Sammelposten (§ 6 Abs. 2a EStG), degressive AfA und Sonderabschreibungen (§ 7g EStG) sowie der Restbuchwert beim Abgang eines Anlageguts. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
     static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
@@ -187,6 +190,45 @@ enum InvoiceReportCalculator {
                             method: method, supplier: e.supplier, rev: e.rev)
     }
 
+    /// GWG-Grenze nach § 6 Abs. 2 EStG (Anschaffungskosten netto, ohne Vorsteuer). Linos Regel F-44 (3); bei Änderung nur hier anpassen.
+    static let gwgLimit: Decimal = 800
+
+    /// Monatsnummer seit Jahr 0 aus `JJJJ-MM-TT`.
+    private static func monthIndex(_ date: String) -> Int {
+        let p = date.split(separator: "-")
+        return (Int(p[0]) ?? 0) * 12 + (Int(p.count > 1 ? p[1] : "1") ?? 1) - 1
+    }
+
+    /// Anlagegut in der EÜR (WP-R7b): GWG voll im Anschaffungsjahr, sonst lineare AfA monatsgenau; kumuliert gerundet, damit die Summe über die
+    /// Nutzungsdauer genau die Anschaffungskosten ergibt. Die Vorsteuer (Regelbesteuerung, ohne § 13b) bleibt Ausgabe im Zahljahr.
+    private static func asset(_ e: InvoiceReportExpense, years: Int, period: InvoiceReportPeriod, into r: inout InvoiceEuerReport) {
+        let net = e.reverseCharge ? e.gross : e.gross - e.tax
+        let cost = e.regime == .standard || e.reverseCharge ? net : e.gross
+        if net <= gwgLimit {
+            if period.contains(e.expenseDate) {
+                r.expenseNet += cost
+                r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "expense", net: cost, tax: 0,
+                                               method: "GWG (§ 6 Abs. 2 EStG): \(fmt(net)) netto bis \(fmt(gwgLimit)), Anschaffungskosten \(fmt(cost)) voll im Anschaffungsjahr \(e.expenseDate.prefix(4))"))
+            }
+        } else {
+            let months = years * 12, start = monthIndex(e.expenseDate)
+            func elapsed(_ index: Int) -> Int { min(max(index - start + 1, 0), months) }
+            let nUp = elapsed(monthIndex(period.to)), nBefore = elapsed(monthIndex(period.from) - 1)
+            let upTo = cents(cost * Decimal(nUp) / Decimal(months)), before = cents(cost * Decimal(nBefore) / Decimal(months))
+            if upTo != before {
+                r.expenseDepreciation += upTo - before
+                r.sources.append(expenseSource(e, date: max(e.expenseDate, period.from), bucket: "depreciation", net: upTo - before, tax: 0,
+                                               method: "AfA linear: Anschaffungskosten \(fmt(cost)) über \(years) Jahre (\(months) Monate ab \(e.expenseDate.prefix(7))); "
+                                                       + "\(fmt(cost)) × \(nUp) / \(months) = \(fmt(upTo)) minus \(fmt(cost)) × \(nBefore) / \(months) = \(fmt(before))"))
+            }
+        }
+        if e.regime == .standard, !e.reverseCharge, e.tax != 0, let paid = e.paidOn, period.contains(paid) {
+            r.expenseInputVat += e.tax
+            r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: 0, tax: e.tax,
+                                           method: "Anlagegut: Vorsteuer \(fmt(e.tax)) im Zahljahr; Anschaffungskosten über AfA/GWG"))
+        }
+    }
+
     static func euer(_ input: InvoiceReportInput, period: InvoiceReportPeriod) -> InvoiceEuerReport {
         var r = InvoiceEuerReport(period: period)
         let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -208,6 +250,7 @@ enum InvoiceReportCalculator {
                                                  amount: t.amount, method: "Erstattung des Finanzamts \(t.paidOn): \(fmt(t.amount)) Betriebseinnahme, keine Umsatzsteuer"))
         }
         for e in input.expenses {
+            if let years = e.usefulLifeYears, e.category != .vatPayment { asset(e, years: years, period: period, into: &r); continue }
             guard let paid = e.paidOn, period.contains(paid) else { continue }
             if e.category == .vatPayment {
                 r.expenseVatPayments += e.gross

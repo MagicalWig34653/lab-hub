@@ -70,12 +70,14 @@ enum InvoiceReportRoutes {
         }
         // Steuerregime einer Ausgabe: Steuerzeitraum am Rechnungsdatum, sonst Regelbesteuerung (wie beim Finalisieren eines Belegs).
         var eq: SQLQueryString = """
-            SELECT upper(e.id::text) AS id, e.expense_date::text AS expense_date, e.paid_on::text AS paid_on, e.category, e.gross_amount::text AS gross, e.tax_amount::text AS tax, e.supplier, e.reference, e.rev, e.reverse_charge,
+            SELECT upper(e.id::text) AS id, e.expense_date::text AS expense_date, e.paid_on::text AS paid_on, e.category, e.gross_amount::text AS gross, e.tax_amount::text AS tax, e.supplier, e.reference, e.rev, e.reverse_charge, e.useful_life_years,
               coalesce((SELECT tp.regime FROM invoice_tax_periods tp WHERE tp.tenant_id = e.tenant_id AND daterange(tp.valid_from, tp.valid_to, '[]') @> e.expense_date
                         ORDER BY tp.valid_from DESC LIMIT 1), 'standard') AS regime
             FROM invoice_expenses e WHERE e.tenant_id = \(bind: tenant) AND e.currency = \(bind: currency) AND (
             """
         eq += " "; eq += inPeriod("e.expense_date"); eq += " OR "; eq += inPeriod("e.paid_on")
+        // Anlagegüter schreiben auch in Folgejahren ab (WP-R7b).
+        eq += " OR (e.useful_life_years IS NOT NULL AND e.expense_date <= \(bind: p.to)::text::date)"
         eq += ") ORDER BY e.expense_date, e.id"
         for r in try await s.raw(eq).all() {
             let gross = try dec(r, "gross"), tax = try dec(r, "tax"), reverseCharge = try r.decode(column: "reverse_charge", as: Bool.self)
@@ -85,7 +87,7 @@ enum InvoiceReportRoutes {
                                                        regime: InvoiceTaxRegime(rawValue: try r.decode(column: "regime", as: String.self)) ?? .standard,
                                                        net: reverseCharge ? gross : gross - tax, tax: tax, gross: gross, supplier: try r.decode(column: "supplier", as: String?.self),
                                                        reference: try r.decode(column: "reference", as: String?.self), rev: try r.decode(column: "rev", as: Int.self),
-                                                       reverseCharge: reverseCharge))
+                                                       reverseCharge: reverseCharge, usefulLifeYears: try r.decode(column: "useful_life_years", as: Int?.self)))
         }
         return (input, currency)
     }
@@ -122,7 +124,7 @@ enum InvoiceReportRoutes {
         return try respond([
             "report": "euer", "currency": currency, "period": ["from": p.from, "to": p.to],
             "income": ["net": money(r.incomeNet), "vat": money(r.incomeVat), "tax_refunds": money(r.incomeTaxRefunds), "total": money(r.incomeTotal)],
-            "expenses": ["net": money(r.expenseNet), "input_vat": money(r.expenseInputVat), "vat_payments": money(r.expenseVatPayments), "total": money(r.expenseTotal)],
+            "expenses": ["net": money(r.expenseNet), "input_vat": money(r.expenseInputVat), "vat_payments": money(r.expenseVatPayments), "depreciation": money(r.expenseDepreciation), "total": money(r.expenseTotal)],
             "expense_categories": categories.keys.sorted().map { ["category": $0, "net": money(categories[$0]!.net), "tax": money(categories[$0]!.tax),
                                                                   "total": money(categories[$0]!.net + categories[$0]!.tax)] },
             "profit": money(r.profit), "sources": sources(r.sources), "notes": notes(currency)])
