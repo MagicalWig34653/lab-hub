@@ -25,7 +25,7 @@ enum InvoiceReportRoutes {
         let inPeriod: (String) -> SQLQueryString = { col in "\(unsafeRaw: col) BETWEEN \(bind: p.from)::text::date AND \(bind: p.to)::text::date" }
         var input = InvoiceReportInput()
         var aq: SQLQueryString = """
-            SELECT upper(a.id::text) AS id, upper(a.payment_id::text) AS pid, upper(a.document_id::text) AS did, p.paid_on::text AS paid_on, a.amount::text AS amount, a.skonto_amount::text AS skonto
+            SELECT upper(a.id::text) AS id, upper(a.payment_id::text) AS pid, upper(a.document_id::text) AS did, p.paid_on::text AS paid_on, a.amount::text AS amount, a.skonto_amount::text AS skonto, p.direction
             FROM invoice_payment_allocations a JOIN invoice_payments p ON p.id = a.payment_id AND p.tenant_id = a.tenant_id
             WHERE a.tenant_id = \(bind: tenant) AND a.revoked_at IS NULL AND p.voided_at IS NULL AND p.currency = \(bind: currency) AND
             """
@@ -34,7 +34,18 @@ enum InvoiceReportRoutes {
         for r in try await s.raw(aq).all() {
             input.allocations.append(InvoiceReportAllocation(id: try r.decode(column: "id", as: String.self), paymentID: try r.decode(column: "pid", as: String.self),
                                                              documentID: try r.decode(column: "did", as: String.self), paidOn: try r.decode(column: "paid_on", as: String.self),
-                                                             amount: try dec(r, "amount"), skonto: try dec(r, "skonto")))
+                                                             amount: try dec(r, "amount"), skonto: try dec(r, "skonto"),
+                                                             direction: InvoicePaymentDirection(rawValue: try r.decode(column: "direction", as: String.self)) ?? .in))
+        }
+        // WP-R7b: Erstattungen des Finanzamts (Zahlungen `tax_refund`, nie zugeordnet).
+        var tq: SQLQueryString = """
+            SELECT upper(p.id::text) AS id, p.paid_on::text AS paid_on, p.amount::text AS amount FROM invoice_payments p
+            WHERE p.tenant_id = \(bind: tenant) AND p.kind = 'tax_refund' AND p.voided_at IS NULL AND p.currency = \(bind: currency) AND
+            """
+        tq += " "; tq += inPeriod("p.paid_on")
+        tq += " ORDER BY p.paid_on, p.id"
+        for r in try await s.raw(tq).all() {
+            input.taxRefunds.append(InvoiceReportTaxRefund(id: try r.decode(column: "id", as: String.self), paidOn: try r.decode(column: "paid_on", as: String.self), amount: try dec(r, "amount")))
         }
         var dq: SQLQueryString = """
             SELECT upper(d.id::text) AS id, d.number, d.kind, d.issue_date::text AS issue_date, d.delivery_date::text AS delivery_date, coalesce(d.tax_regime, 'standard') AS regime,
@@ -109,7 +120,7 @@ enum InvoiceReportRoutes {
         }
         return try respond([
             "report": "euer", "currency": currency, "period": ["from": p.from, "to": p.to],
-            "income": ["net": money(r.incomeNet), "vat": money(r.incomeVat), "total": money(r.incomeTotal)],
+            "income": ["net": money(r.incomeNet), "vat": money(r.incomeVat), "tax_refunds": money(r.incomeTaxRefunds), "total": money(r.incomeTotal)],
             "expenses": ["net": money(r.expenseNet), "input_vat": money(r.expenseInputVat), "vat_payments": money(r.expenseVatPayments), "total": money(r.expenseTotal)],
             "expense_categories": categories.keys.sorted().map { ["category": $0, "net": money(categories[$0]!.net), "tax": money(categories[$0]!.tax),
                                                                   "total": money(categories[$0]!.net + categories[$0]!.tax)] },

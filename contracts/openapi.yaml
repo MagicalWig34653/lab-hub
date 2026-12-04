@@ -4062,7 +4062,7 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createInvoicePayment
-      summary: "Zahlungseingang erfassen (Berechtigung invoice.payment.write)"
+      summary: "Zahlung erfassen: Eingang, Rueckzahlung an den Kunden oder Erstattung des Finanzamts (Berechtigung invoice.payment.write)"
       description: "Legt eine Zahlung ohne Zuordnung an: es wird nie automatisch zugeordnet. Betrag als Dezimal-String mit hoechstens 2 Nachkommastellen. Optional Idempotency-Key."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -4126,7 +4126,7 @@ paths:
     post:
       operationId: allocateInvoicePayment
       summary: "Zahlung ausdruecklich zuordnen (Berechtigung invoice.payment.write)"
-      description: "Nur mit confirmed=true. Beleg, Betrag und Skonto kommen ausschliesslich aus der Anfrage. Grenzen (422): exceeds_payment; exceeds_open_amount ohne overpayment=true; Skonto nur mit Bedingung am Beleg (skonto_not_allowed), Zahldatum innerhalb der Frist (skonto_period_expired), hoechstens vereinbarter Satz auf Brutto abzueglich Gutschriften (skonto_exceeds_terms) und nur wenn der Rest damit ausgeglichen ist (skonto_must_settle). 409: payment_voided, document_not_final, conflict (schon zugeordnet). Optional Idempotency-Key."
+      description: "Nur mit confirmed=true. Beleg, Betrag und Skonto kommen ausschliesslich aus der Anfrage. Grenzen (422): exceeds_payment; exceeds_open_amount ohne overpayment=true; Skonto nur mit Bedingung am Beleg (skonto_not_allowed), Zahldatum innerhalb der Frist (skonto_period_expired), hoechstens vereinbarter Satz auf Brutto abzueglich Gutschriften (skonto_exceeds_terms) und nur wenn der Rest damit ausgeglichen ist (skonto_must_settle). 409: payment_voided, document_not_final, conflict (schon zugeordnet). WP-R7b: Zahlungen direction=out nur auf finale Gutschriften (sonst document_id not_a_credit_note), ohne Skonto, hoechstens der nicht zurueckgezahlte Gutschriftbetrag (amount exceeds_refundable); Zahlungen kind=tax_refund nie (kind not_allocatable). Optional Idempotency-Key."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -6116,7 +6116,7 @@ components:
         expires_at: { type: string, format: date-time }
     InvoiceBalance:
       type: object
-      required: [document_id, currency, gross_total, paid, skonto, credited, open_balance, total_balance, payment_status, skonto_terms, allocations, credit_notes]
+      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, skonto_terms, allocations, credit_notes]
       properties:
         document_id: { type: string, format: uuid }
         currency: { type: string }
@@ -6124,6 +6124,7 @@ components:
         paid: { type: string }
         skonto: { type: string }
         credited: { type: string, description: "Summe finalisierter Gutschriften (positiv)" }
+        refunded: { type: string, description: "WP-R7b: an den Kunden zurueckgezahlt (Zahlungen out auf die Gutschriften); zaehlt im total_balance wieder hinzu" }
         open_balance: { type: string }
         total_balance: { type: string, description: "negativ = ueberzahlt" }
         payment_status: { type: string, enum: [open, partial, settled, overpaid] }
@@ -6274,7 +6275,7 @@ components:
             cancelled: { type: integer }
     InvoicePayment:
       type: object
-      required: [id, contact_id, paid_on, amount, currency, method, reference, note, created_at, created_by, voided_at, voided_by, void_reason, allocated, unallocated, allocations]
+      required: [id, contact_id, paid_on, amount, currency, method, direction, kind, reference, note, created_at, created_by, voided_at, voided_by, void_reason, allocated, unallocated, allocations]
       properties:
         id: { type: string, format: uuid }
         contact_id: { type: [string, "null"], format: uuid }
@@ -6282,6 +6283,8 @@ components:
         amount: { type: string }
         currency: { type: string }
         method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
+        direction: { type: string, enum: [in, out], description: "WP-R7b: out = Rueckzahlung an den Kunden (nur auf finale Gutschriften zuordenbar)" }
+        kind: { type: string, enum: [customer, tax_refund], description: "WP-R7b: tax_refund = Erstattung durch das Finanzamt (immer in, nie zugeordnet, EUER-Einnahme)" }
         reference: { type: [string, "null"] }
         note: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
@@ -6320,6 +6323,8 @@ components:
         reference: { type: [string, "null"], maxLength: 500 }
         note: { type: [string, "null"], maxLength: 5000 }
         contact_id: { type: [string, "null"], format: uuid }
+        direction: { type: string, enum: [in, out], default: in, description: "WP-R7b: out = Rueckzahlung an den Kunden" }
+        kind: { type: string, enum: [customer, tax_refund], default: customer, description: "WP-R7b: tax_refund = Erstattung durch das Finanzamt; mit direction=out 422 (kind invalid)" }
     InvoiceAllocationInput:
       type: object
       required: [document_id, amount, confirmed]
@@ -6399,14 +6404,14 @@ components:
       required: [kind, id, document_id, number, supplier, rev, date, bucket, rate, net, tax, amount, method]
       description: "Herkunftsposten: Zuordnung einer Zahlung (auch Skonto-Korrektur im Soll), finaler Beleg oder Ausgabe, mit Rechenweg"
       properties:
-        kind: { type: string, enum: [allocation, document, expense] }
+        kind: { type: string, enum: [allocation, document, expense, payment], description: "payment = Erstattung des Finanzamts (WP-R7b)" }
         id: { type: string, format: uuid }
         document_id: { type: [string, "null"], format: uuid }
         number: { type: [string, "null"], description: "Belegnummer; bei Ausgaben die Belegnummer des Lieferanten (reference)" }
         supplier: { type: [string, "null"], description: "Lieferant einer Ausgabe, sonst null" }
         rev: { type: [integer, "null"], description: "Revision der Ausgabe zum Zeitpunkt des Berichts (Audit invoice.expense.* haelt die Werte je Revision), sonst null" }
         date: { type: string, format: date }
-        bucket: { type: string, enum: [income, expense, vat_payment, output, input, small_business, zero_rate_undecided] }
+        bucket: { type: string, enum: [income, refund, tax_refund, expense, vat_payment, output, input, small_business, zero_rate_undecided] }
         rate: { type: [string, "null"] }
         net: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
         tax: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
@@ -6421,8 +6426,9 @@ components:
         period: { $ref: "#/components/schemas/InvoiceReportPeriod" }
         income:
           type: object
-          required: [net, vat, total]
-          properties: { net: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, vat: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, total: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" } }
+          required: [net, vat, tax_refunds, total]
+          description: "net und vat nach Abzug von Rueckzahlungen an Kunden; tax_refunds = Erstattungen des Finanzamts (WP-R7b)"
+          properties: { net: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, vat: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, tax_refunds: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, total: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" } }
         expenses:
           type: object
           required: [net, input_vat, vat_payments, total]

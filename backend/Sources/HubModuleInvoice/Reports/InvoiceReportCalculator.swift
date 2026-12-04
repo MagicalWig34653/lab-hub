@@ -112,7 +112,7 @@ struct InvoiceEuerReport: Sendable {
     var incomeNet: Decimal = 0, incomeVat: Decimal = 0, incomeTaxRefunds: Decimal = 0
     var expenseNet: Decimal = 0, expenseInputVat: Decimal = 0, expenseVatPayments: Decimal = 0
     var sources: [InvoiceReportSource] = []
-    var incomeTotal: Decimal { incomeNet + incomeVat }
+    var incomeTotal: Decimal { incomeNet + incomeVat + incomeTaxRefunds }
     var expenseTotal: Decimal { expenseNet + expenseInputVat + expenseVatPayments }
     var profit: Decimal { incomeTotal - expenseTotal }
 }
@@ -140,7 +140,8 @@ enum InvoiceReportCalculator {
         "Unter § 19 UStG keine Umsatzsteuer und kein Vorsteuerabzug; ausgewiesene Steuer einer Ausgabe ist dann Teil der Ausgabe.",
         "Umsätze zu 0 % in der Regelbesteuerung stehen ohne Fallzuordnung gesondert (EINVOICE-STEUERKATEGORIEN.md).",
         "Skonto mindert das Entgelt: Soll korrigiert Entgelt und Umsatzsteuer im Zeitraum der Zahlung (§ 17 UStG), je Steuersatz nach Bruttoanteil; Ist und EÜR zählen nur den gezahlten Betrag.",
-        "Nicht enthalten: Rückzahlungen an Kunden (z. B. nach einer Gutschrift), Erstattungen durch das Finanzamt, die Steuerschuld nach § 13b UStG bei Eingangsleistungen sowie Abschreibungen (AfA) und GWG-Regeln; jede Ausgabe zählt voll im Zahljahr. Diese Fälle außerhalb des Hubs berücksichtigen."
+        "Rückzahlungen an Kunden (Zahlung mit Richtung „aus“ zu einer Gutschrift) mindern Einnahmen und im Ist die Umsatzsteuer im Zeitraum der Rückzahlung, je Steuersatz nach Bruttoanteil der Gutschrift; im Soll hat schon die Gutschrift das Entgelt gemindert. Erstattungen des Finanzamts sind Betriebseinnahme in eigener Zeile und keine Umsatzsteuer.",
+        "Nicht enthalten: die Steuerschuld nach § 13b UStG bei Eingangsleistungen sowie Abschreibungen (AfA) und GWG-Regeln; jede Ausgabe zählt voll im Zahljahr. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
     static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
@@ -177,12 +178,20 @@ enum InvoiceReportCalculator {
         let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for a in input.allocations where period.contains(a.paidOn) {
             guard let d = docs[a.documentID] else { continue }
+            // Rückzahlung an den Kunden (WP-R7b): dieselbe Aufteilung nach der Gutschrift, mit umgekehrtem Vorzeichen im Abflussjahr.
+            let out = a.direction == .out, sign: Decimal = out ? -1 : 1
             for share in split(a.amount, of: d) {
-                let tax = d.regime == .smallBusiness ? 0 : share.tax, net = share.gross - tax
+                let tax = sign * (d.regime == .smallBusiness ? 0 : share.tax), gross = sign * share.gross, net = gross - tax
                 r.incomeNet += net; r.incomeVat += tax
-                r.sources.append(InvoiceReportSource(kind: .allocation, id: a.id, documentID: d.id, number: d.number, date: a.paidOn, bucket: "income", rate: share.rate,
-                                                     net: net, tax: tax, amount: share.gross, method: "Zahlung \(a.paidOn): " + share.method))
+                r.sources.append(InvoiceReportSource(kind: .allocation, id: a.id, documentID: d.id, number: d.number, date: a.paidOn, bucket: out ? "refund" : "income", rate: share.rate,
+                                                     net: net, tax: tax, amount: gross,
+                                                     method: (out ? "Rückzahlung an den Kunden \(a.paidOn) mindert die Einnahmen: " : "Zahlung \(a.paidOn): ") + share.method))
             }
+        }
+        for t in input.taxRefunds where period.contains(t.paidOn) {
+            r.incomeTaxRefunds += t.amount
+            r.sources.append(InvoiceReportSource(kind: .payment, id: t.id, documentID: nil, number: nil, date: t.paidOn, bucket: "tax_refund", rate: nil, net: t.amount, tax: 0,
+                                                 amount: t.amount, method: "Erstattung des Finanzamts \(t.paidOn): \(fmt(t.amount)) Betriebseinnahme, keine Umsatzsteuer"))
         }
         for e in input.expenses {
             guard let paid = e.paidOn, period.contains(paid) else { continue }
@@ -235,7 +244,12 @@ enum InvoiceReportCalculator {
             for a in input.allocations where period.contains(a.paidOn) {
                 guard let d = docs[a.documentID] else { continue }
                 for s in split(a.amount, of: d) {
-                    add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross, method: "Ist: Zahlung \(a.paidOn): " + s.method)
+                    if a.direction == .out {
+                        add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
+                            method: "Ist: Rückzahlung an den Kunden \(a.paidOn) mindert Entgelt und Steuer: " + s.method)
+                    } else {
+                        add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross, method: "Ist: Zahlung \(a.paidOn): " + s.method)
+                    }
                 }
             }
         }

@@ -2777,7 +2777,7 @@ export interface paths {
         get: operations["listInvoicePayments"];
         put?: never;
         /**
-         * Zahlungseingang erfassen (Berechtigung invoice.payment.write)
+         * Zahlung erfassen: Eingang, Rueckzahlung an den Kunden oder Erstattung des Finanzamts (Berechtigung invoice.payment.write)
          * @description Legt eine Zahlung ohne Zuordnung an: es wird nie automatisch zugeordnet. Betrag als Dezimal-String mit hoechstens 2 Nachkommastellen. Optional Idempotency-Key.
          */
         post: operations["createInvoicePayment"];
@@ -2835,7 +2835,7 @@ export interface paths {
         put?: never;
         /**
          * Zahlung ausdruecklich zuordnen (Berechtigung invoice.payment.write)
-         * @description Nur mit confirmed=true. Beleg, Betrag und Skonto kommen ausschliesslich aus der Anfrage. Grenzen (422): exceeds_payment; exceeds_open_amount ohne overpayment=true; Skonto nur mit Bedingung am Beleg (skonto_not_allowed), Zahldatum innerhalb der Frist (skonto_period_expired), hoechstens vereinbarter Satz auf Brutto abzueglich Gutschriften (skonto_exceeds_terms) und nur wenn der Rest damit ausgeglichen ist (skonto_must_settle). 409: payment_voided, document_not_final, conflict (schon zugeordnet). Optional Idempotency-Key.
+         * @description Nur mit confirmed=true. Beleg, Betrag und Skonto kommen ausschliesslich aus der Anfrage. Grenzen (422): exceeds_payment; exceeds_open_amount ohne overpayment=true; Skonto nur mit Bedingung am Beleg (skonto_not_allowed), Zahldatum innerhalb der Frist (skonto_period_expired), hoechstens vereinbarter Satz auf Brutto abzueglich Gutschriften (skonto_exceeds_terms) und nur wenn der Rest damit ausgeglichen ist (skonto_must_settle). 409: payment_voided, document_not_final, conflict (schon zugeordnet). WP-R7b: Zahlungen direction=out nur auf finale Gutschriften (sonst document_id not_a_credit_note), ohne Skonto, hoechstens der nicht zurueckgezahlte Gutschriftbetrag (amount exceeds_refundable); Zahlungen kind=tax_refund nie (kind not_allocatable). Optional Idempotency-Key.
          */
         post: operations["allocateInvoicePayment"];
         delete?: never;
@@ -4761,6 +4761,8 @@ export interface components {
             skonto: string;
             /** @description Summe finalisierter Gutschriften (positiv) */
             credited: string;
+            /** @description WP-R7b: an den Kunden zurueckgezahlt (Zahlungen out auf die Gutschriften); zaehlt im total_balance wieder hinzu */
+            refunded: string;
             open_balance: string;
             /** @description negativ = ueberzahlt */
             total_balance: string;
@@ -4955,6 +4957,16 @@ export interface components {
             currency: string;
             /** @enum {string} */
             method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
+            /**
+             * @description WP-R7b: out = Rueckzahlung an den Kunden (nur auf finale Gutschriften zuordenbar)
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * @description WP-R7b: tax_refund = Erstattung durch das Finanzamt (immer in, nie zugeordnet, EUER-Einnahme)
+             * @enum {string}
+             */
+            kind: "customer" | "tax_refund";
             reference: string | null;
             note: string | null;
             /** Format: date-time */
@@ -5004,6 +5016,18 @@ export interface components {
             note?: string | null;
             /** Format: uuid */
             contact_id?: string | null;
+            /**
+             * @description WP-R7b: out = Rueckzahlung an den Kunden
+             * @default in
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * @description WP-R7b: tax_refund = Erstattung durch das Finanzamt; mit direction=out 422 (kind invalid)
+             * @default customer
+             * @enum {string}
+             */
+            kind: "customer" | "tax_refund";
         };
         InvoiceAllocationInput: {
             /** Format: uuid */
@@ -5093,8 +5117,11 @@ export interface components {
         };
         /** @description Herkunftsposten: Zuordnung einer Zahlung (auch Skonto-Korrektur im Soll), finaler Beleg oder Ausgabe, mit Rechenweg */
         InvoiceReportSource: {
-            /** @enum {string} */
-            kind: "allocation" | "document" | "expense";
+            /**
+             * @description payment = Erstattung des Finanzamts (WP-R7b)
+             * @enum {string}
+             */
+            kind: "allocation" | "document" | "expense" | "payment";
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -5108,7 +5135,7 @@ export interface components {
             /** Format: date */
             date: string;
             /** @enum {string} */
-            bucket: "income" | "expense" | "vat_payment" | "output" | "input" | "small_business" | "zero_rate_undecided";
+            bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "input" | "small_business" | "zero_rate_undecided";
             rate: string | null;
             net: string;
             tax: string;
@@ -5120,9 +5147,11 @@ export interface components {
             report: "euer";
             currency: string;
             period: components["schemas"]["InvoiceReportPeriod"];
+            /** @description net und vat nach Abzug von Rueckzahlungen an Kunden; tax_refunds = Erstattungen des Finanzamts (WP-R7b) */
             income: {
                 net: string;
                 vat: string;
+                tax_refunds: string;
                 total: string;
             };
             expenses: {
