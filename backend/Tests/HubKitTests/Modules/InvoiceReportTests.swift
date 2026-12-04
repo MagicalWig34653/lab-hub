@@ -264,4 +264,111 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual(deleted["old_gross_amount"] as? String, "119.00"); XCTAssertEqual(deleted["old_expense_date"] as? String, "2026-03-11"); XCTAssertEqual(deleted["old_rev"] as? Int, 2)
         for m in [created, updated, deleted] { XCTAssertNil(m["supplier"]); XCTAssertNil(m["reference"]); XCTAssertNil(m["old_supplier"]) }
     }
+
+    // MARK: WP-R7b (1) Rückzahlungen und Erstattungen
+
+    /// Rechnung 140,40 (19 % und 7 %, 01.02.), bezahlt am 10.02., Gutschrift -70,20 vom 01.03. (Daten wie Vektor `euer-refund-and-tax-refund`).
+    func refundCase(_ s: Setup) async throws -> (invoice: String, credit: String, allocation: String) {
+        let doc = try await invoice(s, extra: ["issue_date": "2026-02-01", "lines": [
+            ["kind": "item", "description": "Beratung", "quantity": "1", "unit_price": "100", "tax_rate": "19"],
+            ["kind": "item", "description": "Buch", "quantity": "1", "unit_price": "20", "tax_rate": "7"]]])
+        let pid = try await payment(s, "140.40", on: "2026-02-10")
+        let paid = try await allocate(s, pid, doc, "140.40")
+        XCTAssertEqual(paid.status, .created, "\(paid.json)")
+        let cn = try await creditNote(s, doc)
+        XCTAssertEqual(cn.status, .created, "\(cn.json)")
+        let credit = cn.json["id"] as? String ?? ""
+        let patch = try await call(app1, .PATCH, s.docs + "/\(credit)", json: ["issue_date": "2026-03-01", "lines": [
+            ["kind": "item", "description": "Nachlass Beratung", "quantity": "-1", "unit_price": "50", "tax_rate": "19"],
+            ["kind": "item", "description": "Nachlass Buch", "quantity": "-1", "unit_price": "10", "tax_rate": "7"]]], token: s.token)
+        XCTAssertEqual(patch.status, .ok, "\(patch.json)")
+        try await aEq((try await finalize(s, credit)).status, .ok)
+        let allocation = ((paid.json["allocations"] as? [[String: Any]])?.first?["id"] as? String ?? "").uppercased()
+        return (doc, credit, allocation)
+    }
+
+    func allocationID(_ r: Resp) -> String { (((r.json["allocations"] as? [[String: Any]])?.last?["id"] as? String) ?? "").uppercased() }
+
+    /// AK-R7b-2: Rückzahlung an den Kunden (Zahlung mit `direction: out`, zugeordnet zur Gutschrift) und Erstattung des Finanzamts (`kind: tax_refund`) über HTTP:
+    /// EÜR, USt Ist und Soll wie die Vektoren; Grenzen (nur auf finale Gutschriften, höchstens der Gutschriftbetrag, kein Skonto, Erstattungen nie zuordenbar);
+    /// der Saldo der Rechnung ist nach der Rückzahlung ausgeglichen.
+    func testAKR7b_2_RefundsAndTaxRefundsOverHttp() async throws {
+        let s = try await setup()
+        let (doc, credit, a1) = try await refundCase(s)
+        // Rückzahlungen
+        let out1 = try await payment(s, "35.10", on: "2026-03-05", extra: ["direction": "out"])
+        let out2 = try await payment(s, "35.10", on: "2026-04-02", extra: ["direction": "out"])
+        let read = try await call(app2, .GET, s.payments + "/\(out1)", token: s.token)
+        XCTAssertEqual(read.json["direction"] as? String, "out"); XCTAssertEqual(read.json["kind"] as? String, "customer")
+        assertField(try await allocate(s, out1, doc, "35.10"), "document_id", "not_a_credit_note")
+        assertField(try await allocate(s, out1, credit, "35.10", extra: ["skonto_amount": "1.00"]), "skonto_amount", "skonto_not_allowed")
+        let r1 = try await allocate(s, out1, credit, "35.10"), r2 = try await allocate(s, out2, credit, "35.10", via: app2)
+        XCTAssertEqual(r1.status, .created, "\(r1.json)"); XCTAssertEqual(r2.status, .created, "\(r2.json)")
+        let out3 = try await payment(s, "0.01", on: "2026-04-03", extra: ["direction": "out"])
+        assertField(try await allocate(s, out3, credit, "0.01"), "amount", "exceeds_refundable")
+        let inbound = try await payment(s, "10.00", on: "2026-04-03")
+        assertField(try await allocate(s, inbound, credit, "10.00"), "document_id", "not_an_invoice")
+        // Erstattung des Finanzamts
+        let refund = try await payment(s, "120.00", on: "2026-03-20", extra: ["kind": "tax_refund"])
+        let refundRead = try await call(app2, .GET, s.payments + "/\(refund)", token: s.token)
+        XCTAssertEqual(refundRead.json["kind"] as? String, "tax_refund"); XCTAssertEqual(refundRead.json["direction"] as? String, "in")
+        assertField(try await allocate(s, refund, doc, "1.00"), "kind", "not_allocatable")
+        assertField(try await call(app1, .POST, s.payments, json: ["amount": "5.00", "paid_on": "2026-03-20", "kind": "tax_refund", "direction": "out"], token: s.token), "kind", "invalid")
+        assertField(try await call(app1, .POST, s.payments, json: ["amount": "5.00", "paid_on": "2026-03-20", "direction": "sideways"], token: s.token), "direction", "invalid")
+        let open = items(try await call(app1, .GET, s.payments + "?unassigned=true", token: s.token)).compactMap { ($0["id"] as? String)?.uppercased() }
+        XCTAssertFalse(open.contains(refund.uppercased()), "Erstattung ist keine offene Kundenzahlung")
+        // Saldo: bezahlt 140,40, gutgeschrieben 70,20, zurückgezahlt 70,20
+        let b = try await balance(s, doc)
+        XCTAssertEqual(num(b["refunded"]), dec("70.20")); XCTAssertEqual(num(b["total_balance"]), 0); XCTAssertEqual(b["payment_status"] as? String, "settled")
+        // Berichte
+        let euer = try await report(s, "euer?year=2026")
+        XCTAssertEqual(euer.status, .ok, "\(euer.json)")
+        XCTAssertEqual(num(sub(euer, "income")["net"]), dec("60")); XCTAssertEqual(num(sub(euer, "income")["vat"]), dec("10.20"))
+        XCTAssertEqual(num(sub(euer, "income")["tax_refunds"]), dec("120")); XCTAssertEqual(num(sub(euer, "income")["total"]), dec("190.20"))
+        XCTAssertEqual(num(euer.json["profit"]), dec("190.20"))
+        XCTAssertEqual(sourceIDs(euer), [a1, allocationID(r1), allocationID(r2), refund.uppercased()])
+        let taxRefundSource = (euer.json["sources"] as? [[String: Any]])?.first { $0["bucket"] as? String == "tax_refund" }
+        XCTAssertEqual(taxRefundSource?["kind"] as? String, "payment"); XCTAssertEqual(num(taxRefundSource?["amount"]), dec("120"))
+        let q1 = try await report(s, "vat?period=2026-Q1&basis=cash"), q2 = try await report(s, "vat?period=2026-Q2&basis=cash")
+        let soll = try await report(s, "vat?period=2026-Q1")
+        XCTAssertEqual(num(q1.json["output_tax"]), dec("15.30")); XCTAssertEqual(sourceIDs(q1), [a1, allocationID(r1)])
+        XCTAssertEqual(num(q2.json["output_tax"]), dec("-5.10")); XCTAssertEqual(num(q2.json["payable"]), dec("-5.10"))
+        XCTAssertEqual(num(soll.json["output_tax"]), dec("10.20")); XCTAssertEqual(sourceIDs(soll), [doc.uppercased(), credit.uppercased()])
+        let gaps = (euer.json["notes"] as? [String] ?? []).first { $0.hasPrefix("Nicht enthalten") } ?? ""
+        XCTAssertFalse(gaps.contains("Rückzahlung")); XCTAssertFalse(gaps.contains("Erstattung"))
+    }
+
+    /// AK-R7b-3: Die Datenbank erzwingt die Grenzen auch am Dienst vorbei; parallele Rückzahlungen über zwei Instanzen übersteigen nie die Gutschrift.
+    func testAKR7b_3_RefundInvariantsAndTwoInstances() async throws {
+        let s = try await setup()
+        let (doc, credit, _) = try await refundCase(s)
+        let outs = [try await payment(s, "35.10", on: "2026-03-05", extra: ["direction": "out"]), try await payment(s, "35.10", on: "2026-03-06", extra: ["direction": "out"]),
+                    try await payment(s, "35.10", on: "2026-03-07", extra: ["direction": "out"])]
+        let rs = try await parallel(3) { i in try await self.allocate(s, outs[i], credit, "35.10", via: i % 2 == 0 ? self.app1 : self.app2) }
+        XCTAssertEqual(rs.filter { $0.status == .created }.count, 2, "\(rs.map(\.json))")
+        let refund = try await payment(s, "50.00", on: "2026-03-20", extra: ["kind": "tax_refund"])
+        let t = s.w.tenantA, u = s.w.alice.userID
+        func insert(_ pid: String, _ target: String, _ amount: String) -> String {
+            "INSERT INTO invoice_payment_allocations (tenant_id, payment_id, document_id, amount, confirmed_by) VALUES ('\(t)', '\(pid)', '\(target)', \(amount), '\(u)')"
+        }
+        let spare = try await payment(s, "10.00", on: "2026-03-08", extra: ["direction": "out"])
+        await expectSQLFailure(insert(refund, doc, "1"))                 // Erstattung nie zuordenbar
+        await expectSQLFailure(insert(spare, doc, "1"))                  // Rückzahlung nur auf Gutschriften
+        await expectSQLFailure(insert(spare, credit, "0.01"))            // Gutschrift schon voll zurückgezahlt
+        await expectSQLFailure("INSERT INTO invoice_payments (tenant_id, paid_on, amount, currency, created_by, direction, kind) VALUES ('\(t)', '2026-03-01', 1, 'EUR', '\(u)', 'out', 'tax_refund')")
+        await expectSQLFailure("UPDATE invoice_payments SET direction = 'in' WHERE id = '\(spare)'")
+    }
+
+    /// AK-R7b-4: Migration `invoice_043_payment_direction` ist Expand-only, rückbaubar und wieder anwendbar.
+    func testAKR7b_4_PaymentDirectionMigrationRevertAndReapply() async throws {
+        _ = try await world(enable: false)
+        let columns = "table_name = 'invoice_payments' AND column_name IN ('direction', 'kind')"
+        try await aEq(try await count("information_schema.columns", where: columns), 2)
+        let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_043_payment_direction" } as? any AsyncMigration), database = app1.db(.psql)
+        try await m.revert(on: database)
+        try await aEq(try await count("information_schema.columns", where: columns), 0)
+        try await m.prepare(on: database)
+        try await aEq(try await count("information_schema.columns", where: columns), 2)
+    }
 }
+

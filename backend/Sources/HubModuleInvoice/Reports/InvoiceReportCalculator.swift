@@ -62,7 +62,15 @@ struct InvoiceReportAllocation: Sendable {
     let id: String, paymentID: String, documentID: String, paidOn: String; let amount: Decimal
     /// Bei dieser Zuordnung gewährtes Skonto (R3, `skonto_amount`); mindert das Entgelt, ist aber nicht zugeflossen.
     var skonto: Decimal = 0
+    /// WP-R7b: `out` ist eine Rückzahlung an den Kunden (zugeordnet zu einer Gutschrift).
+    var direction: InvoicePaymentDirection = .in
 }
+
+/// WP-R7b: Zahlungsrichtung (`invoice_payments.direction`).
+enum InvoicePaymentDirection: String, Sendable { case `in`, out }
+
+/// WP-R7b: Erstattung durch das Finanzamt (Zahlung `kind = tax_refund`, ohne Zuordnung).
+struct InvoiceReportTaxRefund: Sendable { let id: String, paidOn: String; let amount: Decimal }
 
 struct InvoiceReportExpense: Sendable {
     let id: String, expenseDate: String, paidOn: String?
@@ -77,11 +85,12 @@ struct InvoiceReportInput: Sendable {
     var documents: [InvoiceReportDocument] = []
     var allocations: [InvoiceReportAllocation] = []
     var expenses: [InvoiceReportExpense] = []
+    var taxRefunds: [InvoiceReportTaxRefund] = []
 }
 
 /// Ein Herkunftsposten: woher ein Betrag stammt und wie er in die Summe einging.
 struct InvoiceReportSource: Sendable, Equatable {
-    enum Kind: String, Sendable { case allocation, document, expense }
+    enum Kind: String, Sendable { case allocation, document, expense, payment }
     let kind: Kind
     let id: String
     let documentID: String?
@@ -100,7 +109,7 @@ struct InvoiceReportSource: Sendable, Equatable {
 
 struct InvoiceEuerReport: Sendable {
     let period: InvoiceReportPeriod
-    var incomeNet: Decimal = 0, incomeVat: Decimal = 0
+    var incomeNet: Decimal = 0, incomeVat: Decimal = 0, incomeTaxRefunds: Decimal = 0
     var expenseNet: Decimal = 0, expenseInputVat: Decimal = 0, expenseVatPayments: Decimal = 0
     var sources: [InvoiceReportSource] = []
     var incomeTotal: Decimal { incomeNet + incomeVat }

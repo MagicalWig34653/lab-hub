@@ -212,6 +212,82 @@
       ],
       "expenses": [],
       "expected": { "income_net": "196.00", "income_vat": "25.48", "income_total": "221.48", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "0.00", "profit": "221.48", "sources": ["A1"] }
+    },
+    {
+      "id": "euer-refund-and-tax-refund",
+      "report": "euer", "period": "2026",
+      "why": "WP-R7b (1). Rechnung 140,40 (19 %: 100 + 19; 7 %: 20 + 1,40), voll bezahlt am 10.02. Gutschrift -70,20 (19 %: -50 - 9,50; 7 %: -10 - 0,70) am 01.03., an den Kunden zurückgezahlt in zwei Teilen je 35,10 (05.03. und 02.04., Zahlungsrichtung aus). Aufteilung je Rückzahlung nach Bruttoanteil der Gutschrift: 35,10 × 59,50/70,20 = 29,75 (USt 29,75 × 9,50/59,50 = 4,75) und 35,10 × 10,70/70,20 = 5,35 (USt 5,35 × 0,70/10,70 = 0,35). Die Rückzahlung mindert die Einnahmen im Abflussjahr: netto 120 - 2 × 30 = 60, USt 20,40 - 2 × 5,10 = 10,20. Erstattung des Finanzamts 120,00 am 20.03. ist Betriebseinnahme (eigene Zeile, keine USt). Einnahmen 70,20 + 120 = 190,20, Gewinn 190,20.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "income_net": "60.00", "income_vat": "10.20", "income_tax_refunds": "120.00", "income_total": "190.20", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "0.00", "profit": "190.20", "sources": ["A1", "A2", "A3", "T1"] }
+    },
+    {
+      "id": "vat-cash-refund-q1",
+      "report": "vat", "period": "2026-Q1", "basis": "cash",
+      "why": "WP-R7b (1), Daten wie euer-refund-and-tax-refund. Ist Q1: Zufluss 140,40 (19 %: 100/19; 7 %: 20/1,40) minus Rückzahlung vom 05.03. (19 %: 25/4,75; 7 %: 5/0,35). 19 %: netto 75, USt 14,25; 7 %: netto 15, USt 1,05; USt 15,30. Die Erstattung des Finanzamts ist keine Umsatzsteuer und fehlt hier; die Rückzahlung vom 02.04. gehört in Q2.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "75.00", "tax": "14.25" }, { "rate": "7", "net": "15.00", "tax": "1.05" }], "output_tax": "15.30", "input_tax": "0.00", "payable": "15.30", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A1", "A2"] }
+    },
+    {
+      "id": "vat-cash-refund-q2",
+      "report": "vat", "period": "2026-Q2", "basis": "cash",
+      "why": "WP-R7b (1), Daten wie euer-refund-and-tax-refund. Ist Q2: nur die zweite Rückzahlung vom 02.04. (19 %: -25/-4,75; 7 %: -5/-0,35). USt -5,10, Zahllast -5,10.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "-25.00", "tax": "-4.75" }, { "rate": "7", "net": "-5.00", "tax": "-0.35" }], "output_tax": "-5.10", "input_tax": "0.00", "payable": "-5.10", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A3"] }
+    },
+    {
+      "id": "vat-accrual-refund",
+      "report": "vat", "period": "2026-Q1", "basis": "accrual",
+      "why": "WP-R7b (1), Daten wie euer-refund-and-tax-refund. Soll Q1: Rechnung (19 %: 100/19; 7 %: 20/1,40) und Gutschrift (19 %: -50/-9,50; 7 %: -10/-0,70) nach Belegdatum. 19 %: netto 50, USt 9,50; 7 %: netto 10, USt 0,70; USt 10,20. Die Rückzahlungen ändern das Soll nicht (die Gutschrift hat das Entgelt schon gemindert), die Erstattung des Finanzamts auch nicht.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "50.00", "tax": "9.50" }, { "rate": "7", "net": "10.00", "tax": "0.70" }], "output_tax": "10.20", "input_tax": "0.00", "payable": "10.20", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "D2"] }
     }
   ]
 }

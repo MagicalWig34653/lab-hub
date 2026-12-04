@@ -24,7 +24,10 @@ final class InvoiceReportCalculatorTests: XCTestCase {
         }
         i.allocations = (v["allocations"] as! [[String: Any]]).map { a in
             InvoiceReportAllocation(id: a["id"] as! String, paymentID: a["payment_id"] as! String, documentID: a["document_id"] as! String, paidOn: a["paid_on"] as! String, amount: dec(a["amount"]),
-                                    skonto: dec(a["skonto_amount"] ?? "0.00"))
+                                    skonto: dec(a["skonto_amount"] ?? "0.00"), direction: InvoicePaymentDirection(rawValue: a["direction"] as? String ?? "in")!)
+        }
+        i.taxRefunds = (v["tax_refunds"] as? [[String: Any]] ?? []).map { t in
+            InvoiceReportTaxRefund(id: t["id"] as! String, paidOn: t["paid_on"] as! String, amount: dec(t["amount"]))
         }
         i.expenses = (v["expenses"] as! [[String: Any]]).map { e in
             InvoiceReportExpense(id: e["id"] as! String, expenseDate: e["expense_date"] as! String, paidOn: e["paid_on"] as? String,
@@ -75,7 +78,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// AK-R7-3: EÜR nach Zahlung (Zufluss/Abfluss) und AK-R7-4: USt nach Soll und Ist stimmen mit allen Berichtsvektoren überein; jede Summe nennt ihre Herkunftsposten.
     func testAKR7_3_4_ReportsMatchVectors() throws {
         let all = try root()["vectors"] as! [[String: Any]]
-        XCTAssertEqual(all.count, 10)
+        XCTAssertEqual(all.count, 14)
         for v in all {
             let id = v["id"] as! String, e = v["expected"] as! [String: Any]
             let period = try XCTUnwrap(InvoiceReportPeriod.parse(v["period"] as! String), id)
@@ -84,6 +87,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
                 let r = InvoiceReportCalculator.euer(input(v), period: period)
                 XCTAssertEqual(r.incomeNet, dec(e["income_net"]), "\(id) income_net")
                 XCTAssertEqual(r.incomeVat, dec(e["income_vat"]), "\(id) income_vat")
+                XCTAssertEqual(r.incomeTaxRefunds, dec(e["income_tax_refunds"] ?? "0.00"), "\(id) income_tax_refunds")
                 XCTAssertEqual(r.incomeTotal, dec(e["income_total"]), "\(id) income_total")
                 XCTAssertEqual(r.expenseNet, dec(e["expense_net"]), "\(id) expense_net")
                 XCTAssertEqual(r.expenseInputVat, dec(e["expense_input_vat"]), "\(id) expense_input_vat")
@@ -91,7 +95,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
                 XCTAssertEqual(r.expenseTotal, dec(e["expense_total"]), "\(id) expense_total")
                 XCTAssertEqual(r.profit, dec(e["profit"]), "\(id) profit")
                 // Rechenweg: die Posten ergeben genau die Summen.
-                XCTAssertEqual(r.sources.filter { $0.kind == .allocation }.reduce(0) { $0 + $1.amount }, r.incomeTotal, "\(id) Zuflüsse")
+                XCTAssertEqual(r.sources.filter { $0.kind != .expense }.reduce(0) { $0 + $1.amount }, r.incomeTotal, "\(id) Zuflüsse")
                 XCTAssertEqual(r.sources.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount }, r.expenseTotal, "\(id) Abflüsse")
                 sources = r.sources.map(\.id)
             } else {
@@ -150,12 +154,38 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// Nachforderung 2 und Nit: Die Annahmen nennen Skonto und alles, was der Bericht nicht enthält; ein leerer Zeitraum ergibt Nullsummen ohne Posten.
     func testAKR7_12_NotesNameGapsAndEmptyPeriodIsZero() throws {
         let notes = InvoiceReportCalculator.notes.joined(separator: "\n")
-        for word in ["Skonto", "Nicht enthalten", "Rückzahlung", "Erstattung", "§ 13b", "AfA", "GWG"] { XCTAssertTrue(notes.contains(word), word) }
+        for word in ["Skonto", "Nicht enthalten", "§ 13b", "AfA", "GWG"] { XCTAssertTrue(notes.contains(word), word) }
         XCTAssertFalse(notes.contains("Abschnitt 19"))
         let p = try XCTUnwrap(InvoiceReportPeriod.parse("2026"))
         let e = InvoiceReportCalculator.euer(InvoiceReportInput(), period: p)
         XCTAssertEqual(e.incomeTotal, 0); XCTAssertEqual(e.expenseTotal, 0); XCTAssertEqual(e.profit, 0); XCTAssertTrue(e.sources.isEmpty)
         let v = InvoiceReportCalculator.vat(InvoiceReportInput(), period: p, basis: .accrual)
         XCTAssertTrue(v.outputs.isEmpty); XCTAssertEqual(v.payable, 0); XCTAssertTrue(v.sources.isEmpty)
+    }
+
+    // MARK: WP-R7b (1) Rückzahlungen und Erstattungen
+
+    /// AK-R7b-1: Rückzahlungen an Kunden (Zahlungsrichtung „aus“) mindern Einnahmen und Ist-USt im Abflusszeitraum, je Satz nach Bruttoanteil der Gutschrift;
+    /// Erstattungen des Finanzamts sind Betriebseinnahme ohne USt. Beide stehen mit Rechenweg in den Posten und nicht mehr unter „Nicht enthalten“.
+    func testAKR7b_1_RefundsAndTaxRefundsNameTheirMethod() throws {
+        let v = try XCTUnwrap((try root()["vectors"] as! [[String: Any]]).first { $0["id"] as? String == "euer-refund-and-tax-refund" })
+        let year = try XCTUnwrap(InvoiceReportPeriod.parse("2026"))
+        let e = InvoiceReportCalculator.euer(input(v), period: year)
+        let refunds = e.sources.filter { $0.id == "A2" }
+        XCTAssertEqual(refunds.count, 2)
+        for s in refunds {
+            XCTAssertEqual(s.kind, .allocation); XCTAssertEqual(s.bucket, "refund"); XCTAssertEqual(s.documentID, "D2"); XCTAssertEqual(s.number, "GS-0040")
+            XCTAssertLessThan(s.amount, 0); XCTAssertLessThan(s.tax, 0)
+            XCTAssertTrue(s.method.contains("Rückzahlung an den Kunden"), s.method)
+        }
+        let refund = try XCTUnwrap(e.sources.first { $0.id == "T1" })
+        XCTAssertEqual(refund.kind, .payment); XCTAssertEqual(refund.bucket, "tax_refund"); XCTAssertEqual(refund.amount, 120); XCTAssertEqual(refund.tax, 0)
+        XCTAssertTrue(refund.method.contains("Erstattung des Finanzamts"), refund.method)
+        let q1 = InvoiceReportCalculator.vat(input(v), period: try XCTUnwrap(InvoiceReportPeriod.parse("2026-Q1")), basis: .cash)
+        XCTAssertFalse(q1.sources.contains { $0.id == "T1" }, "Erstattung ist keine Umsatzsteuer")
+        XCTAssertTrue(q1.sources.filter { $0.id == "A2" }.allSatisfy { $0.method.contains("Rückzahlung") && $0.tax < 0 })
+        let gaps = try XCTUnwrap(InvoiceReportCalculator.notes.first { $0.hasPrefix("Nicht enthalten") })
+        XCTAssertFalse(gaps.contains("Rückzahlung"), gaps); XCTAssertFalse(gaps.contains("Erstattung"), gaps)
+        XCTAssertTrue(InvoiceReportCalculator.notes.contains { $0.contains("Rückzahlungen an Kunden") && $0.contains("Erstattungen des Finanzamts") })
     }
 }

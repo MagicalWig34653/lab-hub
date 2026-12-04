@@ -19,7 +19,7 @@ final class MigrationNamesTests: XCTestCase {
             "dms_023_import", "dms_024_extraction", "dms_025_document_source", "dms_027_ocr_quarantine_sync", "dms_028_scan_bridge",
             "dms_032_export_expiry",
             "invoice_027_master", "invoice_028_documents", "invoice_029_payments", "invoice_030_render", "invoice_031_layouts",
-            "invoice_033_einvoice", "invoice_034_einvoice_policy", "invoice_035_sync_import", "invoice_036_change_feed", "invoice_037_change_feed_kinds", "invoice_038_client_ref", "invoice_039_change_feed_core_links", "invoice_040_sync_devices", "invoice_041_foreign_orders", "invoice_042_expenses"
+            "invoice_033_einvoice", "invoice_034_einvoice_policy", "invoice_035_sync_import", "invoice_036_change_feed", "invoice_037_change_feed_kinds", "invoice_038_client_ref", "invoice_039_change_feed_core_links", "invoice_040_sync_devices", "invoice_041_foreign_orders", "invoice_042_expenses", "invoice_043_payment_direction"
         ])
     }
 }
