@@ -40,18 +40,18 @@ Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehe
 - „Nicht enthalten“ in `notes` und in den Annahmen: Rückzahlungen, Erstattungen des Finanzamts, § 13b bei Eingangsleistungen, AfA/GWG (F-44, Frage F99686F6).
 - Ausgabeposten mit Lieferant, Belegnummer und Revision; Audit mit Beträgen vorher/nachher.
 - Leerer Zeitraum getestet; Kommentare verweisen auf Abschnitt 20.
-- Kriterium 2 der Karte (Abgleich mit dem Referenzwerkzeug) bleibt offen, bis die Nachrechnung des Nutzers vorliegt.
+- Kriterium 2 der Karte (Abgleich mit dem Referenzwerkzeug): vom Nutzer am 04.12.2026 als erfüllt bewertet (Frage 42826A2B).
 
 ## Offen
 - Oberfläche (F6), Export CSV/PDF, Steuerberater-Export.
-- Abgleich mit dem Referenzwerkzeug ist gelaufen (04.12.2026, siehe unten); Bewertung durch den Nutzer offen (Frage 42826A2B).
+- Nicht abgebildete Steuerfälle (Rückzahlungen, Erstattungen, § 13b, AfA/GWG): eigenes WP-R7b vor den Berichten in F6 (F-44).
 - Ausgaben ohne Belegdatei. Die Verknüpfung mit dem DMS kommt später.
 - Listen ohne Cursor (höchstens 1000).
 - Fremdwährung: Es zählt nur die Währung der Einstellungen. Andere Währungen fehlen im Bericht (`notes` weist darauf hin), eine Umrechnung gibt es nicht.
 
 ## Abgleich mit dem Referenzwerkzeug (04.12.2026)
-- Die Eingaben der 10 Vektoren liefen durch den Berichtscode des Referenzwerkzeugs des Nutzers (nur synthetische Daten, Werkzeug unverändert). Das Ergebnis steht im Nachweis-PDF Runde 3 an der Karte.
+- Die Eingaben der 10 Vektoren liefen durch den Berichtscode des Referenzwerkzeugs des Nutzers (nur synthetische Daten, Werkzeug unverändert). Das Ergebnis steht im Nachweis-PDF Runde 4 an der Karte.
 - 7 Fälle sind vergleichbar, 6 davon stimmen in allen Kennzahlen auf den Cent (Skonto, Teilzahlung 19 %/7 %, § 19, Jahresgrenze).
 - Abweichung `vat-cash-month`: Die Vorsteuer einer im März erhaltenen und im April bezahlten Rechnung zählt im Hub im März (Rechnungsdatum, Abschnitt 20 Punkt 4), im Referenzwerkzeug im April (Zahldatum).
 - Nicht vergleichbar sind die 3 Soll-Fälle, weil das Referenzwerkzeug nur Ist rechnet.
-- Kriterium 2 der Karte bleibt offen, bis der Nutzer die Frage 42826A2B beantwortet hat.
+- Bewertung des Nutzers (04.12.2026, Frage 42826A2B): Kriterium 2 erfüllt; der Hub bleibt bei Vorsteuer nach Rechnungsdatum (§ 15 UStG, auch bei Ist-Versteuerung). Die Zahldatum-Logik prüft der Nutzer gesondert im Referenzwerkzeug.
