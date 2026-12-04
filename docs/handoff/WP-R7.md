@@ -1,0 +1,43 @@
+# Handoff WP-R7 – Ausgaben, EÜR- und USt-Bericht (Teil 1: Backend)
+
+Stand 04.12.2026, Zweig `t3/wp-r7-ausgaben-backend` ab `3014b33`. Abhängigkeit R3 ist erfüllt. Karte 3D863791 (Todolino).
+
+## Umgesetzt
+- Die Migration `invoice_042_expenses` (`Reports/InvoiceExpenseMigration.swift`, Expand-only, mit Revert) legt die Tabelle `invoice_expenses` an. Die Datenbank prüft: Brutto > 0, Steuer zwischen 0 und Brutto, bei 0 % keine Steuer, Kategorie aus fester Liste.
+- `Reports/InvoiceExpenses.swift`: Ausgaben CRUD (Idempotency-Key, Audit-Ereignisse, Revision). Netto und die fehlende Steuer berechnet der Server.
+- `Reports/InvoiceReportCalculator.swift`: Rechenkern ohne Datenbank. Er enthält Zeiträume, Steuerableitung, EÜR, USt Soll/Ist und Herkunftsposten.
+- `Reports/InvoiceReportRoutes.swift`: `reports/euer` und `reports/vat`. Sie laden Zuordnungen, finale Belege und Ausgaben des Zeitraums und rechnen dann mit dem Kern.
+- Berechtigungen `invoice.expense.read|write` und `invoice.report.read`; 7 Routen; Vertrag und `pwa/src/lib/api/types.ts` sind aktualisiert.
+- Details, Routen und Annahmen stehen in `MODUL-RECHNUNG.md` Abschnitt 20.
+
+## Tests
+Zuerst rot (Commit `e381ee4`):
+- `InvoiceReportCalculatorTests`: 4 Tests, 23 Fehler.
+- `InvoiceReportTests` gegen Postgres: 404 auf `expenses`.
+
+Danach grün:
+- `InvoiceReportCalculatorTests`:
+  - AK-R7-1 Zeiträume und Grenzen (Quartal, Monat, Schaltjahr, ungültige Eingaben)
+  - AK-R7-2 Steuerableitung
+  - AK-R7-3/4 alle Berichtsvektoren aus `backend/Tests/Fixtures/report-vectors/reports.json`: Regelbesteuerung, Jahresgrenze, § 19, Teilzahlung mit 19 %/7 %/0 %, Gutschrift, Soll im Quartal, Ist im Monat
+  - Beleg mit Brutto 0
+- `InvoiceReportTests` (HTTP gegen Postgres):
+  - AK-R7-5 CRUD, Prüfungen, Mandantentrennung, Rechte
+  - AK-R7-6 EÜR
+  - AK-R7-7 USt mit Steuerzeitraum § 19 und Leistungsdatum
+  - AK-R7-8 zwei Instanzen
+  - AK-R7-9 Migration Revert/Reapply
+- Angepasst: Revert-Listen in AK-R1-12 und AK-R2-14, Tabellenliste der Testdatenbank, Migrationsnamen, ObjectStore-Migrationsliste.
+
+## Annahmen (zur Bestätigung durch den Nutzer)
+Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehen auf der Karte und in `OFFENE-FRAGEN.md`:
+- F-41: Soll/Ist-Standard, Frage F7C1124F
+- F-42: 10-Tage-Regel, Frage EED5FDF2
+- F-43: Referenzwerte, Frage C7DFDFC5, entschieden 04.12.2026: synthetische Vektoren, Nachrechnung durch den Nutzer
+
+## Offen
+- Oberfläche (F6), Export CSV/PDF, Steuerberater-Export.
+- Nachrechnung der Vektoren durch den Nutzer im Referenzwerkzeug (F-43, entschieden); Abweichungen werden dann als neue Vektoren nachgezogen.
+- Ausgaben ohne Belegdatei. Die Verknüpfung mit dem DMS kommt später.
+- Listen ohne Cursor (höchstens 1000).
+- Fremdwährung: Es zählt nur die Währung der Einstellungen. Andere Währungen fehlen im Bericht (`notes` weist darauf hin), eine Umrechnung gibt es nicht.

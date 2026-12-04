@@ -1,0 +1,123 @@
+import Vapor
+import Fluent
+import SQLKit
+import HubCore
+
+// WP-R7: Ausgaben erfassen (CRUD). Der Client sendet Brutto und Steuersatz, optional die Steuer laut Beleg; Netto und (ohne Angabe) die Steuer rechnet der Server.
+// Felder prüft die Stammdaten-Prüfung (`InvoiceMasterSpec`), unbekannte Felder (auch `net_amount`) sind 422 `unknown_field`.
+
+enum InvoiceExpenses {
+    static let spec = InvoiceMasterSpec(segment: "expenses", audit: "expense", table: "invoice_expenses", fields: [
+        .init(name: "expense_date", kind: .date, required: true), .init(name: "paid_on", kind: .date),
+        .init(name: "category", kind: .oneOf(InvoiceExpenseCategory.allCases.map(\.rawValue)), required: true),
+        .init(name: "supplier", kind: .text(max: 200)), .init(name: "description", kind: .text(max: 2000)), .init(name: "reference", kind: .text(max: 200)),
+        .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
+        .init(name: "gross_amount", kind: .decimal(intDigits: 14, min: Decimal(string: "0.01"), max: nil), required: true),
+        .init(name: "tax_rate", kind: .decimal(intDigits: 3, min: 0, max: 100), required: true),
+        .init(name: "tax_amount", kind: .decimal(intDigits: 14, min: 0, max: nil))], order: "r.expense_date DESC, r.id")
+
+    static let json = """
+        jsonb_build_object('id', upper(r.id::text), 'expense_date', r.expense_date::text, 'paid_on', r.paid_on::text, 'category', r.category,
+          'supplier', r.supplier, 'description', r.description, 'reference', r.reference, 'currency', r.currency,
+          'gross_amount', round(r.gross_amount, 2)::text, 'tax_rate', r.tax_rate::text, 'tax_amount', round(r.tax_amount, 2)::text,
+          'net_amount', round(r.gross_amount - r.tax_amount, 2)::text, 'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at)::text
+        """
+
+    private static func fetch(_ id: UUID, tenant: UUID, on s: any SQLDatabase, lock: Bool = false) async throws -> String {
+        guard let row = try await s.raw("SELECT \(unsafeRaw: json) AS j FROM invoice_expenses r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)\(unsafeRaw: lock ? " FOR UPDATE" : "")").first()
+        else { throw InvoiceError.notFound }
+        return try row.decode(column: "j", as: String.self)
+    }
+
+    /// Betrag in Cent (höchstens 2 Nachkommastellen).
+    private static func cents(_ v: InvoiceValue?, _ field: String) throws -> Decimal? {
+        guard let s = v?.string, let d = InvoiceDecimal.parse(s) else { return nil }
+        guard InvoiceRounding.default.apply(d) == d else { throw InvoiceError.invalid(field) }
+        return d
+    }
+
+    /// Steuer festlegen: angegeben (geprüft) oder aus Brutto und Satz.
+    private static func amounts(gross: Decimal, rate: Decimal, tax: Decimal?) throws -> InvoiceExpenseAmounts.Result {
+        switch InvoiceExpenseAmounts.derive(gross: gross, rate: rate, tax: tax) {
+        case .success(let r): return r
+        case .failure(.grossAmount): throw InvoiceError.invalid("gross_amount")
+        case .failure(.taxAmount): throw InvoiceError.invalid("tax_amount")
+        }
+    }
+
+    static func list(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID
+        var q: SQLQueryString = "SELECT \(unsafeRaw: json) AS j FROM invoice_expenses r WHERE r.tenant_id = \(bind: tenant)"
+        for (param, op) in [("from", ">="), ("to", "<=")] {
+            guard let raw: String = req.query[param] else { continue }
+            guard InvoiceValidation.date(raw) else { throw InvoiceError.invalid(param) }
+            q += " AND r.expense_date \(unsafeRaw: op) \(bind: raw)::text::date"
+        }
+        q += " ORDER BY r.expense_date DESC, r.id LIMIT 1000"
+        let rows = try await sql(req.db).raw(q).all().map { try $0.decode(column: "j", as: String.self) }
+        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+    }
+
+    static func get(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req)
+        return invoiceJSONResponse(try await fetch(id, tenant: tenant, on: try sql(req.db)), status: .ok)
+    }
+
+    static func create(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+        let body = try InvoiceValidation.body(req)
+        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
+            var v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
+            guard let gross = try cents(v["gross_amount"], "gross_amount"), let rate = v["tax_rate"]?.string.flatMap(InvoiceDecimal.parse) else { throw InvoiceError.invalid("gross_amount", "required") }
+            let a = try amounts(gross: gross, rate: rate, tax: try cents(v["tax_amount"], "tax_amount"))
+            v["tax_amount"] = .decimal(InvoiceDecimal.string(a.tax, scale: 2))
+            var columns: [String] = [], binds: [SQLQueryString] = []
+            for f in spec.fields { if let x = v[f.name], x != .null { columns.append(f.name); binds.append(x.sql) } }
+            var q: SQLQueryString = "INSERT INTO invoice_expenses (tenant_id"
+            for c in columns { q += ", \(unsafeRaw: c)" }
+            q += ") VALUES (\(bind: tenant)"
+            for b in binds { q += ", "; q += b }
+            q += ") RETURNING id"
+            guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+            let id = try row.decode(column: "id", as: UUID.self)
+            try await AuditLog.record(AuditEvent(action: "invoice.expense.created", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
+                                                 requestID: requestID), on: s)
+            return try await fetch(id, tenant: tenant, on: s)
+        }
+    }
+
+    static func update(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+        let id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
+        let out: String = try await invoiceTransaction(req.db) { s in
+            let current = (try? JSONSerialization.jsonObject(with: Data(try await fetch(id, tenant: tenant, on: s, lock: true).utf8))) as? [String: Any] ?? [:]
+            var v = try await spec.checked(body, requireAll: false, tenant: tenant, on: s)
+            // Steuer neu festlegen, sobald sich Brutto, Satz oder Steuer ändern; ohne angegebene Steuer rechnet der Server sie aus Brutto und Satz.
+            if v["gross_amount"] != nil || v["tax_rate"] != nil || v["tax_amount"] != nil {
+                let gross = try cents(v["gross_amount"], "gross_amount") ?? InvoiceDecimal.parse(current["gross_amount"] as? String ?? "") ?? 0
+                let rate = v["tax_rate"]?.string.flatMap(InvoiceDecimal.parse) ?? InvoiceDecimal.parse(current["tax_rate"] as? String ?? "") ?? 0
+                let a = try amounts(gross: gross, rate: rate, tax: try cents(v["tax_amount"], "tax_amount"))
+                v["tax_amount"] = .decimal(InvoiceDecimal.string(a.tax, scale: 2))
+            }
+            var q: SQLQueryString = "UPDATE invoice_expenses SET updated_at = now(), rev = rev + 1"
+            for f in spec.fields { if let x = v[f.name] { q += ", \(unsafeRaw: f.name) = "; q += x.sql } }
+            q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
+            try await s.raw(q).run()
+            try await AuditLog.record(AuditEvent(action: "invoice.expense.updated", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
+                                                 requestID: requestID), on: s)
+            return try await fetch(id, tenant: tenant, on: s)
+        }
+        return invoiceJSONResponse(out, status: .ok)
+    }
+
+    static func delete(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+        let id = try InvoiceValidation.id(req)
+        try await invoiceTransaction(req.db) { s in
+            guard try await s.raw("DELETE FROM invoice_expenses WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) RETURNING id").first() != nil else { throw InvoiceError.notFound }
+            try await AuditLog.record(AuditEvent(action: "invoice.expense.deleted", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
+                                                 requestID: requestID), on: s)
+        }
+        return Response(status: .noContent)
+    }
+}

@@ -1,0 +1,219 @@
+import Foundation
+
+// WP-R7: Rechenkern für EÜR und USt (MODUL-RECHNUNG.md Abschnitt 7 und 19). Rein und deterministisch: keine Datenbank, keine Uhr, kein Gleitkomma.
+// Eingaben sind finale Belege mit ihren gespeicherten Steuersummen, aktive Zahlungszuordnungen und Ausgaben. Jede Summe nennt ihre Herkunftsposten.
+// Steuerfachliche Annahmen (keine Steuerberatung, offen auf Karte WP-R7): EÜR nach Zahlung (§ 11 EStG, ohne 10-Tage-Regel), USt Soll nach Leistungs-
+// sonst Belegdatum, Ist nach Zahlung, Vorsteuer nach Rechnungsdatum, unter § 19 UStG kein Vorsteuerabzug, 0 % in der Regelbesteuerung ohne Fallzuordnung.
+
+/// Zeitraum mit Grenzen einschließlich (`JJJJ-MM-TT`). Eingabe `JJJJ`, `JJJJ-Qn` oder `JJJJ-MM`.
+struct InvoiceReportPeriod: Sendable, Equatable {
+    let from: String
+    let to: String
+
+    static func parse(_ s: String) -> InvoiceReportPeriod? {
+        let p = s.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        guard (1...2).contains(p.count), p[0].count == 4, let year = Int(p[0]), year >= 1 else { return nil }
+        let y = p[0]
+        if p.count == 1 { return InvoiceReportPeriod(from: "\(y)-01-01", to: "\(y)-12-31") }
+        let first: Int, last: Int
+        if p[1].count == 2, p[1].hasPrefix("Q"), let q = Int(p[1].dropFirst()), (1...4).contains(q) { (first, last) = (q * 3 - 2, q * 3) }
+        else if p[1].count == 2, p[1].allSatisfy(\.isASCII), let m = Int(p[1]), (1...12).contains(m) { (first, last) = (m, m) }
+        else { return nil }
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][last - 1]
+        func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+        return InvoiceReportPeriod(from: "\(y)-\(two(first))-01", to: "\(y)-\(two(last))-\(two(days))")
+    }
+
+    /// ISO-Datum im Zeitraum (Textvergleich genügt bei `JJJJ-MM-TT`).
+    func contains(_ date: String) -> Bool { date >= from && date <= to }
+}
+
+enum InvoiceTaxRegime: String, Sendable { case standard, smallBusiness = "small_business" }
+
+/// Ausgabekategorien. `vat_payment` ist die an das Finanzamt gezahlte Umsatzsteuer (EÜR-Ausgabe, keine Vorsteuer).
+enum InvoiceExpenseCategory: String, Sendable, CaseIterable {
+    case goods, services, rent, travel, vehicle, office, telecom, insurance, fees, vatPayment = "vat_payment", other
+}
+
+/// Netto und Vorsteuer einer Ausgabe aus Brutto und Satz; eine abweichende Steuer vom Beleg darf angegeben werden.
+enum InvoiceExpenseAmounts {
+    struct Result: Equatable { let net: Decimal; let tax: Decimal; let gross: Decimal }
+    enum Failure: Error, Equatable { case grossAmount, taxAmount }
+
+    static func derive(gross: Decimal, rate: Decimal, tax given: Decimal?) -> Swift.Result<Result, Failure> {
+        guard gross > 0 else { return .failure(.grossAmount) }
+        let tax = given ?? InvoiceReportCalculator.cents(gross * rate / (100 + rate))
+        guard tax >= 0, tax <= gross, rate > 0 || tax == 0 else { return .failure(.taxAmount) }
+        return .success(Result(net: gross - tax, tax: tax, gross: gross))
+    }
+}
+
+struct InvoiceReportTaxTotal: Sendable { let rate: Decimal; let net: Decimal; let tax: Decimal; let gross: Decimal }
+
+struct InvoiceReportDocument: Sendable {
+    let id: String, number: String, kind: String, issueDate: String, deliveryDate: String?
+    let regime: InvoiceTaxRegime
+    let grossTotal: Decimal
+    let taxTotals: [InvoiceReportTaxTotal]
+}
+
+struct InvoiceReportAllocation: Sendable { let id: String, paymentID: String, documentID: String, paidOn: String; let amount: Decimal }
+
+struct InvoiceReportExpense: Sendable {
+    let id: String, expenseDate: String, paidOn: String?
+    let category: InvoiceExpenseCategory
+    let regime: InvoiceTaxRegime
+    let net: Decimal, tax: Decimal, gross: Decimal
+}
+
+struct InvoiceReportInput: Sendable {
+    var documents: [InvoiceReportDocument] = []
+    var allocations: [InvoiceReportAllocation] = []
+    var expenses: [InvoiceReportExpense] = []
+}
+
+/// Ein Herkunftsposten: woher ein Betrag stammt und wie er in die Summe einging.
+struct InvoiceReportSource: Sendable, Equatable {
+    enum Kind: String, Sendable { case allocation, document, expense }
+    let kind: Kind
+    let id: String
+    let documentID: String?
+    let number: String?
+    let date: String
+    let bucket: String
+    let rate: Decimal?
+    let net: Decimal
+    let tax: Decimal
+    let amount: Decimal
+    let method: String
+}
+
+struct InvoiceEuerReport: Sendable {
+    let period: InvoiceReportPeriod
+    var incomeNet: Decimal = 0, incomeVat: Decimal = 0
+    var expenseNet: Decimal = 0, expenseInputVat: Decimal = 0, expenseVatPayments: Decimal = 0
+    var sources: [InvoiceReportSource] = []
+    var incomeTotal: Decimal { incomeNet + incomeVat }
+    var expenseTotal: Decimal { expenseNet + expenseInputVat + expenseVatPayments }
+    var profit: Decimal { incomeTotal - expenseTotal }
+}
+
+struct InvoiceVatReport: Sendable {
+    enum Basis: String, Sendable { case accrual, cash }
+    struct Output: Sendable, Equatable { let rate: Decimal; var net: Decimal; var tax: Decimal }
+    let period: InvoiceReportPeriod
+    let basis: Basis
+    var outputs: [Output] = []
+    var inputTax: Decimal = 0
+    var smallBusinessRevenue: Decimal = 0
+    var zeroRateUndecided: Decimal = 0
+    var sources: [InvoiceReportSource] = []
+    var outputTax: Decimal { outputs.reduce(0) { $0 + $1.tax } }
+    var payable: Decimal { outputTax - inputTax }
+}
+
+enum InvoiceReportCalculator {
+    static let notes = [
+        "Keine Steuerberatung: Berechnung nach den Annahmen in MODUL-RECHNUNG.md Abschnitt 20, fachliche Freigabe offen.",
+        "EÜR nach Zahlungsdatum (Zufluss/Abfluss, § 11 EStG); die 10-Tage-Regel für regelmäßig wiederkehrende Zahlungen ist nicht abgebildet.",
+        "Einnahmen sind zugeordnete Zahlungen auf finale Rechnungen; nicht zugeordnete Zahlungen fehlen.",
+        "Zahlungen werden im Verhältnis der Steuersummen des Belegs auf Steuersätze aufgeteilt (Bruttoanteil, dann Steuer je Satz, kaufmännisch auf Cent).",
+        "Unter § 19 UStG keine Umsatzsteuer und kein Vorsteuerabzug; ausgewiesene Steuer einer Ausgabe ist dann Teil der Ausgabe.",
+        "Umsätze zu 0 % in der Regelbesteuerung stehen ohne Fallzuordnung gesondert (EINVOICE-STEUERKATEGORIEN.md)."
+    ]
+
+    static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
+    private static func fmt(_ v: Decimal) -> String { InvoiceDecimal.string(v, scale: 2) }
+    private static func rateText(_ v: Decimal) -> String { "\(v)" }
+
+    struct Share { let rate: Decimal; let net: Decimal; let tax: Decimal; let gross: Decimal; let method: String }
+
+    /// Teilt einen gezahlten Betrag auf die Steuersätze des Belegs auf: Bruttoanteil je Satz (Rest auf den größten Anteil), dann Steuer je Satz.
+    static func split(_ amount: Decimal, of doc: InvoiceReportDocument) -> [Share] {
+        let lines = doc.taxTotals.sorted { $0.rate > $1.rate }
+        guard doc.grossTotal != 0, !lines.isEmpty else {
+            return [Share(rate: lines.first?.rate ?? 0, net: amount, tax: 0, gross: amount, method: "Beleg ohne Bruttosumme: \(fmt(amount)) netto")]
+        }
+        var grossShares = lines.map { cents(amount * $0.gross / doc.grossTotal) }
+        if let big = lines.indices.max(by: { abs(lines[$0].gross) < abs(lines[$1].gross) }) {
+            grossShares[big] += amount - grossShares.reduce(0, +)
+        }
+        return lines.indices.map { i in
+            let l = lines[i], g = grossShares[i]
+            let tax = l.gross == 0 ? 0 : cents(g * l.tax / l.gross)
+            return Share(rate: l.rate, net: g - tax, tax: tax, gross: g,
+                         method: "\(fmt(amount)) × \(fmt(l.gross)) / \(fmt(doc.grossTotal)) = \(fmt(g)) brutto zu \(rateText(l.rate)) %, Steuer \(fmt(g)) × \(fmt(l.tax)) / \(fmt(l.gross)) = \(fmt(tax))")
+        }
+    }
+
+    private static func expenseSource(_ e: InvoiceReportExpense, date: String, bucket: String, net: Decimal, tax: Decimal, method: String) -> InvoiceReportSource {
+        InvoiceReportSource(kind: .expense, id: e.id, documentID: nil, number: nil, date: date, bucket: bucket, rate: nil, net: net, tax: tax, amount: net + tax, method: method)
+    }
+
+    static func euer(_ input: InvoiceReportInput, period: InvoiceReportPeriod) -> InvoiceEuerReport {
+        var r = InvoiceEuerReport(period: period)
+        let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for a in input.allocations where period.contains(a.paidOn) {
+            guard let d = docs[a.documentID] else { continue }
+            for share in split(a.amount, of: d) {
+                let tax = d.regime == .smallBusiness ? 0 : share.tax, net = share.gross - tax
+                r.incomeNet += net; r.incomeVat += tax
+                r.sources.append(InvoiceReportSource(kind: .allocation, id: a.id, documentID: d.id, number: d.number, date: a.paidOn, bucket: "income", rate: share.rate,
+                                                     net: net, tax: tax, amount: share.gross, method: "Zahlung \(a.paidOn): " + share.method))
+            }
+        }
+        for e in input.expenses {
+            guard let paid = e.paidOn, period.contains(paid) else { continue }
+            if e.category == .vatPayment {
+                r.expenseVatPayments += e.gross
+                r.sources.append(expenseSource(e, date: paid, bucket: "vat_payment", net: e.gross, tax: 0, method: "an das Finanzamt gezahlte Umsatzsteuer \(fmt(e.gross))"))
+            } else if e.regime == .smallBusiness {
+                r.expenseNet += e.gross
+                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0, method: "§ 19 UStG: kein Vorsteuerabzug, Ausgabe brutto \(fmt(e.gross))"))
+            } else {
+                r.expenseNet += e.net; r.expenseInputVat += e.tax
+                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.net, tax: e.tax, method: "netto \(fmt(e.net)) und Vorsteuer \(fmt(e.tax))"))
+            }
+        }
+        return r
+    }
+
+    static func vat(_ input: InvoiceReportInput, period: InvoiceReportPeriod, basis: InvoiceVatReport.Basis) -> InvoiceVatReport {
+        var r = InvoiceVatReport(period: period, basis: basis)
+        var outputs: [Decimal: InvoiceVatReport.Output] = [:]
+        func add(_ kind: InvoiceReportSource.Kind, id: String, doc: InvoiceReportDocument, date: String, rate: Decimal, net: Decimal, tax: Decimal, gross: Decimal, method: String) {
+            let bucket: String
+            if doc.regime == .smallBusiness { bucket = "small_business"; r.smallBusinessRevenue += gross }
+            else if rate == 0 { bucket = "zero_rate_undecided"; r.zeroRateUndecided += net }
+            else { bucket = "output"; outputs[rate, default: .init(rate: rate, net: 0, tax: 0)].net += net; outputs[rate]!.tax += tax }
+            r.sources.append(InvoiceReportSource(kind: kind, id: id, documentID: doc.id, number: doc.number, date: date, bucket: bucket, rate: rate,
+                                                 net: bucket == "small_business" ? gross : net, tax: bucket == "output" ? tax : 0, amount: gross, method: method))
+        }
+        switch basis {
+        case .accrual:
+            for d in input.documents {
+                let date = d.deliveryDate ?? d.issueDate
+                guard period.contains(date) else { continue }
+                for t in d.taxTotals {
+                    add(.document, id: d.id, doc: d, date: date, rate: t.rate, net: t.net, tax: t.tax, gross: t.gross,
+                        method: "Soll: \(d.deliveryDate == nil ? "Belegdatum" : "Leistungsdatum") \(date), Steuersumme \(rateText(t.rate)) % des Belegs")
+                }
+            }
+        case .cash:
+            let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for a in input.allocations where period.contains(a.paidOn) {
+                guard let d = docs[a.documentID] else { continue }
+                for s in split(a.amount, of: d) {
+                    add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross, method: "Ist: Zahlung \(a.paidOn): " + s.method)
+                }
+            }
+        }
+        for e in input.expenses where period.contains(e.expenseDate) && e.category != .vatPayment && e.regime == .standard && e.tax != 0 {
+            r.inputTax += e.tax
+            r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "input", net: e.net, tax: e.tax, method: "Vorsteuer nach Rechnungsdatum \(e.expenseDate)"))
+        }
+        r.outputs = outputs.values.sorted { $0.rate > $1.rate }
+        return r
+    }
+}
