@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 import XCTest
 @testable import BridgeCore
 
@@ -19,8 +22,9 @@ final class SANEIntegrationTests: XCTestCase {
 
     override func tearDownWithError() throws {
         // kein waitUntilExit: unter Linux blieb ein synchrones Warten im Test hängen; begrenzt auf das Ende der Attrappe warten
+        // SIGKILL: SIGTERM kam beim aus dem Test gestarteten Prozess unter Linux nicht an (gesperrte Signale geerbt), die Attrappe überlebte
         if let fake, fake.isRunning {
-            fake.terminate()
+            kill(fake.processIdentifier, SIGKILL)
             for _ in 0..<50 where fake.isRunning { Thread.sleep(forTimeInterval: 0.1) }
         }
         if let configDir { try? FileManager.default.removeItem(at: configDir) }
@@ -62,6 +66,8 @@ final class SANEIntegrationTests: XCTestCase {
         process.executableURL = URL(fileURLWithPath: python)
         let state = work.appendingPathComponent("escl-state.json")
         process.arguments = ["-I", script.path, "--port", String(port), "--state-file", state.path]
+        process.standardOutput = FileHandle.nullDevice   // hält sonst die Ausgabe-Pipe von `swift test` offen
+        process.standardError = FileHandle.nullDevice
         try process.run()
         fake = process
         try await waitForFile(state)

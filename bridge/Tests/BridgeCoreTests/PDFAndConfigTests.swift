@@ -92,4 +92,17 @@ final class ConfigTests: XCTestCase {
                                     params: ScanParams(source: "flatbed", resolution: 300, color: "color", format: "a4", title: "A+B & C/D", documentTypeID: nil, archive: true))
         XCTAssertEqual(url.absoluteString, "https://hub.example.org/api/v1/tenants/t/dms/share?filename=Scan%202026-12-04.pdf&title=A%2BB%20%26%20C%2FD&archive=true")
     }
+
+    func testToolRunnerStopsChildThatIgnoresSIGTERM() async throws {
+        // Zeitlimit muss auch greifen, wenn SIGTERM nicht ankommt (unter Linux geerbte Signalsperre): Rückfall auf SIGKILL
+        let python = "/usr/bin/python3"
+        guard FileManager.default.isExecutableFile(atPath: python) else { throw XCTSkip("python3 fehlt") }
+        let scratch = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let start = Date()
+        let result = try await ToolRunner.run(python, ["-I", "-c", "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('ready', flush=True)\ntime.sleep(60)"],
+                                              environment: [:], timeoutSeconds: 1, scratch: scratch)
+        XCTAssertTrue(result.timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15, "SIGKILL nach SIGTERM")
+    }
 }

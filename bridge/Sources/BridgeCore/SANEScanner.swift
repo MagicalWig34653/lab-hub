@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 
 public protocol ScannerBackend: Sendable {
     func devices() async throws -> [ScannerDevice]
@@ -59,17 +62,27 @@ enum ToolRunner {
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeoutSeconds) {
                     guard box.process.isRunning else { return }
                     box.lock.withLock { box.timedOut = true }
-                    box.process.terminate()
+                    stop(box.process)
                 }
             }
         } onCancel: {
-            if box.process.isRunning { box.process.terminate() }
+            if box.process.isRunning { stop(box.process) }
         }
         if Task.isCancelled { throw CancellationError() }
         return ToolResult(status: status,
                           stdout: (try? String(contentsOf: out, encoding: .utf8)) ?? "",
                           stderr: (try? String(contentsOf: err, encoding: .utf8)) ?? "",
                           timedOut: box.lock.withLock { box.timedOut })
+    }
+}
+
+/// SIGTERM, nach 2 s SIGKILL. Unter Linux erbt ein aus einem Dispatch-Thread gestarteter Prozess dessen gesperrte Signale; SIGTERM kam dann
+/// nie an (belegt in der CI), SIGKILL lässt sich nicht sperren.
+func stop(_ process: Process) {
+    process.terminate()
+    let pid = process.processIdentifier
+    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+        if process.isRunning { kill(pid, SIGKILL) }
     }
 }
 
