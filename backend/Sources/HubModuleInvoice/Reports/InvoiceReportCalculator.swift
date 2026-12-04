@@ -1,6 +1,6 @@
 import Foundation
 
-// WP-R7: Rechenkern für EÜR und USt (MODUL-RECHNUNG.md Abschnitt 7 und 19). Rein und deterministisch: keine Datenbank, keine Uhr, kein Gleitkomma.
+// WP-R7: Rechenkern für EÜR und USt (MODUL-RECHNUNG.md Abschnitt 7 und 20). Rein und deterministisch: keine Datenbank, keine Uhr, kein Gleitkomma.
 // Eingaben sind finale Belege mit ihren gespeicherten Steuersummen, aktive Zahlungszuordnungen und Ausgaben. Jede Summe nennt ihre Herkunftsposten.
 // Steuerfachliche Annahmen (keine Steuerberatung, offen auf Karte WP-R7): EÜR nach Zahlung (§ 11 EStG, ohne 10-Tage-Regel), USt Soll nach Leistungs-
 // sonst Belegdatum, Ist nach Zahlung, Vorsteuer nach Rechnungsdatum, unter § 19 UStG kein Vorsteuerabzug, 0 % in der Regelbesteuerung ohne Fallzuordnung.
@@ -129,7 +129,9 @@ enum InvoiceReportCalculator {
         "Einnahmen sind zugeordnete Zahlungen auf finale Rechnungen; nicht zugeordnete Zahlungen fehlen.",
         "Zahlungen werden im Verhältnis der Steuersummen des Belegs auf Steuersätze aufgeteilt (Bruttoanteil, dann Steuer je Satz, kaufmännisch auf Cent).",
         "Unter § 19 UStG keine Umsatzsteuer und kein Vorsteuerabzug; ausgewiesene Steuer einer Ausgabe ist dann Teil der Ausgabe.",
-        "Umsätze zu 0 % in der Regelbesteuerung stehen ohne Fallzuordnung gesondert (EINVOICE-STEUERKATEGORIEN.md)."
+        "Umsätze zu 0 % in der Regelbesteuerung stehen ohne Fallzuordnung gesondert (EINVOICE-STEUERKATEGORIEN.md).",
+        "Skonto mindert das Entgelt: Soll korrigiert Entgelt und Umsatzsteuer im Zeitraum der Zahlung (§ 17 UStG), je Steuersatz nach Bruttoanteil; Ist und EÜR zählen nur den gezahlten Betrag.",
+        "Nicht enthalten: Rückzahlungen an Kunden (z. B. nach einer Gutschrift), Erstattungen durch das Finanzamt, die Steuerschuld nach § 13b UStG bei Eingangsleistungen sowie Abschreibungen (AfA) und GWG-Regeln; jede Ausgabe zählt voll im Zahljahr. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
     static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
@@ -157,7 +159,8 @@ enum InvoiceReportCalculator {
     }
 
     private static func expenseSource(_ e: InvoiceReportExpense, date: String, bucket: String, net: Decimal, tax: Decimal, method: String) -> InvoiceReportSource {
-        InvoiceReportSource(kind: .expense, id: e.id, documentID: nil, number: nil, date: date, bucket: bucket, rate: nil, net: net, tax: tax, amount: net + tax, method: method)
+        InvoiceReportSource(kind: .expense, id: e.id, documentID: nil, number: e.reference, date: date, bucket: bucket, rate: nil, net: net, tax: tax, amount: net + tax,
+                            method: method, supplier: e.supplier, rev: e.rev)
     }
 
     static func euer(_ input: InvoiceReportInput, period: InvoiceReportPeriod) -> InvoiceEuerReport {
@@ -207,6 +210,15 @@ enum InvoiceReportCalculator {
                 for t in d.taxTotals {
                     add(.document, id: d.id, doc: d, date: date, rate: t.rate, net: t.net, tax: t.tax, gross: t.gross,
                         method: "Soll: \(d.deliveryDate == nil ? "Belegdatum" : "Leistungsdatum") \(date), Steuersumme \(rateText(t.rate)) % des Belegs")
+                }
+            }
+            // Skonto mindert das Entgelt im Zeitraum der Zahlung (§ 17 UStG), anteilig je Satz wie eine Teilzahlung.
+            let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for a in input.allocations where a.skonto != 0 && period.contains(a.paidOn) {
+                guard let d = docs[a.documentID] else { continue }
+                for s in split(a.skonto, of: d) {
+                    add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
+                        method: "Soll: Skonto \(fmt(a.skonto)) bei Zahlung \(a.paidOn) mindert Entgelt und Steuer (§ 17 UStG): " + s.method)
                 }
             }
         case .cash:

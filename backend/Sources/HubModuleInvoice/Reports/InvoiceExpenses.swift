@@ -45,6 +45,17 @@ enum InvoiceExpenses {
         }
     }
 
+    /// Audit-Werte einer Ausgabe: Beträge, Satz, Daten, Kategorie und Revision, damit ein früherer Berichtswert nachvollziehbar bleibt.
+    /// Lieferant, Beschreibung und Belegnummer sind Freitext und bleiben draußen (AK-K1-8: Audit ohne Nutzdaten).
+    private static func auditMeta(_ json: String, prefix: String = "") -> [String: AuditValue] {
+        let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        var m: [String: AuditValue] = [:]
+        for k in ["gross_amount", "tax_amount", "expense_date", "paid_on", "category"] { m[prefix + k] = .safe(o[k] as? String ?? "none") }
+        m[prefix + "tax_rate"] = .safe((o["tax_rate"] as? String).flatMap(InvoiceDecimal.parse).map { "\($0)" } ?? "none")
+        if let rev = o["rev"] as? Int { m[prefix + "rev"] = .number(Int64(rev)) }
+        return m
+    }
+
     static func list(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
         var q: SQLQueryString = "SELECT \(unsafeRaw: json) AS j FROM invoice_expenses r WHERE r.tenant_id = \(bind: tenant)"
@@ -80,9 +91,10 @@ enum InvoiceExpenses {
             q += ") RETURNING id"
             guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
             let id = try row.decode(column: "id", as: UUID.self)
+            let out = try await fetch(id, tenant: tenant, on: s)
             try await AuditLog.record(AuditEvent(action: "invoice.expense.created", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
-                                                 requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+                                                 meta: auditMeta(out), requestID: requestID), on: s)
+            return out
         }
     }
 
@@ -90,7 +102,8 @@ enum InvoiceExpenses {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
         let out: String = try await invoiceTransaction(req.db) { s in
-            let current = (try? JSONSerialization.jsonObject(with: Data(try await fetch(id, tenant: tenant, on: s, lock: true).utf8))) as? [String: Any] ?? [:]
+            let before = try await fetch(id, tenant: tenant, on: s, lock: true)
+            let current = (try? JSONSerialization.jsonObject(with: Data(before.utf8))) as? [String: Any] ?? [:]
             var v = try await spec.checked(body, requireAll: false, tenant: tenant, on: s)
             // Steuer neu festlegen, sobald sich Brutto, Satz oder Steuer ändern; ohne angegebene Steuer rechnet der Server sie aus Brutto und Satz.
             if v["gross_amount"] != nil || v["tax_rate"] != nil || v["tax_amount"] != nil {
@@ -103,9 +116,10 @@ enum InvoiceExpenses {
             for f in spec.fields { if let x = v[f.name] { q += ", \(unsafeRaw: f.name) = "; q += x.sql } }
             q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
             try await s.raw(q).run()
+            let after = try await fetch(id, tenant: tenant, on: s)
             try await AuditLog.record(AuditEvent(action: "invoice.expense.updated", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
-                                                 requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+                                                 meta: auditMeta(before, prefix: "old_").merging(auditMeta(after)) { a, _ in a }, requestID: requestID), on: s)
+            return after
         }
         return invoiceJSONResponse(out, status: .ok)
     }
@@ -114,9 +128,10 @@ enum InvoiceExpenses {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
         try await invoiceTransaction(req.db) { s in
-            guard try await s.raw("DELETE FROM invoice_expenses WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) RETURNING id").first() != nil else { throw InvoiceError.notFound }
+            let before = try await fetch(id, tenant: tenant, on: s, lock: true)
+            try await s.raw("DELETE FROM invoice_expenses WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
             try await AuditLog.record(AuditEvent(action: "invoice.expense.deleted", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
-                                                 requestID: requestID), on: s)
+                                                 meta: auditMeta(before, prefix: "old_"), requestID: requestID), on: s)
         }
         return Response(status: .noContent)
     }

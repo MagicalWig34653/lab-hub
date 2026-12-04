@@ -134,7 +134,7 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "payments", ":id", "allocations", permission: "invoice.payment.write") { req in try await InvoicePayments.allocate(req) }
         routes.on(.DELETE, "payments", ":id", "allocations", ":allocation", permission: "invoice.payment.write") { req in try await InvoicePayments.revoke(req) }
         routes.on(.POST, "payments", ":id", "void", permission: "invoice.payment.write") { req in try await InvoicePayments.void(req) }
-        // WP-R7: Ausgaben und Berichte EÜR/USt (reine Berechnung, MODUL-RECHNUNG.md Abschnitt 19)
+        // WP-R7: Ausgaben und Berichte EÜR/USt (reine Berechnung, MODUL-RECHNUNG.md Abschnitt 20)
         routes.on(.GET, "expenses", permission: "invoice.expense.read") { req in try await InvoiceExpenses.list(req) }
         routes.on(.POST, "expenses", permission: "invoice.expense.write", body: .collect(maxSize: "16kb")) { req in try await InvoiceExpenses.create(req) }
         routes.on(.GET, "expenses", ":id", permission: "invoice.expense.read") { req in try await InvoiceExpenses.get(req) }
