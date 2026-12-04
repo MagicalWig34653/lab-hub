@@ -62,7 +62,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6 | L | P R3.. | offen (ohne F6a, F6m) |
 | | F7 | Layout-Verwaltung und Designer in der PWA | F6, R6 | L | | offen |
 | 5 Verknüpfung | X1 | Beleg↔Dokument, Events, Steuerberater-Export | D5, R3 | M | | offen |
-| 6 Hardening | H1 | Lizenzen (BoringSSL), SBOM, Abhängigkeitsprüfung | K0 | M | P ab Phase 0 | fertig bis auf Image-Pakete (f8c212c, 4160389, 476b442); OS-/Toolchain-Pakete der Images offen |
+| 6 Hardening | H1 | Lizenzen (BoringSSL), SBOM, Abhängigkeitsprüfung | K0 | M | P ab Phase 0 | technisch fertig bis auf Image-Pakete (f8c212c, 4160389, 476b442, 04.12.: Inventar, Test, CI); OS-/Toolchain-Pakete der Images offen; F-03 Rechtsfrage offen |
 | | H2 | Backup/Restore mit Hash-Verifikation | D2 | M | | fertig (c3c77fc; Übergabe `docs/handoff/WP-H2.md`) |
 | | H3 | Datenschutz: Export/Löschung je Kontakt/Mandant | K5, D5 | M | | offen |
 | | H4 | Update-/Swarm-Test real (Repliken, Rolling, Rollback) | K3, O2 | M | | offen |
@@ -257,7 +257,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 ## Phase 6 – Hardening
 
-**WP-H1 Lizenzen (M).** `docs/LIZENZEN.md` (Inventar nach Vorbild `timetrack-backend/docs/LIZENZEN.md`), SBOM, Prüfergebnis aus WP-K0 und F-03 umsetzen, Lizenzprüfung als Skript. Akzeptanz: jede Abhängigkeit mit SPDX-Eintrag; Befund BoringSSL dokumentiert mit gewählter Lösung. **P** ab Phase 0. **Stand 20.11.2026:** BoringSSL-Teil fertig (`swift-nio-ssl` 2.37.6, `legal/` im Image, `scripts/check-third-party-notices.sh`); SPDX-Inventar und SBOM (`legal/sbom/lab-hub.cdx.json`, `scripts/generate-sbom.mjs --check` in `ci.sh`) für SwiftPM und npm fertig, Image-Pakete (OS/Toolchain) nicht erfasst.
+**WP-H1 Lizenzen (M).** `docs/LIZENZEN.md` (Inventar nach Vorbild `timetrack-backend/docs/LIZENZEN.md`), SBOM, Prüfergebnis aus WP-K0 und F-03 umsetzen, Lizenzprüfung als Skript. Akzeptanz: jede Abhängigkeit mit SPDX-Eintrag; Befund BoringSSL dokumentiert mit gewählter Lösung. **P** ab Phase 0. **Stand 20.11.2026:** BoringSSL-Teil fertig (`swift-nio-ssl` 2.37.6, `legal/` im Image, `scripts/check-third-party-notices.sh`); SPDX-Inventar und SBOM (`legal/sbom/lab-hub.cdx.json`, `scripts/generate-sbom.mjs --check` in `ci.sh`) für SwiftPM und npm fertig, Image-Pakete (OS/Toolchain) nicht erfasst. **Stand 04.12.2026:** Inventar aller Abhängigkeiten in `docs/LIZENZEN.md` vom Skript erzeugt und geprüft, zweite BoringSSL-Kopie (`swift-crypto` 4.5.2, `0226f304`) in SBOM und Befund, Lizenzprüfung mit Test (`scripts/generate-sbom.test.mjs`) auch in der GitHub-CI; F-03 als offene Rechtsfrage mit Quellen dokumentiert (keine abschließende Rechtsaussage).
 
 **WP-H2 Backup/Restore (M).** Skripte `deploy/backup.sh`, `restore.sh`; konsistentes Paar DB + ObjectStore; Restore-Test in frischer Umgebung mit Hash-Prüfung aller Dateien. Akzeptanz: automatischer Restore-Test in Docker, Abweichung = Fehlschlag.
 

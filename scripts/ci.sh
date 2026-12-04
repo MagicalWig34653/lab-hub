@@ -34,8 +34,9 @@ swift build --scratch-path "$LH_SCRATCH" --explicit-target-dependency-import-che
 swift test --scratch-path "$LH_SCRATCH" --explicit-target-dependency-import-check=error
 cd ..
 scripts/check-third-party-notices.sh "$LH_SCRATCH/checkouts/swift-nio-ssl"
-# WP-H1: SBOM/SPDX-Inventar reproduzierbar und vollständig (Quelle: Package.resolved, package-lock.json, Checkouts des Builds)
+# WP-H1: Lizenzprüfung (Test, dann SBOM/SPDX-Inventar reproduzierbar und vollständig; Quelle: Package.resolved, package-lock.json, Checkouts des Builds)
 if command -v node >/dev/null 2>&1; then
+    node --test scripts/generate-sbom.test.mjs
     LH_SCRATCH="$LH_SCRATCH" node scripts/generate-sbom.mjs --check
 else
     echo "ci: node fehlt, SBOM-Prüfung übersprungen" >&2

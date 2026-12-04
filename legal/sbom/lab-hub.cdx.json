@@ -26,11 +26,35 @@
     "properties": [
       {
         "name": "labhub:scope",
-        "value": "SwiftPM (backend/Package.resolved), npm (pwa/package-lock.json), vendored BoringSSL; nicht enthalten: Betriebssystem-/Toolchain-Pakete der Images"
+        "value": "SwiftPM (backend/Package.resolved), npm (pwa/package-lock.json), gebündeltes BoringSSL (swift-nio-ssl, swift-crypto); nicht enthalten: Betriebssystem-/Toolchain-Pakete der Images"
       }
     ]
   },
   "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/boringssl@0226f30467f540a3f62ef48d453f93927da199b6",
+      "name": "boringssl (gebündelt in swift-crypto)",
+      "version": "0226f30467f540a3f62ef48d453f93927da199b6",
+      "purl": "pkg:generic/boringssl@0226f30467f540a3f62ef48d453f93927da199b6",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "labhub:ecosystem",
+          "value": "generic"
+        },
+        {
+          "name": "labhub:bundled-in",
+          "value": "swift-crypto@4.5.2"
+        }
+      ]
+    },
     {
       "type": "library",
       "bom-ref": "pkg:generic/boringssl@8eb25be6fa18d475291122887a7bccd3762ff236",
