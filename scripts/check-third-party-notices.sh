@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# WP-H1 / F-03: Prüft den BoringSSL-Lizenzstand (swift-nio-ssl >= 2.37.6) und die ausgelieferten Lizenzdateien in legal/.
-# Aufruf: scripts/check-third-party-notices.sh [checkout-dir]   (Standard: $LH_SCRATCH/checkouts/swift-nio-ssl, nur wenn vorhanden)
+# WP-H1 / F-03: Prüft den BoringSSL-Lizenzstand (swift-nio-ssl >= 2.37.6, swift-crypto = geprüfte Version) und die
+# ausgelieferten Lizenzdateien in legal/. Tests: scripts/test-third-party-notices.sh
+# Aufruf: scripts/check-third-party-notices.sh [checkout-dir]   (Standard: $LH_SCRATCH/checkouts/swift-nio-ssl, nur wenn vorhanden;
+#         swift-crypto wird im selben Checkout-Verzeichnis daneben erwartet)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,6 +30,24 @@ if [ -s legal/third-party/boringssl/LICENSE ] && [ "$(sha256 legal/third-party/b
   err "legal/third-party/boringssl/LICENSE weicht von der geprüften Fassung ab"
 fi
 grep -q "Apache License" legal/third-party/boringssl/LICENSE || err "BoringSSL-LICENSE ohne Apache-Text"
+
+# 2b. swift-crypto bündelt unter Linux eine zweite BoringSSL-Kopie (F-03, Lino 04.12.2026: LICENSE/NOTICE unverändert in legal/).
+#     Neue Version = Fehler, bis legal/, docs/LIZENZEN.md und diese Werte nachgezogen sind. Die BoringSSL-LICENSE dieser Revision
+#     ist byte-gleich zu legal/third-party/boringssl/LICENSE (LICENSE_SHA oben).
+CRYPTO_VERSION="4.5.2"
+CRYPTO_BORINGSSL_REV="0226f30467f540a3f62ef48d453f93927da199b6"
+crypto_version=$(grep -A6 '"identity" : "swift-crypto"' backend/Package.resolved | sed -n 's/.*"version" : "\(.*\)".*/\1/p' | head -1)
+[ "$crypto_version" = "$CRYPTO_VERSION" ] || err "swift-crypto ${crypto_version:-fehlt} im Lockfile, geprüft ist $CRYPTO_VERSION (legal/third-party/swift-crypto und F-03 neu prüfen)"
+echo "swift-crypto (Lockfile): ${crypto_version:-?}"
+grep -qF "$CRYPTO_BORINGSSL_REV" legal/THIRD-PARTY-NOTICES.md || err "legal/THIRD-PARTY-NOTICES.md ohne BoringSSL-Revision $CRYPTO_BORINGSSL_REV von swift-crypto"
+while read -r sum f; do
+  if [ ! -s "$f" ]; then err "fehlt oder leer: $f"
+  elif [ "$(sha256 "$f")" != "$sum" ]; then err "$f weicht von der geprüften Fassung ab"
+  fi
+done <<'SUMS'
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 legal/third-party/swift-crypto/LICENSE.txt
+b3ddc2ae068e76b3beb71be03c0400f90090f9469aa491bf7b1ac42320af37b8 legal/third-party/swift-crypto/NOTICE.txt
+SUMS
 
 # 3. WP-R6b (AK-R6b-5): Typst im Worker-Image, in Typst eingebettete Schriften und die eigene Schrift Inter. Die Fassungen gehören zu den Pins in
 #    Dockerfile.worker; ein neuer Pin ist ein Fehler, bis legal/, docs/LIZENZEN.md und diese Werte nachgezogen sind.
@@ -71,6 +91,20 @@ if [ -d "$checkout/Sources/CNIOBoringSSL" ]; then
   echo "Checkout: BoringSSL $rev, OpenSSL-Header: $old, Apache-Header: $apache"
 else
   echo "Hinweis: kein Checkout unter $checkout, Quellprüfung übersprungen"
+fi
+crypto="$(dirname "$checkout")/swift-crypto"
+if [ -d "$crypto/Sources/CCryptoBoringSSL" ]; then
+  d="$crypto/Sources/CCryptoBoringSSL"
+  rev=$(sed -n 's/.*at revision \([0-9a-f]\{40\}\).*/\1/p' "$d/hash.txt" | head -1)
+  [ "$rev" = "$CRYPTO_BORINGSSL_REV" ] || err "BoringSSL-Revision in swift-crypto ist ${rev:-unbekannt}, erwartet $CRYPTO_BORINGSSL_REV (legal/ neu prüfen)"
+  cmp -s "$crypto/NOTICE.txt" legal/third-party/swift-crypto/NOTICE.txt || err "swift-crypto: NOTICE.txt weicht vom Upstream ab (unverändert übernehmen)"
+  cmp -s "$crypto/LICENSE.txt" legal/third-party/swift-crypto/LICENSE.txt || err "swift-crypto: LICENSE.txt weicht vom Upstream ab"
+  old=$({ grep -rl "Licensed under the OpenSSL license" "$d" 2>/dev/null || true; } | wc -l | tr -d ' ')
+  [ "$old" = "0" ] || err "$old Dateien mit OpenSSL-Lizenzheader in $d"
+  apache=$({ grep -rl "Licensed under the Apache" "$d" 2>/dev/null || true; } | wc -l | tr -d ' ')
+  echo "Checkout swift-crypto: BoringSSL $rev, OpenSSL-Header: $old, Apache-Header: $apache"
+else
+  echo "Hinweis: kein Checkout unter $crypto, Quellprüfung swift-crypto übersprungen"
 fi
 
 [ "$fail" = 0 ] && echo "check-third-party-notices: ok"

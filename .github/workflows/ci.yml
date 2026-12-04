@@ -111,6 +111,7 @@ jobs:
           node --test scripts/generate-sbom.test.mjs
           swift package resolve --package-path backend --scratch-path "$LH_SCRATCH" --force-resolved-versions
           node scripts/generate-sbom.mjs --check
+          scripts/test-third-party-notices.sh
           scripts/check-third-party-notices.sh "$LH_SCRATCH/checkouts/swift-nio-ssl"
       - name: Vertrag (OpenAPI-YAML)
         run: node scripts/check-openapi-yaml.mjs

@@ -11,10 +11,10 @@ Stand: 04.12.2026 (WP-H1: F-03 als offene Rechtsfrage, Inventar, Lizenzprüfung 
 | Träger (gelinkt) | Gebündelte BoringSSL-Revision (`hash.txt`) | Dateien | Header „OpenSSL license“ | Apache-2.0-Header | Lizenztext im Image (`legal/`) |
 | --- | --- | --- | --- | --- | --- |
 | `swift-nio-ssl` 2.37.6 (`Sources/CNIOBoringSSL`, alle Plattformen) | `8eb25be6fa18d475291122887a7bccd3762ff236` | 666 | 0 | 534 | ja (`legal/third-party/boringssl/LICENSE`, Upstream-NOTICE/LICENSE von swift-nio-ssl) |
-| `swift-crypto` 4.5.2 (`Sources/CCryptoBoringSSL`, laut `Package.swift` nur unter Linux, Android, Windows, WASI, OpenBSD gebaut, also in den Images) | `0226f30467f540a3f62ef48d453f93927da199b6` | 621 | 0 | 491 | **nein** (nur dieser Abschnitt und die SBOM) |
+| `swift-crypto` 4.5.2 (`Sources/CCryptoBoringSSL`, laut `Package.swift` nur unter Linux, Android, Windows, WASI, OpenBSD gebaut, also in den Images) | `0226f30467f540a3f62ef48d453f93927da199b6` | 621 | 0 | 491 | ja seit 04.12.2026 (`legal/third-party/swift-crypto/LICENSE.txt` und `NOTICE.txt` unverändert; die BoringSSL-`LICENSE` dieser Revision ist byte-gleich zu `legal/third-party/boringssl/LICENSE`) |
 
 - In keiner der beiden Kopien steht ein Urhebervermerk von Eric Young. Die Fundstellen mit „SSLeay“ (6 bzw. 7 Dateien) sind ausschließlich Namen alter Programmierschnittstellen (`SSLeay_version`, `RAND_SSLeay`, Präfix-Symbole), keine Lizenz- oder Urhebervermerke.
-- Die SBOM führt beide Kopien als eigene Komponenten (`pkg:generic/boringssl@<Revision>`, Lizenz Apache-2.0). `scripts/generate-sbom.mjs` liest die Revision aus `hash.txt` und scheitert, sobald eine Quelldatei einer gebündelten Kopie wieder den Header „Licensed under the OpenSSL license“ trägt; `scripts/check-third-party-notices.sh` prüft zusätzlich die ausgelieferten Lizenzdateien für `swift-nio-ssl`.
+- Die SBOM führt beide Kopien als eigene Komponenten (`pkg:generic/boringssl@<Revision>`, Lizenz Apache-2.0). `scripts/generate-sbom.mjs` liest die Revision aus `hash.txt` und scheitert, sobald eine Quelldatei einer gebündelten Kopie wieder den Header „Licensed under the OpenSSL license“ trägt; `scripts/check-third-party-notices.sh` prüft zusätzlich die ausgelieferten Lizenzdateien für `swift-nio-ssl` und `swift-crypto` (Version, Prüfsummen, Upstream-Gleichheit, BoringSSL-Revision; Tests: `scripts/test-third-party-notices.sh`).
 
 **Quellen:**
 
@@ -28,7 +28,7 @@ Stand: 04.12.2026 (WP-H1: F-03 als offene Rechtsfrage, Inventar, Lizenzprüfung 
 
 1. Reicht die Upstream-Umstellung auf Apache-2.0 für die gebündelten Kopien aus, insbesondere für Altcode, der vor der Umstellung unter OpenSSL-/SSLeay-Lizenz stand, und für die 132 bzw. 130 Dateien ohne eigenen Lizenzheader?
 2. Ist die Kombination Apache-2.0 (statisch gelinkt) mit AGPL-3.0-only für Weitergabe von Images und Quelltext so in Ordnung, wie es die FSF-Liste für GPLv3 nahelegt?
-3. Weitergabe von Images: Sollen Lizenz- und NOTICE-Text von `swift-crypto` und seiner BoringSSL-Kopie (Revision `0226f304`) wie bei `swift-nio-ssl` in `legal/` aufgenommen werden (Apache-2.0 § 4)? Bis zur Entscheidung nicht umgesetzt; ein Deploy oder eine Image-Weitergabe ist nicht erfolgt.
+3. ~~Lizenz- und NOTICE-Text von `swift-crypto` und seiner BoringSSL-Kopie (Revision `0226f304`) in `legal/`?~~ **Aufgenommen** (Entscheidung des Nutzers 04.12.2026): `legal/third-party/swift-crypto/` unverändert, Erläuterung in `legal/THIRD-PARTY-NOTICES.md`, geprüft durch `scripts/check-third-party-notices.sh`. Die übrigen Punkte bleiben offen; ein Deploy oder eine Image-Weitergabe ist nicht erfolgt.
 4. Die Build-Abhängigkeit `argparse` (Python-2.0, nur Build-Zeit der PWA) ist im Gegensatz zu MPL-2.0 und OFL-1.1 nicht gesondert bestätigt.
 
 ## Befund BoringSSL in `swift-nio-ssl` (WP-K0, F-03, historisch)
