@@ -74,7 +74,8 @@ for (const pin of resolved.pins) {
 	const loc = pin.location.replace(/^https?:\/\//, '').replace(/\.git$/, '');
 	const rev = pin.state.revision;
 	const version = pin.state.version ?? rev;
-	const dir = join(checkouts, id);
+	// SwiftPM legt den Checkout unter dem letzten Teil der URL an (Groß-/Kleinschreibung wie dort), nicht unter der Identity
+	const dir = join(checkouts, loc.split('/').pop());
 	let license = null;
 	if (!existsSync(dir)) {
 		problem(`swiftpm:${id}: kein Checkout unter ${dir} (zuerst \`swift package resolve\`/Build)`);
@@ -86,7 +87,7 @@ for (const pin of resolved.pins) {
 	}
 	license = applyOverride(`swiftpm:${id}`, license);
 	components.push({
-		eco: 'swiftpm', key: `swiftpm:${id}`, name: loc, version, license,
+		eco: 'swiftpm', key: `swiftpm:${id}`, name: loc, version, license, dir,
 		purl: `pkg:swift/${loc}@${version}`,
 		extra: { revision: rev, url: pin.location }
 	});
@@ -114,7 +115,7 @@ for (const [path, info] of Object.entries(lock.packages ?? {})) {
 // wenn keine Quelldatei den alten Header „Licensed under the OpenSSL license“ trägt.
 const notices = readFileSync(join(root, 'legal/THIRD-PARTY-NOTICES.md'), 'utf8');
 for (const carrier of components.filter((c) => c.eco === 'swiftpm')) {
-	const src = join(checkouts, carrier.key.slice('swiftpm:'.length), 'Sources');
+	const src = join(carrier.dir, 'Sources');
 	if (!existsSync(src)) continue;
 	for (const d of readdirSync(src).filter((n) => /BoringSSL/.test(n)).sort()) {
 		const dir = join(src, d);

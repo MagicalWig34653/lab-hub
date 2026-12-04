@@ -42,9 +42,11 @@ function fixture(opts = {}) {
 	const pins = [
 		['swift-nio-ssl', { 'LICENSE.txt': APACHE, 'Sources/CNIOBoringSSL/hash.txt': `derived from BoringSSL at revision ${BSSL_NIO}\n`, 'Sources/CNIOBoringSSL/a.c': header }],
 		['swift-crypto', { 'LICENSE.txt': APACHE, 'Sources/CCryptoBoringSSL/hash.txt': `derived from BoringSSL at revision ${BSSL_CRYPTO}\n`, 'Sources/CCryptoBoringSSL/b.c': '/* Licensed under the Apache License, Version 2.0 */\n' }],
-		['small-kit', { LICENSE: opts.swiftLicense ?? MIT }]
+		['small-kit', { LICENSE: opts.swiftLicense ?? MIT }],
+		// Identity klein, Checkout-Verzeichnis wie in der URL (Linux unterscheidet Groß-/Kleinschreibung)
+		['CaseKit', { 'LICENSE.md': MIT }]
 	].map(([id, files]) => ({
-		identity: id, kind: 'remoteSourceControl', location: `https://github.com/example/${id}.git`,
+		identity: id.toLowerCase(), kind: 'remoteSourceControl', location: `https://github.com/example/${id}.git`,
 		state: { revision: gitRepo(join(co, id), files), version: '1.0.0' }
 	}));
 	write(join(root, 'scripts/generate-sbom.mjs'), readFileSync(script, 'utf8'));
@@ -98,6 +100,13 @@ test('Inventar in docs/LIZENZEN.md wird erzeugt und listet jede Abhängigkeit mi
 		assert.ok(text.includes(row), `fehlt: ${row}\n${text}`);
 	}
 	assert.match(text, /\nEnde\n$/, 'Text außerhalb der Marken bleibt erhalten');
+});
+
+test('Checkout-Verzeichnis folgt der URL, nicht der kleingeschriebenen Identity', () => {
+	const fx = fixture();
+	const r = run(fx);
+	assert.equal(r.code, 0, r.out);
+	assert.ok(doc(fx).includes('| github.com/example/CaseKit | 1.0.0 | MIT |'), doc(fx));
 });
 
 test('veraltetes Inventar in docs/LIZENZEN.md lässt --check scheitern', () => {
