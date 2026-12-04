@@ -422,8 +422,8 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         let gaps = (q3.json["notes"] as? [String] ?? []).first { $0.hasPrefix("Nicht enthalten") } ?? ""
         XCTAssertFalse(gaps.contains("13b"))
         // Audit hält das Merkmal fest
-        let meta = try await scalar("SELECT meta::text AS v FROM audit_log WHERE action = 'invoice.expense.updated' AND upper(subject_id) = '\(id.uppercased())' ORDER BY id LIMIT 1", as: String.self)
-        XCTAssertTrue(meta.contains("\"reverse_charge\":\"true\"") && meta.contains("\"old_reverse_charge\":\"false\""), meta)
+        let meta = try await scalar("SELECT (meta->>'reverse_charge') || '/' || (meta->>'old_reverse_charge') AS v FROM audit_log WHERE action = 'invoice.expense.updated' AND upper(subject_id) = '\(id.uppercased())' ORDER BY id LIMIT 1", as: String.self)
+        XCTAssertEqual(meta, "true/false")
     }
 
     /// AK-R7b-7: Migration `invoice_044_expense_reverse_charge` ist Expand-only, rückbaubar und wieder anwendbar; die Datenbank verbietet § 13b ohne Satz.
@@ -483,8 +483,8 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         assertField(try await call(app1, .PATCH, expenses(s) + "/\(id)", json: ["reverse_charge": NSNull()], token: s.token), "reverse_charge", "required")
         let again = try await report(s, "euer?year=2026")
         XCTAssertEqual(num(sub(again, "expenses")["depreciation"]), 0); XCTAssertEqual(num(sub(again, "expenses")["net"]), dec("2350"))
-        let meta = try await scalar("SELECT meta::text AS v FROM audit_log WHERE action = 'invoice.expense.updated' AND upper(subject_id) = '\(id.uppercased())' ORDER BY id LIMIT 1", as: String.self)
-        XCTAssertTrue(meta.contains("\"useful_life_years\":\"none\"") && meta.contains("\"old_useful_life_years\":\"3\""), meta)
+        let meta = try await scalar("SELECT (meta->>'useful_life_years') || '/' || (meta->>'old_useful_life_years') AS v FROM audit_log WHERE action = 'invoice.expense.updated' AND upper(subject_id) = '\(id.uppercased())' ORDER BY id LIMIT 1", as: String.self)
+        XCTAssertEqual(meta, "none/3")
         let gaps = (again.json["notes"] as? [String] ?? []).first { $0.hasPrefix("Nicht enthalten") } ?? ""
         XCTAssertFalse(gaps.contains("GWG-Regeln"), gaps)
     }
