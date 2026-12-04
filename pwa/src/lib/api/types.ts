@@ -5064,8 +5064,10 @@ export interface components {
             gross_amount: string;
             tax_rate: string;
             tax_amount: string;
-            /** @description Brutto minus Steuer (vom Server) */
+            /** @description Brutto minus Steuer (vom Server); bei reverse_charge gleich Brutto */
             net_amount: string;
+            /** @description Paragraf 13b UStG (WP-R7b): Brutto = gezahlter Nettobetrag, tax_amount = Steuer des Leistungsempfaengers (Netto mal Satz) */
+            reverse_charge: boolean;
             rev: number;
             /** Format: date-time */
             created_at: string;
@@ -5094,6 +5096,11 @@ export interface components {
             tax_rate: string;
             /** @description Steuer laut Beleg, 0 bis Brutto; bei Satz 0 nur 0 */
             tax_amount?: string | null;
+            /**
+             * @description Paragraf 13b UStG; nur mit Satz groesser 0 und nicht fuer vat_payment
+             * @default false
+             */
+            reverse_charge: boolean;
         };
         InvoiceExpensePatch: {
             /** Format: date */
@@ -5108,6 +5115,7 @@ export interface components {
             gross_amount?: string;
             tax_rate?: string;
             tax_amount?: string | null;
+            reverse_charge?: boolean;
         };
         InvoiceReportPeriod: {
             /** Format: date */
@@ -5135,7 +5143,7 @@ export interface components {
             /** Format: date */
             date: string;
             /** @enum {string} */
-            bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "input" | "small_business" | "zero_rate_undecided";
+            bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "reverse_charge" | "input" | "small_business" | "zero_rate_undecided";
             rate: string | null;
             net: string;
             tax: string;
@@ -5183,8 +5191,13 @@ export interface components {
                 tax: string;
             }[];
             output_tax: string;
+            /** @description Paragraf 13b UStG (WP-R7b): Bemessungsgrundlage und Steuer, die der Hub als Leistungsempfaenger schuldet (nach Rechnungsdatum) */
+            reverse_charge: {
+                net: string;
+                tax: string;
+            };
             input_tax: string;
-            /** @description Umsatzsteuer minus Vorsteuer; negativ = Erstattung */
+            /** @description Umsatzsteuer plus Steuer nach Paragraf 13b minus Vorsteuer; negativ = Erstattung */
             payable: string;
             /** @description Umsaetze nach Paragraf 19 UStG (ohne Steuer) */
             small_business_revenue: string;

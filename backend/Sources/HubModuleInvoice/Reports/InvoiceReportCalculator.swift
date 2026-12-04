@@ -37,12 +37,19 @@ enum InvoiceExpenseCategory: String, Sendable, CaseIterable {
 }
 
 /// Netto und Vorsteuer einer Ausgabe aus Brutto und Satz; eine abweichende Steuer vom Beleg darf angegeben werden.
+/// § 13b UStG (WP-R7b): Der Lieferant stellt netto in Rechnung; Brutto = Netto = gezahlter Betrag, die Steuer schuldet der Empfänger (Netto × Satz / 100).
 enum InvoiceExpenseAmounts {
     struct Result: Equatable { let net: Decimal; let tax: Decimal; let gross: Decimal }
     enum Failure: Error, Equatable { case grossAmount, taxAmount, taxRate }
 
     static func derive(gross: Decimal, rate: Decimal, tax given: Decimal?, reverseCharge: Bool = false) -> Swift.Result<Result, Failure> {
         guard gross > 0 else { return .failure(.grossAmount) }
+        if reverseCharge {
+            guard rate > 0 else { return .failure(.taxRate) }
+            let tax = given ?? InvoiceReportCalculator.cents(gross * rate / 100)
+            guard tax >= 0, tax <= gross else { return .failure(.taxAmount) }
+            return .success(Result(net: gross, tax: tax, gross: gross))
+        }
         let tax = given ?? InvoiceReportCalculator.cents(gross * rate / (100 + rate))
         guard tax >= 0, tax <= gross, rate > 0 || tax == 0 else { return .failure(.taxAmount) }
         return .success(Result(net: gross - tax, tax: tax, gross: gross))
@@ -79,7 +86,8 @@ struct InvoiceReportExpense: Sendable {
     let net: Decimal, tax: Decimal, gross: Decimal
     var supplier: String? = nil, reference: String? = nil
     var rev: Int? = nil
-    var reverseCharge = false  // WP-R7b (2): Stub, Umsetzung folgt
+    /// § 13b UStG (WP-R7b): `net` = `gross` (gezahlt), `tax` = Steuer des Leistungsempfängers.
+    var reverseCharge = false
 }
 
 struct InvoiceReportInput: Sendable {
@@ -125,12 +133,13 @@ struct InvoiceVatReport: Sendable {
     let basis: Basis
     var outputs: [Output] = []
     var inputTax: Decimal = 0
-    var reverseChargeNet: Decimal = 0, reverseChargeTax: Decimal = 0  // WP-R7b (2): Stub
+    /// § 13b UStG (WP-R7b): Bemessungsgrundlage und Steuer, die der Hub als Leistungsempfänger schuldet.
+    var reverseChargeNet: Decimal = 0, reverseChargeTax: Decimal = 0
     var smallBusinessRevenue: Decimal = 0
     var zeroRateUndecided: Decimal = 0
     var sources: [InvoiceReportSource] = []
     var outputTax: Decimal { outputs.reduce(0) { $0 + $1.tax } }
-    var payable: Decimal { outputTax - inputTax }
+    var payable: Decimal { outputTax + reverseChargeTax - inputTax }
 }
 
 enum InvoiceReportCalculator {
@@ -143,7 +152,8 @@ enum InvoiceReportCalculator {
         "Umsätze zu 0 % in der Regelbesteuerung stehen ohne Fallzuordnung gesondert (EINVOICE-STEUERKATEGORIEN.md).",
         "Skonto mindert das Entgelt: Soll korrigiert Entgelt und Umsatzsteuer im Zeitraum der Zahlung (§ 17 UStG), je Steuersatz nach Bruttoanteil; Ist und EÜR zählen nur den gezahlten Betrag.",
         "Rückzahlungen an Kunden (Zahlung mit Richtung „aus“ zu einer Gutschrift) mindern Einnahmen und im Ist die Umsatzsteuer im Zeitraum der Rückzahlung, je Steuersatz nach Bruttoanteil der Gutschrift; im Soll hat schon die Gutschrift das Entgelt gemindert. Erstattungen des Finanzamts sind Betriebseinnahme in eigener Zeile und keine Umsatzsteuer.",
-        "Nicht enthalten: die Steuerschuld nach § 13b UStG bei Eingangsleistungen sowie Abschreibungen (AfA) und GWG-Regeln; jede Ausgabe zählt voll im Zahljahr. Diese Fälle außerhalb des Hubs berücksichtigen."
+        "§ 13b UStG (Ausgabe mit reverse_charge): Steuer nach § 13b und Vorsteuer in gleicher Höhe im Zeitraum des Rechnungsdatums, unter § 19 UStG nur die Steuer; die EÜR zählt den gezahlten Nettobetrag, die Steuer geht über die Voranmeldung (Zahlung an das Finanzamt: Kategorie vat_payment).",
+        "Nicht enthalten: Abschreibungen (AfA) und GWG-Regeln; jede Ausgabe zählt voll im Zahljahr. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
     static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
@@ -200,6 +210,10 @@ enum InvoiceReportCalculator {
             if e.category == .vatPayment {
                 r.expenseVatPayments += e.gross
                 r.sources.append(expenseSource(e, date: paid, bucket: "vat_payment", net: e.gross, tax: 0, method: "an das Finanzamt gezahlte Umsatzsteuer \(fmt(e.gross))"))
+            } else if e.reverseCharge {
+                r.expenseNet += e.gross
+                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0,
+                                               method: "§ 13b UStG: \(fmt(e.gross)) netto an den Lieferanten gezahlt; die Steuer \(fmt(e.tax)) steht im USt-Bericht, keine Vorsteuer in der EÜR"))
             } else if e.regime == .smallBusiness {
                 r.expenseNet += e.gross
                 r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0, method: "§ 19 UStG: kein Vorsteuerabzug, Ausgabe brutto \(fmt(e.gross))"))
@@ -255,7 +269,20 @@ enum InvoiceReportCalculator {
                 }
             }
         }
-        for e in input.expenses where period.contains(e.expenseDate) && e.category != .vatPayment && e.regime == .standard && e.tax != 0 {
+        // § 13b UStG: Steuer des Leistungsempfängers und (außer unter § 19) Vorsteuer in gleicher Höhe, beide nach Rechnungsdatum.
+        for e in input.expenses where period.contains(e.expenseDate) && e.category != .vatPayment && e.reverseCharge {
+            r.reverseChargeNet += e.net; r.reverseChargeTax += e.tax
+            let deductible = e.regime == .standard
+            r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "reverse_charge", net: e.net, tax: e.tax,
+                                           method: "§ 13b UStG: Steuer des Leistungsempfängers \(fmt(e.tax)) auf \(fmt(e.net)) netto nach Rechnungsdatum \(e.expenseDate)"
+                                                   + (deductible ? "" : "; § 19 UStG: kein Vorsteuerabzug")))
+            if deductible {
+                r.inputTax += e.tax
+                r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "input", net: e.net, tax: e.tax,
+                                               method: "§ 13b UStG: Vorsteuer in gleicher Höhe \(fmt(e.tax)) (§ 15 Abs. 1 Nr. 4 UStG), Rechnungsdatum \(e.expenseDate)"))
+            }
+        }
+        for e in input.expenses where period.contains(e.expenseDate) && e.category != .vatPayment && !e.reverseCharge && e.regime == .standard && e.tax != 0 {
             r.inputTax += e.tax
             r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "input", net: e.net, tax: e.tax, method: "Vorsteuer nach Rechnungsdatum \(e.expenseDate)"))
         }

@@ -30,9 +30,19 @@ struct CreateInvoiceExpenses: AsyncMigration {
     }
 }
 
-// WP-R7b (2): Stub, Umsetzung folgt.
+// WP-R7b (2): § 13b UStG als Merkmal an der Ausgabe. Expand-only: eine Spalte mit Standardwert, ein Check.
+// Bei `reverse_charge` ist der Bruttobetrag der gezahlte Nettobetrag (der Lieferant weist keine Steuer aus) und `tax_amount` die Steuer, die der Empfänger schuldet.
 struct CreateInvoiceExpenseReverseCharge: AsyncMigration {
     let name = "invoice_044_expense_reverse_charge"
-    func prepare(on db: any Database) async throws {}
-    func revert(on db: any Database) async throws {}
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["""
+            ALTER TABLE invoice_expenses ADD COLUMN reverse_charge boolean NOT NULL DEFAULT false,
+              ADD CONSTRAINT invoice_expenses_reverse_charge CHECK (NOT reverse_charge OR (tax_rate > 0 AND category <> 'vat_payment'))
+            """])
+    }
+
+    func revert(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE invoice_expenses DROP CONSTRAINT invoice_expenses_reverse_charge, DROP COLUMN reverse_charge"])
+    }
 }
