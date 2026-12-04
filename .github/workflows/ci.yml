@@ -1,15 +1,22 @@
-# WP-ST1: Prüfungen bei Push und Pull Request. Nur Leserechte, keine Secrets, kein Image-Push, kein Release
+# WP-ST1: Prüfungen bei Push auf main und bei Pull Requests. Nur Leserechte, keine Secrets, kein Image-Push, kein Release
 # (Regeln geprüft durch scripts/check-workflows.sh). Actions sind auf Commits gepinnt.
 name: CI
 
 on:
+  # push nur auf main: Feature-Branches prüft der Pull Request, sonst läuft jeder Commit doppelt
   push:
+    branches: [main]
   pull_request:
   # WP-ST8: release.yml ruft diese Prüfungen vor dem Erstellen eines Releases auf
   workflow_call:
 
 permissions:
   contents: read
+
+# neuer Commit im PR bricht den alten Lauf ab; auf main (und beim Release) läuft jeder Commit einzeln zu Ende
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:

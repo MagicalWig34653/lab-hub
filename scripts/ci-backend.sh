@@ -31,7 +31,9 @@ docker run --rm --network host ${docker_args[@]+"${docker_args[@]}"} \
   "$IMAGE" sh -c 'rm -rf /build/src /build/render-out /build/einvoice-out && mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend \
     && swift test --force-resolved-versions --explicit-target-dependency-import-check=error --scratch-path /build/scratch --cache-path /build/cache ${1:+--filter "$1"} 2>&1' sh "$FILTER" | tee "$LOG" || status=$?
 
-scripts/check-test-report.sh "$LOG" || status=1
+red=""
+[ "$status" = 0 ] || red=" swift-test"
+scripts/check-test-report.sh "$LOG" || { status=1; red="$red Testprotokoll"; }
 
 # AK-R6b-2: fünf Referenzfälle, zwei mit eingebettetem XML und die E2E-Belege (Render und E-Rechnung)
 # AK-R5: 40 Beispieldateien aus den Testvektoren und die beiden Dateien des E2E
@@ -41,7 +43,13 @@ helper=$(docker create -v "$VOLUME:/build" "$IMAGE")
 docker cp "$helper:/build/render-out/." "$pdfs" || echo "FEHLER: keine gerenderten PDFs im Testlauf" >&2
 docker cp "$helper:/build/einvoice-out/." "$xml" || echo "FEHLER: keine E-Rechnungen im Testlauf" >&2
 docker rm "$helper" > /dev/null
-scripts/verapdf-check.sh "$pdfs" 9 || status=1
-scripts/einvoice-validate.sh "$xml" 42 || status=1
+scripts/verapdf-check.sh "$pdfs" 9 || { status=1; red="$red veraPDF"; }
+scripts/einvoice-validate.sh "$xml" 42 || { status=1; red="$red E-Rechnung"; }
 rm -rf "$pdfs" "$xml"
+# Am Ende noch einmal sagen, was rot ist: Die Prüfungen danach schreiben viel und enden auch nach roten Tests grün.
+if [ "$status" != 0 ]; then
+  echo "ci-backend: ROT:$red" >&2
+  prefix=""; [ -z "${GITHUB_ACTIONS:-}" ] || prefix="::error::"
+  { grep -E '\.swift:[0-9]+: error: ' "$LOG" || true; } | head -n 3 | sed "s|^|$prefix|" >&2
+fi
 exit "$status"
