@@ -1,0 +1,111 @@
+import Foundation
+import XCTest
+@testable import BridgeCore
+
+/// Echte SANE-Werkzeuge im Container (bridge/Dockerfile, Stufe `test`): `scanimage` mit dem Backend `test` (AK-BR2-1) und sane-airscan gegen die
+/// eSCL-Attrappe über einen festen Eintrag in airscan.conf (AK-BR2-3). Ohne `scanimage` (macOS) überspringen sich die Tests sichtbar.
+final class SANEIntegrationTests: XCTestCase {
+    private var configDir: URL!
+    private var work: URL!
+    private var fake: Process?
+
+    override func setUpWithError() throws {
+        guard FileManager.default.isExecutableFile(atPath: SANEScanner.defaultScanimage) else {
+            throw XCTSkip("scanimage fehlt (nur im Bridge-Test-Image)")
+        }
+        configDir = try temporaryDirectory()
+        work = try temporaryDirectory()
+    }
+
+    override func tearDownWithError() throws {
+        fake?.terminate()
+        fake?.waitUntilExit()
+        if let configDir { try? FileManager.default.removeItem(at: configDir) }
+        if let work { try? FileManager.default.removeItem(at: work) }
+    }
+
+    private func scanner(backends: String, airscan: String? = nil) throws -> SANEScanner {
+        try backends.write(to: configDir.appendingPathComponent("dll.conf"), atomically: true, encoding: .utf8)
+        if let airscan { try airscan.write(to: configDir.appendingPathComponent("airscan.conf"), atomically: true, encoding: .utf8) }
+        return SANEScanner(environment: ["SANE_CONFIG_DIR": configDir.path], timeoutSeconds: 120)
+    }
+
+    func testSANETestBackendMultiPageScanToPDF() async throws {
+        let sane = try scanner(backends: "test\n")
+        let devices = try await sane.devices()
+        let device = try XCTUnwrap(devices.first { $0.name == "test:0" }, "\(devices.map(\.name))")
+        XCTAssertEqual(device.options.capabilities.sources, ["flatbed", "adf"])
+
+        let adf = try await sane.scan(device: device, params: ScanParams(source: "adf", resolution: 75, color: "gray", format: "a4", archive: false), into: work, firstPage: 1)
+        XCTAssertEqual(adf.count, 10, "das test-Backend leert den Einzug nach 10 Seiten")
+        let flatbed = try await sane.scan(device: device, params: ScanParams(source: "flatbed", resolution: 75, color: "color", format: "a4", archive: false), into: work, firstPage: 11)
+        XCTAssertEqual(flatbed.map(\.lastPathComponent), ["page-11.png"])
+
+        let out = work.appendingPathComponent("scan.pdf")
+        try PDFWriter.write(pages: adf + flatbed, fallbackDPI: 75, to: out)
+        XCTAssertEqual(pdfPageCount(try Data(contentsOf: out)), 11)
+        try assertQPDFAccepts(out, pages: 11)
+    }
+
+    func testESCLFakeThroughFixedAirscanEntry() async throws {
+        let python = "/usr/bin/python3"
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("test-support/escl_fake.py")
+        guard FileManager.default.isExecutableFile(atPath: python), FileManager.default.fileExists(atPath: script.path) else {
+            throw XCTSkip("python3 oder escl_fake.py fehlt")
+        }
+        let port = 18_000 + Int.random(in: 0..<2_000)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: python)
+        process.arguments = ["-I", script.path, "--port", String(port)]
+        try process.run()
+        fake = process
+        try await waitForPort(port)
+
+        let sane = try scanner(backends: "airscan\n", airscan: "[devices]\n\"E2E eSCL\" = http://127.0.0.1:\(port)/eSCL, eSCL\n\n[options]\ndiscovery = disable\n")
+        let devices = try await sane.devices()
+        let device = try XCTUnwrap(devices.first { $0.name == "airscan:e0:E2E eSCL" }, "\(devices.map(\.name))")
+        XCTAssertEqual(device.options.capabilities.sources, ["flatbed", "adf"])
+        XCTAssertEqual(device.options.capabilities.resolutions, [75, 150, 300])
+        XCTAssertFalse(DeviceList.key(for: device.name).contains("127.0.0.1"))
+
+        let pages = try await sane.scan(device: device, params: ScanParams(source: "adf", resolution: 75, color: "gray", format: "a4", archive: false), into: work, firstPage: 1)
+        XCTAssertEqual(pages.count, 3, "die Attrappe liefert drei Seiten aus dem Einzug")
+        let out = work.appendingPathComponent("escl.pdf")
+        try PDFWriter.write(pages: pages, fallbackDPI: 75, to: out)
+        try assertQPDFAccepts(out, pages: 3)
+
+        // die Parameter kamen als eSCL-Einstellungen an
+        let (data, _) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/_fake/jobs")!)
+        let jobs = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(jobs.first?["source"] as? String, "Feeder")
+        XCTAssertEqual(jobs.first?["color"] as? String, "Grayscale8")
+        XCTAssertEqual(jobs.first?["resolution"] as? Int, 75)
+    }
+
+    private func assertQPDFAccepts(_ pdf: URL, pages: Int) throws {
+        let qpdf = "/usr/bin/qpdf"
+        guard FileManager.default.isExecutableFile(atPath: qpdf) else { return }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: qpdf)
+        check.arguments = ["--check", pdf.path]
+        let out = Pipe()
+        check.standardOutput = out
+        check.standardError = out
+        try check.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        check.waitUntilExit()
+        XCTAssertEqual(check.terminationStatus, 0, text)
+        XCTAssertFalse(text.contains("WARNING"), text)
+        XCTAssertTrue(text.contains("No syntax or stream encoding errors found"), text)
+        XCTAssertEqual(pdfPageCount(try Data(contentsOf: pdf)), pages)
+    }
+
+    private func waitForPort(_ port: Int) async throws {
+        for _ in 0..<100 {
+            if (try? await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/eSCL/ScannerStatus")!)) != nil { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTFail("eSCL-Attrappe nicht erreichbar")
+    }
+}
