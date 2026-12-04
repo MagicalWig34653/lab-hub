@@ -62,6 +62,11 @@ struct OCRToolEngine: OCRExtracting {
 
     /// Prüft beim Worker-Start, dass alle Werkzeuge und Sprachpakete vorhanden sind (sonst würden alle Aufträge in die Quarantäne laufen).
     static func preflight(config: OCRConfig, workDir: URL) async -> String? {
+        // Zuerst das Arbeitsverzeichnis: ist es nicht beschreibbar, startet kein Werkzeug und das erste gälte fälschlich als fehlend.
+        let probe = workDir.appendingPathComponent("lh-ocr-preflight-\(UUID().uuidString)", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)) != nil
+        else { return "Arbeitsverzeichnis nicht beschreibbar: \(workDir.path)" }
+        try? FileManager.default.removeItem(at: probe)
         for (tool, args) in [("pdftotext", ["-v"]), ("pdfinfo", ["-v"]), ("ocrmypdf", ["--version"]), ("tesseract", ["--version"]), ("gs", ["--version"])] {
             guard let r = try? await ToolProcess.run(tool, args, workDir: workDir, timeout: 30), r.exitCode == 0 || tool == "pdftotext" || tool == "pdfinfo" else {
                 return "Werkzeug fehlt oder startet nicht: \(tool)"
