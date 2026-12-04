@@ -44,7 +44,14 @@ Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehe
 
 ## Offen
 - Oberfläche (F6), Export CSV/PDF, Steuerberater-Export.
-- Nachrechnung der Vektoren durch den Nutzer im Referenzwerkzeug (F-43, entschieden); Abweichungen werden dann als neue Vektoren nachgezogen.
+- Abgleich mit dem Referenzwerkzeug ist gelaufen (04.12.2026, siehe unten); Bewertung durch den Nutzer offen (Frage 42826A2B).
 - Ausgaben ohne Belegdatei. Die Verknüpfung mit dem DMS kommt später.
 - Listen ohne Cursor (höchstens 1000).
 - Fremdwährung: Es zählt nur die Währung der Einstellungen. Andere Währungen fehlen im Bericht (`notes` weist darauf hin), eine Umrechnung gibt es nicht.
+
+## Abgleich mit dem Referenzwerkzeug (04.12.2026)
+- Die Eingaben der 10 Vektoren liefen durch den Berichtscode des Referenzwerkzeugs des Nutzers (nur synthetische Daten, Werkzeug unverändert). Das Ergebnis steht im Nachweis-PDF Runde 3 an der Karte.
+- 7 Fälle sind vergleichbar, 6 davon stimmen in allen Kennzahlen auf den Cent (Skonto, Teilzahlung 19 %/7 %, § 19, Jahresgrenze).
+- Abweichung `vat-cash-month`: Die Vorsteuer einer im März erhaltenen und im April bezahlten Rechnung zählt im Hub im März (Rechnungsdatum, Abschnitt 20 Punkt 4), im Referenzwerkzeug im April (Zahldatum).
+- Nicht vergleichbar sind die 3 Soll-Fälle, weil das Referenzwerkzeug nur Ist rechnet.
+- Kriterium 2 der Karte bleibt offen, bis der Nutzer die Frage 42826A2B beantwortet hat.
