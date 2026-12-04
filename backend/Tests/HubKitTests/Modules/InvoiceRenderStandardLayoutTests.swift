@@ -204,6 +204,10 @@ final class InvoiceRenderStandardLayoutToolTests: XCTestCase {
                 let text = try await RenderFixtures.extract(pdf)
                 XCTAssertTrue(text.contains("Seite 1 von"), "\(base)/\(name)")
                 XCTAssertFalse(text.contains("#read"), "\(base)/\(name): kein Testtext")
+                // stimmige Steuerdaten: dieselbe Firma ist überall regelbesteuert, Kunde im Inland
+                XCTAssertFalse(text.contains("ATU"), "\(base)/\(name): kein Auslandskunde mit deutscher USt")
+                XCTAssertFalse(text.contains("§ 19 UStG"), "\(base)/\(name): kein Kleinunternehmerhinweis")
+                if name == "credit_note" { XCTAssertTrue(text.contains("19 %"), "\(base): Gutschrift mit 19 % USt") }
                 XCTAssertTrue(String(decoding: pdf, as: UTF8.self).contains("/Image"), "\(base)/\(name): Logo")
             }
             let long = try await renderer.render(StandardLayoutFixture.longDocument(), layout: layout)
