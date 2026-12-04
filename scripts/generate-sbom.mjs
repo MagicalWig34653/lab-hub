@@ -5,8 +5,10 @@
 //
 //   node scripts/generate-sbom.mjs [--check] [--checkouts <dir>] [--out <file>]
 //
-// Standard: schreibt legal/sbom/lab-hub.cdx.json. --check schreibt nichts, vergleicht mit der eingecheckten Datei
-// und scheitert bei fehlenden/nicht zuordenbaren Lizenzen, ungültigen SPDX-Ausdrücken oder abweichenden Revisionen.
+// Standard: schreibt legal/sbom/lab-hub.cdx.json und das Inventar in docs/LIZENZEN.md (zwischen den Marken inventar:start/end).
+// --check schreibt nichts, vergleicht beide mit dem eingecheckten Stand und scheitert bei fehlenden/nicht zuordenbaren
+// Lizenzen, nicht erlaubten SPDX-Kennungen (Liste ALLOWED), OpenSSL-Altheadern in gebündeltem BoringSSL oder abweichenden Revisionen.
+// Tests: node --test scripts/generate-sbom.test.mjs
 // Checkouts: $LH_SCRATCH/checkouts (Standard $TMPDIR/labhub-build/checkouts), entstehen durch `swift package resolve|build`.
 // Handgepflegte Ausnahmen mit Begründung: legal/sbom/license-overrides.json. Keine Rechtsberatung, keine Freigabe.
 import { execFileSync } from 'node:child_process';
@@ -23,9 +25,13 @@ const outFile = resolve(opt('--out', join(root, 'legal/sbom/lab-hub.cdx.json')))
 const scratch = process.env.LH_SCRATCH ?? join(process.env.TMPDIR ?? '/tmp', 'labhub-build');
 const checkouts = resolve(opt('--checkouts', join(scratch, 'checkouts')));
 const overridesFile = join(root, 'legal/sbom/license-overrides.json');
+const docFile = join(root, 'docs/LIZENZEN.md');
+const MARK_START = '<!-- inventar:start -->';
+const MARK_END = '<!-- inventar:end -->';
 
-// Bekannte SPDX-Kennungen (Richtlinie: neue Kennung = bewusste Aufnahme hier, danach Prüfung durch den Nutzer).
-const KNOWN = new Set([
+// Erlaubte SPDX-Kennungen (Richtlinie: neue Kennung = bewusste Aufnahme hier, danach Prüfung durch den Nutzer).
+// Jede Kennung eines Ausdrucks muss erlaubt sein, auch bei OR. Keine Rechtsberatung, keine rechtliche Freigabe.
+const ALLOWED = new Set([
 	'Apache-2.0', 'MIT', 'MIT-0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'CC0-1.0', 'BlueOak-1.0.0',
 	'OFL-1.1', 'MPL-2.0', 'Python-2.0', 'Unlicense', 'AGPL-3.0-only'
 ]);
@@ -35,9 +41,10 @@ const problem = (m) => problems.push(m);
 const overrides = existsSync(overridesFile) ? JSON.parse(readFileSync(overridesFile, 'utf8')).overrides ?? {} : {};
 const usedOverrides = new Set();
 
-function validExpression(expr) {
-	const ids = expr.replace(/[()]/g, ' ').split(/\s+(?:OR|AND|WITH)\s+|\s+/).filter(Boolean).filter((t) => !['OR', 'AND', 'WITH'].includes(t));
-	return ids.length > 0 && ids.every((id) => KNOWN.has(id));
+// nicht erlaubte Kennungen eines SPDX-Ausdrucks (leere Liste = erlaubt)
+function disallowed(expr) {
+	const ids = expr.replace(/[()]/g, ' ').split(/\s+/).filter((t) => t && !['OR', 'AND', 'WITH'].includes(t));
+	return ids.length ? ids.filter((id) => !ALLOWED.has(id)) : [expr];
 }
 
 function classify(text) {
@@ -67,7 +74,8 @@ for (const pin of resolved.pins) {
 	const loc = pin.location.replace(/^https?:\/\//, '').replace(/\.git$/, '');
 	const rev = pin.state.revision;
 	const version = pin.state.version ?? rev;
-	const dir = join(checkouts, id);
+	// SwiftPM legt den Checkout unter dem letzten Teil der URL an (Groß-/Kleinschreibung wie dort), nicht unter der Identity
+	const dir = join(checkouts, loc.split('/').pop());
 	let license = null;
 	if (!existsSync(dir)) {
 		problem(`swiftpm:${id}: kein Checkout unter ${dir} (zuerst \`swift package resolve\`/Build)`);
@@ -79,7 +87,7 @@ for (const pin of resolved.pins) {
 	}
 	license = applyOverride(`swiftpm:${id}`, license);
 	components.push({
-		eco: 'swiftpm', key: `swiftpm:${id}`, name: loc, version, license,
+		eco: 'swiftpm', key: `swiftpm:${id}`, name: loc, version, license, dir,
 		purl: `pkg:swift/${loc}@${version}`,
 		extra: { revision: rev, url: pin.location }
 	});
@@ -102,22 +110,38 @@ for (const [path, info] of Object.entries(lock.packages ?? {})) {
 	});
 }
 
-// --- vendored: BoringSSL in swift-nio-ssl (siehe legal/THIRD-PARTY-NOTICES.md) ---------------------------------------
-const nioSsl = components.find((c) => c.key === 'swiftpm:swift-nio-ssl');
-const bssl = readFileSync(join(root, 'legal/THIRD-PARTY-NOTICES.md'), 'utf8').match(/revision `([0-9a-f]{40})`/g) ?? [];
-const bsslRev = '8eb25be6fa18d475291122887a7bccd3762ff236';
-if (!bssl.some((m) => m.includes(bsslRev))) problem('BoringSSL-Revision in legal/THIRD-PARTY-NOTICES.md nicht gefunden');
-if (nioSsl) {
-	components.push({
-		eco: 'generic', key: 'vendored:boringssl', name: 'boringssl (gebündelt in swift-nio-ssl)', version: bsslRev, license: 'Apache-2.0',
-		purl: `pkg:generic/boringssl@${bsslRev}`, extra: { 'bundled-in': `swift-nio-ssl@${nioSsl.version}` }
-	});
+// --- vendored: BoringSSL in swift-nio-ssl und swift-crypto (F-03, siehe legal/THIRD-PARTY-NOTICES.md) -------------------
+// Jede Kopie unter Sources/*BoringSSL*/ mit hash.txt wird eine eigene Komponente; Revision aus hash.txt. Apache-2.0 gilt nur,
+// wenn keine Quelldatei den alten Header „Licensed under the OpenSSL license“ trägt.
+const notices = readFileSync(join(root, 'legal/THIRD-PARTY-NOTICES.md'), 'utf8');
+for (const carrier of components.filter((c) => c.eco === 'swiftpm')) {
+	const src = join(carrier.dir, 'Sources');
+	if (!existsSync(src)) continue;
+	for (const d of readdirSync(src).filter((n) => /BoringSSL/.test(n)).sort()) {
+		const dir = join(src, d);
+		if (!existsSync(join(dir, 'hash.txt'))) continue;
+		const rev = /at revision ([0-9a-f]{40})/.exec(readFileSync(join(dir, 'hash.txt'), 'utf8'))?.[1];
+		if (!rev) { problem(`${carrier.key}: keine BoringSSL-Revision in ${d}/hash.txt`); continue; }
+		const old = readdirSync(dir, { recursive: true })
+			.filter((f) => /\.(c|cc|h|S|inc)$/.test(f))
+			.filter((f) => readFileSync(join(dir, f), 'utf8').includes('Licensed under the OpenSSL license'));
+		if (old.length) problem(`${carrier.key}: ${old.length} Dateien in ${d} mit OpenSSL-Lizenzheader (F-03, nicht Apache-2.0)`);
+		if (carrier.key === 'swiftpm:swift-nio-ssl' && !notices.includes(`revision \`${rev}\``)) {
+			problem(`BoringSSL-Revision ${rev} aus swift-nio-ssl nicht in legal/THIRD-PARTY-NOTICES.md`);
+		}
+		const name = carrier.key.slice('swiftpm:'.length);
+		components.push({
+			eco: 'generic', key: `vendored:boringssl@${name}`, name: `boringssl (gebündelt in ${name})`, version: rev,
+			license: old.length ? null : 'Apache-2.0',
+			purl: `pkg:generic/boringssl@${rev}`, extra: { 'bundled-in': `${name}@${carrier.version}` }
+		});
+	}
 }
 
 // --- Prüfung -------------------------------------------------------------------------------------------------------
 for (const c of components) {
 	if (!c.license) problem(`${c.key}@${c.version}: Lizenz fehlt/nicht zuordenbar (Ausnahme mit Begründung in legal/sbom/license-overrides.json)`);
-	else if (!validExpression(c.license)) problem(`${c.key}@${c.version}: "${c.license}" ist kein bekannter SPDX-Ausdruck (KNOWN in scripts/generate-sbom.mjs)`);
+	else if (disallowed(c.license).length) problem(`${c.key}@${c.version}: "${c.license}" enthält ${disallowed(c.license).join(', ')}, nicht erlaubt (Liste ALLOWED in scripts/generate-sbom.mjs)`);
 }
 for (const k of Object.keys(overrides)) if (!usedOverrides.has(k)) problem(`Ausnahme ${k} wird nicht mehr gebraucht (entfernen)`);
 
@@ -131,7 +155,7 @@ const bom = {
 		tools: { components: [{ type: 'application', name: 'scripts/generate-sbom.mjs' }] },
 		component: { type: 'application', 'bom-ref': 'lab-hub', name: 'lab-hub', licenses: [{ license: { id: 'AGPL-3.0-only' } }] },
 		properties: [
-			{ name: 'labhub:scope', value: 'SwiftPM (backend/Package.resolved), npm (pwa/package-lock.json), vendored BoringSSL; nicht enthalten: Betriebssystem-/Toolchain-Pakete der Images' }
+			{ name: 'labhub:scope', value: 'SwiftPM (backend/Package.resolved), npm (pwa/package-lock.json), gebündeltes BoringSSL (swift-nio-ssl, swift-crypto); nicht enthalten: Betriebssystem-/Toolchain-Pakete der Images' }
 		]
 	},
 	components: components.map((c) => {
@@ -151,6 +175,34 @@ const bom = {
 };
 const text = JSON.stringify(bom, null, 2) + '\n';
 
+// --- Inventar für docs/LIZENZEN.md (zwischen den Marken, sonst bleibt die Datei unverändert) ---------------------------
+const cell = (v) => String(v).replace(/\|/g, '\\|');
+const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)];
+const byName = (a, b) => a.name.localeCompare(b.name) || String(a.version).localeCompare(String(b.version));
+const of = (eco) => components.filter((c) => c.eco === eco).sort(byName);
+const inventory = [
+	MARK_START,
+	'<!-- erzeugt von scripts/generate-sbom.mjs aus Package.resolved, package-lock.json und den Checkouts; nicht von Hand ändern -->',
+	'',
+	`**SwiftPM** (\`backend/Package.resolved\`, ${of('swiftpm').length} Pakete):`,
+	'',
+	...table(['Paket', 'Version', 'Lizenz (SPDX)'], of('swiftpm').map((c) => [c.name, c.version, c.license ?? 'NOASSERTION'])),
+	'',
+	`**Gebündelt** (Quellkopien in SwiftPM-Paketen, ${of('generic').length}):`,
+	'',
+	...table(['Komponente', 'Revision', 'Lizenz (SPDX)', 'enthalten in'], of('generic').map((c) => [c.name, c.version, c.license ?? 'NOASSERTION', c.extra['bundled-in']])),
+	'',
+	`**npm** (\`pwa/package-lock.json\`, ${of('npm').length} Pakete, auch transitive und reine Build-/Testpakete):`,
+	'',
+	...table(['Paket', 'Version', 'Lizenz (SPDX)'], of('npm').map((c) => [c.name, c.version, c.license ?? 'NOASSERTION'])),
+	MARK_END
+].join('\n');
+const docOld = existsSync(docFile) ? readFileSync(docFile, 'utf8') : '';
+const [i0, i1] = [docOld.indexOf(MARK_START), docOld.indexOf(MARK_END)];
+let docNew = null;
+if (i0 < 0 || i1 < i0) problem(`docs/LIZENZEN.md ohne Marken ${MARK_START} … ${MARK_END}`);
+else docNew = docOld.slice(0, i0) + inventory + docOld.slice(i1 + MARK_END.length);
+
 const counts = {};
 for (const c of components) counts[c.license ?? 'NOASSERTION'] = (counts[c.license ?? 'NOASSERTION'] ?? 0) + 1;
 console.log(`Komponenten: ${components.length} (swiftpm ${components.filter((c) => c.eco === 'swiftpm').length}, npm ${components.filter((c) => c.eco === 'npm').length}, vendored ${components.filter((c) => c.eco === 'generic').length})`);
@@ -159,6 +211,7 @@ console.log('Lizenzen: ' + Object.entries(counts).sort((a, b) => b[1] - a[1] || 
 if (check) {
 	if (!existsSync(outFile)) problem(`${outFile} fehlt (node scripts/generate-sbom.mjs)`);
 	else if (readFileSync(outFile, 'utf8') !== text) problem(`${outFile} ist nicht aktuell (node scripts/generate-sbom.mjs ausführen und committen)`);
+	if (docNew !== null && docNew !== docOld) problem('Inventar in docs/LIZENZEN.md ist nicht aktuell (node scripts/generate-sbom.mjs ausführen und committen)');
 }
 if (problems.length) {
 	for (const p of problems) console.error(`FEHLER: ${p}`);
@@ -167,5 +220,6 @@ if (problems.length) {
 if (!check) {
 	mkdirSync(dirname(outFile), { recursive: true });
 	writeFileSync(outFile, text);
-	console.log(`geschrieben: ${outFile}`);
+	writeFileSync(docFile, docNew);
+	console.log(`geschrieben: ${outFile}, Inventar in docs/LIZENZEN.md`);
 } else console.log('check-sbom: ok');
