@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import XCTest
 @testable import BridgeCore
 
@@ -60,10 +57,11 @@ final class SANEIntegrationTests: XCTestCase {
         let port = 18_000 + Int.random(in: 0..<2_000)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = ["-I", script.path, "--port", String(port)]
+        let state = work.appendingPathComponent("escl-state.json")
+        process.arguments = ["-I", script.path, "--port", String(port), "--state-file", state.path]
         try process.run()
         fake = process
-        try await waitForPort(port)
+        try await waitForFile(state)
 
         let sane = try scanner(backends: "airscan\n", airscan: "[devices]\n\"E2E eSCL\" = http://127.0.0.1:\(port)/eSCL, eSCL\n\n[options]\ndiscovery = disable\n")
         let devices = try await sane.devices()
@@ -79,11 +77,11 @@ final class SANEIntegrationTests: XCTestCase {
         try assertQPDFAccepts(out, pages: 3)
 
         // die Parameter kamen als eSCL-Einstellungen an
-        let (data, _) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/_fake/jobs")!)
-        let jobs = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        XCTAssertEqual(jobs.first?["source"] as? String, "Feeder")
-        XCTAssertEqual(jobs.first?["color"] as? String, "Grayscale8")
-        XCTAssertEqual(jobs.first?["resolution"] as? Int, 75)
+        let jobs = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: state)) as? [[String: Any]])
+        let first = try XCTUnwrap(jobs.first)
+        XCTAssertEqual(first["source"] as? String, "Feeder")
+        XCTAssertEqual(first["color"] as? String, "Grayscale8")
+        XCTAssertEqual(first["resolution"] as? Int, 75)
     }
 
     private func assertQPDFAccepts(_ pdf: URL, pages: Int) throws {
@@ -104,11 +102,12 @@ final class SANEIntegrationTests: XCTestCase {
         XCTAssertEqual(pdfPageCount(try Data(contentsOf: pdf)), pages)
     }
 
-    private func waitForPort(_ port: Int) async throws {
+    /// Die Attrappe legt die Zustandsdatei an, sobald ihr Port offen ist (kein HTTP-Client im Test, siehe escl_fake.py).
+    private func waitForFile(_ file: URL) async throws {
         for _ in 0..<100 {
-            if (try? await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/eSCL/ScannerStatus")!)) != nil { return }
+            if FileManager.default.fileExists(atPath: file.path) { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTFail("eSCL-Attrappe nicht erreichbar")
+        XCTFail("eSCL-Attrappe nicht gestartet")
     }
 }

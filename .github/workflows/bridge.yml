@@ -58,6 +58,7 @@ jobs:
           cache-from: type=gha,scope=bridge-test-${{ matrix.pair }}
           cache-to: type=gha,mode=max,scope=bridge-test-${{ matrix.pair }}
       - name: Tests (Einheiten, Ablauf, SANE test-Backend, eSCL über sane-airscan)
+        timeout-minutes: 20
         run: |
           set -o pipefail
           docker run --rm labhub-bridge-test:ci swift test 2>&1 | tee "$RUNNER_TEMP/bridge-test.log"

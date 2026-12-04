@@ -4,8 +4,10 @@
 sane-airscan spricht sie über einen festen Eintrag in airscan.conf an (`[devices]` `"Name" = http://host:port/eSCL, eSCL`, Suche aus).
 Flachbett liefert eine Seite, der Einzug ADF_PAGES Seiten (Standard 3) je Auftrag, danach 404 wie ein leerer Einzug.
 GET /_fake/jobs nennt die empfangenen ScanSettings (Quelle, Farbe, Auflösung), damit ein Test die durchgereichten Parameter prüfen kann.
+Mit --state-file steht dieselbe Liste zusätzlich in einer Datei (angelegt, sobald der Port offen ist); so brauchen die Swift-Tests
+keinen HTTP-Client (URLSession blieb unter Linux im Test hängen).
 
-Aufruf: python3 -I escl_fake.py --port 8090 [--host 0.0.0.0]
+Aufruf: python3 -I escl_fake.py --port 8090 [--host 0.0.0.0] [--state-file PATH]
 """
 import argparse
 import json
@@ -53,6 +55,16 @@ STATUS = """<?xml version="1.0" encoding="UTF-8"?>
 _lock = threading.Lock()
 _jobs = {}      # id -> {"settings": {...}, "remaining": n}
 _log = []       # empfangene ScanSettings in Reihenfolge
+_state_file = None
+
+
+def _write_state():
+    """Liste der Aufträge atomar in die Zustandsdatei schreiben (Aufrufer hält _lock)."""
+    if _state_file:
+        tmp = _state_file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_log, f)
+        os.replace(tmp, _state_file)
 
 
 def png(width, height, gray):
@@ -134,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             _jobs[job_id] = {"settings": settings, "remaining": ADF_PAGES if settings["source"] == "Feeder" else 1}
             _log.append(settings)
+            _write_state()
         host = self.headers.get("Host", "localhost")
         return self.send(201, headers={"Location": f"http://{host}/eSCL/ScanJobs/{job_id}"})
 
@@ -150,8 +163,14 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8090)
+    p.add_argument("--state-file")
     a = p.parse_args()
-    ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
+    global _state_file
+    _state_file = a.state_file
+    server = ThreadingHTTPServer((a.host, a.port), Handler)
+    with _lock:
+        _write_state()
+    server.serve_forever()
 
 
 if __name__ == "__main__":
