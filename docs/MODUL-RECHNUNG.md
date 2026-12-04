@@ -286,6 +286,6 @@ Teil 1, nur Backend (die Oberfläche folgt in F6). Migration `invoice_042_expens
 4. Vorsteuer wird nach dem Rechnungsdatum der Ausgabe gezogen. Die Kategorie `vat_payment` (an das Finanzamt gezahlte USt) ist eine EÜR-Ausgabe, aber keine Vorsteuer.
 5. § 19 UStG: Für Belege mit `tax_regime = small_business` gibt es keine Umsatzsteuer; sie stehen in `small_business_revenue`. Für Ausgaben in einem Kleinunternehmer-Steuerzeitraum am Rechnungsdatum gibt es keinen Vorsteuerabzug; die Ausgabe zählt brutto.
 6. 0 % in der Regelbesteuerung landet ohne Fallzuordnung gesondert in `zero_rate_undecided` (`EINVOICE-STEUERKATEGORIEN.md`, F-40).
-7. Erwartungswerte sind von Hand nachgerechnet. Der Abgleich mit Referenzwerten der bisherigen Rechnungs-App ist offen (F-43).
+7. Erwartungswerte sind von Hand nachgerechnet (synthetische Fälle, entschieden 04.12.2026, F-43). Der Nutzer lässt sie später in seinem Referenzwerkzeug nachrechnen; Bestandsdaten werden dafür nicht gelesen.
 
 - Tests: `InvoiceReportCalculatorTests` (AK-R7-1 bis -4, Vektoren), `InvoiceReportTests` (AK-R7-5 bis -9: CRUD, Prüfungen, Mandantentrennung, Rechte, EÜR und USt über HTTP gegen Postgres, zwei Instanzen, Migration Revert/Reapply).

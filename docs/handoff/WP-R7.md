@@ -33,11 +33,11 @@ Danach grün:
 Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehen auf der Karte und in `OFFENE-FRAGEN.md`:
 - F-41: Soll/Ist-Standard, Frage F7C1124F
 - F-42: 10-Tage-Regel, Frage EED5FDF2
-- F-43: Referenzwerte, Frage C7DFDFC5
+- F-43: Referenzwerte, Frage C7DFDFC5, entschieden 04.12.2026: synthetische Vektoren, Nachrechnung durch den Nutzer
 
 ## Offen
 - Oberfläche (F6), Export CSV/PDF, Steuerberater-Export.
-- Abgleich der Vektoren mit der bisherigen Rechnungs-App (F-43).
+- Nachrechnung der Vektoren durch den Nutzer im Referenzwerkzeug (F-43, entschieden); Abweichungen werden dann als neue Vektoren nachgezogen.
 - Ausgaben ohne Belegdatei. Die Verknüpfung mit dem DMS kommt später.
 - Listen ohne Cursor (höchstens 1000).
 - Fremdwährung: Es zählt nur die Währung der Einstellungen. Andere Währungen fehlen im Bericht (`notes` weist darauf hin), eine Umrechnung gibt es nicht.

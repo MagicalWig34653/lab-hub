@@ -1,6 +1,6 @@
 {
   "format": "labhub-report-vectors/1",
-  "note": "WP-R7: synthetische Fälle für EÜR und USt. Erwartungswerte von Hand nachgerechnet (Rechenweg je Fall in 'why'); Abgleich mit der Referenz der bisherigen App offen (Karte WP-R7, Frage C7DFDFC5). Beträge als Dezimal-Strings, Vergleich numerisch.",
+  "note": "WP-R7: synthetische Fälle für EÜR und USt. Erwartungswerte von Hand nachgerechnet (Rechenweg je Fall in 'why'); Nachrechnung durch den Nutzer im Referenzwerkzeug folgt (entschieden 04.12.2026, Karte WP-R7, Frage C7DFDFC5). Beträge als Dezimal-Strings, Vergleich numerisch.",
   "period_vectors": [
     { "input": "2026", "from": "2026-01-01", "to": "2026-12-31" },
     { "input": "2026-Q1", "from": "2026-01-01", "to": "2026-03-31" },

@@ -56,7 +56,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | R6c | Render-Job `invoice.render`, Speicherung, PDF-Download | R6b | M | | fertig (12188bb, CI-Lauf 46046345610; Übergabe `docs/handoff/WP-R6c.md`) |
 | | R6d | Layoutmodell V1, Parameter, Vorschau | R6c | M | | fertig (88dc278, CI-Lauf 46057812654; Übergabe `docs/handoff/WP-R6d.md`) |
 | | R6e | Vorhandene Layouts über die Sync-Schnittstelle, neue Belege genau wie in der App | R6d, R4a (F-09, F-31) | L–XL | | offen |
-| | R7 | Ausgaben, EÜR/USt-Berichte | R3 | L | | Backend umgesetzt (Ausgaben, EÜR, USt Soll/Ist, Herkunftsposten; `MODUL-RECHNUNG.md` Abschnitt 20, Übergabe `docs/handoff/WP-R7.md`), Steuerfragen F-41 bis F-43 offen, UI in F6 |
+| | R7 | Ausgaben, EÜR/USt-Berichte | R3 | L | | Backend umgesetzt (Ausgaben, EÜR, USt Soll/Ist, Herkunftsposten; `MODUL-RECHNUNG.md` Abschnitt 20, Übergabe `docs/handoff/WP-R7.md`), Steuerfragen F-41 und F-42 offen, UI in F6 |
 | | F6a | Schnitt der Rechnungs-UI: Belegliste, „Neues Angebot“ und „Neuer Auftrag“, Formular, Detail mit Finalisieren und Umwandeln | F2, R2b | S | | fertig (Übergabe `docs/handoff/WP-R2b.md`); Rest von F6 offen |
 | | F6m | Stammdaten-UI: Belegtypen und Nummernserien (`/invoice/masters`), Standardsatz für frische Mandanten, Hinweis in Übersicht und Formular, Belegtyp-Auswahl im Formular | F6a, R1 | S | | fertig (E2E Mock und echtes Image im Docker-Workflow; Abnahme-Nachbesserung: Vergabestand, Zustände, Hinweise zu Kunden und Absender) |
 | | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6 | L | P R3.. | offen (ohne F6a, F6m) |
@@ -245,7 +245,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-R7 Ausgaben und Berichte (L).** EÜR/USt serverseitig, Vergleich mit Referenzwerten der bisherigen App (synthetische Fälle). Abh.: R3.
 
-*Status WP-R7 (04.12.2026): Teil 1 (Backend) umgesetzt: Ausgaben (CRUD), `reports/euer` und `reports/vat` mit Herkunftsposten und Annahmen; Vektoren `backend/Tests/Fixtures/report-vectors/reports.json` von Hand nachgerechnet. Offen: Soll/Ist-Standard (F-41), 10-Tage-Regel (F-42), Abgleich mit Referenzwerten der bisherigen Rechnungs-App (F-43), Export CSV/PDF, Oberfläche (F6).*
+*Status WP-R7 (04.12.2026): Teil 1 (Backend) umgesetzt: Ausgaben (CRUD), `reports/euer` und `reports/vat` mit Herkunftsposten und Annahmen; Vektoren `backend/Tests/Fixtures/report-vectors/reports.json` von Hand nachgerechnet. Offen: Soll/Ist-Standard (F-41), 10-Tage-Regel (F-42), Nachrechnung der Vektoren durch den Nutzer (F-43 entschieden: synthetische Fälle), Export CSV/PDF, Oberfläche (F6).*
 
 **WP-F6 Rechnungs-UI (L).** Kontakte, Artikel, Belegliste/-editor mit Live-Summenvorschau, Finalisieren, PDF-Vorschau/-Download, E-Rechnung, Zahlungen, Berichte (EÜR/USt). Akzeptanz: E2E ohne App: Beleg anlegen → finalisieren → Nummer → PDF → Zahlung → Bericht. Abh.: F2, R2, R6.
 
