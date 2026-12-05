@@ -92,7 +92,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | ST8 | Release- und Deploy-Kette wie Timetrack: Images amd64/arm64 nach GHCR (`:<sha>`, `:latest`, `-worker`), Release bei `v*`, Branch `deploy`, `settings.sh`, Swarm als Hauptweg | ST1 | M |  | fertig (b633e8d; Swarm- und Compose-Smoke amd64/arm64 in `docker.yml`, Anleitung `docs/DEPLOYMENT.md`) |
 | 8 Scan-Bridge | BR1 | Hub: Scan-Aufträge, Geräte, Bridge-Routen, Scope und Rechte | ST2 | M |  | fertig (fa2707f, 14c16bf; Übergabe `docs/handoff/WP-BR1.md`) |
 |  | BR2 | Bridge-Dienst (SANE, sane-airscan), Container, E2E mit `test`-Gerät | BR1 | L |  | fertig 04.12.2026 (`bridge/`, Image amd64/arm64 nur lokal und CI; Übergabe `docs/handoff/WP-BR2.md`) |
-|  | BR3 | PWA: Scanner wählen und Scan starten | BR2, ST4 | M | P BR4 | offen |
+|  | BR3 | PWA: Scanner wählen und Scan starten | BR2, ST4 | M | P BR4 | fertig 05.12.2026 (Seite „Scannen“, `/dms/scan`; Übergabe `docs/handoff/WP-BR3.md`) |
 |  | BR4 | Bridge-Betrieb, Lizenzhinweise, optionaler Ordner-Eingang (F-22) | BR2 | M | P BR3 | offen |
 | 9 Ablösung | PA1 | Paperless-Import gegen echte Instanz (lokal, erfundene Daten) und Sicherheitsprüfung | D6 | M | P ST4 | fertig (bac77a2; Übergabe `docs/handoff/WP-PA1.md`; echter E2E gegen paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA2 | PWA: Import anlegen, Trockenlauf, Bericht, Notizen | PA1, F2 | M |  | fertig (Übergabe `docs/handoff/WP-PA2.md`; E2E gegen echtes Backend und lokale paperless-ngx 3.5.1 mit erfundenen Daten) |
@@ -299,7 +299,7 @@ Grundlage: `docs/SCAN-BRIDGE.md`.
 
 **WP-BR2 Bridge-Dienst (L).** Akzeptanz: AK-BR2-1 Verfügbarkeit von SANE-`test`-Backend und sane-airscan im gewählten Basis-Image belegt, Versionen und Lizenzen in `docs/LIZENZEN.md`; BR2-2 E2E Hub + Bridge-Container + `test`-Gerät: mehrseitiger Scan wird Dokument; BR2-3 eSCL-Attrappe über festen Eintrag; BR2-4 Parameter nur aus Positivliste, kein Shell-Aufruf; BR2-5 Upload-Abbruch und Neustart ohne Verlust und ohne Doppel; BR2-6 Image amd64 und arm64 lokal gebaut (kein Push ohne vom Nutzer festgelegtes Ziel).
 
-**WP-BR3 PWA Scannen (M).** Akzeptanz: AK-BR3-1 Gerät, Quelle, Auflösung, Farbe wählen; starten, nächste Seite, fertig, abbrechen; BR3-2 Zustände und Fehler verständlich, Bridge offline sichtbar; BR3-3 Playwright gegen echten Hub und Bridge, Bilder hell und dunkel angesehen.
+**WP-BR3 PWA Scannen (M).** Akzeptanz: AK-BR3-1 Gerät, Quelle, Auflösung, Farbe wählen; starten, nächste Seite, fertig, abbrechen; BR3-2 Zustände und Fehler verständlich, Bridge offline sichtbar; BR3-3 Playwright gegen echten Hub und Bridge, Bilder hell und dunkel angesehen. *Status 05.12.2026: umgesetzt, Belege in `docs/handoff/WP-BR3.md`.*
 
 **WP-BR4 Betrieb (M).** Akzeptanz: AK-BR4-1 Anleitung und Compose-Beispiel (feste Geräte, Host-Netz); BR4-2 Lizenztexte und Quellenhinweis im Image, SBOM; BR4-3 optionaler Ordner-Eingang: nur stabile Dateien, genau ein Dokument, Verschieben nach Erfolg (nur nach Entscheidung F-22).
 

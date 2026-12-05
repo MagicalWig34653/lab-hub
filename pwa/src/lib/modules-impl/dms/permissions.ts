@@ -16,7 +16,8 @@ export const P = {
 	importManage: 'dms.import.manage',
 	sourceRead: 'dms.source.read',
 	sourceManage: 'dms.source.manage',
-	documentCreate: 'dms.document.create'
+	documentCreate: 'dms.document.create',
+	scanUse: 'dms.scan.use'
 } as const;
 
 /** The only API token scope of the backend (share/scan API). */

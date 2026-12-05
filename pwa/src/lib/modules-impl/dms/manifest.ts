@@ -3,6 +3,7 @@ import type { ModuleManifest } from '#lib/modules/manifest';
 import { adminDe, adminEn } from './messages-admin';
 import { importDe, importEn } from './messages-import';
 import { overviewDe, overviewEn } from './messages-overview';
+import { scanDe, scanEn } from './messages-scan';
 import { sourcesDe, sourcesEn } from './messages-sources';
 import { dmsNavigation } from './navigation';
 
@@ -110,7 +111,8 @@ export const dmsManifest: ModuleManifest = {
 			...adminDe,
 			...sourcesDe,
 			...overviewDe,
-			...importDe
+			...importDe,
+			...scanDe
 		},
 		en: {
 			'nav.dms': 'docs',
@@ -209,7 +211,8 @@ export const dmsManifest: ModuleManifest = {
 			...adminEn,
 			...sourcesEn,
 			...overviewEn,
-			...importEn
+			...importEn,
+			...scanEn
 		}
 	}
 };

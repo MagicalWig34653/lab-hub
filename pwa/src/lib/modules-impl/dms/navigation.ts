@@ -6,6 +6,7 @@ import KeyRound from '@lucide/svelte/icons/key-round';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import MailIcon from '@lucide/svelte/icons/mail';
 import PackageOpen from '@lucide/svelte/icons/package-open';
+import PrinterIcon from '@lucide/svelte/icons/printer';
 import ScanLine from '@lucide/svelte/icons/scan-line';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -27,6 +28,7 @@ export const dmsNavigation: NavGroupDef[] = [
 			// The overview is also current on a document detail page (/dms/<uuid>).
 			{ id: 'overview', path: '/dms', labelKey: 'dms.nav.overview', icon: FileText, permission: 'dms.document.read', testId: 'nav-dms', matches: /^\/dms(\/[0-9a-f-]{36})?$/ },
 			{ id: 'inbox', path: '/dms/inbox', labelKey: 'dms.nav.inbox', icon: InboxIcon, permission: 'dms.document.read', testId: 'dms-nav-inbox' },
+			{ id: 'scan', path: '/dms/scan', labelKey: 'dms.nav.scan', icon: PrinterIcon, permission: P.scanUse, testId: 'dms-nav-scan' },
 			{ id: 'review', path: '/dms/review', labelKey: 'dms.nav.review', icon: ListChecks, permission: P.suggestionRead, testId: 'dms-nav-review' },
 			{ id: 'duplicates', path: '/dms/duplicates', labelKey: 'dms.nav.duplicates', icon: CopyIcon, permission: 'dms.document.read', testId: 'dms-nav-duplicates' },
 			{ id: 'trash', path: '/dms/trash', labelKey: 'dms.nav.trash', icon: TrashIcon, permission: P.documentTrash, testId: 'dms-nav-trash' }

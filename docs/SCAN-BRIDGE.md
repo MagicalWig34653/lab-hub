@@ -1,6 +1,6 @@
 # Scan-Bridge: Netzwerkscanner über SANE (eSCL/WSD)
 
-Status, Stand 04.12.2026: **Hub-Seite (WP-BR1) und Bridge-Dienst (WP-BR2) umgesetzt** (Abschnitt 3 ist Teil von `contracts/openapi.yaml`; Bridge in `bridge/`, Belege `docs/handoff/WP-BR1.md` und `docs/handoff/WP-BR2.md`); PWA und Betrieb (BR3, BR4) sind Planung. Arbeitspakete in `ROADMAP.md`, Phase 8.
+Status, Stand 05.12.2026: **Hub-Seite (WP-BR1), Bridge-Dienst (WP-BR2) und PWA-Seite „Scannen“ (WP-BR3) umgesetzt** (Abschnitt 3 ist Teil von `contracts/openapi.yaml`; Bridge in `bridge/`, Belege `docs/handoff/WP-BR1.md` und `docs/handoff/WP-BR2.md`); Betrieb (BR4) ist Planung. Arbeitspakete in `ROADMAP.md`, Phase 8.
 
 ## 1. Ziel und Abgrenzung
 
@@ -169,7 +169,7 @@ Quellen am 25.11.2026 gelesen: `LICENSE` von sane-backends (gitlab.com/sane-proj
 | --- | --- | --- |
 | BR1 | Hub: Tabellen, Routen, Scope `dms.scan.bridge`, Berechtigung `dms.scan.use`, Vertrag (**fertig 27.11.2026**) | ST2 |
 | BR2 | Bridge-Dienst mit SANE, Container, E2E mit `test`-Backend, Lizenzeintrag (**fertig 04.12.2026**) | BR1 |
-| BR3 | PWA: Scanner wählen, Scan starten, nächste Seite/Fertig/Abbrechen, Status; hell und dunkel | BR2, ST4 |
+| BR3 | PWA: Scanner wählen, Scan starten, nächste Seite/Fertig/Abbrechen, Status; hell und dunkel (**fertig 05.12.2026**) | BR2, ST4 |
 | BR4 | Betrieb: Anleitung, `airscan.conf`, SBOM/Hinweise, optionaler Ordner-Eingang (F-22) | BR2 |
 
 ## 10. Offen

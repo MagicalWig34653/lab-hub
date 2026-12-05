@@ -1,0 +1,233 @@
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { ApiError, dmsScanApi, type DmsScanDevice, type DmsScanJob } from '#lib/api/client';
+	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import { Button } from '#lib/components/ui/button';
+	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { actionsFor, defaultChoice, deviceLabels, failureKey, isOpen, startBlock, statusKey, type ScanChoice } from './scan';
+
+	/** WP-BR3: choose a scanner, start, control the running job. Polls, because the bridge only talks to the hub. */
+	let { tenant }: { tenant: string } = $props();
+	// svelte-ignore state_referenced_locally
+	const tenantId = tenant;
+	// Only a per-viewer convenience: the job id, so that a reload keeps control of a running scan.
+	const storageKey = `lab-hub.scan.job.${tenantId}`;
+
+	let devices = $state<DmsScanDevice[] | null>(null);
+	let deviceId = $state('');
+	let choice = $state<ScanChoice | null>(null);
+	let job = $state<DmsScanJob | null>(null);
+	let resuming = $state(true);
+	let busy = $state(false);
+	let loadError = $state<string | null>(null);
+	let actionError = $state<string | null>(null);
+
+	const device = $derived(devices?.find((d) => d.id === deviceId) ?? null);
+	const labels = $derived(deviceLabels(devices ?? []));
+	const block = $derived(device ? startBlock(device) : null);
+	const actions = $derived(job ? actionsFor(job) : null);
+	const jobDevice = $derived(job ? labels[job.device_id] : undefined);
+
+	function remember(id: string | null) {
+		try {
+			if (id) localStorage.setItem(storageKey, id);
+			else localStorage.removeItem(storageKey);
+		} catch {
+			// private mode: the page works without it
+		}
+	}
+
+	function select(next: DmsScanDevice) {
+		deviceId = next.id;
+		choice = defaultChoice(next);
+	}
+
+	async function refresh() {
+		if (resuming) return resume();
+		try {
+			const current = job;
+			if (current && isOpen(current)) {
+				const next = await dmsScanApi.job(tenantId, current.id);
+				if (job === current) job = next; // a command answered in between is newer than this poll
+			} else if (!current) {
+				devices = (await dmsScanApi.devices(tenantId)).items;
+				if (!devices.some((d) => d.id === deviceId)) {
+					const first = devices.find((d) => !startBlock(d)) ?? devices[0];
+					if (first) select(first);
+				}
+			}
+			loadError = null;
+		} catch (e) {
+			loadError = errorMessage(e);
+		}
+	}
+
+	async function resume() {
+		let id: string | null = null;
+		try {
+			id = localStorage.getItem(storageKey);
+		} catch {
+			// private mode
+		}
+		if (id) {
+			try {
+				const found = await dmsScanApi.job(tenantId, id);
+				if (isOpen(found)) job = found;
+				else remember(null);
+			} catch (e) {
+				if (!(e instanceof ApiError && e.status === 404)) {
+					loadError = errorMessage(e); // stay in "loading" and try again: the scan may still run
+					return;
+				}
+				remember(null);
+			}
+		}
+		// the device list is needed for names even while a job runs
+		try {
+			devices = (await dmsScanApi.devices(tenantId)).items;
+		} catch (e) {
+			loadError = errorMessage(e);
+		}
+		resuming = false;
+		await refresh();
+	}
+
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let stopped = false;
+	function schedule() {
+		if (stopped) return;
+		clearTimeout(timer);
+		timer = setTimeout(
+			async () => {
+				await refresh();
+				schedule();
+			},
+			job && isOpen(job) ? 1500 : 5000
+		);
+	}
+	void resume().then(schedule);
+	onDestroy(() => {
+		stopped = true;
+		clearTimeout(timer);
+	});
+
+	async function run(action: () => Promise<DmsScanJob>) {
+		busy = true;
+		actionError = null;
+		try {
+			job = await action();
+			remember(job.id);
+			schedule();
+		} catch (e) {
+			actionError = errorMessage(e);
+			await refresh();
+		} finally {
+			busy = false;
+		}
+	}
+
+	function start(event: SubmitEvent) {
+		event.preventDefault();
+		if (!device || !choice) return;
+		const body = { device_id: device.id, ...choice };
+		void run(() => dmsScanApi.create(tenantId, body));
+	}
+
+	async function reset() {
+		job = null;
+		actionError = null;
+		remember(null);
+		await refresh();
+		schedule();
+	}
+
+	const field = 'border-input bg-background w-full rounded-md border px-3 py-2 text-sm';
+</script>
+
+<PageHeader title={tx('dms.scan.title')} lead={tx('dms.scan.intro')} testid="scan-title" />
+<ErrorBanner message={actionError ?? loadError} />
+{#if loadError}
+	<div class="mb-4 flex flex-wrap items-center gap-3">
+		<Button type="button" variant="outline" onclick={() => void refresh()} data-testid="scan-retry">{tx('dms.scan.retry')}</Button>
+		{#if job}<p class="text-muted-foreground text-sm">{tx('dms.scan.stale')}</p>{/if}
+	</div>
+{/if}
+
+{#if resuming && !loadError}
+	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+{:else if job}
+	<section class="panel max-w-xl" aria-labelledby="scan-job-title">
+		<h2 id="scan-job-title" class="panel-title mb-2">{tx('dms.scan.jobTitle')}</h2>
+		{#if jobDevice}<p class="text-muted-foreground text-sm">{jobDevice}</p>{/if}
+		<div role="status">
+			<p class="mt-2" data-testid="scan-status" data-state={job.state}>
+				{tx(job.command && job.command !== 'cancel' && isOpen(job) ? `dms.scan.sent.${job.command}` : statusKey(job))}
+			</p>
+			{#if job.state !== 'failed' && job.state !== 'cancelled'}
+				<p class="mt-1 text-2xl font-semibold" data-testid="scan-pages">
+					{tx(job.pages === 1 ? 'dms.scan.pages.one' : 'dms.scan.pages.many', { count: job.pages })}
+				</p>
+			{/if}
+		</div>
+		{#if job.state === 'failed'}
+			<p role="alert" class="text-destructive mt-2 text-sm" data-testid="scan-failure" data-code={job.error_code ?? ''}>{tx(failureKey(job.error_code))}</p>
+		{/if}
+		<div class="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+			{#if job.state === 'waiting_for_page'}
+				<Button type="button" disabled={busy || !actions?.next} onclick={() => run(() => dmsScanApi.nextPage(tenantId, job!.id))} data-testid="scan-next">{tx('dms.scan.next')}</Button>
+				<Button type="button" variant="outline" disabled={busy || !actions?.finish} onclick={() => run(() => dmsScanApi.finish(tenantId, job!.id))} data-testid="scan-finish">{tx('dms.scan.finish')}</Button>
+			{/if}
+			{#if isOpen(job) && job.state !== 'uploading'}
+				<Button type="button" variant="outline" disabled={busy || !actions?.cancel} onclick={() => run(() => dmsScanApi.cancel(tenantId, job!.id))} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
+			{/if}
+			{#if !isOpen(job)}
+				{#if job.document_id}<Button href={`/dms/${job.document_id}`} data-testid="scan-open">{tx('dms.scan.open')}</Button>{/if}
+				<Button type="button" variant={job.document_id ? 'outline' : 'default'} onclick={reset} data-testid="scan-new">{tx('dms.scan.new')}</Button>
+			{/if}
+		</div>
+	</section>
+{:else if devices && devices.length === 0}
+	<div class="panel text-center">
+		<p class="text-muted-foreground text-sm" data-testid="scan-empty">{tx('dms.scan.empty')}</p>
+		<Button href="/dms" variant="outline" class="mt-3" data-testid="scan-upload">{tx('dms.scan.upload')}</Button>
+	</div>
+{:else if device && choice}
+	<form class="panel max-w-xl space-y-4" onsubmit={start}>
+		<label class="block text-sm font-medium">
+			{tx('dms.scan.device')}
+			<select class={`${field} mt-1 font-normal`} value={deviceId} onchange={(e) => select(devices!.find((d) => d.id === e.currentTarget.value)!)} data-testid="scan-device">
+				{#each devices ?? [] as d (d.id)}
+					<option value={d.id}>{d.online ? labels[d.id] : tx('dms.scan.deviceOffline', { name: labels[d.id] })}</option>
+				{/each}
+			</select>
+		</label>
+		{#if block === 'offline'}
+			<p role="alert" class="text-destructive text-sm" data-testid="scan-offline">{tx('dms.scan.offline', { name: device.bridge_name })}</p>
+		{:else}
+			<p class="text-muted-foreground text-sm" data-testid="scan-bridge">{tx('dms.scan.bridgeOnline', { name: device.bridge_name })}</p>
+			{#if block === 'busy'}<p role="status" class="text-sm" data-testid="scan-busy">{tx('dms.scan.busy')}</p>{/if}
+		{/if}
+		<label class="block text-sm font-medium">
+			{tx('dms.scan.source')}
+			<select class={`${field} mt-1 font-normal`} bind:value={choice.source} data-testid="scan-source">
+				{#each device.capabilities.sources as source (source)}<option value={source}>{tx(`dms.scan.source.${source}`)}</option>{/each}
+			</select>
+		</label>
+		<div class="grid gap-4 sm:grid-cols-2">
+			<label class="block text-sm font-medium">
+				{tx('dms.scan.resolution')}
+				<select class={`${field} mt-1 font-normal`} bind:value={choice.resolution} data-testid="scan-resolution">
+					{#each device.capabilities.resolutions as value (value)}<option {value}>{tx('dms.scan.dpi', { value })}</option>{/each}
+				</select>
+			</label>
+			<label class="block text-sm font-medium">
+				{tx('dms.scan.color')}
+				<select class={`${field} mt-1 font-normal`} bind:value={choice.color} data-testid="scan-color">
+					{#each device.capabilities.color_modes as color (color)}<option value={color}>{tx(`dms.scan.color.${color}`)}</option>{/each}
+				</select>
+			</label>
+		</div>
+		<Button type="submit" class="w-full sm:w-auto" disabled={busy || block !== null} data-testid="scan-start">{tx('dms.scan.start')}</Button>
+	</form>
+{/if}
