@@ -70,12 +70,12 @@ async function createDraft(page: Page) {
 }
 
 const problem = (status: number, code: string) => ({ status, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: code, status, code }) });
-const DOCUMENT = /\/api\/tenants\/[^/]+\/invoice\/documents\/[0-9a-fA-F-]{36}$/;
+const DOCUMENT = /\/api\/v1\/tenants\/[^/]+\/invoice\/documents\/[0-9a-fA-F-]{36}$/;
 const CALCULATE = /\/invoice\/documents\/[^/]+\/calculate$/;
 const PDF = /\/invoice\/documents\/[^/]+\/pdf(\?.*)?$/;
 
 async function withoutPermissions(page: Page, ...denied: string[]) {
-	await page.route(/\/api\/tenants\/[^/]+(\/[a-z-]+)?$/, async (route) => {
+	await page.route(/\/api\/v1\/tenants\/[^/]+(\/[a-z-]+)?$/, async (route) => {
 		const response = await route.fetch();
 		const body = await response.json().catch(() => null);
 		if (!body?.permissions) return route.fulfill({ response });
