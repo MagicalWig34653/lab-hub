@@ -18,3 +18,10 @@ Stand 05.12.2026, Branch `k8/rechnungs-ui`, PR #30. Karte E53B54DD. Keine Migrat
 - Editor ändert nicht: Preisart, Belegrabatt, Zusatzkosten, Positionsrabatt, Einheit, Kopf- und Fußtext, Belegtyp; neue Textzeilen lassen sich nicht anlegen. Vorhandene Werte bleiben erhalten und sind in den Summen eingerechnet.
 - Das Anlage-Formular (`/invoice/new`) hat keine Summenvorschau; sie gibt es ab dem gespeicherten Entwurf.
 - Layoutvorschau eines Entwurfs als PDF (`POST documents/{id}/preview`) hat noch keine Oberfläche (F7).
+
+## Nachforderung aus der Abnahme (05.12.2026, PR #31)
+
+- Speicherkonflikt: Meldung mit nächstem Schritt, Eingaben bleiben im Formular; „Gespeicherten Stand ansehen“ (neuer Tab) und „Gespeicherten Stand laden“. Kein Überschreiben.
+- Ladefehler und Vorschaufehler mit „Erneut versuchen“; Rückfrage vor dem Verwerfen ungespeicherter Eingaben; Summenleiste auf dem Handy.
+- PDF ohne Recht zum Erzeugen: Erklärung und „Erneut prüfen“. Direktaufruf des Editors ohne Recht zeigt nur den Hinweis (war schon so, jetzt getestet).
+- Tests und Zustandsbilder: `pwa/e2e-mock/invoice-states.spec.ts` (Mock-Backend; CI-Artefakt `invoice-state-screenshots`).
