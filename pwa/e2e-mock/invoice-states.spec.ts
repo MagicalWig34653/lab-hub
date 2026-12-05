@@ -4,8 +4,8 @@ import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
 // WP-F6b follow-up (acceptance f-96a0d5cd): the editor and PDF states beyond the happy path. Failures are produced by
-// intercepting requests; synthetic data only. E2E_SCREENSHOT_DIR=<dir> writes every state at 1280/390 px, light and dark.
-const shotDir = process.env.E2E_SCREENSHOT_DIR;
+// intercepting requests; synthetic data only. E2E_STATES_DIR=<dir> writes every state at 1280/390 px, light and dark.
+const shotDir = process.env.E2E_STATES_DIR;
 test.use({ locale: 'de-DE', launchOptions: { args: ['--lang=de-DE'] } });
 test.setTimeout(120_000);
 
@@ -36,12 +36,21 @@ async function expectNoSeriousA11y(page: Page) {
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }
 
+/** Colours fade after a scheme or width change; axe and the picture must see the final ones. */
+async function settled(page: Page) {
+	await page.evaluate(async () => {
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+		await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})));
+	});
+}
+
 /** State check: axe in light and dark at 1280 and 390 px, plus a picture of each. */
 async function state(page: Page, name: string) {
 	for (const width of [1280, 390]) {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 			await page.emulateMedia({ colorScheme: scheme });
+			await settled(page);
 			await expectNoSeriousA11y(page);
 			if (shotDir) await page.screenshot({ path: `${shotDir}/${name}-${width}-${scheme}.png`, animations: 'disabled', fullPage: true });
 		}
@@ -129,6 +138,7 @@ test('AK-F6b-N1 editor states: loading, load error with retry, preview error wit
 	await expect(page.getByTestId('invoice-mobile-totals')).toBeInViewport();
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
+		await settled(page);
 		await expectNoSeriousA11y(page);
 		if (shotDir) await page.screenshot({ path: `${shotDir}/handy-tippen-390-${scheme}.png`, animations: 'disabled' });
 	}
