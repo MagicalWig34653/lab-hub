@@ -127,6 +127,7 @@ const PATH = /^\/api\//;
 
 export function createMockApi(): MockApi {
 	let users: MockUser[] = [];
+	const uninstalled = new Set<string>();
 	let sessions = new Map<string, MockSession>();
 	let challenges = new Map<string, { purpose: string; handle?: string; displayName?: string; inviteToken?: string }>();
 	let tenants: MockTenant[] = [];
@@ -143,6 +144,7 @@ export function createMockApi(): MockApi {
 		deviceCodes = new Map();
 		devices = [];
 		users = [];
+		uninstalled.clear();
 		sessions = new Map();
 		challenges = new Map();
 		tenants = [];
@@ -191,10 +193,11 @@ export function createMockApi(): MockApi {
 		}
 	}
 
+	const installed = (key: string) => !uninstalled.has(key);
 	function moduleState(tenant: MockTenant, key: string) {
 		const catalogue = MOCK_MODULES.find((m) => m.key === key)!;
 		const enabled = tenant.modules.has(key);
-		return { key, requires: catalogue.requires, enhances: catalogue.enhances, installed: catalogue.installed, enabled, effective: catalogue.installed && enabled };
+		return { key, requires: catalogue.requires, enhances: catalogue.enhances, installed: installed(key), enabled, effective: installed(key) && enabled };
 	}
 
 	function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {
@@ -549,7 +552,16 @@ export function createMockApi(): MockApi {
 
 		if (method === 'GET' && path === '/api/v1/modules') {
 			auth();
-			return send(res, 200, { items: MOCK_MODULES });
+			return send(res, 200, { items: MOCK_MODULES.map((m) => ({ ...m, installed: installed(m.key) })) });
+		}
+		if (method === 'PUT' && parts[0] === 'modules' && parts.length === 2) {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
+			if (!MOCK_MODULES.some((m) => m.key === parts[1])) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			if (typeof body.enabled !== 'boolean') throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
+			if (body.enabled) uninstalled.delete(parts[1]);
+			else uninstalled.add(parts[1]);
+			return send(res, 200, { key: parts[1], installed: body.enabled });
 		}
 		if (method === 'GET' && path === '/api/v1/tenants') {
 			const { user } = auth();

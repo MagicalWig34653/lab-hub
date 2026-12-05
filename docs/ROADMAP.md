@@ -85,7 +85,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | ST2 | Kern vom DMS-Modul entkoppeln (Job-Handler, Token-Scopes, Link-Schutz, Fehlertyp) | ST1 | M |  | fertig (7f53cff; Übergabe `docs/handoff/WP-ST2.md`) |
 |  | ST3 | Swift-Targets `HubCore`/`HubModule*` (F-14) | ST2 | M | nicht parallel zu Backend-WPs | fertig (c913d79; Übergabe `docs/handoff/WP-ST3.md`) |
 |  | ST4 | PWA Darstellung: System/Hell/Dunkel mit Einstellungsseite | – | S | P ST1–ST3 | fertig mit ST7 (488f6f6), Nachtrag 03.12.2026: Mock-E2E unter Produktions-CSP, `theme-color` vor App-Start, Bilder 1280/390 mit Kontrast (Übergabe `docs/handoff/WP-ST4.md`) |
-|  | ST5 | PWA Grundbausteine: Fehlertexte, Versions-/Fähigkeitsprüfung, Betreiber-Modulschalter | ST4 | M | P ST2 | offen |
+|  | ST5 | PWA Grundbausteine: Fehlertexte, Versions-/Fähigkeitsprüfung, Betreiber-Modulschalter | ST4 | M | P ST2 | umgesetzt (Übergabe `docs/handoff/WP-ST5.md`) |
 |  | ST6 | PWA-Namen: „LAB hub“, Module „docs“ und „invoice“ (F-01) | – | S | P ST1–ST3 | fertig (171461b; Übergabe `docs/handoff/WP-ST6.md`) |
 |  | ST7 | PWA-Redesign nach Vorbild TimeTrack, Akzentfarbe je Benutzer | ST4 | M |  | umgesetzt (488f6f6, 1275fef), Abnahme durch den Nutzer offen (Übergabe `docs/handoff/WP-ST7.md`) |
 |  | ST8 | Release- und Deploy-Kette wie Timetrack: Images amd64/arm64 nach GHCR (`:<sha>`, `:latest`, `-worker`), Release bei `v*`, Branch `deploy`, `settings.sh`, Swarm als Hauptweg | ST1 | M |  | fertig (b633e8d; Swarm- und Compose-Smoke amd64/arm64 in `docker.yml`, Anleitung `docs/DEPLOYMENT.md`) |
@@ -284,7 +284,7 @@ Grundlage: `docs/ARCHITEKTUR-ABGLEICH-TIMETRACK.md` (25.11.2026). Timetrack ist 
 
 **WP-ST4 PWA Darstellung (S).** Akzeptanz: AK-ST4-1 Standard folgt `prefers-color-scheme`, Wahl System/Hell/Dunkel bleibt je Gerät; ST4-2 kein Aufblitzen der falschen Farbe beim Laden (mit der CSP aus H9 verträglich); ST4-3 Playwright-Bilder und axe-Kontrast für Kernseiten hell und dunkel, angesehen.
 
-**WP-ST5 PWA Grundbausteine (M).** Akzeptanz: AK-ST5-1 einheitliche Fehlerbeschreibung je Problem-Code; ST5-2 Prüfung von `/api/version` mit Hinweis bei unpassendem Stand; ST5-3 Betreiber schaltet Module in der Oberfläche (nur Betreiberrecht, Test erlaubt/verboten).
+**WP-ST5 PWA Grundbausteine (M).** Akzeptanz: AK-ST5-1 einheitliche Fehlerbeschreibung je Problem-Code; ST5-2 Prüfung von `/api/version` mit Hinweis bei unpassendem Stand; ST5-3 Betreiber schaltet Module in der Oberfläche (nur Betreiberrecht, Test erlaubt/verboten). *Status 04.12.2026: umgesetzt, Übergabe `docs/handoff/WP-ST5.md`.*
 
 **WP-ST6 PWA-Namen (S).** Nutzer 25.11.2026: Die PWA heißt „LAB hub“, die Module „docs“, „invoice“ usw. Akzeptanz: AK-ST6-1 Titel, App-Name und Recovery-Datei zeigen „LAB hub“ (Manifest in WP-F3 übernimmt den Namen); ST6-2 Modulüberschriften in de und en „docs“ bzw. „invoice“, interne Schlüssel und Routen (`dms`, `invoice`) unverändert; ST6-3 Tests angepasst, Bilder hell und dunkel angesehen.
 

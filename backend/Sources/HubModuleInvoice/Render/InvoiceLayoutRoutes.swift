@@ -184,7 +184,7 @@ enum InvoiceLayouts {
         let out = try await invoiceTransaction(req.db) { s -> String in
             try await FileRecordService.lockBlob(tenant: tenant, sha256: stored.key.sha256, on: s)
             let txStore = try store(s)
-            guard try await txStore.exists(stored.key) else { throw HubError(.internalServerError, "internal") }
+            guard try await txStore.exists(stored.key) else { throw HubError(.internalServerError, "internal_error") }
             let file = try await FileRecordService(s).register(stored, backend: txStore.kind, contentType: type)
             if try await s.raw("""
                 INSERT INTO invoice_layout_assets (tenant_id, sha256, file_id, content_type, width, height, size_bytes)

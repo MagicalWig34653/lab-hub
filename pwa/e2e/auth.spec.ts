@@ -57,6 +57,61 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	await guest.getByTestId('login-passkey').click();
 	await expect(guest).toHaveURL(/\/dashboard$/);
 
+	// AK-ST5-3 against the real backend: the module switch of the installation is for the operator only.
+	await guest.goto('/settings/modules');
+	await expect(guest.getByTestId('installation-modules')).toHaveCount(0);
+	const guestSession = (await (await guestContext.request.get('/api/v1/auth/session')).json()) as { csrf_token: string };
+	const refused = await guestContext.request.put('/api/v1/modules/dms', {
+		headers: { 'X-CSRF-Token': guestSession.csrf_token },
+		data: { enabled: false }
+	});
+	expect(refused.status()).toBe(403);
+	await owner.goto('/settings/modules');
+	await owner.getByTestId('installation-toggle-dms').click();
+	await owner.getByTestId('installation-confirm-confirm').click();
+	await expect(owner.getByTestId('installation-toggle-dms')).toHaveAttribute('aria-pressed', 'false');
+	await expect(owner.getByTestId('module-toggle-dms')).toBeDisabled();
+	await owner.getByTestId('installation-toggle-dms').click();
+	await expect(owner.getByTestId('installation-toggle-dms')).toHaveAttribute('aria-pressed', 'true');
+	// AK-ST5-2: the real backend speaks the API this build expects.
+	await expect(owner.getByTestId('api-version-notice')).toHaveCount(0);
+
+	// Pictures of WP-ST5 (real PWA, real backend, synthetic names), only with E2E_SCREENSHOT_DIR. The server error and the
+	// other API version are provoked by intercepting that one request; everything else is the real answer.
+	const shots = process.env.E2E_SCREENSHOT_DIR;
+	if (shots) {
+		for (const [width, suffix] of [[1280, ''], [390, '-handy']] as const) {
+			for (const mode of ['light', 'dark'] as const) {
+				await owner.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+				await owner.emulateMedia({ colorScheme: mode });
+				const shot = async (name: string) => {
+					await owner.mouse.move(0, 0);
+					await owner.screenshot({ path: `${shots}/${name}${suffix}-${mode}.png`, animations: 'disabled', fullPage: name === 'module' });
+				};
+				await owner.goto('/settings/modules');
+				await expect(owner.getByTestId('installation-toggle-invoice')).toBeVisible();
+				await shot('module');
+				await owner.getByTestId('installation-toggle-dms').click();
+				await shot('abschalten');
+				await owner.getByTestId('installation-confirm-cancel').click();
+				await owner.route('**/api/v1/modules/invoice', (route) =>
+					route.fulfill({ status: 500, contentType: 'application/problem+json', json: { code: 'internal_error', request_id: 'beispiel-4711' } })
+				);
+				await owner.getByTestId('installation-toggle-invoice').click();
+				await owner.getByTestId('installation-confirm-confirm').click();
+				await expect(owner.getByTestId('error-banner')).toContainText('beispiel-4711');
+				await owner.getByTestId('error-banner').scrollIntoViewIfNeeded();
+				await shot('fehler');
+				await owner.unroute('**/api/v1/modules/invoice');
+				await owner.route('**/api/version', (route) => route.fulfill({ json: { server: '9.0.0', api: '2', schema: null } }));
+				await owner.goto('/dashboard');
+				await expect(owner.getByTestId('api-version-notice')).toBeVisible();
+				await shot('api-stand');
+				await owner.unroute('**/api/version');
+			}
+		}
+	}
+
 	// 5. The invitation cannot be used twice.
 	const again = await guestContext.newPage();
 	await again.goto(`/invite/${invitation.token}`);
