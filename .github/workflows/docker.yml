@@ -104,7 +104,7 @@ jobs:
         run: |
           npm --prefix pwa ci
           (cd pwa && npx playwright install --with-deps chromium)
-          scripts/e2e-invoice-stack.sh labhub-ci:smoke "$RUNNER_TEMP/invoice-shots"
+          scripts/e2e-invoice-stack.sh labhub-ci:smoke "$RUNNER_TEMP/invoice-shots" labhub-ci:smoke-worker
       - name: Bilder Rechnungs-Stammdaten hochladen
         if: always() && matrix.pair == 'linux-amd64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
