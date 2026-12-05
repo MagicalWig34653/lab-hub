@@ -175,20 +175,20 @@ final class PostgresTests: XCTestCase {
         try await migrateWithLock(app)
         let svc = IdempotencyService(db!), tenant = UUID()
         let calls = ActorCounter()
-        let r1 = try await svc.execute(tenant: tenant, key: "k1", requestHash: "h") { await calls.inc(); return StoredResponse(status: 201, body: "{\"n\":1}") }
-        let r2 = try await svc.execute(tenant: tenant, key: "k1", requestHash: "h") { await calls.inc(); return StoredResponse(status: 500, body: "x") }
+        let r1 = try await svc.executeAtomic(tenant: tenant, key: "k1", requestHash: "h") { _ in await calls.inc(); return StoredResponse(status: 201, body: "{\"n\":1}") }
+        let r2 = try await svc.executeAtomic(tenant: tenant, key: "k1", requestHash: "h") { _ in await calls.inc(); return StoredResponse(status: 500, body: "x") }
         XCTAssertEqual(r1, r2)
         let c = await calls.value
         XCTAssertEqual(c, 1)
         do {
-            _ = try await svc.execute(tenant: tenant, key: "k1", requestHash: "other") { StoredResponse(status: 200, body: "") }
+            _ = try await svc.executeAtomic(tenant: tenant, key: "k1", requestHash: "other") { _ in StoredResponse(status: 200, body: "") }
             XCTFail("Konflikt erwartet")
         } catch { XCTAssertEqual(error as? IdempotencyError, .keyReusedWithDifferentRequest) }
         // parallel: work läuft genau einmal
         let par = ActorCounter()
         await withTaskGroup(of: Void.self) { g in
             for _ in 0..<10 { g.addTask {
-                _ = try? await svc.execute(tenant: tenant, key: "k2", requestHash: "h") { await par.inc(); try await Task.sleep(for: .milliseconds(200)); return StoredResponse(status: 200, body: "ok") }
+                _ = try? await svc.executeAtomic(tenant: tenant, key: "k2", requestHash: "h") { _ in await par.inc(); try await Task.sleep(for: .milliseconds(200)); return StoredResponse(status: 200, body: "ok") }
             } }
         }
         let pc = await par.value

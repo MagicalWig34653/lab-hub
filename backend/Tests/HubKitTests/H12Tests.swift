@@ -48,9 +48,9 @@ final class IdempotencyLeaseTests: XCTestCase {
         let svc = IdempotencyService(db, leaseSeconds: 60), tenant = UUID()
         try await seed(tenant, "k", ageSeconds: 3600)
         let calls = ActorCounter()
-        let r = try await svc.execute(tenant: tenant, key: "k", requestHash: "h") { await calls.inc(); return StoredResponse(status: 201, body: "new") }
+        let r = try await svc.executeAtomic(tenant: tenant, key: "k", requestHash: "h") { _ in await calls.inc(); return StoredResponse(status: 201, body: "new") }
         XCTAssertEqual(r.body, "new")
-        let again = try await svc.execute(tenant: tenant, key: "k", requestHash: "h") { await calls.inc(); return StoredResponse(status: 500, body: "x") }
+        let again = try await svc.executeAtomic(tenant: tenant, key: "k", requestHash: "h") { _ in await calls.inc(); return StoredResponse(status: 500, body: "x") }
         XCTAssertEqual(again, r)
         let n = await calls.value
         XCTAssertEqual(n, 1)
@@ -61,12 +61,12 @@ final class IdempotencyLeaseTests: XCTestCase {
         let svc = IdempotencyService(db, leaseSeconds: 60), tenant = UUID()
         try await seed(tenant, "fresh", ageSeconds: 1)
         do {
-            _ = try await svc.execute(tenant: tenant, key: "fresh", requestHash: "h") { XCTFail("darf nicht laufen"); return StoredResponse(status: 200, body: "") }
+            _ = try await svc.executeAtomic(tenant: tenant, key: "fresh", requestHash: "h") { _ in XCTFail("darf nicht laufen"); return StoredResponse(status: 200, body: "") }
             XCTFail("inProgress erwartet")
         } catch { XCTAssertEqual(error as? IdempotencyError, .inProgress) }
         try await seed(tenant, "stale-other", hash: "x", ageSeconds: 3600)
         do {
-            _ = try await svc.execute(tenant: tenant, key: "stale-other", requestHash: "h") { StoredResponse(status: 200, body: "") }
+            _ = try await svc.executeAtomic(tenant: tenant, key: "stale-other", requestHash: "h") { _ in StoredResponse(status: 200, body: "") }
             XCTFail("Konflikt erwartet")
         } catch { XCTAssertEqual(error as? IdempotencyError, .keyReusedWithDifferentRequest) }
     }
@@ -78,12 +78,12 @@ final class IdempotencyLeaseTests: XCTestCase {
         let calls = ActorCounter()
         await withTaskGroup(of: Void.self) { g in
             for svc in [a, b, a, b, a, b] { g.addTask {
-                _ = try? await svc.execute(tenant: tenant, key: "k", requestHash: "h") { await calls.inc(); try await Task.sleep(for: .milliseconds(300)); return StoredResponse(status: 200, body: "ok") }
+                _ = try? await svc.executeAtomic(tenant: tenant, key: "k", requestHash: "h") { _ in await calls.inc(); try await Task.sleep(for: .milliseconds(300)); return StoredResponse(status: 200, body: "ok") }
             } }
         }
         let n = await calls.value
         XCTAssertEqual(n, 1)
-        let r = try await b.execute(tenant: tenant, key: "k", requestHash: "h") { XCTFail("darf nicht laufen"); return StoredResponse(status: 0, body: "") }
+        let r = try await b.executeAtomic(tenant: tenant, key: "k", requestHash: "h") { _ in XCTFail("darf nicht laufen"); return StoredResponse(status: 0, body: "") }
         XCTAssertEqual(r.body, "ok")
     }
 

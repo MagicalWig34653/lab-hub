@@ -92,11 +92,11 @@ public struct StoredResponse: Sendable, Equatable {
 public enum IdempotencyError: Error, Equatable { case keyReusedWithDifferentRequest, inProgress }
 
 /// Idempotency-Key: gleicher Schlüssel + gleicher Request-Hash liefert die gespeicherte Antwort, ohne `work` erneut auszuführen.
-/// WP-H12 (Codex-Befund 7): Eine nicht abgeschlossene Zeile (`in_progress`) ist eine Lease (`locked_at`, DB-Zeit). Läuft sie über `leaseSeconds`
-/// hinaus (Prozessabsturz), übernimmt die nächste Wiederholung mit gleichem Hash atomar (`UPDATE ... RETURNING`, genau ein Gewinner) und führt `work` aus.
-/// `work` muss daher wiederholbar sein (nach Absturz kann ein Teil der Fachänderung schon committet sein); `executeAtomic` vermeidet das,
-/// indem Fachänderung und `done` in einer Transaktion liegen. Alte Keys räumt `purgeExpired` ab (gelegentlich nebenbei beim Anlegen).
+/// WP-H12 (Codex-Befund 7): Fachänderung, Schlüssel und `done` liegen in einer Transaktion. Eine committete Zeile ohne `done` (`in_progress`) stammt aus
+/// einer älteren Instanz und ist eine Lease (`locked_at`, DB-Zeit): Läuft sie über `leaseSeconds` hinaus, übernimmt die nächste Wiederholung mit gleichem
+/// Hash atomar (`UPDATE ... RETURNING`, genau ein Gewinner). Alte Keys räumt `purgeExpired` ab (gelegentlich nebenbei beim Anlegen).
 public struct IdempotencyService: Sendable {
+    public static let header = "Idempotency-Key"
     package let db: any SQLDatabase
     let leaseSeconds: Int
     public static let defaultLeaseSeconds = 300
@@ -122,35 +122,12 @@ public struct IdempotencyService: Sendable {
         return nil
     }
 
-    public func execute(tenant: UUID, key: String, requestHash: String,
-                        work: @Sendable () async throws -> StoredResponse) async throws -> StoredResponse {
-        let inserted = try await db.raw("""
-            INSERT INTO idempotency_keys (tenant_id, key, request_hash) VALUES (\(bind: tenant), \(bind: key), \(bind: requestHash))
-            ON CONFLICT DO NOTHING RETURNING key
-            """).all()
-        if inserted.isEmpty {
-            if let stored = try await replayOrTakeover(tenant: tenant, key: key, requestHash: requestHash) { return stored }
-        } else if Int.random(in: 0..<50) == 0 {
-            _ = try? await purgeExpired()   // Aufräumen nebenbei, nie korrektheitsrelevant
-        }
-        do {
-            let result = try await work()
-            try await db.raw("""
-                UPDATE idempotency_keys SET state = 'done', response_status = \(bind: result.status), response_body = \(bind: result.body)
-                WHERE tenant_id = \(bind: tenant) AND key = \(bind: key)
-                """).run()
-            return result
-        } catch {
-            try? await db.raw("DELETE FROM idempotency_keys WHERE tenant_id = \(bind: tenant) AND key = \(bind: key)").run()
-            throw error
-        }
-    }
-
-    /// Wie `execute`, aber `work` läuft in einer Transaktion zusammen mit dem Schreiben von Key und `done`: Absturz oder Fehler rollt beides zurück
+    /// `work` läuft in einer Transaktion zusammen mit dem Schreiben von Key und `done`: Absturz oder Fehler rollt alles zurück
     /// (kein Takeover nötig). Ein paralleler Aufruf wartet auf dem Unique-Index bis zum Commit und liefert dann die gespeicherte Antwort.
     public func executeAtomic(tenant: UUID, key: String, requestHash: String,
                               work: @escaping @Sendable (any SQLDatabase) async throws -> StoredResponse) async throws -> StoredResponse {
         guard let database = db as? any Database else { throw Abort(.internalServerError) }
+        if Int.random(in: 0..<50) == 0 { _ = try? await purgeExpired() }   // Aufräumen nebenbei, vor der Transaktion, nie korrektheitsrelevant
         let replay: StoredResponse? = try await database.transaction { tx in
             let s = try sql(tx)
             let inserted = try await s.raw("""

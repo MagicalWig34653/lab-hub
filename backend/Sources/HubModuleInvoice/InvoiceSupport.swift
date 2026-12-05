@@ -95,7 +95,7 @@ enum InvoiceValidation {
 /// (Wiederholung liefert dieselbe Antwort, auch über eine andere Instanz; Fehler rollen den Key mit zurück).
 enum InvoiceIdempotency {
     static func run(_ req: Request, tenant: UUID, status: HTTPStatus = .created, work: @escaping @Sendable (any SQLDatabase) async throws -> String) async throws -> Response {
-        guard let key = req.headers.first(name: IdempotencyMiddleware.header) else {
+        guard let key = req.headers.first(name: IdempotencyService.header) else {
             let body = try await invoiceTransaction(req.db, work)
             return invoiceJSONResponse(body, status: status)
         }

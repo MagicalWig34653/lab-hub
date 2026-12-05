@@ -41,6 +41,27 @@ final class DMSUploadCleanupTests: DMSTestBase {
         try await aEq(try await chunkHashes(), 1)
     }
 
+    /// E88A8029: scheitert das Schreiben von `done`, bleibt weder Dokument noch Key (eine Transaktion); die Wiederholung über die zweite Instanz ergibt genau ein Dokument.
+    func testE88A8029_failedDoneWriteThenRetryCreatesExactlyOneDocument() async throws {
+        let w = try await world()
+        let key = "k-" + UUID().uuidString, data = pdf("done-fail", padding: 300)
+        try await db.raw("CREATE OR REPLACE FUNCTION test_fail_done() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test: done write fails'; END $$").run()
+        try await db.raw("CREATE TRIGGER test_fail_done BEFORE UPDATE ON idempotency_keys FOR EACH ROW WHEN (NEW.state = 'done') EXECUTE FUNCTION test_fail_done()").run()
+        let failed = try await upload(w.alice, w.tenantA, data, key: key)
+        try await db.raw("DROP TRIGGER test_fail_done ON idempotency_keys").run()
+        XCTAssertEqual(failed.status, .internalServerError, "\(failed.json)")
+        // Zustand nach dem Fehler nur merken: die Kernaussage unten soll die erste Prüfung sein, die fehlschlagen kann.
+        let leftover = [try await count("dms_documents"), try await count("files"), try await chunkHashes(), try await count("idempotency_keys")]
+
+        let retry = try await upload(w.alice, w.tenantA, data, key: key, via: app2)
+        let documents = try await count("dms_documents")
+        XCTAssertEqual(documents, 1, "genau ein Dokument")
+        XCTAssertEqual(retry.status, .created, "\(retry.json)")
+        XCTAssertEqual(leftover, [0, 0, 0, 0], "nach dem Fehler: Dokument, Datei, Blob (verworfen) und Key zurückgerollt")
+        try await aEq(try await count("files"), 1)
+        try await aEq(try await chunkHashes(), 1)
+    }
+
     /// Dedup: ein fehlgeschlagener Upload derselben Bytes darf den Blob des bestehenden Dokuments nicht löschen.
     func testH6_1_failedDuplicateKeepsReferencedBlob() async throws {
         let w = try await world()
@@ -171,38 +192,6 @@ final class ContactMergedReferenceTests: DMSTestBase {
         try await aEq(try await count("links"), before)
         let ok = try await call(app1, .POST, core + "/links", json: ["from_type": "dms.document", "from_id": doc, "to_type": "contact", "to_id": target, "kind": "related"], token: w.alice.token)
         XCTAssertEqual(ok.status, .created, "\(ok.json)")
-    }
-}
-
-/// Befund 3 (K4): Idempotency-Middleware an einer Stream-Route.
-final class IdempotencyStreamTests: AuthTestCase {
-    func testH6_3_streamRoutesAreRejectedAndStoreNothing() async throws {
-        let tenant = UUID()
-        for app in [app1!, app2!] {
-            app.on(.POST, "api", "v1", "tenants", ":tenant", "streamed", body: .stream) { _ in "ok" }   // ohne Middleware: Basis zum Vergleich
-            app.grouped(IdempotencyMiddleware()).on(.POST, "api", "v1", "tenants", ":tenant", "guarded", body: .stream) { _ in "ok" }
-            app.grouped(IdempotencyMiddleware()).on(.POST, "api", "v1", "tenants", ":tenant", "buffered") { _ -> Response in
-                let r = Response(status: .created, body: .init(string: "{}")); r.headers.contentType = .json; return r
-            }
-        }
-        var h = HTTPHeaders(); h.replaceOrAdd(name: "Idempotency-Key", value: "s-\(UUID())")
-        // Stream-Routen gibt es nur mit echtem Listener (der In-Memory-Tester puffert den Body immer)
-        let live = try app1.testable(method: .running(hostname: "127.0.0.1", port: 0))
-        for content in [String(repeating: "x", count: 4_000_000) + "A", String(repeating: "x", count: 4_000_000) + "B"] {  // groß genug, damit Vapor den Body nicht vorab sammelt
-            try await live.test(.POST, "api/v1/tenants/\(tenant)/guarded", headers: h, beforeRequest: { $0.body = ByteBuffer(string: content) }) { res async throws in
-                XCTAssertEqual(res.status, .internalServerError, "unterschiedliche Inhalte unter demselben Key dürfen nie als Wiederholung durchgehen")
-            }
-        }
-        let n = try await scalar("SELECT count(*)::bigint AS v FROM idempotency_keys WHERE tenant_id = '\(tenant)'", as: Int64.self)
-        XCTAssertEqual(n, 0, "abgewiesen vor der Reservierung")
-        // gepufferte Routen bleiben unverändert; die Query gehört jetzt zum Hash
-        h.replaceOrAdd(name: "Idempotency-Key", value: "b-\(UUID())")
-        try await app1.test(.POST, "api/v1/tenants/\(tenant)/buffered?x=1", headers: h, beforeRequest: { $0.body = ByteBuffer(string: "a") }) { res async throws in XCTAssertEqual(res.status, .created) }
-        try await app2.test(.POST, "api/v1/tenants/\(tenant)/buffered?x=1", headers: h, beforeRequest: { $0.body = ByteBuffer(string: "a") }) { res async throws in XCTAssertEqual(res.status, .created) }
-        try await app2.test(.POST, "api/v1/tenants/\(tenant)/buffered?x=2", headers: h, beforeRequest: { $0.body = ByteBuffer(string: "a") }) { res async throws in
-            XCTAssertEqual(res.status, .unprocessableEntity)
-        }
-        try await db.raw("DELETE FROM idempotency_keys WHERE tenant_id = \(bind: tenant)").run()
     }
 }
 
