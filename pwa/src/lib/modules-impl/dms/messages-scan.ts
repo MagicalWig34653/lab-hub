@@ -6,6 +6,7 @@ export const scanDe: Record<string, string> = {
 	'dms.scan.empty': 'Noch kein Scanner gemeldet. Scanner erscheinen hier, sobald eine Scan-Bridge im Heimnetz läuft und mit dem Hub verbunden ist.',
 	'dms.scan.upload': 'Stattdessen Datei hochladen',
 	'dms.scan.retry': 'Erneut versuchen',
+	'dms.scan.hint': 'Die Seite versucht es von selbst weiter. Bleibt die Meldung, lade die Seite neu oder gib der Verwaltung Bescheid.',
 	'dms.scan.stale': 'Der Stand unten ist möglicherweise veraltet.',
 	'dms.scan.device': 'Scanner',
 	'dms.scan.deviceOffline': '{name} – offline',
@@ -59,10 +60,10 @@ export const scanDe: Record<string, string> = {
 	'dms.scan.error.too_large': 'Der Scan ist zu groß. Wähle eine kleinere Auflösung oder Graustufen.',
 	'dms.scan.error.page_invalid': 'Eine gescannte Seite war unlesbar. Starte den Scan neu.',
 	'dms.scan.error.pdf_failed': 'Aus den Seiten ließ sich kein PDF erzeugen. Starte den Scan neu.',
-	'dms.scan.error.upload_rejected': 'Der Hub hat das Dokument abgewiesen (zum Beispiel Speicher voll).',
-	'dms.scan.error.upload_expired': 'Das Dokument konnte 24 Stunden lang nicht übertragen werden.',
-	'dms.scan.error.bridge_error': 'In der Scan-Bridge ist ein Fehler aufgetreten. Details stehen in ihrem Protokoll.',
-	'dms.scan.error.unknown': 'Der Scan ist mit einem unbekannten Fehler beendet worden.'
+	'dms.scan.error.upload_rejected': 'Der Hub hat das Dokument nicht angenommen, zum Beispiel weil der Speicher voll ist. Gib der Verwaltung Bescheid und scanne danach neu.',
+	'dms.scan.error.upload_expired': 'Das Dokument ließ sich 24 Stunden lang nicht an den Hub übertragen und wurde verworfen. Prüfe die Netzverbindung der Scan-Bridge und scanne erneut.',
+	'dms.scan.error.bridge_error': 'In der Scan-Bridge ist ein Fehler aufgetreten. Starte den Scan neu. Passiert es wieder, steht der Grund im Protokoll auf dem Rechner, auf dem die Scan-Bridge läuft (docker logs).',
+	'dms.scan.error.unknown': 'Der Scan ist mit einem unbekannten Fehler beendet worden. Starte ihn neu. Passiert es wieder, gib der Verwaltung Bescheid.'
 };
 
 export const scanEn: Record<string, string> = {
@@ -72,6 +73,7 @@ export const scanEn: Record<string, string> = {
 	'dms.scan.empty': 'No scanner reported yet. Scanners appear here once a Scan-Bridge runs in your home network and is connected to the hub.',
 	'dms.scan.upload': 'Upload a file instead',
 	'dms.scan.retry': 'Try again',
+	'dms.scan.hint': 'The page keeps trying by itself. If the message stays, reload the page or tell your administrator.',
 	'dms.scan.stale': 'The state below may be out of date.',
 	'dms.scan.device': 'Scanner',
 	'dms.scan.deviceOffline': '{name} – offline',
@@ -125,8 +127,8 @@ export const scanEn: Record<string, string> = {
 	'dms.scan.error.too_large': 'The scan is too large. Choose a lower resolution or greyscale.',
 	'dms.scan.error.page_invalid': 'A scanned page was unreadable. Start again.',
 	'dms.scan.error.pdf_failed': 'No PDF could be built from the pages. Start again.',
-	'dms.scan.error.upload_rejected': 'The hub rejected the document (for example: storage full).',
-	'dms.scan.error.upload_expired': 'The document could not be transferred for 24 hours.',
-	'dms.scan.error.bridge_error': 'The Scan-Bridge ran into an error. Its log has the details.',
-	'dms.scan.error.unknown': 'The scan ended with an unknown error.'
+	'dms.scan.error.upload_rejected': 'The hub did not accept the document, for example because storage is full. Tell your administrator, then scan again.',
+	'dms.scan.error.upload_expired': 'The document could not be transferred to the hub for 24 hours and was discarded. Check the network connection of the Scan-Bridge and scan again.',
+	'dms.scan.error.bridge_error': 'The Scan-Bridge ran into an error. Start again. If it happens again, the reason is in the log on the machine running the Scan-Bridge (docker logs).',
+	'dms.scan.error.unknown': 'The scan ended with an unknown error. Start again. If it happens again, tell your administrator.'
 };

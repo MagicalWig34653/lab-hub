@@ -159,6 +159,7 @@
 		<Button type="button" variant="outline" onclick={() => void refresh()} data-testid="scan-retry">{tx('dms.scan.retry')}</Button>
 		{#if job}<p class="text-muted-foreground text-sm">{tx('dms.scan.stale')}</p>{/if}
 	</div>
+	<p class="text-muted-foreground mb-4 text-sm" data-testid="scan-hint">{tx('dms.scan.hint')}</p>
 {/if}
 
 {#if resuming && !loadError}
