@@ -1,5 +1,6 @@
 # WP-BR2: Scan-Bridge (bridge/). Je Architektur nativ: Tests mit echten SANE-Werkzeugen (Backend `test`, sane-airscan gegen die eSCL-Attrappe)
-# und Bau des Bridge-Images. amd64 zusätzlich E2E Hub + Bridge-Container + test-Gerät (scripts/e2e-scan-bridge-sane.sh).
+# und Bau des Bridge-Images. amd64 zusätzlich E2E Hub + Bridge-Container + test-Gerät (scripts/e2e-scan-bridge-sane.sh),
+# einmal über die API und einmal über die PWA mit Playwright (WP-BR3, E2E_PWA=1).
 # Nur Leserechte, keine Secrets, kein Image-Push (für die Bridge hat der Nutzer kein Image-Ziel festgelegt), kein Release.
 name: Bridge
 
@@ -10,6 +11,9 @@ on:
       - "bridge/**"
       - "scripts/e2e-scan-bridge-sane.sh"
       - "backend/Sources/HubModuleDMS/Scan/**"
+      - "pwa/e2e/scan.spec.ts"
+      - "pwa/src/lib/modules-impl/dms/*[Ss]can*"
+      - "pwa/src/routes/(app)/dms/scan/**"
       - ".github/workflows/bridge.yml"
   pull_request:
     # Entwurfs-PRs überspringen jeden Job; „Ready for review“ startet den vollen Lauf (Karte 19549773, wie Todolino 57A7D9C0)
@@ -18,6 +22,9 @@ on:
       - "bridge/**"
       - "scripts/e2e-scan-bridge-sane.sh"
       - "backend/Sources/HubModuleDMS/Scan/**"
+      - "pwa/e2e/scan.spec.ts"
+      - "pwa/src/lib/modules-impl/dms/*[Ss]can*"
+      - "pwa/src/routes/(app)/dms/scan/**"
       - ".github/workflows/bridge.yml"
 
 permissions:
@@ -109,3 +116,15 @@ jobs:
           docker cp "$id:/src/.build/release/App" "$RUNNER_TEMP/App"
           docker rm "$id" > /dev/null
           E2E_APP_BIN="$RUNNER_TEMP/App" scripts/e2e-scan-bridge-sane.sh
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.e2e
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: E2E PWA „Scannen“ gegen echten Hub und Bridge (Playwright, WP-BR3)
+        if: matrix.e2e
+        timeout-minutes: 20
+        run: |
+          npm --prefix pwa ci
+          (cd pwa && npx playwright install --with-deps chromium)
+          E2E_PWA=1 E2E_APP_BIN="$RUNNER_TEMP/App" scripts/e2e-scan-bridge-sane.sh

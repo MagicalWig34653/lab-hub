@@ -54,6 +54,9 @@ export type DmsImportReport = Schemas['DmsImportReport'];
 export type DmsNote = Schemas['DmsNote'];
 export type DmsExport = Schemas['DmsExport'];
 export type DmsExportParams = Schemas['DmsExportParams'];
+export type DmsScanDevice = Schemas['DmsScanDevice'];
+export type DmsScanJob = Schemas['DmsScanJob'];
+export type DmsScanJobCreate = Schemas['DmsScanJobCreate'];
 export type DmsSource = Schemas['DmsSource'];
 export type DmsSourceInput = Schemas['DmsSourceInput'];
 export type ApiToken = Schemas['ApiToken'];
@@ -427,6 +430,18 @@ export const dmsSourcesApi = {
 	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/sources/${id}`),
 	run: (tenant: string, id: string) => request<DmsSource>('POST', `/tenants/${tenant}/dms/sources/${id}/run`),
 	test: (tenant: string, id: string) => request<DmsSourceTest>('POST', `/tenants/${tenant}/dms/sources/${id}/test`)
+};
+
+/** WP-BR3: scanning through the Scan-Bridge (user routes; the bridge itself uses `scan/bridge*` with its token). */
+const scanBase = (tenant: string) => `/tenants/${tenant}/dms/scan`;
+export const dmsScanApi = {
+	devices: (tenant: string) => request<{ items: DmsScanDevice[] }>('GET', `${scanBase(tenant)}/devices`),
+	/** `archive` has a server default; the generated type marks it as required. */
+	create: (tenant: string, body: Omit<DmsScanJobCreate, 'archive'>) => request<DmsScanJob>('POST', `${scanBase(tenant)}/jobs`, body),
+	job: (tenant: string, id: string) => request<DmsScanJob>('GET', `${scanBase(tenant)}/jobs/${id}`),
+	nextPage: (tenant: string, id: string) => request<DmsScanJob>('POST', `${scanBase(tenant)}/jobs/${id}/next-page`),
+	finish: (tenant: string, id: string) => request<DmsScanJob>('POST', `${scanBase(tenant)}/jobs/${id}/finish`),
+	cancel: (tenant: string, id: string) => request<DmsScanJob>('POST', `${scanBase(tenant)}/jobs/${id}/cancel`)
 };
 
 /** WP-D4 (F-05 minimal): personal API tokens for the share/scan API. The plain token is only in the create response. */

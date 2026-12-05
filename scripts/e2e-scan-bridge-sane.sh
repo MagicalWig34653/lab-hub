@@ -6,6 +6,8 @@
 #   Der Nutzer wird per curl gespielt (Sitzung): Auftrag anlegen, nächste Seite, fertig. Prüfung: mehrseitiger Scan wird genau ein Dokument.
 # Voraussetzungen: docker, curl, jq; Hub-Binary (E2E_APP_BIN, Standard $LH_SCRATCH/debug/App); Images (bauen nicht hier):
 #   docker build -t labhub-bridge:e2e bridge && docker build --target escl-fake -t labhub-bridge-escl:e2e bridge
+# E2E_PWA=1 (WP-BR3): statt der Prüfungen ab Abschnitt 6 bedient Playwright die PWA (pwa/e2e/scan.spec.ts, Vite-Server mit Proxy auf den Hub);
+# zusätzlich nötig: `npm ci` in pwa/ und Chromium; Bilder nach E2E_SCREENSHOT_DIR.
 # Aufruf: scripts/e2e-scan-bridge-sane.sh   Nur synthetische Daten; Container, Netz und Volume werden am Ende entfernt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,6 +18,9 @@ BRIDGE_IMAGE="${E2E_BRIDGE_IMAGE:-labhub-bridge:e2e}"
 ESCL_IMAGE="${E2E_ESCL_IMAGE:-labhub-bridge-escl:e2e}"
 PORT="${E2E_BACKEND_PORT:-8096}"
 RUN="labhub-br2-$$"
+PWA_PORT="${E2E_PORT:-5173}"
+PUBLIC_URL="http://localhost:$PORT"
+[ -z "${E2E_PWA:-}" ] || PUBLIC_URL="http://localhost:$PWA_PORT"   # die PWA spricht den Hub über den Origin des Vite-Servers an
 DB_PASSWORD="$(openssl rand -hex 16)"   # nur für diesen Wegwerf-Container
 SESSION="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
 # Linux: der Container erreicht den Host über die Bridge-Schnittstelle (Hub lauscht auf allen); macOS/colima: über die Host-Weiterleitung auf 127.0.0.1
@@ -51,7 +56,7 @@ psql_db() { docker exec -i "$RUN-db" psql -U labhub -d labhub -Atq -v ON_ERROR_S
 
 # 2. Hub
 DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME=labhub DB_USER=labhub DB_PASSWORD="$DB_PASSWORD" DB_TLS=disable AUTO_MIGRATE=true \
-  PUBLIC_URL="http://localhost:$PORT" WEBAUTHN_RP_ID=localhost DMS_OCR_ENABLED=false \
+  PUBLIC_URL="$PUBLIC_URL" WEBAUTHN_RP_ID=localhost DMS_OCR_ENABLED=false \
   "$APP" serve --hostname "$BIND" --port "$PORT" > "$workdir/serve.log" 2>&1 &
 hub_pid=$!
 for _ in $(seq 1 120); do
@@ -126,6 +131,15 @@ ESCL_DEV="$(printf '%s' "$body" | jq -r '[.items[] | select(.name == "eSCL E2E e
 check "test-Gerät mit Einzug" "$(printf '%s' "$body" | jq -c "[.items[] | select(.id == \"$TEST_DEV\")][0].capabilities.sources")" '["flatbed","adf"]'
 check "eSCL-Gerät: Auflösungen der Attrappe" "$(printf '%s' "$body" | jq -c "[.items[] | select(.id == \"$ESCL_DEV\")][0].capabilities.resolutions")" '[75,150,300]'
 if printf '%s' "$body" | grep -q "8090\|$RUN-escl\|airscan"; then echo "FEHL Adresse oder SANE-Name im Hub sichtbar" >&2; fail=1; else echo "ok   keine Adresse und kein SANE-Name im Hub"; fi
+
+if [ -n "${E2E_PWA:-}" ]; then
+  [ "$fail" = 0 ] || exit 1
+  [ -z "${E2E_SCREENSHOT_DIR:-}" ] || mkdir -p "$E2E_SCREENSHOT_DIR"
+  (cd pwa && E2E_SESSION="$SESSION" E2E_BRIDGE_CONTAINER="$RUN-bridge" E2E_PORT="$PWA_PORT" E2E_BACKEND_URL="http://127.0.0.1:$PORT" \
+    npx playwright test e2e/scan.spec.ts)
+  check "genau ein Dokument aus der PWA (Abbruch und Verbindungsverlust ohne)" "$(echo "SELECT count(*) FROM dms_documents" | psql_db)" 1
+  exit "$fail"
+fi
 
 wait_state() { # Auftrag Soll-Zustand [Seiten]
   for _ in $(seq 1 120); do
