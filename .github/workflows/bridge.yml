@@ -12,6 +12,8 @@ on:
       - "backend/Sources/HubModuleDMS/Scan/**"
       - ".github/workflows/bridge.yml"
   pull_request:
+    # Entwurfs-PRs überspringen jeden Job; „Ready for review“ startet den vollen Lauf (Karte 19549773, wie Todolino 57A7D9C0)
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "bridge/**"
       - "scripts/e2e-scan-bridge-sane.sh"
@@ -27,6 +29,7 @@ concurrency:
 
 jobs:
   bridge:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Bridge (${{ matrix.platform }})
     strategy:
       fail-fast: false

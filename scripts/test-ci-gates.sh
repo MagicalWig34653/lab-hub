@@ -196,11 +196,18 @@ printf 'DB_PASSWORD=klartext\n' >> "$W/settings/deploy/.env"
 expect 1 "AK-ST8 --check findet Klartext-Passwort in .env" "$S" --check
 
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
-for f in ci.yml docker.yml; do
+for f in ci.yml docker.yml bridge.yml; do
   code=$(sed 's/^[[:space:]]*#.*$//' ".github/workflows/$f")
+  # Karte 19549773 (CI-Lärm 5.12.): Entwurfs-PRs überspringen jeden Job, „Ready for review“ startet den vollen Lauf
+  if grep -Eq '^    types: \[.*ready_for_review' <<< "$code"; then ok "19549773 $f: ready_for_review startet den Lauf"; else fail "19549773 $f: pull_request ohne types/ready_for_review"; fi
+  jobs=$(awk '/^jobs:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:/' <<< "$code" | wc -l)
+  guarded=$(grep -Ec "^    if: .*(pull_request\.draft|github\.event_name != 'pull_request')" <<< "$code" || true)
+  if [ "$jobs" -gt 0 ] && [ "$jobs" -eq "$guarded" ]; then ok "19549773 $f: jeder Job überspringt Entwurfs-PRs"; else fail "19549773 $f: $guarded von $((jobs)) Jobs mit Entwurfs-Bedingung"; fi
   if awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code" | grep -qx '    branches: \[main\]'; then ok "3ADDF454 $f: push nur auf main"; else fail "3ADDF454 $f: push nicht auf main begrenzt"; fi
   if grep -q '^  pull_request:' <<< "$code" && grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 $f: PR-Läufe mit concurrency"; else fail "3ADDF454 $f: pull_request oder concurrency fehlt"; fi
 done
+# Karte 19549773: keine Zeitpläne, keine macOS-Runner (Actions-Budget)
+if grep -Eq '^[[:space:]]*(schedule:|runs-on:.*macos|- macos)' .github/workflows/*.yml; then fail "19549773 Zeitplan oder macOS-Runner in .github/workflows"; else ok "19549773 keine Zeitpläne, keine macOS-Runner"; fi
 
 # ---- Karte 3ADDF454: ein roter Test steht am Ende von ci-backend.sh, nicht nur tausende Zeilen weiter oben (CI 2.12.) ----
 # docker ist hier ein Ersatz, der nur den Testlauf nachstellt; alles danach läuft wie echt durch das Skript.
