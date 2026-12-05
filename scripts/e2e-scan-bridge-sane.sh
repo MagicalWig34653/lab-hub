@@ -89,6 +89,14 @@ INSERT INTO memberships (tenant_id, user_id, role) VALUES ('$TENANT', '$USER_ID'
 INSERT INTO sessions (user_id, token_hash, kind, expires_at) VALUES ('$USER_ID', '$SESSION_HASH', 'normal', now() + interval '1 day');
 SQL
 SCAN="/tenants/$TENANT/dms/scan"
+# Zweiter Nutzer nur mit Leserecht (ohne dms.scan.use) für die Seite "ohne Rechte"
+VIEWER_ID="$(uuidgen | lc)"; VIEWER_SESSION="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+VIEWER_HASH="$(printf '%s' "$VIEWER_SESSION" | (sha256sum 2> /dev/null || shasum -a 256) | cut -d' ' -f1)"
+psql_db << SQL
+INSERT INTO users (id, handle, display_name) VALUES ('$VIEWER_ID', 'e2e-lesen', 'E2E Synthetic Reader');
+INSERT INTO memberships (tenant_id, user_id, role) VALUES ('$TENANT', '$VIEWER_ID', 'viewer');
+INSERT INTO sessions (user_id, token_hash, kind, expires_at) VALUES ('$VIEWER_ID', '$VIEWER_HASH', 'normal', now() + interval '1 day');
+SQL
 request "$SESSION" PUT "/tenants/$TENANT/modules/dms" '{"enabled":true}'; expect "DMS einschalten" 200
 request "$SESSION" POST /auth/api-tokens "{\"name\":\"E2E Bridge\",\"scopes\":[\"dms.scan.bridge\",\"dms.upload\"],\"tenant_id\":\"$TENANT\"}"; expect "Bridge-Token anlegen" 201
 printf '%s' "$body" | jq -r .token > "$workdir/hub-token"
@@ -135,7 +143,7 @@ if printf '%s' "$body" | grep -q "8090\|$RUN-escl\|airscan"; then echo "FEHL Adr
 if [ -n "${E2E_PWA:-}" ]; then
   [ "$fail" = 0 ] || exit 1
   [ -z "${E2E_SCREENSHOT_DIR:-}" ] || mkdir -p "$E2E_SCREENSHOT_DIR"
-  (cd pwa && E2E_SESSION="$SESSION" E2E_BRIDGE_CONTAINER="$RUN-bridge" E2E_PORT="$PWA_PORT" E2E_BACKEND_URL="http://127.0.0.1:$PORT" \
+  (cd pwa && E2E_SESSION="$SESSION" E2E_VIEWER_SESSION="$VIEWER_SESSION" E2E_BRIDGE_CONTAINER="$RUN-bridge" E2E_PORT="$PWA_PORT" E2E_BACKEND_URL="http://127.0.0.1:$PORT" \
     npx playwright test e2e/scan.spec.ts)
   check "genau ein Dokument aus der PWA (Abbruch und Verbindungsverlust ohne)" "$(echo "SELECT count(*) FROM dms_documents" | psql_db)" 1
   exit "$fail"
