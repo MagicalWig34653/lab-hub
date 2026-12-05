@@ -4177,6 +4177,11 @@ export interface components {
             bridge_name: string;
             online: boolean;
             busy: boolean;
+            /**
+             * Format: uuid
+             * @description Offener Auftrag dieses Geraets, falls busy; jeder mit dms.scan.use darf ihn ansehen und steuern
+             */
+            job_id?: string;
             capabilities: components["schemas"]["DmsScanCapabilities"];
         };
         DmsScanParams: {
