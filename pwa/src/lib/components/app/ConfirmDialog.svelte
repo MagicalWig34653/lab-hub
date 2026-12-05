@@ -11,6 +11,7 @@
 		open,
 		title,
 		confirmLabel,
+		cancelLabel,
 		busy = false,
 		error = null,
 		destructive = false,
@@ -22,6 +23,7 @@
 		open: boolean;
 		title: string;
 		confirmLabel: string;
+		cancelLabel?: string;
 		busy?: boolean;
 		error?: string | null;
 		destructive?: boolean;
@@ -68,7 +70,7 @@
 			onclick={oncancel}
 			data-testid={`${testid}-cancel`}
 		>
-			{tx('common.cancel')}
+			{cancelLabel ?? tx('common.cancel')}
 		</button>
 		<Button type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
 			{confirmLabel}

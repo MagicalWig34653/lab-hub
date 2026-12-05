@@ -46,6 +46,23 @@ export interface DraftForm {
 	lines: LineDraft[];
 }
 
+/** Input carried over a save conflict: `base` is what the editor opened, `mine` what the person had typed. */
+export interface Carry {
+	base: DraftForm;
+	mine: DraftForm;
+}
+
+/** Puts the fields the person changed onto the newly stored version; `both` lists those the stored version changed differently. */
+export function mergeForm(carry: Carry, stored: DraftForm): { form: DraftForm; mine: (keyof DraftForm)[]; both: (keyof DraftForm)[] } {
+	const same = (a: DraftForm, b: DraftForm, k: keyof DraftForm) => JSON.stringify(a[k]) === JSON.stringify(b[k]);
+	const mine = (Object.keys(stored) as (keyof DraftForm)[]).filter((k) => !same(carry.mine, carry.base, k) && !same(carry.mine, stored, k));
+	return {
+		form: { ...stored, ...Object.fromEntries(mine.map((k) => [k, carry.mine[k]])) },
+		mine,
+		both: mine.filter((k) => !same(stored, carry.base, k))
+	};
+}
+
 export const emptyLine = (): LineDraft => ({ description: '', quantity: '1', unitPrice: '', taxRate: '19' });
 
 export type DraftProblem = 'contact' | 'issueDate' | 'noLines' | { line: number; field: 'description' | 'quantity' | 'unitPrice' | 'taxRate' };

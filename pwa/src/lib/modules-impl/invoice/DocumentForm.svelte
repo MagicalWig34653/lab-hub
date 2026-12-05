@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -7,14 +7,14 @@
 	import { ApiError, contactApi, invoiceApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { formatMoney } from '#lib/format';
+	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { draftProblems, emptyLine, formFromDocument, lineInputs, previewLines, toInput, todayIso, typeForKind, type DraftForm, type DraftProblem, type EntryKind } from './documents';
+	import { draftProblems, emptyLine, formFromDocument, lineInputs, mergeForm, previewLines, toInput, todayIso, typeForKind, type Carry, type DraftForm, type DraftProblem, type EntryKind } from './documents';
 	import Totals from './Totals.svelte';
 
 	/** New quote or order (`kind`), or the editor of a stored draft (`draft`, WP-F6b) with a live totals preview. */
-	let { tenant, kind, draft, onreload }: { tenant: string; kind?: EntryKind; draft?: InvoiceDocument; onreload?: () => void } = $props();
+	let { tenant, kind, draft, carry, onreload }: { tenant: string; kind?: EntryKind; draft?: InvoiceDocument; carry?: Carry; onreload?: (carry?: Carry) => void } = $props();
 
 	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm';
 	let contacts = $state<Contact[]>([]);
@@ -24,10 +24,23 @@
 	let busy = $state(false);
 	let submitted = $state(false);
 	// svelte-ignore state_referenced_locally -- the route remounts the editor per document
-	let form = $state<DraftForm>(draft ? formFromDocument(draft) : { contactId: '', issueDate: todayIso(), deliveryDate: '', note: '', lines: [emptyLine()] });
+	const stored: DraftForm = draft ? formFromDocument(draft) : { contactId: '', issueDate: todayIso(), deliveryDate: '', note: '', lines: [emptyLine()] };
+	// after a save conflict: the own changes on top of the newly stored version, saved only on the next click
+	// svelte-ignore state_referenced_locally
+	const merged = carry && mergeForm(carry, stored);
+	let form = $state<DraftForm>(structuredClone(merged?.form ?? stored));
+	const fieldNames = (keys: (keyof DraftForm)[]) =>
+		keys.map((k) => tx(k === 'contactId' ? 'invoice.form.contact' : `invoice.form.${k}`)).join(', ');
+	// what the other side stored for a field both changed; lines are too long to repeat, the saved version shows them
+	const storedValue = (k: keyof DraftForm): string => {
+		if (k === 'lines') return '';
+		if (k === 'contactId') return contacts.find((c) => c.id === stored.contactId)?.display_name ?? '';
+		if (k === 'note') return stored.note;
+		return stored[k] ? formatDate(stored[k], i18n.locale) : '';
+	};
 
 	// unsaved input is never dropped without asking; closing the tab gets the browser's own question
-	const initial = untrack(() => JSON.stringify(form));
+	const initial = JSON.stringify(stored);
 	const dirty = $derived(JSON.stringify(form) !== initial);
 	let leaveTo = $state<URL | null>(null);
 	let leaving = false;
@@ -43,7 +56,9 @@
 		await goto(target);
 	}
 	/** The draft changed elsewhere (412) or was finalized meanwhile: saving again cannot work, the input stays. */
-	let conflict = $state(false);
+	let conflict = $state<'changed' | 'final' | null>(null);
+	let problemBox = $state<HTMLDivElement | null>(null);
+	const reapply = () => onreload?.({ base: JSON.parse(initial), mine: $state.snapshot(form) });
 
 	async function load() {
 		try {
@@ -62,6 +77,14 @@
 	const kindTypes = $derived(types.filter((t) => t.kind === kind && t.active));
 	let chosenTypeId = $state('');
 	const documentType = $derived(kindTypes.find((t) => t.id === chosenTypeId) ?? (kind && typeForKind(types, kind)));
+
+	// the draft has no number yet: kind and customer say which one is open
+	const editTitle = $derived.by(() => {
+		if (!draft) return '';
+		const kindName = tx(`invoice.kind.${draft.kind}`);
+		const name = contacts.find((c) => c.id === draft.contact_id)?.display_name;
+		return name ? tx('invoice.form.titleEditFor', { kind: kindName, name }) : tx('invoice.form.titleEdit', { kind: kindName });
+	});
 
 	// totals preview of the editor: the server calculates; a short pause collects typing, a late answer to an older state is dropped
 	// svelte-ignore state_referenced_locally
@@ -104,11 +127,17 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
+		if (conflict) return;
 		submitted = true;
-		if ((!draft && !documentType) || draftProblems(form).length > 0) return;
+		if ((!draft && !documentType) || draftProblems(form).length > 0) {
+			// the message sits at the top; on a phone the button is far below it
+			await tick();
+			problemBox?.focus();
+			problemBox?.scrollIntoView({ block: 'center' });
+			return;
+		}
 		busy = true;
 		error = null;
-		conflict = false;
 		try {
 			const saved = draft
 				? await invoiceApi.update(
@@ -119,10 +148,11 @@
 					)
 				: await invoiceApi.create(tenant, toInput(form, documentType!.id));
 			leaving = true;
-			await goto(`/invoice/${saved.id}`);
+			await goto(`/invoice/${saved.id}`, draft ? { state: { invoiceSaved: true } } : undefined);
 		} catch (e) {
 			leaving = false;
-			if (draft && e instanceof ApiError && (e.status === 412 || e.code === 'document_final_immutable')) conflict = true;
+			if (draft && e instanceof ApiError && (e.status === 412 || e.code === 'document_final_immutable'))
+				conflict = e.code === 'document_final_immutable' ? 'final' : 'changed';
 			else error = errorMessage(e);
 			busy = false;
 		}
@@ -130,7 +160,7 @@
 </script>
 
 <PageHeader
-	title={draft ? tx('invoice.form.titleEdit', { kind: tx(`invoice.kind.${draft.kind}`) }) : tx(kind === 'order_confirmation' ? 'invoice.form.titleOrder' : 'invoice.form.titleQuote')}
+	title={draft ? editTitle : tx(kind === 'order_confirmation' ? 'invoice.form.titleOrder' : 'invoice.form.titleQuote')}
 	lead={draft ? tx('invoice.form.leadEdit') : kind === 'order_confirmation' ? tx('invoice.new.hintOrder') : undefined}
 	testid="invoice-form-title"
 />
@@ -156,8 +186,24 @@
 	</section>
 {:else}
 	<form class="max-w-3xl space-y-5 max-sm:[&_input]:scroll-mb-24" onsubmit={save} novalidate data-testid={draft ? 'invoice-editor' : 'invoice-form'} data-kind={draft?.kind ?? kind}>
+		{#if merged && !conflict}
+			<div role="status" class="space-y-1 rounded-lg border px-3 py-2 text-sm" data-testid="invoice-merged">
+				<p class="font-medium">
+					{merged.mine.length > 0 ? tx('invoice.conflict.merged', { fields: fieldNames(merged.mine) }) : tx('invoice.conflict.mergedNone')}
+				</p>
+				{#each merged.both as key (key)}
+					<p class="text-destructive" data-testid="invoice-merged-both">
+						{tx('invoice.conflict.both', { field: fieldNames([key]) })}
+						{#if storedValue(key)}{tx('invoice.conflict.bothStored', { value: storedValue(key) })}{/if}
+					</p>
+				{/each}
+				{#if merged.both.length > 0}
+					<a class="underline" href={`/invoice/${draft?.id}`} target="_blank" rel="noopener">{tx('invoice.conflict.view')}</a>
+				{/if}
+			</div>
+		{/if}
 		{#if problems.length > 0}
-			<div role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="invoice-problems">
+			<div bind:this={problemBox} tabindex="-1" role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="invoice-problems">
 				<p class="font-medium">{tx('invoice.form.problems')}</p>
 				<ul class="list-disc pl-5">
 					{#each problems as p, i (i)}<li>{describe(p)}</li>{/each}
@@ -264,10 +310,13 @@
 		{#if conflict && draft}
 			<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border px-3 py-3 text-sm" data-testid="invoice-conflict">
 				<p class="text-destructive font-medium">{tx('invoice.conflict.title')}</p>
-				<p>{tx('invoice.conflict.text')}</p>
+				<p>{tx(conflict === 'final' ? 'invoice.conflict.finalText' : 'invoice.conflict.text')}</p>
 				<div class="flex flex-wrap gap-2">
-					<Button href={`/invoice/${draft.id}`} target="_blank" rel="noopener" variant="outline" data-testid="invoice-conflict-view">{tx('invoice.conflict.view')}</Button>
-					<Button type="button" variant="outline" class="h-auto max-w-full shrink py-2 text-left whitespace-normal" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx('invoice.conflict.reload')}</Button>
+					{#if conflict === 'changed'}
+						<Button type="button" class="h-auto max-w-full shrink py-2 text-left whitespace-normal" onclick={reapply} data-testid="invoice-conflict-apply">{tx('invoice.conflict.apply')}</Button>
+					{/if}
+					<Button href={`/invoice/${draft.id}`} target="_blank" rel="noopener" variant={conflict === 'final' ? 'default' : 'outline'} data-testid="invoice-conflict-view">{tx('invoice.conflict.view')}</Button>
+					<Button type="button" variant="outline" class="h-auto max-w-full shrink py-2 text-left whitespace-normal" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx(conflict === 'final' ? 'invoice.conflict.reloadFinal' : 'invoice.conflict.reload')}</Button>
 				</div>
 			</div>
 		{/if}
@@ -289,11 +338,13 @@
 		{/if}
 
 		<div class="flex flex-wrap gap-2">
-			<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
+			{#if !conflict}
+				<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
+			{/if}
 			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
 	</form>
-	<ConfirmDialog open={leaveTo !== null} title={tx('invoice.leave.title')} confirmLabel={tx('invoice.leave.confirm')} destructive testid="invoice-leave" onconfirm={leave} oncancel={() => (leaveTo = null)}>
+	<ConfirmDialog open={leaveTo !== null} title={tx('invoice.leave.title')} confirmLabel={tx('invoice.leave.confirm')} cancelLabel={tx('invoice.leave.cancel')} destructive testid="invoice-leave" onconfirm={leave} oncancel={() => (leaveTo = null)}>
 		<p>{tx('invoice.leave.text')}</p>
 	</ConfirmDialog>
 {/if}

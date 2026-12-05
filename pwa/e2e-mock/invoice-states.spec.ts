@@ -59,7 +59,11 @@ async function state(page: Page, name: string) {
 			// a window as tall as the page: sticky bars rest where they belong instead of floating mid-picture
 			const height = await page.evaluate(() => document.documentElement.scrollHeight);
 			await page.setViewportSize({ width, height: Math.max(height, width === 390 ? 844 : 900) });
-			await page.screenshot({ path: `${shotDir}/${name}-${width}-${scheme}.png`, animations: 'disabled', fullPage: true });
+			await page.evaluate(() => window.scrollTo(0, 0));
+			// the enlarged window must be painted first, or the picture repeats the old frame at the bottom
+			await settled(page);
+			await page.waitForTimeout(250);
+			await page.screenshot({ path: `${shotDir}/${name}-${width}-${scheme}.png`, animations: 'disabled' });
 			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 		}
 	}
@@ -159,8 +163,16 @@ test('AK-F6b-N1 editor states: loading, load error with retry, preview error wit
 	await page.getByTestId('invoice-line-price').fill('abc');
 	await expect(page.getByTestId('invoice-preview-incomplete')).toBeVisible();
 	await state(page, 'editor-unvollstaendig');
+	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByTestId('invoice-save').click();
-	await expect(page.getByTestId('invoice-problems')).toBeVisible();
+	await expect(page.getByTestId('invoice-problems')).toBeInViewport();
+	await expect(page.getByTestId('invoice-problems')).toBeFocused();
+	if (shotDir) await page.screenshot({ path: `${shotDir}/handy-pruefmeldung-390-light.png`, animations: 'disabled' });
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await settled(page);
+	if (shotDir) await page.screenshot({ path: `${shotDir}/handy-pruefmeldung-390-dark.png`, animations: 'disabled' });
+	await page.emulateMedia({ colorScheme: 'light' });
+	await page.setViewportSize({ width: 1280, height: 900 });
 	await state(page, 'editor-pruefmeldungen');
 
 	await page.route(CALCULATE, (route) => route.fulfill(problem(500, 'internal_error')));
@@ -171,25 +183,78 @@ test('AK-F6b-N1 editor states: loading, load error with retry, preview error wit
 	await page.getByTestId('invoice-preview-retry').click();
 	await expect(page.getByTestId('invoice-preview-totals')).toContainText('368,90');
 
+	// someone else saves in the meantime (second tab changes the footer text)
+	const other = await context.newPage();
+	await other.goto(`${path}/edit`);
+	await other.getByTestId('invoice-note').fill('Lieferung frei Haus');
+	await other.getByTestId('invoice-save').click();
+	await expect(other).toHaveURL(new RegExp(`${path}$`));
+	await other.close();
+
 	await page.route(DOCUMENT, (route) => (route.request().method() === 'PATCH' ? route.fulfill(problem(412, 'precondition_failed')) : route.fallback()));
 	await page.getByTestId('invoice-save').click();
 	await expect(page.getByTestId('invoice-conflict')).toContainText('Deine Eingaben stehen noch im Formular');
 	await expect(page.getByTestId('invoice-line-price')).toHaveValue('310');
 	await expect(page.getByTestId('invoice-conflict-view')).toHaveAttribute('target', '_blank');
+	// saving the stale revision again cannot work, so it is not offered
+	await expect(page.getByTestId('invoice-save')).toHaveCount(0);
 	await state(page, 'editor-speicherkonflikt');
 	await page.unroute(DOCUMENT);
-	await page.getByTestId('invoice-conflict-reload').click();
-	await expect(page.getByTestId('invoice-line-price')).toHaveValue('200');
+
+	// the own change lands on the newly loaded version, nothing to retype; the other change stays
+	await page.getByTestId('invoice-conflict-apply').click();
+	await expect(page.getByTestId('invoice-merged')).toContainText('Positionen');
+	await expect(page.getByTestId('invoice-line-price')).toHaveValue('310');
+	await expect(page.getByTestId('invoice-note')).toHaveValue('Lieferung frei Haus');
+	await expect(page.getByTestId('invoice-merged-both')).toHaveCount(0);
 	await expect(page.getByTestId('invoice-conflict')).toHaveCount(0);
+	await state(page, 'editor-konflikt-uebernommen');
+	await page.getByTestId('invoice-save').click();
+	await expect(page).toHaveURL(new RegExp(`${path}$`));
+
+	// both changed the same field: the own version is in the form, and the page says so
+	await page.getByTestId('invoice-edit').click();
+	await page.getByTestId('invoice-note').fill('Zahlbar in 14 Tagen');
+	const third = await context.newPage();
+	await third.goto(`${path}/edit`);
+	await third.getByTestId('invoice-note').fill('Abholung im Laden');
+	await third.getByTestId('invoice-save').click();
+	await expect(third).toHaveURL(new RegExp(`${path}$`));
+	await third.close();
+	await page.route(DOCUMENT, (route) => (route.request().method() === 'PATCH' ? route.fulfill(problem(412, 'precondition_failed')) : route.fallback()));
+	await page.getByTestId('invoice-save').click();
+	await page.getByTestId('invoice-conflict-apply').click();
+	await expect(page.getByTestId('invoice-merged-both')).toContainText('Abholung im Laden');
+	await expect(page.getByTestId('invoice-note')).toHaveValue('Zahlbar in 14 Tagen');
+	await state(page, 'editor-konflikt-beide');
+
+	// the other way out: drop the own input
+	await page.getByTestId('invoice-save').click();
+	await page.getByTestId('invoice-conflict-reload').click();
+	await expect(page.getByTestId('invoice-note')).toHaveValue('Abholung im Laden');
+	await expect(page.getByTestId('invoice-conflict')).toHaveCount(0);
+	await expect(page.getByTestId('invoice-merged')).toHaveCount(0);
+	await page.unroute(DOCUMENT);
+
+	// finalized in the meantime: nothing can be taken over
+	await page.getByTestId('invoice-note').fill('zu spät');
+	await page.route(DOCUMENT, (route) => (route.request().method() === 'PATCH' ? route.fulfill(problem(409, 'document_final_immutable')) : route.fallback()));
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-conflict')).toContainText('abgeschlossen');
+	await expect(page.getByTestId('invoice-conflict-apply')).toHaveCount(0);
+	await expect(page.getByTestId('invoice-save')).toHaveCount(0);
+	await state(page, 'editor-inzwischen-abgeschlossen');
 });
 
 test('AK-F6b-N2 unsaved changes ask first; saving does not; final document and missing permission explain themselves', async ({ page, context }) => {
 	await bootstrap(page, context);
 	const path = await createDraft(page);
 	await page.getByTestId('invoice-edit').click();
+	await expect(page.getByTestId('invoice-form-title')).toContainText('Angebot für Muster GmbH');
 	await page.getByTestId('invoice-line-price').fill('220');
 	await page.getByRole('link', { name: 'Abbrechen' }).click();
 	await expect(page.getByTestId('invoice-leave')).toBeVisible();
+	await expect(page.getByTestId('invoice-leave-cancel')).toHaveText('Weiter bearbeiten');
 	if (shotDir) await page.screenshot({ path: `${shotDir}/editor-verwerfen-1280-light.png` });
 	await state(page, 'editor-verwerfen');
 	await page.getByTestId('invoice-leave-cancel').click();
@@ -203,11 +268,16 @@ test('AK-F6b-N2 unsaved changes ask first; saving does not; final document and m
 	await page.getByTestId('invoice-save').click();
 	await expect(page).toHaveURL(new RegExp(`${path}$`));
 	await expect(page.getByTestId('invoice-detail-totals')).toContainText('273,70');
+	await expect(page.getByTestId('invoice-saved')).toHaveText('Änderungen gespeichert.');
 	await state(page, 'detail-nach-speichern');
 
 	await withoutPermissions(page, 'invoice.document.update');
 	await page.goto(`${path}/edit`);
-	await expect(page.getByTestId('invoice-forbidden')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Entwurf bearbeiten' })).toBeVisible();
+	await expect(page.getByTestId('invoice-forbidden')).toContainText('ansehen, aber nicht bearbeiten');
+	await expect(page.getByTestId('invoice-forbidden')).toContainText('wer Belege bearbeiten darf');
+	await expect(page.getByRole('link', { name: 'Zurück zu den Belegen' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Zum Beleg' })).toHaveAttribute('href', path);
 	await expect(page.getByTestId('invoice-editor')).toHaveCount(0);
 	await state(page, 'editor-ohne-recht');
 	await page.unrouteAll({ behavior: 'wait' });

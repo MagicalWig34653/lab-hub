@@ -2,6 +2,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
@@ -109,24 +110,27 @@
 		{#if contactName}<span class="text-muted-foreground">{tx('invoice.detail.customer')}: {contactName}</span>{/if}
 	</div>
 
+	{#if (page.state as { invoiceSaved?: boolean }).invoiceSaved}
+		<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-saved">{tx('invoice.detail.saved')}</p>
+	{/if}
 	<div class="overflow-x-auto rounded-lg border">
-		<table class="w-full text-sm" data-testid="invoice-detail-lines">
+		<table class="w-full text-xs sm:text-sm" data-testid="invoice-detail-lines">
 			<caption class="sr-only">{tx('invoice.detail.lines')}</caption>
 			<thead class="bg-muted/50 text-left">
 				<tr>
-					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.form.line.description')}</th>
-					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.form.line.quantity')}</th>
-					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.form.line.unitPrice')}</th>
-					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.form.line.taxRate')}</th>
+					<th scope="col" class="px-2 py-2 font-medium sm:px-3">{tx('invoice.form.line.description')}</th>
+					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.quantity')}</th>
+					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.unitPrice')}</th>
+					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.taxRate')}</th>
 				</tr>
 			</thead>
 			<tbody>
 				{#each doc.lines ?? [] as line (line.id)}
 					<tr class="border-t">
-						<td class="px-3 py-2">{line.description}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{formatDecimal(line.quantity, i18n.locale)}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{formatDecimal(line.tax_rate, i18n.locale)}</td>
+						<td class="px-2 py-2 sm:px-3">{line.description}</td>
+						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}</td>
+						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
+						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.tax_rate, i18n.locale)}</td>
 					</tr>
 				{/each}
 			</tbody>
