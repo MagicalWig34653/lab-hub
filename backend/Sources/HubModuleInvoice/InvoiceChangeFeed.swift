@@ -6,23 +6,9 @@ import HubCore
 /// WP-R4c (Teil 1, AB2 für das Rechnungsmodul): `GET sync/changes?cursor=&limit=`. Pro Mandant geordnete Einträge (Art, Hub-ID, Revision, Operation) und ein opaker Cursor
 /// (RECHNUNGS-SYNC.md Abschnitt 4). Der Cursor bindet an den Mandanten; Eintrag und Nutzdaten entstehen in einer einzigen Abfrage, also aus demselben Datenbankstand.
 enum InvoiceChangeFeed {
-    static let defaultLimit = 100, maxLimit = 200
+    static let feed = ChangeFeed(prefix: "c1", log: "invoice_changes", counters: "invoice_change_counters")
 
-    static func encode(tenant: UUID, seq: Int64) -> String {
-        Data("c1:\(tenant.uuidString.lowercased()):\(seq)".utf8).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    }
-
-    static func decode(_ cursor: String, tenant: UUID) throws -> Int64 {
-        var text = cursor.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while text.count % 4 != 0 { text += "=" }
-        guard let data = Data(base64Encoded: text), let raw = String(data: data, encoding: .utf8) else { throw invalid }
-        let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0] == "c1", parts[1] == Substring(tenant.uuidString.lowercased()), let seq = Int64(parts[2]), seq >= 0 else { throw invalid }
-        return seq
-    }
-
-    private static var invalid: HubError { HubError(.badRequest, "invalid_cursor") }
+    static func encode(tenant: UUID, seq: Int64) -> String { feed.encode(tenant: tenant, seq: seq) }
 
     static let allKinds = ["document", "contact", "payment", "link", "core_link"]
 
@@ -36,9 +22,7 @@ enum InvoiceChangeFeed {
     }
 
     /// Aufbewahrung der Löschmarker in Tagen (`INVOICE_CHANGE_RETENTION_DAYS`, 7 bis 3650, Standard 90).
-    static func retentionDays(_ environment: [String: String]) -> Int {
-        environment["INVOICE_CHANGE_RETENTION_DAYS"].flatMap(Int.init).map { min(max($0, 7), 3650) } ?? 90
-    }
+    static func retentionDays(_ environment: [String: String]) -> Int { ChangeFeed.retentionDays(environment["INVOICE_CHANGE_RETENTION_DAYS"]) }
 
     private static let contactJSON = """
         jsonb_build_object('id', upper(r.id::text), 'kind', r.kind, 'display_name', r.display_name, 'first_name', r.first_name, 'last_name', r.last_name,
@@ -65,28 +49,14 @@ enum InvoiceChangeFeed {
     static func list(_ req: Request) async throws -> Response {
         let context = try req.requireTenant()
         let tenant = context.tenantID
-        let limit: Int
-        if let raw: String = req.query["limit"] {
-            guard let n = Int(raw), (1...maxLimit).contains(n) else { throw HubError(.badRequest, "invalid_limit") }
-            limit = n
-        } else { limit = defaultLimit }
-        // Recht je Art: ohne `kinds` die lesbaren Arten; eine ausdrücklich verlangte, nicht lesbare Art ergibt 403 ohne Daten (ein Cursor deckt alle Arten ab, still ausgelassene Arten wären ein Datenloch).
-        let readable = readableKinds(context.permissions)
-        let kinds: [String]
-        if let raw: String = req.query["kinds"] {
-            let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            guard !parts.isEmpty, parts.allSatisfy(allKinds.contains) else { throw HubError(.badRequest, "invalid_kinds") }
-            guard parts.allSatisfy(readable.contains) else { throw HubError(.forbidden, "forbidden") }
-            kinds = parts
-        } else { kinds = readable }
-        let after: Int64 = try (req.query["cursor"] as String?).map { try decode($0, tenant: tenant) } ?? 0
+        // Recht je Art, Parameter und Cursor: `ChangeFeed.query`.
+        let query = try feed.query(req, tenant: tenant, all: allKinds, readable: readableKinds(context.permissions))
+        let kinds = query.kinds, after = query.after, limit = query.limit
         let registry = req.application.hubModules, role = context.role
         let out: String = try await invoiceTransaction(req.db) { s in
             // Kern-Verknüpfungen zu Modulen, die diese Rolle nicht sehen darf, fehlen wie in der generischen Verknüpfungsroute (Typen und Löschmarker).
             let hidden = kinds.contains("core_link") ? try await LinkService.hiddenTypePatterns(tenant: tenant, modules: registry, role: role, on: s) : []
-            // Ein Cursor vor entfernten Löschmarkern könnte Löschungen verpassen; der Client beginnt ohne Cursor neu. Cursor 0 ist der Neubeginn.
-            let purged = try await s.raw("SELECT purged_seq FROM invoice_change_counters WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "purged_seq", as: Int64.self) ?? 0
-            if after > 0, after < purged { throw HubError(.gone, "cursor_expired") }
+            let purged = try await feed.purged(tenant: tenant, after: after, on: s)
             let rows = try await s.raw("""
                 SELECT c.seq, c.kind, upper(c.object_id::text) AS id, c.rev, c.op,
                   CASE WHEN c.op <> 'upsert' THEN NULL WHEN c.kind = 'document' THEN
@@ -100,43 +70,18 @@ enum InvoiceChangeFeed {
                        AND NOT (h.from_type LIKE ANY (\(bind: hidden)::text[]) OR h.to_type LIKE ANY (\(bind: hidden)::text[]))))
                 ORDER BY c.seq LIMIT \(bind: limit + 1)
                 """).all()
-            var items: [String] = []
-            var last = after
-            for row in rows.prefix(limit) {
-                last = try row.decode(column: "seq", as: Int64.self)
-                let id = try row.decode(column: "id", as: String.self), rev = try row.decode(column: "rev", as: Int32.self), op = try row.decode(column: "op", as: String.self)
-                let kind = try row.decode(column: "kind", as: String.self)
-                var item = "{\"kind\":\"\(kind)\",\"id\":\"\(id)\",\"rev\":\(rev),\"op\":\"\(op)\""
-                if let data = try row.decode(column: "data", as: String?.self) { item += ",\"data\":\(data)" }
-                items.append(item + "}")
+            let entries = try rows.map { row in
+                ChangeFeed.Entry(seq: try row.decode(column: "seq", as: Int64.self), kind: try row.decode(column: "kind", as: String.self),
+                                 id: try row.decode(column: "id", as: String.self), rev: try row.decode(column: "rev", as: Int32.self),
+                                 op: try row.decode(column: "op", as: String.self), data: try row.decode(column: "data", as: String?.self))
             }
-            let more = rows.count > limit
-            // Ist nichts mehr übrig, steht der Cursor am Kopf des Logs: auch hinter entfernten Löschmarkern.
-            let next = more ? last : max(last, purged)
-            return "{\"items\":[\(items.joined(separator: ","))],\"next_cursor\":\"\(encode(tenant: tenant, seq: next))\",\"has_more\":\(more)}"
+            return feed.body(tenant: tenant, query: query, rows: entries, purged: purged)
         }
         return invoiceJSONResponse(out, status: .ok)
     }
 
-    /// Entfernt Löschmarker, die älter als `retentionDays` sind, und merkt je Mandant die höchste entfernte Folgenummer (`purged_seq`). Sperrt die Zählerzeile des Mandanten
-    /// vor dem Löschen (gleiche Reihenfolge wie die Schreiber beim COMMIT: erst Zähler, dann Log), damit kein Sperrzyklus entsteht. Rückgabe: Anzahl entfernter Marker.
     @discardableResult
     static func purgeDeleteMarkers(retentionDays: Int, on db: any SQLDatabase) async throws -> Int {
-        let rows = try await db.raw("""
-            WITH due AS MATERIALIZED (
-              SELECT c.tenant_id FROM invoice_change_counters c
-              WHERE EXISTS (SELECT 1 FROM invoice_changes x WHERE x.tenant_id = c.tenant_id AND x.op = 'delete' AND x.changed_at < now() - make_interval(days => \(bind: retentionDays)::int))
-              ORDER BY c.tenant_id FOR UPDATE OF c
-            ), gone AS (
-              DELETE FROM invoice_changes x USING due WHERE x.tenant_id = due.tenant_id AND x.op = 'delete' AND x.changed_at < now() - make_interval(days => \(bind: retentionDays)::int)
-              RETURNING x.tenant_id, x.seq
-            ), top AS (
-              SELECT tenant_id, max(seq) AS seq FROM gone GROUP BY tenant_id
-            ), marked AS (
-              UPDATE invoice_change_counters c SET purged_seq = greatest(c.purged_seq, top.seq) FROM top WHERE c.tenant_id = top.tenant_id RETURNING 1
-            )
-            SELECT (SELECT count(*) FROM gone)::int AS n, (SELECT count(*) FROM marked)::int AS m
-            """).all()
-        return Int(try rows.first?.decode(column: "n", as: Int32.self) ?? 0)
+        try await feed.purgeDeleteMarkers(retentionDays: retentionDays, on: db)
     }
 }
