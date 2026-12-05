@@ -283,8 +283,14 @@ test('AK-F6b-N2 unsaved changes ask first; saving does not; final document and m
 	await page.unrouteAll({ behavior: 'wait' });
 
 	await page.goto(path);
+	// save, then finalize right away: the "saved" notice belongs to the draft only
+	await page.getByTestId('invoice-edit').click();
+	await page.getByTestId('invoice-line-price').fill('240');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-saved')).toBeVisible();
 	await page.getByTestId('invoice-finalize').click();
 	await expect(page.getByTestId('invoice-pdf')).toBeVisible();
+	await expect(page.getByTestId('invoice-saved')).toHaveCount(0);
 	await page.goto(`${path}/edit`);
 	await expect(page.getByTestId('invoice-not-draft')).toBeVisible();
 	await state(page, 'editor-abgeschlossen');

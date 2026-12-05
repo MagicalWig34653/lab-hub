@@ -110,7 +110,7 @@
 		{#if contactName}<span class="text-muted-foreground">{tx('invoice.detail.customer')}: {contactName}</span>{/if}
 	</div>
 
-	{#if (page.state as { invoiceSaved?: boolean }).invoiceSaved}
+	{#if doc.status === 'draft' && (page.state as { invoiceSaved?: boolean }).invoiceSaved}
 		<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-saved">{tx('invoice.detail.saved')}</p>
 	{/if}
 	<div class="overflow-x-auto rounded-lg border">
