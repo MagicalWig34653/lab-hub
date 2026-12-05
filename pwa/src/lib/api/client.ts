@@ -447,7 +447,7 @@ export const dmsScanApi = {
 /** WP-D4 (F-05 minimal): personal API tokens for the share/scan API. The plain token is only in the create response. */
 export const apiTokenApi = {
 	list: () => request<{ items: ApiToken[] }>('GET', '/auth/api-tokens'),
-	create: (body: { name: string; scopes: ['dms.upload']; expires_in_days?: number }) => request<ApiToken>('POST', '/auth/api-tokens', body),
+	create: (body: { name: string; scopes: ('dms.upload' | 'dms.scan.bridge')[]; tenant_id?: string; expires_in_days?: number }) => request<ApiToken>('POST', '/auth/api-tokens', body),
 	revoke: (id: string) => request<void>('DELETE', `/auth/api-tokens/${id}`)
 };
 

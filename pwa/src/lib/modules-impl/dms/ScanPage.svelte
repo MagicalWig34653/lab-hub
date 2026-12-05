@@ -1,10 +1,13 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { ApiError, dmsScanApi, type DmsScanDevice, type DmsScanJob } from '#lib/api/client';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { workspace } from '#lib/workspace.svelte';
+	import { P } from './permissions';
 	import { actionsFor, defaultChoice, deviceLabels, failureKey, isOpen, startBlock, statusKey, type ScanChoice } from './scan';
 
 	/** WP-BR3: choose a scanner, start, control the running job. Polls, because the bridge only talks to the hub. */
@@ -20,14 +23,29 @@
 	let job = $state<DmsScanJob | null>(null);
 	let resuming = $state(true);
 	let busy = $state(false);
+	let confirmCancel = $state(false);
+	let heading = $state<HTMLElement | null>(null);
+	let deviceSelect = $state<HTMLSelectElement | null>(null);
 	let loadError = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
+	const canSetUp = $derived(workspace.can(P.documentCreate) && workspace.can(P.sourceManage));
 	const device = $derived(devices?.find((d) => d.id === deviceId) ?? null);
 	const labels = $derived(deviceLabels(devices ?? []));
 	const block = $derived(device ? startBlock(device) : null);
 	const actions = $derived(job ? actionsFor(job) : null);
 	const jobDevice = $derived(job ? labels[job.device_id] : undefined);
+
+	// the question is moot once the scan can no longer be cancelled (finished, failed, uploading)
+	$effect(() => {
+		if (!actions?.cancel) confirmCancel = false;
+	});
+
+	// form and job card replace each other, and buttons come and go: keep the keyboard focus on what is shown now (WCAG 2.4.3)
+	async function refocus() {
+		await tick();
+		(heading ?? deviceSelect)?.focus();
+	}
 
 	function remember(id: string | null) {
 		try {
@@ -36,6 +54,12 @@
 		} catch {
 			// private mode: the page works without it
 		}
+	}
+
+	function optionLabel(d: DmsScanDevice): string {
+		const reason = startBlock(d);
+		const name = labels[d.id];
+		return reason === 'offline' ? tx('dms.scan.deviceOffline', { name }) : reason === 'busy' ? tx('dms.scan.deviceBusy', { name }) : name;
 	}
 
 	function select(next: DmsScanDevice) {
@@ -49,7 +73,11 @@
 			const current = job;
 			if (current && isOpen(current)) {
 				const next = await dmsScanApi.job(tenantId, current.id);
-				if (job === current) job = next; // a command answered in between is newer than this poll
+				if (job === current) {
+					job = next; // a command answered in between is newer than this poll
+					await tick();
+					if (next.state !== current.state && document.activeElement === document.body) heading?.focus();
+				}
 			} else if (!current) {
 				devices = (await dmsScanApi.devices(tenantId)).items;
 				if (!devices.some((d) => d.id === deviceId)) {
@@ -124,6 +152,7 @@
 			await refresh();
 		} finally {
 			busy = false;
+			void refocus();
 		}
 	}
 
@@ -140,6 +169,7 @@
 		remember(null);
 		await refresh();
 		schedule();
+		await refocus();
 	}
 
 	const field = 'border-input bg-background w-full rounded-md border px-3 py-2 text-sm';
@@ -152,13 +182,14 @@
 		<Button type="button" variant="outline" onclick={() => void refresh()} data-testid="scan-retry">{tx('dms.scan.retry')}</Button>
 		{#if job}<p class="text-muted-foreground text-sm">{tx('dms.scan.stale')}</p>{/if}
 	</div>
+	<p class="text-muted-foreground mb-4 text-sm" data-testid="scan-hint">{tx('dms.scan.hint')}</p>
 {/if}
 
 {#if resuming && !loadError}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<p class="text-muted-foreground text-sm" role="status" data-testid="scan-loading">{tx('common.loading')}</p>
 {:else if job}
 	<section class="panel max-w-xl" aria-labelledby="scan-job-title">
-		<h2 id="scan-job-title" class="panel-title mb-2">{tx('dms.scan.jobTitle')}</h2>
+		<h2 bind:this={heading} id="scan-job-title" tabindex="-1" class="panel-title mb-2" data-testid="scan-job-title">{tx(isOpen(job) ? 'dms.scan.jobTitle' : 'dms.scan.lastTitle')}</h2>
 		{#if jobDevice}<p class="text-muted-foreground text-sm">{jobDevice}</p>{/if}
 		<div role="status">
 			<p class="mt-2" data-testid="scan-status" data-state={job.state}>
@@ -170,6 +201,7 @@
 				</p>
 			{/if}
 		</div>
+		{#if job.state === 'waiting_for_page' && !job.command}<p class="text-muted-foreground mt-1 text-sm">{tx('dms.scan.autoFinish')}</p>{/if}
 		{#if job.state === 'failed'}
 			<p role="alert" class="text-destructive mt-2 text-sm" data-testid="scan-failure" data-code={job.error_code ?? ''}>{tx(failureKey(job.error_code))}</p>
 		{/if}
@@ -178,27 +210,66 @@
 				<Button type="button" disabled={busy || !actions?.next} onclick={() => run(() => dmsScanApi.nextPage(tenantId, job!.id))} data-testid="scan-next">{tx('dms.scan.next')}</Button>
 				<Button type="button" variant="outline" disabled={busy || !actions?.finish} onclick={() => run(() => dmsScanApi.finish(tenantId, job!.id))} data-testid="scan-finish">{tx('dms.scan.finish')}</Button>
 			{/if}
-			{#if isOpen(job) && job.state !== 'uploading'}
-				<Button type="button" variant="outline" disabled={busy || !actions?.cancel} onclick={() => run(() => dmsScanApi.cancel(tenantId, job!.id))} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
-			{/if}
 			{#if !isOpen(job)}
 				{#if job.document_id}<Button href={`/dms/${job.document_id}`} data-testid="scan-open">{tx('dms.scan.open')}</Button>{/if}
 				<Button type="button" variant={job.document_id ? 'outline' : 'default'} onclick={reset} data-testid="scan-new">{tx('dms.scan.new')}</Button>
 			{/if}
 		</div>
+		{#if isOpen(job) && job.state !== 'uploading'}
+			<!-- apart from the page commands: cancelling throws the pages away -->
+			<div class="mt-6 flex justify-end border-t pt-3">
+				<Button type="button" variant="ghost" class="text-destructive hover:text-destructive" disabled={busy || !actions?.cancel} onclick={() => (confirmCancel = true)} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
+			</div>
+		{/if}
 	</section>
+	<ConfirmDialog
+		open={confirmCancel}
+		title={tx('dms.scan.cancelTitle')}
+		confirmLabel={tx('dms.scan.cancelConfirm')}
+		cancelLabel={tx('dms.scan.cancelKeep')}
+		destructive
+		{busy}
+		testid="scan-cancel-dialog"
+		oncancel={() => (confirmCancel = false)}
+		onconfirm={() => {
+			confirmCancel = false;
+			void run(() => dmsScanApi.cancel(tenantId, job!.id));
+		}}
+	>
+		<p>{tx(job.pages === 0 ? 'dms.scan.cancelText.none' : job.pages === 1 ? 'dms.scan.cancelText.one' : 'dms.scan.cancelText.many', { count: job.pages })}</p>
+	</ConfirmDialog>
 {:else if devices && devices.length === 0}
-	<div class="panel text-center">
-		<p class="text-muted-foreground text-sm" data-testid="scan-empty">{tx('dms.scan.empty')}</p>
-		<Button href="/dms" variant="outline" class="mt-3" data-testid="scan-upload">{tx('dms.scan.upload')}</Button>
-	</div>
+	<section class="panel max-w-xl" aria-labelledby="scan-setup-title">
+		<p class="text-sm" data-testid="scan-empty">{tx('dms.scan.empty')}</p>
+		<div class="mt-4 text-sm" data-testid="scan-setup">
+			<h2 id="scan-setup-title" class="panel-title mb-2">{tx('dms.scan.setup.title')}</h2>
+			<ol class="list-decimal space-y-2 pl-5">
+				<li>{tx('dms.scan.setup.run')}</li>
+				<li>{tx('dms.scan.setup.token')}</li>
+				<li>
+					{tx('dms.scan.setup.env')}
+					<ul class="mt-1 space-y-1 font-mono text-xs break-all">
+						<li>{`HUB_URL=${location.origin}`}</li>
+						<li>{`HUB_TENANT_ID=${tenantId}`}</li>
+						<li>{`HUB_TOKEN_FILE=${tx('dms.scan.setup.tokenFile')}`}</li>
+					</ul>
+				</li>
+			</ol>
+			<p class="text-muted-foreground mt-3">{tx('dms.scan.setup.doc')}</p>
+			{#if !canSetUp}<p class="mt-3">{tx('dms.scan.setup.ask')}</p>{/if}
+		</div>
+		<div class="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+			{#if canSetUp}<Button href="/dms/tokens" data-testid="scan-setup-token">{tx('dms.scan.setup.toTokens')}</Button>{/if}
+			<Button href="/dms" variant="outline" data-testid="scan-upload">{tx('dms.scan.upload')}</Button>
+		</div>
+	</section>
 {:else if device && choice}
 	<form class="panel max-w-xl space-y-4" onsubmit={start}>
 		<label class="block text-sm font-medium">
 			{tx('dms.scan.device')}
-			<select class={`${field} mt-1 font-normal`} value={deviceId} onchange={(e) => select(devices!.find((d) => d.id === e.currentTarget.value)!)} data-testid="scan-device">
+			<select bind:this={deviceSelect} class={`${field} mt-1 font-normal`} value={deviceId} onchange={(e) => select(devices!.find((d) => d.id === e.currentTarget.value)!)} data-testid="scan-device">
 				{#each devices ?? [] as d (d.id)}
-					<option value={d.id}>{d.online ? labels[d.id] : tx('dms.scan.deviceOffline', { name: labels[d.id] })}</option>
+					<option value={d.id}>{optionLabel(d)}</option>
 				{/each}
 			</select>
 		</label>
@@ -206,7 +277,14 @@
 			<p role="alert" class="text-destructive text-sm" data-testid="scan-offline">{tx('dms.scan.offline', { name: device.bridge_name })}</p>
 		{:else}
 			<p class="text-muted-foreground text-sm" data-testid="scan-bridge">{tx('dms.scan.bridgeOnline', { name: device.bridge_name })}</p>
-			{#if block === 'busy'}<p role="status" class="text-sm" data-testid="scan-busy">{tx('dms.scan.busy')}</p>{/if}
+			{#if block === 'busy'}
+				<div class="space-y-2">
+					<p role="status" class="text-sm" data-testid="scan-busy">{tx('dms.scan.busy')}</p>
+					{#if device.job_id}
+						<Button type="button" variant="outline" disabled={busy} onclick={() => run(() => dmsScanApi.job(tenantId, device!.job_id!))} data-testid="scan-take-over">{tx('dms.scan.takeOver')}</Button>
+					{/if}
+				</div>
+			{/if}
 		{/if}
 		<label class="block text-sm font-medium">
 			{tx('dms.scan.source')}

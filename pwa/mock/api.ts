@@ -94,6 +94,7 @@ const OWNER_PERMISSIONS = [
 	'dms.source.manage',
 	'dms.import.read',
 	'dms.import.manage',
+	'dms.scan.use',
 	'tenant.tenant.read',
 	'tenant.member.read',
 	'tenant.member.invite',

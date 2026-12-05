@@ -65,13 +65,14 @@ enum DMSScanJobs {
             return try await s.raw("""
                 SELECT d.id, d.name, d.capabilities::text AS capabilities, b.name AS bridge_name,
                   (b.last_seen_at > now() - make_interval(secs => \(bind: DMSScan.bridgeOnlineSeconds))) AS online,
-                  EXISTS (SELECT 1 FROM dms_scan_jobs j WHERE j.tenant_id = d.tenant_id AND j.device_id = d.id AND j.state IN (\(unsafeRaw: DMSScan.openStates))) AS busy
+                  (SELECT j.id FROM dms_scan_jobs j WHERE j.tenant_id = d.tenant_id AND j.device_id = d.id AND j.state IN (\(unsafeRaw: DMSScan.openStates)) LIMIT 1) AS job_id
                 FROM dms_scan_devices d JOIN dms_scan_bridges b ON b.tenant_id = d.tenant_id AND b.id = d.bridge_id
                 WHERE d.tenant_id = \(bind: tenant) AND d.active ORDER BY d.name, d.id
                 """).all().map { r in
-                ScanDeviceOut(id: try r.decode(column: "id", as: UUID.self).lower, name: try r.decode(column: "name", as: String.self),
+                let openJob = try r.decode(column: "job_id", as: UUID?.self)
+                return ScanDeviceOut(id: try r.decode(column: "id", as: UUID.self).lower, name: try r.decode(column: "name", as: String.self),
                               bridge_name: try r.decode(column: "bridge_name", as: String.self), online: try r.decode(column: "online", as: Bool.self),
-                              busy: try r.decode(column: "busy", as: Bool.self),
+                              busy: openJob != nil, job_id: openJob?.lower,
                               capabilities: try JSONDecoder().decode(ScanCapabilities.self, from: Data(try r.decode(column: "capabilities", as: String.self).utf8)))
             }
         }

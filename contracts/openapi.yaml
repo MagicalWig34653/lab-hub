@@ -5683,6 +5683,7 @@ components:
         bridge_name: { type: string }
         online: { type: boolean }
         busy: { type: boolean }
+        job_id: { type: string, format: uuid, description: "Offener Auftrag dieses Geraets, falls busy; jeder mit dms.scan.use darf ihn ansehen und steuern" }
         capabilities: { $ref: "#/components/schemas/DmsScanCapabilities" }
     DmsScanParams:
       type: object
