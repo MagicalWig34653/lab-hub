@@ -69,7 +69,7 @@
 		<p class="text-muted-foreground text-sm">{tx('invoice.pdf.ready')}</p>
 		<div class="flex flex-wrap gap-2">
 			<Button href={invoiceApi.pdfUrl(tenant, id, 'inline')} target="_blank" rel="noopener" data-testid="invoice-pdf-view">{tx('invoice.pdf.view')}</Button>
-			<Button href={invoiceApi.pdfUrl(tenant, id, 'attachment')} download variant="outline" data-testid="invoice-pdf-download">{tx('invoice.pdf.download')}</Button>
+			<Button href={invoiceApi.pdfUrl(tenant, id, 'attachment')} download="" variant="outline" data-testid="invoice-pdf-download">{tx('invoice.pdf.download')}</Button>
 		</div>
 	{:else}
 		<p class="text-muted-foreground text-sm" role="status" data-testid="invoice-pdf-status">{tx(`invoice.pdf.${status}`)}</p>

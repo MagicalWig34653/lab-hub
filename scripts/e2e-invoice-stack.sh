@@ -57,5 +57,6 @@ if [ -n "$WORKER_IMAGE" ]; then
     "$WORKER_IMAGE" worker --kinds invoice.render >/dev/null
   cd "$ROOT/pwa"
   E2E_INVOICE_EDITOR=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
-    npx playwright test -c playwright.stack.config.ts e2e/invoice-editor.spec.ts
+    npx playwright test -c playwright.stack.config.ts e2e/invoice-editor.spec.ts ||
+    { docker logs --tail 40 "$TAG-worker"; exit 1; }
 fi

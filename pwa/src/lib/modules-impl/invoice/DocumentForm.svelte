@@ -221,9 +221,7 @@
 					{/if}
 				</p>
 				{#if preview && pending !== null && !previewError}
-					<div class:opacity-60={calculating}>
-						<Totals totals={preview} currency={draft.currency} testid="invoice-preview-totals" prefix="preview" />
-					</div>
+					<Totals totals={preview} currency={draft.currency} testid="invoice-preview-totals" prefix="preview" />
 				{/if}
 				{#if (draft.charges?.length ?? 0) > 0 || Number(draft.discount_total) !== 0}
 					<p class="text-muted-foreground text-sm">{tx('invoice.preview.stored')}</p>
