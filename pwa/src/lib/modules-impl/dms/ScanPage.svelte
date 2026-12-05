@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { ApiError, dmsScanApi, type DmsScanDevice, type DmsScanJob } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
@@ -24,6 +24,8 @@
 	let resuming = $state(true);
 	let busy = $state(false);
 	let confirmCancel = $state(false);
+	let heading = $state<HTMLElement | null>(null);
+	let deviceSelect = $state<HTMLSelectElement | null>(null);
 	let loadError = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
@@ -38,6 +40,12 @@
 	$effect(() => {
 		if (!actions?.cancel) confirmCancel = false;
 	});
+
+	// form and job card replace each other, and buttons come and go: keep the keyboard focus on what is shown now (WCAG 2.4.3)
+	async function refocus() {
+		await tick();
+		(heading ?? deviceSelect)?.focus();
+	}
 
 	function remember(id: string | null) {
 		try {
@@ -65,7 +73,11 @@
 			const current = job;
 			if (current && isOpen(current)) {
 				const next = await dmsScanApi.job(tenantId, current.id);
-				if (job === current) job = next; // a command answered in between is newer than this poll
+				if (job === current) {
+					job = next; // a command answered in between is newer than this poll
+					await tick();
+					if (next.state !== current.state && document.activeElement === document.body) heading?.focus();
+				}
 			} else if (!current) {
 				devices = (await dmsScanApi.devices(tenantId)).items;
 				if (!devices.some((d) => d.id === deviceId)) {
@@ -140,6 +152,7 @@
 			await refresh();
 		} finally {
 			busy = false;
+			void refocus();
 		}
 	}
 
@@ -156,6 +169,7 @@
 		remember(null);
 		await refresh();
 		schedule();
+		await refocus();
 	}
 
 	const field = 'border-input bg-background w-full rounded-md border px-3 py-2 text-sm';
@@ -175,7 +189,7 @@
 	<p class="text-muted-foreground text-sm" role="status" data-testid="scan-loading">{tx('common.loading')}</p>
 {:else if job}
 	<section class="panel max-w-xl" aria-labelledby="scan-job-title">
-		<h2 id="scan-job-title" class="panel-title mb-2">{tx('dms.scan.jobTitle')}</h2>
+		<h2 bind:this={heading} id="scan-job-title" tabindex="-1" class="panel-title mb-2" data-testid="scan-job-title">{tx(isOpen(job) ? 'dms.scan.jobTitle' : 'dms.scan.lastTitle')}</h2>
 		{#if jobDevice}<p class="text-muted-foreground text-sm">{jobDevice}</p>{/if}
 		<div role="status">
 			<p class="mt-2" data-testid="scan-status" data-state={job.state}>
@@ -187,6 +201,7 @@
 				</p>
 			{/if}
 		</div>
+		{#if job.state === 'waiting_for_page' && !job.command}<p class="text-muted-foreground mt-1 text-sm">{tx('dms.scan.autoFinish')}</p>{/if}
 		{#if job.state === 'failed'}
 			<p role="alert" class="text-destructive mt-2 text-sm" data-testid="scan-failure" data-code={job.error_code ?? ''}>{tx(failureKey(job.error_code))}</p>
 		{/if}
@@ -252,7 +267,7 @@
 	<form class="panel max-w-xl space-y-4" onsubmit={start}>
 		<label class="block text-sm font-medium">
 			{tx('dms.scan.device')}
-			<select class={`${field} mt-1 font-normal`} value={deviceId} onchange={(e) => select(devices!.find((d) => d.id === e.currentTarget.value)!)} data-testid="scan-device">
+			<select bind:this={deviceSelect} class={`${field} mt-1 font-normal`} value={deviceId} onchange={(e) => select(devices!.find((d) => d.id === e.currentTarget.value)!)} data-testid="scan-device">
 				{#each devices ?? [] as d (d.id)}
 					<option value={d.id}>{optionLabel(d)}</option>
 				{/each}

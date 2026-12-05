@@ -196,6 +196,8 @@ test('B6 keyboard focus follows every state change', async ({ page, context }) =
 	await expect(heading).toBeFocused();
 	await page.getByTestId('scan-next').press('Enter');
 	await expect(heading).toBeFocused();
+	h.job = scanJob('waiting_for_page', { pages: 4 });
+	await expect(page.getByTestId('scan-finish')).toBeEnabled();
 	await page.getByTestId('scan-finish').focus();
 	h.job = scanJob('done', { document_id: '00000000-0000-0000-0000-000000000001' }); // arrives by polling, the focused button vanishes
 	await expect(page.getByTestId('scan-open')).toBeVisible();
