@@ -50,15 +50,14 @@ final class DMSUploadCleanupTests: DMSTestBase {
         let failed = try await upload(w.alice, w.tenantA, data, key: key)
         try await db.raw("DROP TRIGGER test_fail_done ON idempotency_keys").run()
         XCTAssertEqual(failed.status, .internalServerError, "\(failed.json)")
-        try await aEq(try await count("dms_documents"), 0, "Dokument mit dem Key zurückgerollt")
-        try await aEq(try await count("files"), 0)
-        try await aEq(try await chunkHashes(), 0, "Blob verworfen")
-        try await aEq(try await count("idempotency_keys"), 0)
+        // Zustand nach dem Fehler nur merken: die Kernaussage unten soll die erste Prüfung sein, die fehlschlagen kann.
+        let leftover = [try await count("dms_documents"), try await count("files"), try await chunkHashes(), try await count("idempotency_keys")]
 
         let retry = try await upload(w.alice, w.tenantA, data, key: key, via: app2)
-        XCTAssertEqual(retry.status, .created, "\(retry.json)")
         let documents = try await count("dms_documents")
         XCTAssertEqual(documents, 1, "genau ein Dokument")
+        XCTAssertEqual(retry.status, .created, "\(retry.json)")
+        XCTAssertEqual(leftover, [0, 0, 0, 0], "nach dem Fehler: Dokument, Datei, Blob (verworfen) und Key zurückgerollt")
         try await aEq(try await count("files"), 1)
         try await aEq(try await chunkHashes(), 1)
     }
