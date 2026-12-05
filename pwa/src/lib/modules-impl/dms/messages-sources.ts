@@ -2,7 +2,7 @@
 export const sourcesDe: Record<string, string> = {
 	'dms.nav.sources': 'Quellen',
 	'dms.nav.tokens': 'API-Tokens',
-	'dms.nav.scanner': 'Scanner einrichten',
+	'dms.nav.scanner': 'Netzwerkscanner & Teilen',
 
 	'dms.sources.title': 'Quellen',
 	'dms.sources.intro':
@@ -122,7 +122,7 @@ export const sourcesDe: Record<string, string> = {
 	'dms.sources.stat.failed': 'fehlgeschlagen: {count}',
 
 	'dms.tokens.title': 'API-Tokens',
-	'dms.tokens.intro': 'Mit einem persönlichen Token laden Scanner, Kurzbefehle oder Skripte Dokumente in den Hub, ohne sich anzumelden. Ein Token kann nichts anderes als hochladen.',
+	'dms.tokens.intro': 'Mit einem persönlichen Token laden Scanner, Kurzbefehle oder Skripte Dokumente in den Hub, ohne sich anzumelden. Jedes Token kann nur, wofür es angelegt wird: Dokumente hochladen, oder als Scan-Bridge Scan-Aufträge ausführen und deren Ergebnis hochladen.',
 	'dms.tokens.toScanner': 'Anleitung: Scanner oder Teilen-Menü einrichten',
 	'dms.tokens.freshTitle': 'Token „{name}“ wurde erstellt',
 	'dms.tokens.freshWarning': 'Kopiere das Token jetzt. Es wird nur dieses eine Mal angezeigt und kann nicht wiederhergestellt werden.',
@@ -133,6 +133,7 @@ export const sourcesDe: Record<string, string> = {
 	'dms.tokens.name': 'Name',
 	'dms.tokens.scope': 'Berechtigung',
 	'dms.tokens.scope.upload': 'Dokumente hochladen (dms.upload)',
+	'dms.tokens.scope.bridge': 'Scan-Bridge (dms.scan.bridge, dms.upload)',
 	'dms.tokens.expiresInDays': 'Gültig für (Tage)',
 	'dms.tokens.create': 'Token erstellen',
 	'dms.tokens.daysInvalid': 'Die Gültigkeit muss zwischen 1 und 730 Tagen liegen.',
@@ -151,7 +152,7 @@ export const sourcesDe: Record<string, string> = {
 	'dms.tokens.revokeNamed': 'Token {name} widerrufen',
 	'dms.tokens.revokeText': 'Das Token „{name}“ wird sofort ungültig. Geräte, die es benutzen, können danach nichts mehr hochladen. Das lässt sich nicht rückgängig machen.',
 
-	'dms.scanner.title': 'Scanner oder Teilen-Menü einrichten',
+	'dms.scanner.title': 'Netzwerkscanner oder Teilen-Menü einrichten',
 	'dms.scanner.intro': 'Jedes Gerät, das eine Datei per HTTP senden kann, schickt Dokumente direkt in den Hub: Netzwerkscanner, Kurzbefehle, Automatisierungs-Apps oder ein Skript.',
 	'dms.scanner.step1': '1. Token erstellen',
 	'dms.scanner.step1Text': 'Erstelle für das Gerät ein eigenes Token mit der Berechtigung „Dokumente hochladen“.',
@@ -192,7 +193,7 @@ export const sourcesDe: Record<string, string> = {
 export const sourcesEn: Record<string, string> = {
 	'dms.nav.sources': 'Sources',
 	'dms.nav.tokens': 'API tokens',
-	'dms.nav.scanner': 'Set up scanner',
+	'dms.nav.scanner': 'Network scanners & sharing',
 
 	'dms.sources.title': 'Sources',
 	'dms.sources.intro':
@@ -312,7 +313,7 @@ export const sourcesEn: Record<string, string> = {
 	'dms.sources.stat.failed': 'failed: {count}',
 
 	'dms.tokens.title': 'API tokens',
-	'dms.tokens.intro': 'With a personal token, scanners, shortcuts or scripts upload documents to the hub without signing in. A token can do nothing but upload.',
+	'dms.tokens.intro': 'With a personal token, scanners, shortcuts or scripts upload documents to the hub without signing in. Each token can only do what it was created for: upload documents, or act as a Scan-Bridge that runs scan jobs and uploads their results.',
 	'dms.tokens.toScanner': 'Guide: set up a scanner or share menu',
 	'dms.tokens.freshTitle': 'Token “{name}” was created',
 	'dms.tokens.freshWarning': 'Copy the token now. It is shown only this once and cannot be recovered.',
@@ -323,6 +324,7 @@ export const sourcesEn: Record<string, string> = {
 	'dms.tokens.name': 'Name',
 	'dms.tokens.scope': 'Permission',
 	'dms.tokens.scope.upload': 'Upload documents (dms.upload)',
+	'dms.tokens.scope.bridge': 'Scan-Bridge (dms.scan.bridge, dms.upload)',
 	'dms.tokens.expiresInDays': 'Valid for (days)',
 	'dms.tokens.create': 'Create token',
 	'dms.tokens.daysInvalid': 'The validity must be between 1 and 730 days.',

@@ -254,6 +254,7 @@ struct ScanDeviceOut: Codable, Sendable {
     let bridge_name: String
     let online: Bool
     let busy: Bool
+    let job_id: String?
     let capabilities: ScanCapabilities
 }
 
