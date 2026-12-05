@@ -48,6 +48,12 @@
 		}
 	}
 
+	function optionLabel(d: DmsScanDevice): string {
+		const reason = startBlock(d);
+		const name = labels[d.id];
+		return reason === 'offline' ? tx('dms.scan.deviceOffline', { name }) : reason === 'busy' ? tx('dms.scan.deviceBusy', { name }) : name;
+	}
+
 	function select(next: DmsScanDevice) {
 		deviceId = next.id;
 		choice = defaultChoice(next);
@@ -248,7 +254,7 @@
 			{tx('dms.scan.device')}
 			<select class={`${field} mt-1 font-normal`} value={deviceId} onchange={(e) => select(devices!.find((d) => d.id === e.currentTarget.value)!)} data-testid="scan-device">
 				{#each devices ?? [] as d (d.id)}
-					<option value={d.id}>{d.online ? labels[d.id] : tx('dms.scan.deviceOffline', { name: labels[d.id] })}</option>
+					<option value={d.id}>{optionLabel(d)}</option>
 				{/each}
 			</select>
 		</label>
@@ -256,7 +262,14 @@
 			<p role="alert" class="text-destructive text-sm" data-testid="scan-offline">{tx('dms.scan.offline', { name: device.bridge_name })}</p>
 		{:else}
 			<p class="text-muted-foreground text-sm" data-testid="scan-bridge">{tx('dms.scan.bridgeOnline', { name: device.bridge_name })}</p>
-			{#if block === 'busy'}<p role="status" class="text-sm" data-testid="scan-busy">{tx('dms.scan.busy')}</p>{/if}
+			{#if block === 'busy'}
+				<div class="space-y-2">
+					<p role="status" class="text-sm" data-testid="scan-busy">{tx('dms.scan.busy')}</p>
+					{#if device.job_id}
+						<Button type="button" variant="outline" disabled={busy} onclick={() => run(() => dmsScanApi.job(tenantId, device!.job_id!))} data-testid="scan-take-over">{tx('dms.scan.takeOver')}</Button>
+					{/if}
+				</div>
+			{/if}
 		{/if}
 		<label class="block text-sm font-medium">
 			{tx('dms.scan.source')}
