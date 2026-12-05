@@ -224,7 +224,7 @@ export function createTokenStore() {
 				const days = body.expires_in_days === undefined ? 365 : body.expires_in_days;
 				const scopes = body.scopes;
 				const bad =
-					typeof body.name !== 'string' || !body.name.trim() || body.name.length > 80 || !Array.isArray(scopes) || scopes.length === 0 || scopes.some((s) => s !== 'dms.upload') || !Number.isInteger(days) || (days as number) < 1 || (days as number) > 730;
+					typeof body.name !== 'string' || !body.name.trim() || body.name.length > 80 || !Array.isArray(scopes) || scopes.length === 0 || scopes.some((s) => s !== 'dms.upload' && s !== 'dms.scan.bridge') || !Number.isInteger(days) || (days as number) < 1 || (days as number) > 730;
 				if (bad) return { status: 422, code: 'validation_failed', title: 'Eingabe ungueltig' };
 				const now = new Date();
 				const token: Token = {

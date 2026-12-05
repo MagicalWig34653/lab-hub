@@ -6,6 +6,8 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { workspace } from '#lib/workspace.svelte';
+	import { P } from './permissions';
 	import { actionsFor, defaultChoice, deviceLabels, failureKey, isOpen, startBlock, statusKey, type ScanChoice } from './scan';
 
 	/** WP-BR3: choose a scanner, start, control the running job. Polls, because the bridge only talks to the hub. */
@@ -25,6 +27,7 @@
 	let loadError = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
+	const canSetUp = $derived(workspace.can(P.documentCreate) && workspace.can(P.sourceManage));
 	const device = $derived(devices?.find((d) => d.id === deviceId) ?? null);
 	const labels = $derived(deviceLabels(devices ?? []));
 	const block = $derived(device ? startBlock(device) : null);
@@ -215,10 +218,30 @@
 		<p>{tx(job.pages === 0 ? 'dms.scan.cancelText.none' : job.pages === 1 ? 'dms.scan.cancelText.one' : 'dms.scan.cancelText.many', { count: job.pages })}</p>
 	</ConfirmDialog>
 {:else if devices && devices.length === 0}
-	<div class="panel text-center">
-		<p class="text-muted-foreground text-sm" data-testid="scan-empty">{tx('dms.scan.empty')}</p>
-		<Button href="/dms" variant="outline" class="mt-3" data-testid="scan-upload">{tx('dms.scan.upload')}</Button>
-	</div>
+	<section class="panel max-w-xl" aria-labelledby="scan-setup-title">
+		<p class="text-sm" data-testid="scan-empty">{tx('dms.scan.empty')}</p>
+		<div class="mt-4 text-sm" data-testid="scan-setup">
+			<h2 id="scan-setup-title" class="panel-title mb-2">{tx('dms.scan.setup.title')}</h2>
+			<ol class="list-decimal space-y-2 pl-5">
+				<li>{tx('dms.scan.setup.run')}</li>
+				<li>{tx('dms.scan.setup.token')}</li>
+				<li>
+					{tx('dms.scan.setup.env')}
+					<ul class="mt-1 space-y-1 font-mono text-xs break-all">
+						<li>HUB_URL={location.origin}</li>
+						<li>HUB_TENANT_ID={tenantId}</li>
+						<li>HUB_TOKEN_FILE={tx('dms.scan.setup.tokenFile')}</li>
+					</ul>
+				</li>
+			</ol>
+			<p class="text-muted-foreground mt-3">{tx('dms.scan.setup.doc')}</p>
+			{#if !canSetUp}<p class="mt-3">{tx('dms.scan.setup.ask')}</p>{/if}
+		</div>
+		<div class="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+			{#if canSetUp}<Button href="/dms/tokens" data-testid="scan-setup-token">{tx('dms.scan.setup.toTokens')}</Button>{/if}
+			<Button href="/dms" variant="outline" data-testid="scan-upload">{tx('dms.scan.upload')}</Button>
+		</div>
+	</section>
 {:else if device && choice}
 	<form class="panel max-w-xl space-y-4" onsubmit={start}>
 		<label class="block text-sm font-medium">

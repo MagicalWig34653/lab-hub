@@ -8,7 +8,8 @@
 	import { Input } from '#lib/components/ui/input';
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
-	import { TOKEN_SCOPE } from './permissions';
+	import { workspace } from '#lib/workspace.svelte';
+	import { P, TOKEN_SCOPE } from './permissions';
 
 	/** Personal API tokens for the share/scan API (scope `dms.upload`). The plain token is shown exactly once, after creating. */
 	let tokens = $state<ApiToken[]>([]);
@@ -16,6 +17,7 @@
 	let error = $state<string | null>(null);
 	let name = $state('');
 	let days = $state('365');
+	let scope = $state<'upload' | 'bridge'>('upload');
 	let busy = $state(false);
 	let submitted = $state(false);
 	/** The one-time plain token. Cleared on dismiss and when the page is left; never stored anywhere else. */
@@ -52,7 +54,12 @@
 		busy = true;
 		error = null;
 		try {
-			const created = await apiTokenApi.create({ name: name.trim(), scopes: [TOKEN_SCOPE], expires_in_days: Number(days) });
+			const created = await apiTokenApi.create({
+				name: name.trim(),
+				expires_in_days: Number(days),
+				// a bridge also uploads what it scans, and works in exactly this tenant
+				...(scope === 'bridge' ? { scopes: ['dms.scan.bridge', TOKEN_SCOPE], tenant_id: workspace.activeId! } : { scopes: [TOKEN_SCOPE] })
+			});
 			fresh = created.token ? { id: created.id, name: created.name, token: created.token } : null;
 			copied = null;
 			name = '';
@@ -118,8 +125,9 @@
 	</label>
 	<label class="text-sm">
 		<span class="mb-1 block">{tx('dms.tokens.scope')}</span>
-		<select class="border-input bg-background h-10 rounded-lg border px-2.5 text-sm" data-testid="token-scope">
-			<option value={TOKEN_SCOPE}>{tx('dms.tokens.scope.upload')}</option>
+		<select class="border-input bg-background h-10 rounded-lg border px-2.5 text-sm" bind:value={scope} data-testid="token-scope">
+			<option value="upload">{tx('dms.tokens.scope.upload')}</option>
+			{#if workspace.can(P.sourceManage)}<option value="bridge">{tx('dms.tokens.scope.bridge')}</option>{/if}
 		</select>
 	</label>
 	<label class="text-sm">
