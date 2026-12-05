@@ -37,10 +37,13 @@ async function shots(page: Page, name: string) {
 	await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+// native date fields follow the browser's language, not the context locale: the evidence pictures must read German
+test.use({ channel: 'chromium', launchOptions: { args: ['--lang=de-DE'], env: { ...process.env, LANG: 'de_DE.UTF-8', LANGUAGE: 'de_DE' } as Record<string, string> } });
+
 test('AK-F6b real backend: draft -> change position -> server totals update -> finalize -> view and download PDF', async ({ browser }) => {
 	test.setTimeout(180_000);
 	const year = new Date().getUTCFullYear();
-	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+	const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
 	const page = await context.newPage();
 	await addVirtualAuthenticator(context, page);
 	await page.goto('/setup');

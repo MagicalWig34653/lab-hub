@@ -25,3 +25,9 @@ Stand 05.12.2026, Branch `k8/rechnungs-ui`, PR #30. Karte E53B54DD. Keine Migrat
 - Ladefehler und Vorschaufehler mit „Erneut versuchen“; Rückfrage vor dem Verwerfen ungespeicherter Eingaben; Summenleiste auf dem Handy.
 - PDF ohne Recht zum Erzeugen: Erklärung und „Erneut prüfen“. Direktaufruf des Editors ohne Recht zeigt nur den Hinweis (war schon so, jetzt getestet).
 - Tests und Zustandsbilder: `pwa/e2e-mock/invoice-states.spec.ts` (Mock-Backend; CI-Artefakt `invoice-state-screenshots`).
+
+## Abnahme Runde 2 (05.12.2026)
+
+- Speicherkonflikt: Übernahme der eigenen Änderungen auf den neuen Stand (`mergeForm` in `documents.ts`), kein toter Speichern-Knopf; siehe `docs/entscheidungen.md`.
+- Editor ohne Bearbeitungsrecht: Überschrift, richtiger Grund, wer darf, Rückwege.
+- Nits: Prüfmeldung wird fokussiert, „Weiter bearbeiten“ im Verwerfen-Dialog, „Änderungen gespeichert.“, Kunde im Editortitel, kein Umbruch in den Zahlenspalten, deutsches Datum im Stack-E2E.
