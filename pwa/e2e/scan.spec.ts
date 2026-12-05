@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 const sessionToken = process.env.E2E_SESSION;
 const bridge = process.env.E2E_BRIDGE_CONTAINER;
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
+const viewerToken = process.env.E2E_VIEWER_SESSION;
 
 test.skip(!sessionToken || !bridge, 'E2E_SESSION/E2E_BRIDGE_CONTAINER not set: run via E2E_PWA=1 scripts/e2e-scan-bridge-sane.sh');
 
@@ -18,10 +19,10 @@ async function expectNoSeriousA11y(page: Page) {
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }
 
-/** Light and dark, desktop 1280 and phone 390, whole page, without horizontal scrolling. */
+/** Light and dark, desktop 1280, tablet 768 and phone 390, whole page, without horizontal scrolling. */
 async function shots(page: Page, name: string) {
 	if (!shotDir) return;
-	for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+	for (const [width, height] of [[1280, 900], [768, 1024], [390, 844]] as const) {
 		await page.setViewportSize({ width, height });
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 		for (const mode of ['light', 'dark'] as const) {
@@ -88,6 +89,28 @@ test('AK-BR3 real hub and bridge: choose, start, next page, finish, cancel, offl
 	await expect(page.getByTestId('scan-pages')).toHaveText('10 Seiten gescannt');
 	await expectNoSeriousA11y(page);
 	await shots(page, 'naechste-seite');
+
+	// B5: a second browser sees the busy scanner and can take the scan over
+	const other = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
+	await other.addCookies([{ name: 'lh_session', value: sessionToken!, url: baseURL! }]);
+	const second = await other.newPage();
+	await second.goto('/dms/scan');
+	await choose(second, /frontend-tester.*belegt/, 'adf', '75', 'gray');
+	await expect(second.getByTestId('scan-start')).toBeDisabled();
+	await shots(second, 'belegt');
+	await second.getByTestId('scan-take-over').click();
+	await state(second, 'waiting_for_page');
+	await expect(second.getByTestId('scan-pages')).toHaveText('10 Seiten gescannt');
+	await other.close();
+
+	// B4: without the right dms.scan.use the page says so
+	const viewer = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
+	await viewer.addCookies([{ name: 'lh_session', value: viewerToken!, url: baseURL! }]);
+	const denied = await viewer.newPage();
+	await denied.goto('/dms/scan');
+	await expect(denied.getByTestId('dms-forbidden')).toBeVisible();
+	await shots(denied, 'ohne-rechte');
+	await viewer.close();
 	await page.reload(); // a reload keeps control of the running scan
 	await state(page, 'waiting_for_page');
 	await page.getByTestId('scan-next').click();
@@ -109,7 +132,9 @@ test('AK-BR3 real hub and bridge: choose, start, next page, finish, cancel, offl
 	await expect(page.getByTestId('scan-pages')).toHaveText('1 Seite gescannt');
 	await page.getByTestId('scan-cancel').click();
 	await expect(page.getByTestId('scan-cancel-dialog')).toContainText('1 gescannte Seite wird verworfen');
+	await shots(page, 'abbrechen-rueckfrage-echt');
 	await page.getByTestId('scan-cancel-dialog-confirm').click();
+	await expect(page.getByTestId('scan-job-title')).toBeFocused(); // B6
 	await state(page, 'cancelled');
 	await expect(page.getByTestId('scan-pages')).toHaveCount(0); // nothing was kept
 	await shots(page, 'abgebrochen');

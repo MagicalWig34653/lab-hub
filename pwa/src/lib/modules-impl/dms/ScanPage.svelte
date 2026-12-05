@@ -166,7 +166,7 @@
 {/if}
 
 {#if resuming && !loadError}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<p class="text-muted-foreground text-sm" role="status" data-testid="scan-loading">{tx('common.loading')}</p>
 {:else if job}
 	<section class="panel max-w-xl" aria-labelledby="scan-job-title">
 		<h2 id="scan-job-title" class="panel-title mb-2">{tx('dms.scan.jobTitle')}</h2>
