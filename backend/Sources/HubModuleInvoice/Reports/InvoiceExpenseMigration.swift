@@ -29,3 +29,37 @@ struct CreateInvoiceExpenses: AsyncMigration {
         try await run(db, ["DROP TABLE invoice_expenses"])
     }
 }
+
+// WP-R7b (2): § 13b UStG als Merkmal an der Ausgabe. Expand-only: eine Spalte mit Standardwert, ein Check.
+// Bei `reverse_charge` ist der Bruttobetrag der gezahlte Nettobetrag (der Lieferant weist keine Steuer aus) und `tax_amount` die Steuer, die der Empfänger schuldet.
+struct CreateInvoiceExpenseReverseCharge: AsyncMigration {
+    let name = "invoice_044_expense_reverse_charge"
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["""
+            ALTER TABLE invoice_expenses ADD COLUMN reverse_charge boolean NOT NULL DEFAULT false,
+              ADD CONSTRAINT invoice_expenses_reverse_charge CHECK (NOT reverse_charge OR (tax_rate > 0 AND category <> 'vat_payment'))
+            """])
+    }
+
+    func revert(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE invoice_expenses DROP CONSTRAINT invoice_expenses_reverse_charge, DROP COLUMN reverse_charge"])
+    }
+}
+
+// WP-R7b (3): Anlagegut mit Nutzungsdauer an der Ausgabe. Expand-only: eine Spalte ohne Standardwert (null = kein Anlagegut), ein Check.
+// Die Nutzungsdauer gilt in ganzen Jahren (AfA-Tabellen); eine USt-Zahlung ist nie ein Anlagegut.
+struct CreateInvoiceExpenseUsefulLife: AsyncMigration {
+    let name = "invoice_045_expense_useful_life"
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["""
+            ALTER TABLE invoice_expenses ADD COLUMN useful_life_years integer,
+              ADD CONSTRAINT invoice_expenses_useful_life CHECK (useful_life_years IS NULL OR (useful_life_years BETWEEN 1 AND 50 AND category <> 'vat_payment'))
+            """])
+    }
+
+    func revert(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE invoice_expenses DROP CONSTRAINT invoice_expenses_useful_life, DROP COLUMN useful_life_years"])
+    }
+}
