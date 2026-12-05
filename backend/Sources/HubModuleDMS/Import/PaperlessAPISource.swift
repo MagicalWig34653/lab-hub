@@ -168,24 +168,7 @@ struct PaperlessAPISource: PaperlessSource {
 
     func references() async throws -> PLReferences {
         var refs = PLReferences()
-        func entity(_ f: [String: Any]) -> PLEntity? {
-            guard let id = PL.int(f["id"]), let name = PL.str(f["name"]) else { return nil }
-            var x = PLEntity(id: id, name: name)
-            x.match = (f["match"] as? String) ?? ""
-            x.algorithm = Int(PL.int(f["matching_algorithm"]) ?? 0)
-            x.insensitive = (f["is_insensitive"] as? Bool) ?? true
-            x.color = PL.str(f["color"])
-            x.template = PL.str(f["path"])
-            x.dataType = PL.str(f["data_type"])
-            if let extra = f["extra_data"] as? [String: Any], let opts = extra["select_options"] as? [Any] {
-                x.options = opts.compactMap { o in
-                    if let s = o as? String { return PLOption(id: nil, label: s) }
-                    if let d = o as? [String: Any], let label = PL.str(d["label"]) { return PLOption(id: PL.str(d["id"]) ?? PL.int(d["id"]).map(String.init), label: label) }
-                    return nil
-                }
-            }
-            return x
-        }
+        func entity(_ f: [String: Any]) -> PLEntity? { PL.int(f["id"]).flatMap { PLEntity(id: $0, fields: f) } }
         for (path, keyPath) in [("/api/correspondents/", \PLReferences.correspondents), ("/api/document_types/", \.types), ("/api/tags/", \.tags),
                                 ("/api/storage_paths/", \.paths), ("/api/custom_fields/", \.fields)] as [(String, WritableKeyPath<PLReferences, [PLEntity]>)] {
             try await results(path, extra: [("ordering", "id")], size: 500) { rows, _ in refs[keyPath: keyPath].append(contentsOf: rows.compactMap(entity)) }
@@ -201,17 +184,7 @@ struct PaperlessAPISource: PaperlessSource {
 
     static func document(_ f: [String: Any]) -> PLDoc? {
         guard let id = PL.int(f["id"]) else { return nil }
-        var d = PLDoc(id: id)
-        d.title = (f["title"] as? String) ?? ""
-        d.content = (f["content"] as? String) ?? ""
-        d.created = (f["created"] as? String) ?? (f["created_date"] as? String)
-        d.added = f["added"] as? String
-        d.asn = PL.int(f["archive_serial_number"])
-        d.correspondent = PL.int(f["correspondent"])
-        d.type = PL.int(f["document_type"])
-        d.path = PL.int(f["storage_path"])
-        d.tags = ((f["tags"] as? [Any]) ?? []).compactMap(PL.int)
-        d.owner = PL.int(f["owner"])
+        var d = PLDoc(id: id, fields: f)
         d.originalName = PL.str(f["original_file_name"])
         d.archiveAvailable = PL.str(f["archived_file_name"]) != nil
         // WP-PA1: `versions` (neuere Staende): neueste Fassung = die, die Paperless anzeigt und ausliefert; ihre Pruefsumme (SHA-256) gilt fuer den Download des Originals.
@@ -220,10 +193,7 @@ struct PaperlessAPISource: PaperlessSource {
             d.checksum = PL.str(latest["checksum"])
             d.versionsSkipped = max(0, versions.count - 1)
         }
-        d.notes = ((f["notes"] as? [Any]) ?? []).compactMap { n in
-            guard let o = n as? [String: Any], let text = PL.str(o["note"]) else { return nil }
-            return PLNote(id: PL.int(o["id"]), text: text, created: o["created"] as? String)
-        }
+        d.notes = ((f["notes"] as? [Any]) ?? []).compactMap { n in (n as? [String: Any]).flatMap { PLNote(id: PL.int($0["id"]), fields: $0) } }
         d.fields = ((f["custom_fields"] as? [Any]) ?? []).compactMap { c in
             guard let o = c as? [String: Any], let field = PL.int(o["field"]), !(o["value"] is NSNull), o["value"] != nil else { return nil }
             return PLFieldValue(field: field, value: PLValue(native: o["value"]))

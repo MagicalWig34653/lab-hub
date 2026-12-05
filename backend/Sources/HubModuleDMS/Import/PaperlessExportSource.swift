@@ -54,24 +54,7 @@ struct PaperlessExportSource: PaperlessSource {
                 if model == "documents.document" { if PL.int(f["root_document"]) == nil { refs.trashed.append(pk) } }
                 continue
             }
-            func entity() -> PLEntity? {
-                guard let name = PL.str(f["name"]) else { return nil }
-                var x = PLEntity(id: pk, name: name)
-                x.match = (f["match"] as? String) ?? ""
-                x.algorithm = Int(PL.int(f["matching_algorithm"]) ?? 0)
-                x.insensitive = (f["is_insensitive"] as? Bool) ?? true
-                x.color = PL.str(f["color"])
-                x.template = PL.str(f["path"])
-                x.dataType = PL.str(f["data_type"])
-                if let extra = f["extra_data"] as? [String: Any], let opts = extra["select_options"] as? [Any] {
-                    x.options = opts.compactMap { o in
-                        if let s = o as? String { return PLOption(id: nil, label: s) }
-                        if let d = o as? [String: Any], let label = PL.str(d["label"]) { return PLOption(id: PL.str(d["id"]) ?? PL.int(d["id"]).map(String.init), label: label) }
-                        return nil
-                    }
-                }
-                return x
-            }
+            func entity() -> PLEntity? { PLEntity(id: pk, fields: f) }
             switch model {
             case "documents.correspondent": if let x = entity() { refs.correspondents.append(x) }
             case "documents.documenttype": if let x = entity() { refs.types.append(x) }
@@ -79,17 +62,7 @@ struct PaperlessExportSource: PaperlessSource {
             case "documents.storagepath": if let x = entity() { refs.paths.append(x) }
             case "documents.customfield": if let x = entity() { refs.fields.append(x) }
             case "documents.document":
-                var d = PLDoc(id: pk)
-                d.title = (f["title"] as? String) ?? ""
-                d.content = (f["content"] as? String) ?? ""
-                d.created = f["created"] as? String
-                d.added = f["added"] as? String
-                d.asn = PL.int(f["archive_serial_number"])
-                d.correspondent = PL.int(f["correspondent"])
-                d.type = PL.int(f["document_type"])
-                d.path = PL.int(f["storage_path"])
-                d.tags = ((f["tags"] as? [Any]) ?? []).compactMap(PL.int)
-                d.owner = PL.int(f["owner"])
+                var d = PLDoc(id: pk, fields: f)
                 d.checksum = PL.str(f["checksum"])
                 d.archiveChecksum = PL.str(f["archive_checksum"])
                 d.originalName = PL.str(f["original_filename"]) ?? PL.str(f["filename"])
@@ -103,7 +76,7 @@ struct PaperlessExportSource: PaperlessSource {
                 }
                 docs[pk] = d
             case "documents.note":
-                if let doc = PL.int(f["document"]), let text = PL.str(f["note"]) { notes[doc, default: []].append(PLNote(id: pk, text: text, created: f["created"] as? String)) }
+                if let doc = PL.int(f["document"]), let note = PLNote(id: pk, fields: f) { notes[doc, default: []].append(note) }
             case "documents.customfieldinstance":
                 guard let doc = PL.int(f["document"]), let field = PL.int(f["field"]) else { continue }
                 for k in ["value_text", "value_url", "value_date", "value_int", "value_float", "value_monetary", "value_bool", "value_select"] {

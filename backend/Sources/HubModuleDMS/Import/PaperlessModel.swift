@@ -85,6 +85,52 @@ struct PLDoc: Sendable {
     var versionsSkipped = 0
 }
 
+// MARK: Gemeinsame Feldzuordnung beider Quellen (Export: `fields` des Manifest-Eintrags, API: das Antwortobjekt)
+
+extension PLEntity {
+    init?(id: Int64, fields f: [String: Any]) {
+        guard let name = PL.str(f["name"]) else { return nil }
+        self.init(id: id, name: name)
+        match = (f["match"] as? String) ?? ""
+        algorithm = Int(PL.int(f["matching_algorithm"]) ?? 0)
+        insensitive = (f["is_insensitive"] as? Bool) ?? true
+        color = PL.str(f["color"])
+        template = PL.str(f["path"])
+        dataType = PL.str(f["data_type"])
+        if let extra = f["extra_data"] as? [String: Any], let opts = extra["select_options"] as? [Any] {
+            options = opts.compactMap { o in
+                if let s = o as? String { return PLOption(id: nil, label: s) }
+                if let d = o as? [String: Any], let label = PL.str(d["label"]) { return PLOption(id: PL.str(d["id"]) ?? PL.int(d["id"]).map(String.init), label: label) }
+                return nil
+            }
+        }
+    }
+}
+
+extension PLNote {
+    init?(id: Int64?, fields f: [String: Any]) {
+        guard let text = PL.str(f["note"]) else { return nil }
+        self.init(id: id, text: text, created: f["created"] as? String)
+    }
+}
+
+extension PLDoc {
+    /// Nur die Felder, die in beiden Quellen gleich heißen; Dateien, Prüfsummen, Fassungen, Notizen und Feldwerte setzt die Quelle.
+    init(id: Int64, fields f: [String: Any]) {
+        self.init(id: id)
+        title = (f["title"] as? String) ?? ""
+        content = (f["content"] as? String) ?? ""
+        created = (f["created"] as? String) ?? (f["created_date"] as? String)
+        added = f["added"] as? String
+        asn = PL.int(f["archive_serial_number"])
+        correspondent = PL.int(f["correspondent"])
+        type = PL.int(f["document_type"])
+        path = PL.int(f["storage_path"])
+        tags = ((f["tags"] as? [Any]) ?? []).compactMap(PL.int)
+        owner = PL.int(f["owner"])
+    }
+}
+
 enum PLFileRole: String, Sendable { case original, archive }
 
 /// Eine auf die Platte gelegte Datei (Export: die Originaldatei im Verzeichnis, API: temporäre Datei auf tmpfs) mit beiden Prüfsummen.
