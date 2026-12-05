@@ -415,7 +415,7 @@ enum InvoiceDocuments {
     }
 
     /// Summen eines Entwurfs mit den übergebenen (sonst den gespeicherten) Positionen, geprüft wie beim Speichern. Schreibt nichts.
-    static func calculate(_ req: Request) async throws -> Calculation {
+    static func calculate(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req)
         let body = try InvoiceValidation.body(req)
         if let first = Set(body.keys).subtracting(["lines"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
@@ -428,9 +428,9 @@ enum InvoiceDocuments {
         if let raw = kids.lines { unsaved = calculatorLines(try await checkedLines(raw, tenant: tenant, on: s)) }
         let result = try await compute(id, tenant: tenant, unsaved: unsaved, on: s)
         func money(_ d: Decimal) -> String { InvoiceDecimal.string(d, scale: 2) }
-        return Calculation(currency: try doc.decode(column: "currency", as: String.self), net_total: money(result.net), tax_total: money(result.tax),
+        return try await Calculation(currency: try doc.decode(column: "currency", as: String.self), net_total: money(result.net), tax_total: money(result.tax),
                            gross_total: money(result.gross), discount_total: money(result.documentDiscount),
-                           tax_totals: result.byRate.map { .init(rate: InvoiceDecimal.string($0.rate, scale: 4), net: money($0.net), tax: money($0.tax), gross: money($0.gross)) })
+                           tax_totals: result.byRate.map { .init(rate: InvoiceDecimal.string($0.rate, scale: 4), net: money($0.net), tax: money($0.tax), gross: money($0.gross)) }).encodeResponse(for: req)
     }
 
     // MARK: Finalisieren
