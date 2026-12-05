@@ -108,6 +108,8 @@ test('AK-BR3 real hub and bridge: choose, start, next page, finish, cancel, offl
 	await state(page, 'waiting_for_page');
 	await expect(page.getByTestId('scan-pages')).toHaveText('1 Seite gescannt');
 	await page.getByTestId('scan-cancel').click();
+	await expect(page.getByTestId('scan-cancel-dialog')).toContainText('1 gescannte Seite wird verworfen');
+	await page.getByTestId('scan-cancel-dialog-confirm').click();
 	await state(page, 'cancelled');
 	await expect(page.getByTestId('scan-pages')).toHaveCount(0); // nothing was kept
 	await shots(page, 'abgebrochen');

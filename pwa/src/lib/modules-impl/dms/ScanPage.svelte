@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { ApiError, dmsScanApi, type DmsScanDevice, type DmsScanJob } from '#lib/api/client';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
@@ -20,6 +21,7 @@
 	let job = $state<DmsScanJob | null>(null);
 	let resuming = $state(true);
 	let busy = $state(false);
+	let confirmCancel = $state(false);
 	let loadError = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
@@ -28,6 +30,11 @@
 	const block = $derived(device ? startBlock(device) : null);
 	const actions = $derived(job ? actionsFor(job) : null);
 	const jobDevice = $derived(job ? labels[job.device_id] : undefined);
+
+	// the question is moot once the scan can no longer be cancelled (finished, failed, uploading)
+	$effect(() => {
+		if (!actions?.cancel) confirmCancel = false;
+	});
 
 	function remember(id: string | null) {
 		try {
@@ -178,15 +185,34 @@
 				<Button type="button" disabled={busy || !actions?.next} onclick={() => run(() => dmsScanApi.nextPage(tenantId, job!.id))} data-testid="scan-next">{tx('dms.scan.next')}</Button>
 				<Button type="button" variant="outline" disabled={busy || !actions?.finish} onclick={() => run(() => dmsScanApi.finish(tenantId, job!.id))} data-testid="scan-finish">{tx('dms.scan.finish')}</Button>
 			{/if}
-			{#if isOpen(job) && job.state !== 'uploading'}
-				<Button type="button" variant="outline" disabled={busy || !actions?.cancel} onclick={() => run(() => dmsScanApi.cancel(tenantId, job!.id))} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
-			{/if}
 			{#if !isOpen(job)}
 				{#if job.document_id}<Button href={`/dms/${job.document_id}`} data-testid="scan-open">{tx('dms.scan.open')}</Button>{/if}
 				<Button type="button" variant={job.document_id ? 'outline' : 'default'} onclick={reset} data-testid="scan-new">{tx('dms.scan.new')}</Button>
 			{/if}
 		</div>
+		{#if isOpen(job) && job.state !== 'uploading'}
+			<!-- apart from the page commands: cancelling throws the pages away -->
+			<div class="mt-6 flex justify-end border-t pt-3">
+				<Button type="button" variant="ghost" class="text-destructive hover:text-destructive" disabled={busy || !actions?.cancel} onclick={() => (confirmCancel = true)} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
+			</div>
+		{/if}
 	</section>
+	<ConfirmDialog
+		open={confirmCancel}
+		title={tx('dms.scan.cancelTitle')}
+		confirmLabel={tx('dms.scan.cancelConfirm')}
+		cancelLabel={tx('dms.scan.cancelKeep')}
+		destructive
+		{busy}
+		testid="scan-cancel-dialog"
+		oncancel={() => (confirmCancel = false)}
+		onconfirm={() => {
+			confirmCancel = false;
+			void run(() => dmsScanApi.cancel(tenantId, job!.id));
+		}}
+	>
+		<p>{tx(job.pages === 0 ? 'dms.scan.cancelText.none' : job.pages === 1 ? 'dms.scan.cancelText.one' : 'dms.scan.cancelText.many', { count: job.pages })}</p>
+	</ConfirmDialog>
 {:else if devices && devices.length === 0}
 	<div class="panel text-center">
 		<p class="text-muted-foreground text-sm" data-testid="scan-empty">{tx('dms.scan.empty')}</p>
