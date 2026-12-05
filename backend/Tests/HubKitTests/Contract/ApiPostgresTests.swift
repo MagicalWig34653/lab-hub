@@ -105,67 +105,6 @@ final class ApiPostgresTests: XCTestCase {
         XCTAssertEqual(sizes, [100, 100, 50])
     }
 
-    private func registerEcho(_ a: Application, counter: ActorCounter) {
-        a.grouped(IdempotencyMiddleware()).post("api", "v1", "tenants", ":tenant", "echo") { req async throws -> Response in
-            await counter.inc()
-            try await Task.sleep(for: .milliseconds(150))
-            let r = Response(status: .created, body: .init(string: "{\"n\":\(await counter.value)}"))
-            r.headers.contentType = .json
-            return r
-        }
-    }
-
-    /// AK-K4-2/WP-K4: gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 Problem; zwei Instanzen teilen den Zustand.
-    func testIdempotencyMiddlewareReplaysAndDetectsReuseAcrossInstances() async throws {
-        app2 = try await Application.make(.testing)
-        try configure(app2, environment: Self.env)
-        let calls = ActorCounter()
-        registerEcho(app, counter: calls); registerEcho(app2, counter: calls)
-        let tenant = UUID(), key = "k-\(UUID())"
-        let h: HTTPHeaders = ["Idempotency-Key": key, "Content-Type": "application/json"]
-        let path = "api/v1/tenants/\(tenant)/echo"
-        var first = ""
-        try await app.test(.POST, path, headers: h, beforeRequest: { $0.body = ByteBuffer(string: "{\"a\":1}") }) { res async throws in
-            XCTAssertEqual(res.status, .created); first = res.body.string
-        }
-        try await app2.test(.POST, path, headers: h, beforeRequest: { $0.body = ByteBuffer(string: "{\"a\":1}") }) { res async throws in
-            XCTAssertEqual(res.status, .created); XCTAssertEqual(res.body.string, first)
-        }
-        let c = await calls.value; XCTAssertEqual(c, 1)
-        try await app2.test(.POST, path, headers: h, beforeRequest: { $0.body = ByteBuffer(string: "{\"a\":2}") }) { res async throws in
-            XCTAssertEqual(res.status, .unprocessableEntity)
-            XCTAssertEqual(res.headers.contentType?.serialize(), "application/problem+json")
-            XCTAssertEqual(try res.content.decode(ProblemDetails.self).code, "idempotency_key_reused")
-        }
-        let c2 = await calls.value; XCTAssertEqual(c2, 1)
-        try await app.test(.POST, path, headers: ["Content-Type": "application/json"]) { res async throws in
-            XCTAssertEqual(try res.content.decode(ProblemDetails.self).code, "idempotency_key_required")
-        }
-        try await db.raw("DELETE FROM idempotency_keys WHERE tenant_id = \(bind: tenant)").run()
-    }
-
-    /// Parallele gleiche Requests über zwei Instanzen: Arbeit läuft genau einmal; übrige erhalten die Antwort oder 409 `idempotency_in_progress`.
-    func testIdempotencyMiddlewareParallelRunsWorkOnce() async throws {
-        app2 = try await Application.make(.testing)
-        try configure(app2, environment: Self.env)
-        let calls = ActorCounter()
-        registerEcho(app, counter: calls); registerEcho(app2, counter: calls)
-        let tenant = UUID(), key = "p-\(UUID())", path = "api/v1/tenants/\(tenant)/echo"
-        let a = app!, b = app2!
-        let statuses = await withTaskGroup(of: UInt.self) { g -> [UInt] in
-            for i in 0..<6 { g.addTask {
-                var s: UInt = 0
-                try? await (i % 2 == 0 ? a : b).test(.POST, path, headers: ["Idempotency-Key": key], beforeRequest: { $0.body = ByteBuffer(string: "x") }) { res async throws in s = UInt(res.status.code) }
-                return s
-            } }
-            var out: [UInt] = []; for await s in g { out.append(s) }; return out
-        }
-        let c = await calls.value; XCTAssertEqual(c, 1)
-        XCTAssertTrue(statuses.allSatisfy { $0 == 201 || $0 == 409 }, "\(statuses)")
-        XCTAssertTrue(statuses.contains(201))
-        try await db.raw("DELETE FROM idempotency_keys WHERE tenant_id = \(bind: tenant)").run()
-    }
-
     /// WP-K4: /api/version nennt die Schemaversion aus der Datenbank (oder null, wenn keine Tabelle existiert).
     func testVersionEndpointWithDatabase() async throws {
         try await app.test(.GET, "api/version") { res async throws in

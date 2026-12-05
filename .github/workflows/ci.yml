@@ -7,6 +7,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Entwurfs-PRs überspringen jeden Job; „Ready for review“ startet den vollen Lauf (Karte 19549773, wie Todolino 57A7D9C0)
+    types: [opened, synchronize, reopened, ready_for_review]
   # WP-ST8: release.yml ruft diese Prüfungen vor dem Erstellen eines Releases auf
   workflow_call:
 
@@ -20,6 +22,7 @@ concurrency:
 
 jobs:
   backend:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Backend-Tests (Postgres 17)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -52,6 +55,7 @@ jobs:
 
   # WP-R6b (AK-R6b-3): dieselben Prüfsummen und veraPDF auf arm64; der Job `backend` prüft sie auf amd64
   render-arm64:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Renderer auf arm64 (Bytegleichheit, veraPDF)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -83,6 +87,7 @@ jobs:
         run: scripts/render-image-smoke.sh
 
   pwa:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: PWA, Vertrag, Skripte
     runs-on: ubuntu-24.04
     timeout-minutes: 20
