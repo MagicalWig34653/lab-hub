@@ -688,6 +688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Aenderungs-Feed fuer App-Zwischenstaende (dms.document.read, WP-AB2)
+         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field. Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu.
+         */
+        get: operations["listDmsChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/stats": {
         parameters: {
             query?: never;
@@ -4479,6 +4499,21 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        DmsChangePage: {
+            items: {
+                /** @enum {string} */
+                kind: "document" | "type" | "tag_group" | "tag" | "storage_path" | "custom_field";
+                id: string;
+                rev: number;
+                /** @enum {string} */
+                op: "upsert" | "delete";
+                /** @description nur bei upsert; document wie GET documents/{id}, Stammdaten wie die jeweilige Liste */
+                data?: Record<string, never>;
+            }[];
+            /** @description opak; mit den Daten gemeinsam speichern */
+            next_cursor: string;
+            has_more: boolean;
+        };
         InvoiceChangePage: {
             items: {
                 /** @enum {string} */
@@ -6724,6 +6759,39 @@ export interface operations {
             413: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    listDmsChanges: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description Kommagetrennt, Teilmenge der Arten; ohne Angabe alle. Anderes 400 invalid_kinds. */
+                kinds?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eintraege nach dem Cursor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsChangePage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
         };
     };
     getDmsStats: {

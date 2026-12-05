@@ -103,7 +103,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | PA7 | Betriebsreife: Zielrechner, Restore, Zeitplan Prüflauf, Aufräumen Exporte | H2, H9 | M |  | fertig 28.11.2026 (PA7-1 bis PA7-3; Übergabe `docs/handoff/WP-PA7.md`) |
 |  | PA8 | Vollimport, Parallelbetrieb, Umschalten (Nutzer) | PA3–PA7 | M |  | offen |
 | 10 Modul-Apps | AB1 | Geräteanmeldung für Apps (Token mit Scopes, Widerruf) | ST2 | M |  | fertig ([Handoff](handoff/WP-AB1.md)) |
-|  | AB2 | Änderungs-Feed für Zwischenstände | D2 | M | P AB1 | offen |
+|  | AB2 | Änderungs-Feed für Zwischenstände | D2 | M | P AB1 | fertig |
 |  | AB3 | Abgeleitete Fassungen (Anmerkungen) hochladen | D2, D5 | M |  | offen |
 |  | APP-M0 | App „docs“: Anzeigename, Bundle-ID, Xcode-Projekt, gemeinsame Pakete, CI | F-33 (Rest) | S |  | offen |
 |  | APP-M1 | iPhone/iPad: Anmeldung, Dokumentenscanner, Teilen, Eingang | APP-M0, AB1 | L |  | offen |
@@ -334,6 +334,8 @@ Grundlage: `docs/APP-DMS.md`. Je Modul eine eigene native App, an den Hub anbind
 **WP-AB1 Geräteanmeldung (M).** Akzeptanz: AK-AB1-1 Anmeldung über System-Browser, Einmalcode mit PKCE gegen Gerätetoken; AB1-2 Scopes, Mandantenbindung, Widerruf wirkt sofort, Liste in der PWA; AB1-3 abgefangener oder zweiter Code scheitert; Zwei-Instanzen-Test; AB1-4 jede Modul-App erhält ein eigenes Token, begrenzt auf ihr Modul (Test: Token der „docs“-App erreicht keine Rechnungsrouten).
 
 **WP-AB2 Änderungs-Feed (M).** Akzeptanz: AK-AB2-1 „Änderungen seit Cursor“ inkl. Löschungen, rechte- und mandantengefiltert; AB2-2 keine verlorene Änderung bei gleichzeitigen Schreibern (Zwei-Verbindungen-Test).
+
+*Stand 05.12.2026: fertig (Branch `k1/aenderungs-feed-ab2`). `GET /api/v1/tenants/{tenant}/dms/sync/changes` (`DMSChangeFeed.swift`) für Dokumente und DMS-Stammdaten mit Löschmarkern, Cursor-Ablauf und Aufräumen (`DMS_CHANGE_RETENTION_DAYS`, Standard 90, im Aufräumschritt des Export-Workers). Cursor, Seitenform und Aufräumen teilt er mit dem Rechnungs-Feed (`HubCore/API/ChangeFeed.swift`). Migrationen `dms_046_change_feed` und `invoice_047_change_feed_lock` (gemeinsame Sperre beim COMMIT). Tests: `DMSChangeFeedTests` (AK-AB2-1, AK-AB2-2), rot in `08bba28` (7 Tests, 51 Fehler). Offen: App-Seite (APP-M2).*
 
 **WP-AB3 Fassungen (M).** Akzeptanz: AK-AB3-1 Upload einer abgeleiteten Datei, Original unverändert; AB3-2 Quota, Audit, Löschkonzept erfasst sie.
 

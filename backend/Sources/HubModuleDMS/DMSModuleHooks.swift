@@ -32,9 +32,13 @@ extension DMSModule {
     /// WP-PA7: Prüflauf periodisch einplanen und abgelaufene Export-ZIPs entfernen (`DMSMaintenance.swift`).
     public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
         let verifyHours = DMSVerifySchedule.intervalHours(environment), exportDays = DMSExportExpiry.retentionDays(environment)
+        let changeDays = DMSChangeFeed.retentionDays(environment)
         return [DMSImport.kind: { s in try await DMSImport.sweepOrphans(s) },
                 DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
-                DMSExport.kind: { s in try await DMSExportExpiry.run(retentionDays: exportDays, config: { try ObjectStoreConfig.fromEnvironment(environment) }, on: s) }]
+                DMSExport.kind: { s in
+                    try await DMSExportExpiry.run(retentionDays: exportDays, config: { try ObjectStoreConfig.fromEnvironment(environment) }, on: s)
+                    try await DMSChangeFeed.feed.purgeDeleteMarkers(retentionDays: changeDays, on: s)
+                }]
     }
 
     /// OCR-Werkzeuge und Arbeitsverzeichnis prüfen, bevor ein Worker `dms.ocr` übernimmt.
