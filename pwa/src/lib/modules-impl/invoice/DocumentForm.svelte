@@ -192,7 +192,8 @@
 						aria-label={tx('invoice.form.line.remove', { n: index + 1 })}
 						onclick={() => (form.lines = form.lines.filter((_, i) => i !== index))}
 					>
-						×
+						<span class="hidden sm:inline" aria-hidden="true">×</span>
+						<span class="sm:hidden">{tx('invoice.form.line.remove', { n: index + 1 })}</span>
 					</Button>
 				</div>
 			{/each}

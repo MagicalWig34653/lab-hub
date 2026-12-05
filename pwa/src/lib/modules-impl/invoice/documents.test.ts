@@ -1,3 +1,4 @@
+import { invoiceManifest } from './manifest';
 import type { InvoiceDocument } from '#lib/api/client';
 import { describe, expect, it } from 'vitest';
 import { CONVERSIONS, draftProblems, emptyLine, isEntryKind, normalizeDecimal, orderStateKey, toInput, typeForKind, todayIso, type DraftForm, formFromDocument, lineInputs, previewLines } from './documents';
@@ -112,5 +113,12 @@ describe('draft editor (WP-F6b)', () => {
 		expect(previewLines(form.lines)).toHaveLength(2);
 		form.lines[2].description = 'Neu';
 		expect(previewLines(form.lines)).toBeNull();
+	});
+});
+
+describe('navigation of the draft editor (WP-F6b)', () => {
+	it('keeps „Belege“ active on the edit route', () => {
+		const item = invoiceManifest.navigation?.flatMap((g) => g.items).find((i) => i.id === 'documents');
+		expect(item?.matches?.test('/invoice/0F6B0000-0000-4000-8000-000000000001/edit')).toBe(true);
 	});
 });
