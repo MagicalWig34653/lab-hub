@@ -155,4 +155,12 @@ test('AK-BR3 real hub and bridge: choose, start, next page, finish, cancel, offl
 	await expect(page.getByTestId('scan-start')).toBeDisabled();
 	await expectNoSeriousA11y(page);
 	await shots(page, 'bridge-offline');
+
+	// B3: the token page creates a Scan-Bridge token on the real hub
+	await page.goto('/dms/tokens');
+	await page.getByTestId('token-name').fill('Bridge aus der Oberfläche');
+	await page.getByTestId('token-scope').selectOption('bridge');
+	await page.getByTestId('token-create').click();
+	await expect(page.getByTestId('token-fresh')).toBeVisible();
+	await expect(page.getByTestId('token-row').filter({ hasText: 'Bridge aus der Oberfläche' })).toContainText('dms.scan.bridge, dms.upload');
 });
