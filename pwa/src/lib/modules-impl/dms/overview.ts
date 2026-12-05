@@ -1,6 +1,7 @@
 import type { DocumentListQuery, DmsDocumentKind, DmsDocumentSource, SearchQuery } from '#lib/api/client';
 import { formatDate } from '#lib/format';
 import type { Locale } from '#lib/i18n/index.svelte';
+import { formatMoney } from '#lib/format';
 
 /** Document kinds of the extractor (contract `DmsDocumentKind`), with their text keys (literal keys so the unused-text test sees them). */
 export const KIND_LABEL = {
@@ -300,16 +301,6 @@ export function toSearchQuery(f: OverviewFilters, cursor: string | null, limit =
 	};
 }
 
-/** An amount (decimal string) with its currency in the UI locale. The string is formatted exactly (no float round trip). */
-export function formatMoney(amount: string | null | undefined, currency: string | null | undefined, locale: Locale): string {
-	if (!amount) return '';
-	if (!currency) return amount;
-	try {
-		return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount as `${number}`);
-	} catch {
-		return `${amount} ${currency}`;
-	}
-}
-
+export { formatMoney };
 /** True when a due date lies before today. */
 export const isOverdue = (due: string | null | undefined, today: string): boolean => Boolean(due) && (due as string) < today;

@@ -4,11 +4,13 @@
 	import { goto } from '$app/navigation';
 	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
-	import { formatDate } from '#lib/format';
+	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { CONVERSIONS, orderStateKey, typeForKind } from './documents';
 	import ForeignOrdersBlock from './ForeignOrdersBlock.svelte';
+	import PdfBlock from './PdfBlock.svelte';
+	import Totals from './Totals.svelte';
 
 	let { tenant, id }: { tenant: string; id: string } = $props();
 
@@ -122,24 +124,22 @@
 				{#each doc.lines ?? [] as line (line.id)}
 					<tr class="border-t">
 						<td class="px-3 py-2">{line.description}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{line.quantity ?? ''}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{line.unit_price ?? ''}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{line.tax_rate ?? ''}</td>
+						<td class="px-3 py-2 text-right tabular-nums">{formatDecimal(line.quantity, i18n.locale)}</td>
+						<td class="px-3 py-2 text-right tabular-nums">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
+						<td class="px-3 py-2 text-right tabular-nums">{formatDecimal(line.tax_rate, i18n.locale)}</td>
 					</tr>
 				{/each}
 			</tbody>
 		</table>
 	</div>
-	<dl class="mt-3 ml-auto grid max-w-xs grid-cols-2 gap-x-4 gap-y-1 text-sm" data-testid="invoice-detail-totals">
-		<dt class="text-muted-foreground">{tx('invoice.detail.net')}</dt>
-		<dd class="text-right tabular-nums">{doc.net_total} {doc.currency}</dd>
-		<dt class="text-muted-foreground">{tx('invoice.detail.tax')}</dt>
-		<dd class="text-right tabular-nums">{doc.tax_total} {doc.currency}</dd>
-		<dt class="font-medium">{tx('invoice.detail.gross')}</dt>
-		<dd class="text-right font-medium tabular-nums">{doc.gross_total} {doc.currency}</dd>
-	</dl>
+	<div class="mt-3">
+		<Totals totals={doc} currency={doc.currency} testid="invoice-detail-totals" />
+	</div>
 
 	<div class="mt-6 flex flex-wrap items-center gap-2">
+		{#if doc.status === 'draft' && workspace.can('invoice.document.update')}
+			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx('invoice.detail.edit')}</Button>
+		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
 			<Button type="button" disabled={busy || missingSender} onclick={finalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHint')}</span>
@@ -153,6 +153,9 @@
 			{/each}
 		{/if}
 	</div>
+	{#if doc.status === 'final'}
+		<PdfBlock {tenant} id={doc.id} />
+	{/if}
 	{#if doc.kind === 'order_confirmation' && doc.status === 'final'}
 		<ForeignOrdersBlock {tenant} documentId={doc.id} />
 	{/if}

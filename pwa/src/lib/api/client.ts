@@ -460,14 +460,26 @@ export const invoiceMasterApi = {
 	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`)
 };
 
+/** `rev` for If-Match; without it the server does not check. */
+const ifMatch = (rev: number | undefined): Record<string, string> => (rev === undefined ? {} : { 'If-Match': String(rev) });
+
 /** Invoice documents (WP-R2/R3 routes, WP-F6a slice): list, read, create a draft, finalize, convert. Amounts are decimal strings; the server calculates. */
 export interface InvoiceLineInput {
-	kind: 'item';
+	kind: 'item' | 'text';
 	description: string;
-	quantity: string;
-	unit_price: string;
-	tax_rate: string;
+	quantity?: string;
+	unit_price?: string;
+	tax_rate?: string;
+	item_id?: string | null;
+	unit?: string | null;
+	second_quantity?: string | null;
+	discount_kind?: 'percent' | 'amount' | null;
+	discount_value?: string | null;
 }
+
+export type InvoiceCalculation = Schemas['InvoiceCalculation'];
+/** State of the server-rendered PDF of a final document (WP-R6). */
+export type InvoicePdfState = 'ready' | 'pending' | 'failed' | 'not_started';
 
 export interface InvoiceDocumentInput {
 	document_type_id: string;
@@ -485,13 +497,33 @@ export const invoiceApi = {
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
 	create: (tenant: string, input: InvoiceDocumentInput) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input),
 	finalize: (tenant: string, id: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize`, {}),
+	/** Replaces the given fields of a draft; `rev` goes into If-Match, a concurrent change answers 412. */
+	update: (tenant: string, id: string, patch: Partial<InvoiceDocumentInput>, rev?: number) =>
+		request<InvoiceDocument>('PATCH', `/tenants/${tenant}/invoice/documents/${id}`, patch, ifMatch(rev)),
+	/** Totals of a draft with unsaved lines, calculated by the server like on save and finalize; writes nothing. */
+	calculate: (tenant: string, id: string, lines: InvoiceLineInput[]) =>
+		request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/${id}/calculate`, { lines }),
+	pdfUrl: (tenant: string, id: string, disposition: 'inline' | 'attachment') =>
+		`${BASE}/tenants/${tenant}/invoice/documents/${id}/pdf?disposition=${disposition}`,
+	async pdfState(tenant: string, id: string): Promise<InvoicePdfState> {
+		const response = await fetch(invoiceApi.pdfUrl(tenant, id, 'inline'), { credentials: 'same-origin' });
+		if (response.ok) {
+			void response.body?.cancel();
+			return 'ready';
+		}
+		const error = await problemFromResponse(response);
+		if (error.code === 'render_pending') return 'pending';
+		if (error.code === 'render_failed') return 'failed';
+		if (error.code === 'render_not_started') return 'not_started';
+		throw error;
+	},
+	render: (tenant: string, id: string) => request<{ status: 'ready' | 'pending' }>('POST', `/tenants/${tenant}/invoice/documents/${id}/render`, {}),
 	convert: (tenant: string, id: string, documentTypeId: string) =>
 		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId })
 };
 
 /** Foreign orders (WP-FA1): kanban data, history, traffic light. `rev` goes into If-Match so that a second, concurrent change gets a 412 instead of overwriting. */
 const foreignBase = (tenant: string) => `/tenants/${tenant}/invoice/foreign-orders`;
-const ifMatch = (rev: number | undefined): Record<string, string> => (rev === undefined ? {} : { 'If-Match': String(rev) });
 
 export const foreignOrderApi = {
 	list: (tenant: string, query: { document_id?: string; supplier_id?: string; status?: InvoiceForeignOrderStatus; overdue?: boolean } = {}) =>

@@ -1,5 +1,6 @@
+import type { InvoiceDocument } from '#lib/api/client';
 import { describe, expect, it } from 'vitest';
-import { CONVERSIONS, draftProblems, emptyLine, isEntryKind, normalizeDecimal, orderStateKey, toInput, typeForKind, todayIso, type DraftForm } from './documents';
+import { CONVERSIONS, draftProblems, emptyLine, isEntryKind, normalizeDecimal, orderStateKey, toInput, typeForKind, todayIso, type DraftForm, formFromDocument, lineInputs, previewLines } from './documents';
 
 const form = (over: Partial<DraftForm> = {}): DraftForm => ({
 	contactId: 'c1',
@@ -77,5 +78,39 @@ describe('WP-F6a kinds and flow', () => {
 
 	it('formats today as an ISO date in local time', () => {
 		expect(todayIso(new Date(2026, 11, 1))).toBe('2026-12-01');
+	});
+});
+
+describe('draft editor (WP-F6b)', () => {
+	const doc = {
+		contact_id: 'c1',
+		issue_date: '2026-12-05',
+		delivery_date: null,
+		note: null,
+		lines: [
+			{ id: 'l1', position: 1, kind: 'item', item_id: 'i1', description: 'Flyer', unit: 'Stk', quantity: '2.5000', second_quantity: null, unit_price: '100.0000', tax_rate: '19.0000', discount_kind: 'percent', discount_value: '5.0000' },
+			{ id: 'l2', position: 2, kind: 'text', item_id: null, description: 'Hinweis', unit: null, quantity: null, second_quantity: null, unit_price: null, tax_rate: null, discount_kind: null, discount_value: null }
+		]
+	} as unknown as InvoiceDocument;
+
+	it('shows stored values without trailing zeros and with a decimal comma', () => {
+		const form = formFromDocument(doc);
+		expect(form.lines[0]).toMatchObject({ quantity: '2,5', unitPrice: '100', taxRate: '19' });
+	});
+
+	it('keeps the line fields it does not edit (unit, item, discount, text lines)', () => {
+		const lines = lineInputs(formFromDocument(doc).lines);
+		expect(lines).toEqual([
+			{ kind: 'item', item_id: 'i1', unit: 'Stk', discount_kind: 'percent', discount_value: '5.0000', description: 'Flyer', quantity: '2.5', unit_price: '100', tax_rate: '19' },
+			{ kind: 'text', description: 'Hinweis' }
+		]);
+	});
+
+	it('has no preview while a line is unfinished and ignores a still empty one', () => {
+		const form = formFromDocument(doc);
+		form.lines.push(emptyLine());
+		expect(previewLines(form.lines)).toHaveLength(2);
+		form.lines[2].description = 'Neu';
+		expect(previewLines(form.lines)).toBeNull();
 	});
 });

@@ -406,6 +406,35 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			return true;
 		}
 		const doc = id ? s.docs.find((d) => d.id === id) : undefined;
+		// WP-F6b: draft editor (preview, save) and PDF of final documents; the mock has no discounts, charges or renderer
+		const asLines = (value: unknown) => (value as Doc['lines']).map((l, i) => ({ ...l, id: randomUUID(), position: i + 1 }));
+		if (doc && ((ctx.method === 'POST' && action === 'calculate') || (ctx.method === 'PATCH' && !action))) {
+			can('invoice.document.update');
+			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
+			const lines = Array.isArray(ctx.json.lines) ? asLines(ctx.json.lines) : doc.lines;
+			if (action === 'calculate') {
+				const priced = { ...doc, lines: lines.filter((l) => l.unit_price != null) };
+				const rates = [...new Set(priced.lines.map((l) => String(l.tax_rate)))].sort((a, b) => Number(a) - Number(b));
+				const taxTotals = rates.map((rate) => {
+					const t = totals({ ...priced, lines: priced.lines.filter((l) => String(l.tax_rate) === rate) });
+					return { rate, net: t.net_total, tax: t.tax_total, gross: t.gross_total };
+				});
+				ctx.send(200, { currency: doc.currency, discount_total: '0.00', ...totals(priced), tax_totals: taxTotals });
+				return true;
+			}
+			Object.assign(doc, ctx.json, { lines });
+			ctx.send(200, view(s, doc, true));
+			return true;
+		}
+		if (doc && ctx.method === 'GET' && action === 'pdf') {
+			can('invoice.document.read');
+			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
+			ctx.sendRaw(200, Buffer.from('%PDF-1.4\n%%EOF\n'), {
+				'content-type': 'application/pdf',
+				'content-disposition': `${ctx.query.get('disposition') === 'inline' ? 'inline' : 'attachment'}; filename="${doc.number}.pdf"`
+			});
+			return true;
+		}
 		if (ctx.method === 'POST' && id && action === 'finalize') {
 			can('invoice.document.finalize');
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');

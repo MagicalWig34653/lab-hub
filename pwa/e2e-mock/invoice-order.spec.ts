@@ -77,8 +77,8 @@ test('AK-R2b-5 both entry points exist side by side; an order is created without
 	// draft: server totals, origin "without a quote", no number yet
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Auftrag');
 	await expect(page.getByTestId('invoice-origin')).toHaveText('Ohne Angebot angelegt');
-	await expect(page.getByTestId('invoice-detail-totals')).toContainText('201.00 EUR');
-	await expect(page.getByTestId('invoice-detail-totals')).toContainText('239.19 EUR');
+	await expect(page.getByTestId('invoice-detail-totals')).toContainText('201,00');
+	await expect(page.getByTestId('invoice-detail-totals')).toContainText('239,19');
 	await expect(page.getByTestId('invoice-convert-invoice')).toHaveCount(0);
 	await page.getByTestId('invoice-finalize').click();
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Auftrag AB-0001');

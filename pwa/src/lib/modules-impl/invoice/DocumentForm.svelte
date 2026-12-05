@@ -2,14 +2,16 @@
 	import { goto } from '$app/navigation';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
-	import { contactApi, invoiceApi, type Contact, type InvoiceDocumentType } from '#lib/api/client';
+	import { contactApi, invoiceApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { draftProblems, emptyLine, toInput, todayIso, typeForKind, type DraftForm, type DraftProblem, type EntryKind } from './documents';
+	import { draftProblems, emptyLine, formFromDocument, lineInputs, previewLines, toInput, todayIso, typeForKind, type DraftForm, type DraftProblem, type EntryKind } from './documents';
+	import Totals from './Totals.svelte';
 
-	let { tenant, kind }: { tenant: string; kind: EntryKind } = $props();
+	/** New quote or order (`kind`), or the editor of a stored draft (`draft`, WP-F6b) with a live totals preview. */
+	let { tenant, kind, draft }: { tenant: string; kind?: EntryKind; draft?: InvoiceDocument } = $props();
 
 	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm';
 	let contacts = $state<Contact[]>([]);
@@ -18,7 +20,8 @@
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let submitted = $state(false);
-	let form = $state<DraftForm>({ contactId: '', issueDate: todayIso(), deliveryDate: '', note: '', lines: [emptyLine()] });
+	// svelte-ignore state_referenced_locally -- the route remounts the editor per document
+	let form = $state<DraftForm>(draft ? formFromDocument(draft) : { contactId: '', issueDate: todayIso(), deliveryDate: '', note: '', lines: [emptyLine()] });
 
 	async function load() {
 		try {
@@ -36,7 +39,39 @@
 	// several active types of one kind (e.g. "Rechnung" and "Exportrechnung"): the user picks one, the first is preselected
 	const kindTypes = $derived(types.filter((t) => t.kind === kind && t.active));
 	let chosenTypeId = $state('');
-	const documentType = $derived(kindTypes.find((t) => t.id === chosenTypeId) ?? typeForKind(types, kind));
+	const documentType = $derived(kindTypes.find((t) => t.id === chosenTypeId) ?? (kind && typeForKind(types, kind)));
+
+	// totals preview of the editor: the server calculates; a short pause collects typing, a late answer to an older state is dropped
+	// svelte-ignore state_referenced_locally
+	let preview = $state<InvoiceCalculation | InvoiceDocument | null>(draft ?? null);
+	let previewError = $state<string | null>(null);
+	let calculating = $state(false);
+	const pending = $derived(draft ? previewLines(form.lines) : null);
+	const pendingKey = $derived(JSON.stringify(pending));
+	let sequence = 0;
+	$effect(() => {
+		const key = pendingKey;
+		if (!draft) return;
+		const current = ++sequence;
+		previewError = null;
+		if (key === 'null') {
+			calculating = false;
+			return;
+		}
+		calculating = true;
+		const id = draft.id;
+		const timer = setTimeout(async () => {
+			try {
+				const result = await invoiceApi.calculate(tenant, id, JSON.parse(key));
+				if (current === sequence) preview = result;
+			} catch (e) {
+				if (current === sequence) previewError = errorMessage(e);
+			} finally {
+				if (current === sequence) calculating = false;
+			}
+		}, 250);
+		return () => clearTimeout(timer);
+	});
 	const problems = $derived(submitted ? draftProblems(form) : []);
 	const fieldLabel = (field: string) => tx(`invoice.form.line.${field === 'unitPrice' ? 'unitPrice' : field}`);
 	const describe = (p: DraftProblem): string =>
@@ -46,12 +81,19 @@
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		submitted = true;
-		if (!documentType || draftProblems(form).length > 0) return;
+		if ((!draft && !documentType) || draftProblems(form).length > 0) return;
 		busy = true;
 		error = null;
 		try {
-			const created = await invoiceApi.create(tenant, toInput(form, documentType.id));
-			await goto(`/invoice/${created.id}`);
+			const saved = draft
+				? await invoiceApi.update(
+						tenant,
+						draft.id,
+						{ contact_id: form.contactId, issue_date: form.issueDate, delivery_date: form.deliveryDate || null, note: form.note.trim() || null, lines: lineInputs(form.lines) },
+						draft.rev
+					)
+				: await invoiceApi.create(tenant, toInput(form, documentType!.id));
+			await goto(`/invoice/${saved.id}`);
 		} catch (e) {
 			error = errorMessage(e);
 			busy = false;
@@ -59,13 +101,17 @@
 	}
 </script>
 
-<PageHeader title={tx(kind === 'order_confirmation' ? 'invoice.form.titleOrder' : 'invoice.form.titleQuote')} lead={kind === 'order_confirmation' ? tx('invoice.new.hintOrder') : undefined} testid="invoice-form-title" />
+<PageHeader
+	title={draft ? tx('invoice.form.titleEdit', { kind: tx(`invoice.kind.${draft.kind}`) }) : tx(kind === 'order_confirmation' ? 'invoice.form.titleOrder' : 'invoice.form.titleQuote')}
+	lead={draft ? tx('invoice.form.leadEdit') : kind === 'order_confirmation' ? tx('invoice.new.hintOrder') : undefined}
+	testid="invoice-form-title"
+/>
 
 <ErrorBanner message={error} />
 
 {#if !ready}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
-{:else if !documentType}
+{:else if !draft && !documentType}
 	<div class="panel max-w-2xl space-y-3" data-testid="invoice-no-type">
 		<p>{tx('invoice.form.noType')}</p>
 		{#if workspace.can('invoice.master.manage')}
@@ -74,14 +120,14 @@
 			<p class="text-muted-foreground text-sm">{tx('invoice.masters.empty.readonly')}</p>
 		{/if}
 	</div>
-{:else if contacts.length === 0 && !error}
+{:else if !draft && contacts.length === 0 && !error}
 	<!-- no customers: say what is missing and where it comes from instead of an empty choice (WP-F6m acceptance B2) -->
 	<section class="panel max-w-2xl space-y-2" data-testid="invoice-no-contacts" aria-labelledby="invoice-no-contacts-title">
 		<h2 id="invoice-no-contacts-title" class="panel-title">{tx('invoice.form.noContacts.title')}</h2>
 		<p class="text-muted-foreground text-sm">{tx('invoice.form.noContacts.text')}</p>
 	</section>
 {:else}
-	<form class="max-w-3xl space-y-5" onsubmit={save} novalidate data-testid="invoice-form" data-kind={kind}>
+	<form class="max-w-3xl space-y-5" onsubmit={save} novalidate data-testid={draft ? 'invoice-editor' : 'invoice-form'} data-kind={draft?.kind ?? kind}>
 		{#if problems.length > 0}
 			<div role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="invoice-problems">
 				<p class="font-medium">{tx('invoice.form.problems')}</p>
@@ -91,7 +137,7 @@
 			</div>
 		{/if}
 		<div class="grid gap-4 sm:grid-cols-3">
-			{#if kindTypes.length > 1}
+			{#if !draft && documentType && kindTypes.length > 1}
 				<label class="block text-sm sm:col-span-3">
 					<span class="mb-1 block">{tx('invoice.form.type')}</span>
 					<select class={selectClass} value={documentType.id} onchange={(e) => (chosenTypeId = e.currentTarget.value)} data-testid="invoice-type">
@@ -103,6 +149,7 @@
 				<span class="mb-1 block">{tx('invoice.form.contact')}</span>
 				<select class={selectClass} bind:value={form.contactId} data-testid="invoice-contact" aria-invalid={problems.includes('contact')}>
 					<option value="">{tx('invoice.form.contactChoose')}</option>
+					{#if draft?.contact_id && !contacts.some((c) => c.id === draft.contact_id)}<option value={draft.contact_id}>{tx('invoice.form.contactStored')}</option>{/if}
 					{#each contacts as c (c.id)}<option value={c.id}>{c.display_name}</option>{/each}
 				</select>
 			</label>
@@ -120,10 +167,11 @@
 			<legend class="mb-1 text-sm font-medium">{tx('invoice.form.lines')}</legend>
 			{#each form.lines as line, index (index)}
 				<div class="grid items-end gap-2 sm:grid-cols-[1fr_6rem_8rem_5rem_auto]" data-testid="invoice-line">
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.form.line.description')}</span>
+					<label class="block text-sm" class:sm:col-span-4={line.kind === 'text'}>
+						<span class="mb-1 block">{tx(line.kind === 'text' ? 'invoice.form.line.text' : 'invoice.form.line.description')}</span>
 						<Input bind:value={line.description} data-testid="invoice-line-description" aria-invalid={lineInvalid(index, 'description')} />
 					</label>
+					{#if line.kind !== 'text'}
 					<label class="block text-sm">
 						<span class="mb-1 block">{tx('invoice.form.line.quantity')}</span>
 						<Input inputmode="decimal" bind:value={line.quantity} data-testid="invoice-line-quantity" aria-invalid={lineInvalid(index, 'quantity')} />
@@ -136,6 +184,7 @@
 						<span class="mb-1 block">{tx('invoice.form.line.taxRate')}</span>
 						<Input inputmode="decimal" bind:value={line.taxRate} data-testid="invoice-line-tax" aria-invalid={lineInvalid(index, 'taxRate')} />
 					</label>
+					{/if}
 					<Button
 						type="button"
 						variant="outline"
@@ -157,9 +206,34 @@
 			<Input bind:value={form.note} data-testid="invoice-note" />
 		</label>
 
+		{#if draft}
+			<section class="panel space-y-3" aria-labelledby="invoice-preview-title" aria-busy={calculating}>
+				<h2 id="invoice-preview-title" class="panel-title">{tx('invoice.preview.title')}</h2>
+				<p class="text-muted-foreground text-sm" role="status" data-testid="invoice-preview-state">
+					{#if pending === null}
+						<span data-testid="invoice-preview-incomplete">{tx('invoice.preview.incomplete')}</span>
+					{:else if previewError}
+						<span class="text-destructive">{tx('invoice.preview.failed')} {previewError}</span>
+					{:else if calculating}
+						{tx('invoice.preview.calculating')}
+					{:else}
+						{tx('invoice.preview.current')}
+					{/if}
+				</p>
+				{#if preview && pending !== null && !previewError}
+					<div class:opacity-60={calculating}>
+						<Totals totals={preview} currency={draft.currency} testid="invoice-preview-totals" prefix="preview" />
+					</div>
+				{/if}
+				{#if (draft.charges?.length ?? 0) > 0 || Number(draft.discount_total) !== 0}
+					<p class="text-muted-foreground text-sm">{tx('invoice.preview.stored')}</p>
+				{/if}
+			</section>
+		{/if}
+
 		<div class="flex flex-wrap gap-2">
-			<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx('invoice.form.save')}</Button>
-			<Button href="/invoice" variant="outline">{tx('invoice.form.cancel')}</Button>
+			<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
+			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
 	</form>
 {/if}
