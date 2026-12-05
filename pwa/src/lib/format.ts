@@ -26,6 +26,23 @@ export function formatDate(value: string | null | undefined, locale: Locale): st
 	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
+/** An amount (decimal string) with its currency in the UI locale. The string is formatted exactly (no float round trip). */
+export function formatMoney(amount: string | null | undefined, currency: string | null | undefined, locale: Locale): string {
+	if (!amount) return '';
+	if (!currency) return amount;
+	try {
+		return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount as `${number}`);
+	} catch {
+		return `${amount} ${currency}`;
+	}
+}
+
+/** A decimal string (quantity, unit price, rate) in the UI locale without trailing zeros. */
+export function formatDecimal(value: string | null | undefined, locale: Locale): string {
+	if (!value) return '';
+	return new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(value as `${number}`);
+}
+
 /** File size with binary units. */
 export function formatBytes(bytes: number, locale: Locale): string {
 	const units = ['B', 'KiB', 'MiB', 'GiB'];

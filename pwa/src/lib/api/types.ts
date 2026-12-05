@@ -2420,6 +2420,26 @@ export interface paths {
         patch: operations["updateInvoiceDocuments"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/documents/{id}/calculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Summenvorschau eines Entwurfs (Berechtigung invoice.document.update)
+         * @description Rechnet den Entwurf mit den uebergebenen Positionen wie Speichern und Finalisieren und schreibt nichts. Ohne lines gelten die gespeicherten Positionen; Preisart, Rundung, Belegrabatt und Zusatzkosten kommen aus dem Entwurf. Nur Entwuerfe (409 document_final_immutable).
+         */
+        post: operations["calculateInvoiceDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/documents/{id}/finalize": {
         parameters: {
             query?: never;
@@ -4573,6 +4593,19 @@ export interface components {
             }[];
             /** @description Summen je Steuersatz; Nur in der Einzelansicht */
             tax_totals?: {
+                rate: string;
+                net: string;
+                tax: string;
+                gross: string;
+            }[];
+        };
+        InvoiceCalculation: {
+            currency: string;
+            net_total: string;
+            tax_total: string;
+            gross_total: string;
+            discount_total: string;
+            tax_totals: {
                 rate: string;
                 net: string;
                 tax: string;
@@ -10509,6 +10542,41 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             412: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    calculateInvoiceDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines?: Record<string, never>[];
+                };
+            };
+        };
+        responses: {
+            /** @description Summen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceCalculation"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

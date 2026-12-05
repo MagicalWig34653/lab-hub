@@ -213,6 +213,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 | `POST layouts/{id}/versions`, `GET layouts/{id}/versions/{n}` | `.manage` / `.read` | neue, unveränderliche Version (fortlaufend); ältere bleiben abrufbar |
 | `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, ≤ 2000×2000 px, ≤ 512 KiB (413) |
 | `GET/PUT layout-assignments` | `.read` / `.manage` | Zuordnung je Belegart und/oder Serie, beide leer = Vorgabe |
+| `POST documents/{id}/calculate` | `invoice.document.update` | WP-F6b: Summen eines Entwurfs mit noch nicht gespeicherten Positionen (`lines`), gerechnet wie beim Speichern; schreibt nichts; 409 `document_final_immutable` |
 | `POST documents/{id}/preview` | `invoice.document.update` | Vorschau eines Entwurfs (optional `layout_id`), 202; 409 `document_not_draft`, 429 bei 20 gültigen Vorschauen |
 | `GET previews/{id}` | `invoice.document.read` | PDF, 409 `render_pending`/`render_failed`, abgelaufen 404 |
 

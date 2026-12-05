@@ -3585,6 +3585,35 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/{id}/calculate:
+    post:
+      operationId: calculateInvoiceDocument
+      summary: "Summenvorschau eines Entwurfs (Berechtigung invoice.document.update)"
+      description: "Rechnet den Entwurf mit den uebergebenen Positionen wie Speichern und Finalisieren und schreibt nichts. Ohne lines gelten die gespeicherten Positionen; Preisart, Rundung, Belegrabatt und Zusatzkosten kommen aus dem Entwurf. Nur Entwuerfe (409 document_final_immutable)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                lines: { type: array, maxItems: 500, items: { type: object, description: "wie InvoiceDocumentInput.lines" } }
+      responses:
+        "200":
+          description: Summen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceCalculation" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/finalize:
     post:
       operationId: finalizeInvoiceDocuments
@@ -5963,6 +5992,25 @@ components:
         tax_totals:
           type: array
           description: "Summen je Steuersatz; Nur in der Einzelansicht"
+          items:
+            type: object
+            required: [rate, net, tax, gross]
+            properties:
+              rate: { type: string }
+              net: { type: string }
+              tax: { type: string }
+              gross: { type: string }
+    InvoiceCalculation:
+      type: object
+      required: [currency, net_total, tax_total, gross_total, discount_total, tax_totals]
+      properties:
+        currency: { type: string }
+        net_total: { type: string }
+        tax_total: { type: string }
+        gross_total: { type: string }
+        discount_total: { type: string }
+        tax_totals:
+          type: array
           items:
             type: object
             required: [rate, net, tax, gross]

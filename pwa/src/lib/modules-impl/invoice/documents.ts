@@ -28,6 +28,10 @@ export function normalizeDecimal(text: string): string | null {
 }
 
 export interface LineDraft {
+	/** Text lines carry a description only. */
+	kind?: 'item' | 'text';
+	/** Stored fields the editor does not show (unit, item, discount): sent back unchanged, a PATCH replaces the lines. */
+	rest?: Partial<InvoiceLineInput>;
 	description: string;
 	quantity: string;
 	unitPrice: string;
@@ -55,6 +59,7 @@ export function draftProblems(form: DraftForm): DraftProblem[] {
 	if (lines.length === 0) problems.push('noLines');
 	lines.forEach((line, i) => {
 		if (!line.description.trim()) problems.push({ line: i, field: 'description' });
+		if (line.kind === 'text') return;
 		if (normalizeDecimal(line.quantity) === null) problems.push({ line: i, field: 'quantity' });
 		if (normalizeDecimal(line.unitPrice) === null) problems.push({ line: i, field: 'unitPrice' });
 		const rate = normalizeDecimal(line.taxRate);
@@ -64,15 +69,7 @@ export function draftProblems(form: DraftForm): DraftProblem[] {
 }
 
 export function toInput(form: DraftForm, documentTypeId: string): InvoiceDocumentInput {
-	const lines: InvoiceLineInput[] = form.lines
-		.filter((l) => l.description.trim() || l.unitPrice.trim())
-		.map((l) => ({
-			kind: 'item',
-			description: l.description.trim(),
-			quantity: normalizeDecimal(l.quantity)!,
-			unit_price: normalizeDecimal(l.unitPrice)!,
-			tax_rate: normalizeDecimal(l.taxRate)!
-		}));
+	const lines = lineInputs(form.lines);
 	return {
 		document_type_id: documentTypeId,
 		contact_id: form.contactId,
@@ -80,6 +77,57 @@ export function toInput(form: DraftForm, documentTypeId: string): InvoiceDocumen
 		delivery_date: form.deliveryDate || null,
 		note: form.note.trim() || null,
 		lines
+	};
+}
+
+const filled = (lines: readonly LineDraft[]) => lines.filter((l) => l.description.trim() || l.unitPrice.trim());
+
+/** The lines as the API takes them; still empty rows are left out. Call only after the line checks passed. */
+export function lineInputs(lines: readonly LineDraft[]): InvoiceLineInput[] {
+	return filled(lines).map((l) =>
+		l.kind === 'text'
+			? { ...l.rest, kind: 'text', description: l.description.trim() }
+			: {
+					...l.rest,
+					kind: 'item',
+					description: l.description.trim(),
+					quantity: normalizeDecimal(l.quantity)!,
+					unit_price: normalizeDecimal(l.unitPrice)!,
+					tax_rate: normalizeDecimal(l.taxRate)!
+				}
+	);
+}
+
+/** Lines for the totals preview, or null while a line is unfinished (the server would reject it). */
+export function previewLines(lines: readonly LineDraft[]): InvoiceLineInput[] | null {
+	const form: DraftForm = { contactId: 'x', issueDate: '2000-01-01', deliveryDate: '', note: '', lines: [...lines] };
+	return draftProblems(form).some((p) => p !== 'noLines') ? null : lineInputs(lines);
+}
+
+/** "12.5000" -> "12,5" for the input fields (German notation; both are accepted). */
+export const plainDecimal = (value: string | null | undefined): string =>
+	value ? value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',') : '';
+
+const KEPT = ['item_id', 'unit', 'second_quantity', 'discount_kind', 'discount_value'] as const;
+
+/** The editor form of a stored draft. */
+export function formFromDocument(doc: InvoiceDocument): DraftForm {
+	return {
+		contactId: doc.contact_id ?? '',
+		issueDate: doc.issue_date,
+		deliveryDate: doc.delivery_date ?? '',
+		note: doc.note ?? '',
+		lines: (doc.lines ?? []).map((l) => {
+			const row = l as unknown as Record<string, string | null>;
+			return {
+				kind: row.kind === 'text' ? 'text' : 'item',
+				rest: Object.fromEntries(KEPT.filter((k) => row[k] != null).map((k) => [k, row[k]])),
+				description: row.description ?? '',
+				quantity: plainDecimal(row.quantity),
+				unitPrice: plainDecimal(row.unit_price),
+				taxRate: plainDecimal(row.tax_rate)
+			};
+		})
 	};
 }
 

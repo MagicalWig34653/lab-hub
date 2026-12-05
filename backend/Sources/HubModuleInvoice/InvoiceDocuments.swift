@@ -209,21 +209,26 @@ enum InvoiceDocuments {
         return d
     }
 
-    /// Rechnet den Entwurf aus den gespeicherten Zeilen neu (Server ist die einzige Quelle der Summen) und schreibt Summen und Steuersummen.
-    static func recalculate(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
+    /// Rechnet den Entwurf (Kopf und Zusatzkosten aus der Datenbank, Positionen gespeichert oder `unsaved`) mit dem Kern; die einzige Rechnung für
+    /// Speichern, Finalisieren und die Summenvorschau (WP-F6b).
+    private static func compute(_ id: UUID, tenant: UUID, unsaved: [InvoiceCalculator.Line]?, on s: any SQLDatabase) async throws -> InvoiceCalculator.Result {
         guard let head = try await s.raw("""
             SELECT price_mode, rounding_mode, discount_percent::text AS dp, discount_amount::text AS da FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
             """).first() else { throw InvoiceError.notFound }
         let mode = InvoiceCalculator.PriceMode(rawValue: try head.decode(column: "price_mode", as: String.self)) ?? .net
         let rounding = InvoiceRounding(mode: InvoiceRounding.Mode(rawValue: try head.decode(column: "rounding_mode", as: String.self)) ?? .halfAwayFromZero, scale: 2)
         var lines: [InvoiceCalculator.Line] = []
-        for r in try await s.raw("""
-            SELECT tax_rate::text AS tr, unit_price::text AS up, quantity::text AS q, second_quantity::text AS q2, discount_kind AS dk, discount_value::text AS dv
-            FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' ORDER BY position
-            """).all() {
-            var discount: InvoiceCalculator.Discount?
-            if let kind = try r.decode(column: "dk", as: String?.self), let value = try dec(r, "dv") { discount = kind == "percent" ? .percent(value) : .amount(value) }
-            lines.append(.init(taxRate: try dec(r, "tr") ?? 0, unitPrice: try dec(r, "up") ?? 0, quantity: try dec(r, "q") ?? 0, secondQuantity: try dec(r, "q2"), discount: discount))
+        if let unsaved {
+            lines = unsaved
+        } else {
+            for r in try await s.raw("""
+                SELECT tax_rate::text AS tr, unit_price::text AS up, quantity::text AS q, second_quantity::text AS q2, discount_kind AS dk, discount_value::text AS dv
+                FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' ORDER BY position
+                """).all() {
+                var discount: InvoiceCalculator.Discount?
+                if let kind = try r.decode(column: "dk", as: String?.self), let value = try dec(r, "dv") { discount = kind == "percent" ? .percent(value) : .amount(value) }
+                lines.append(.init(taxRate: try dec(r, "tr") ?? 0, unitPrice: try dec(r, "up") ?? 0, quantity: try dec(r, "q") ?? 0, secondQuantity: try dec(r, "q2"), discount: discount))
+            }
         }
         var charges: [InvoiceCalculator.Charge] = []
         for r in try await s.raw("SELECT tax_rate::text AS tr, amount::text AS a FROM invoice_charges WHERE document_id = \(bind: id) ORDER BY position").all() {
@@ -233,6 +238,12 @@ enum InvoiceDocuments {
                                                        documentDiscountAmount: try dec(head, "da"), rounding: rounding))
         let all = [result.net, result.tax, result.gross, result.documentDiscount] + result.byRate.flatMap { [$0.net, $0.tax, $0.gross] } + lines.map(\.value)
         if all.contains(where: { $0 >= amountLimit || $0 <= -amountLimit }) { throw InvoiceError.invalid("lines", "amount_too_large") }
+        return result
+    }
+
+    /// Rechnet den Entwurf aus den gespeicherten Zeilen neu (Server ist die einzige Quelle der Summen) und schreibt Summen und Steuersummen.
+    static func recalculate(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
+        let result = try await compute(id, tenant: tenant, unsaved: nil, on: s)
         func s2(_ d: Decimal) -> InvoiceValue { .decimal(InvoiceDecimal.string(d, scale: 2)) }
         var q: SQLQueryString = "UPDATE invoice_documents SET net_total = "
         q += s2(result.net).sql; q += ", tax_total = "; q += s2(result.tax).sql; q += ", gross_total = "; q += s2(result.gross).sql
@@ -381,6 +392,45 @@ enum InvoiceDocuments {
             try await AuditLog.record(AuditEvent(action: "invoice.document.deleted", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
         }
         return Response(status: .noContent)
+    }
+
+    // MARK: Summenvorschau (WP-F6b)
+
+    struct Calculation: Content, Sendable {
+        struct Rate: Content, Sendable { let rate, net, tax, gross: String }
+        let currency, net_total, tax_total, gross_total, discount_total: String
+        let tax_totals: [Rate]
+    }
+
+    /// Geprüfte, noch nicht gespeicherte Positionen für den Rechenkern; Textzeilen tragen keinen Betrag.
+    private static func calculatorLines(_ rows: [[String: InvoiceValue]]) -> [InvoiceCalculator.Line] {
+        func number(_ v: InvoiceValue?) -> Decimal? { if case .decimal(let d)? = v { return InvoiceDecimal.parse(d) } else { return nil } }
+        return rows.compactMap { row in
+            guard case .text("item")? = row["kind"] else { return nil }
+            var discount: InvoiceCalculator.Discount?
+            if case .text(let kind)? = row["discount_kind"], let value = number(row["discount_value"]) { discount = kind == "percent" ? .percent(value) : .amount(value) }
+            return .init(taxRate: number(row["tax_rate"]) ?? 0, unitPrice: number(row["unit_price"]) ?? 0, quantity: number(row["quantity"]) ?? 0,
+                         secondQuantity: number(row["second_quantity"]), discount: discount)
+        }
+    }
+
+    /// Summen eines Entwurfs mit den übergebenen (sonst den gespeicherten) Positionen, geprüft wie beim Speichern. Schreibt nichts.
+    static func calculate(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req)
+        let body = try InvoiceValidation.body(req)
+        if let first = Set(body.keys).subtracting(["lines"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
+        let kids = try children(req, body)
+        let s = try sql(req.db)
+        guard let doc = try await s.raw("SELECT status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first()
+        else { throw InvoiceError.notFound }
+        if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+        var unsaved: [InvoiceCalculator.Line]?
+        if let raw = kids.lines { unsaved = calculatorLines(try await checkedLines(raw, tenant: tenant, on: s)) }
+        let result = try await compute(id, tenant: tenant, unsaved: unsaved, on: s)
+        func money(_ d: Decimal) -> String { InvoiceDecimal.string(d, scale: 2) }
+        return try await Calculation(currency: try doc.decode(column: "currency", as: String.self), net_total: money(result.net), tax_total: money(result.tax),
+                           gross_total: money(result.gross), discount_total: money(result.documentDiscount),
+                           tax_totals: result.byRate.map { .init(rate: InvoiceDecimal.string($0.rate, scale: 4), net: money($0.net), tax: money($0.tax), gross: money($0.gross)) }).encodeResponse(for: req)
     }
 
     // MARK: Finalisieren

@@ -74,6 +74,7 @@ public struct InvoiceModule: HubModule {
         routes.on(.GET, "documents", ":id", permission: "invoice.document.read") { req in try await InvoiceDocuments.get(req) }
         routes.on(.PATCH, "documents", ":id", permission: "invoice.document.update") { req in try await InvoiceDocuments.update(req) }
         routes.on(.DELETE, "documents", ":id", permission: "invoice.document.update") { req in try await InvoiceDocuments.delete(req) }
+        routes.on(.POST, "documents", ":id", "calculate", permission: "invoice.document.update") { req in try await InvoiceDocuments.calculate(req) }
         routes.on(.POST, "documents", ":id", "finalize", permission: "invoice.document.finalize") { req in try await InvoiceDocuments.finalize(req) }
         // WP-R6c: PDF des finalen Belegs (Render-Job `invoice.render`)
         routes.on(.GET, "documents", ":id", "pdf", permission: "invoice.document.read") { req in
