@@ -9,7 +9,7 @@
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { P, TOKEN_SCOPE } from './permissions';
+	import { BRIDGE_SCOPE, P, TOKEN_SCOPE } from './permissions';
 
 	/** Personal API tokens for the share/scan API (scope `dms.upload`). The plain token is shown exactly once, after creating. */
 	let tokens = $state<ApiToken[]>([]);
@@ -58,7 +58,7 @@
 				name: name.trim(),
 				expires_in_days: Number(days),
 				// a bridge also uploads what it scans, and works in exactly this tenant
-				...(scope === 'bridge' ? { scopes: ['dms.scan.bridge', TOKEN_SCOPE], tenant_id: workspace.activeId! } : { scopes: [TOKEN_SCOPE] })
+				...(scope === 'bridge' ? { scopes: [BRIDGE_SCOPE, TOKEN_SCOPE], tenant_id: workspace.activeId! } : { scopes: [TOKEN_SCOPE] })
 			});
 			fresh = created.token ? { id: created.id, name: created.name, token: created.token } : null;
 			copied = null;

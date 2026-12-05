@@ -249,9 +249,9 @@
 				<li>
 					{tx('dms.scan.setup.env')}
 					<ul class="mt-1 space-y-1 font-mono text-xs break-all">
-						<li>HUB_URL={location.origin}</li>
-						<li>HUB_TENANT_ID={tenantId}</li>
-						<li>HUB_TOKEN_FILE={tx('dms.scan.setup.tokenFile')}</li>
+						<li>{`HUB_URL=${location.origin}`}</li>
+						<li>{`HUB_TENANT_ID=${tenantId}`}</li>
+						<li>{`HUB_TOKEN_FILE=${tx('dms.scan.setup.tokenFile')}`}</li>
 					</ul>
 				</li>
 			</ol>
