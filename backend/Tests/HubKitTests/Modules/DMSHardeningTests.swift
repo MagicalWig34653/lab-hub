@@ -57,7 +57,8 @@ final class DMSUploadCleanupTests: DMSTestBase {
 
         let retry = try await upload(w.alice, w.tenantA, data, key: key, via: app2)
         XCTAssertEqual(retry.status, .created, "\(retry.json)")
-        try await aEq(try await count("dms_documents"), 1, "genau ein Dokument")
+        let documents = try await count("dms_documents")
+        XCTAssertEqual(documents, 1, "genau ein Dokument")
         try await aEq(try await count("files"), 1)
         try await aEq(try await chunkHashes(), 1)
     }
