@@ -267,7 +267,7 @@
 				<p>{tx('invoice.conflict.text')}</p>
 				<div class="flex flex-wrap gap-2">
 					<Button href={`/invoice/${draft.id}`} target="_blank" rel="noopener" variant="outline" data-testid="invoice-conflict-view">{tx('invoice.conflict.view')}</Button>
-					<Button type="button" variant="outline" class="h-auto py-2 text-left whitespace-normal" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx('invoice.conflict.reload')}</Button>
+					<Button type="button" variant="outline" class="h-auto max-w-full shrink py-2 text-left whitespace-normal" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx('invoice.conflict.reload')}</Button>
 				</div>
 			</div>
 		{/if}
