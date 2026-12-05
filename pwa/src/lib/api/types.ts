@@ -2777,7 +2777,7 @@ export interface paths {
         get: operations["listInvoicePayments"];
         put?: never;
         /**
-         * Zahlungseingang erfassen (Berechtigung invoice.payment.write)
+         * Zahlung erfassen: Eingang, Rueckzahlung an den Kunden oder Erstattung des Finanzamts (Berechtigung invoice.payment.write)
          * @description Legt eine Zahlung ohne Zuordnung an: es wird nie automatisch zugeordnet. Betrag als Dezimal-String mit hoechstens 2 Nachkommastellen. Optional Idempotency-Key.
          */
         post: operations["createInvoicePayment"];
@@ -2835,7 +2835,7 @@ export interface paths {
         put?: never;
         /**
          * Zahlung ausdruecklich zuordnen (Berechtigung invoice.payment.write)
-         * @description Nur mit confirmed=true. Beleg, Betrag und Skonto kommen ausschliesslich aus der Anfrage. Grenzen (422): exceeds_payment; exceeds_open_amount ohne overpayment=true; Skonto nur mit Bedingung am Beleg (skonto_not_allowed), Zahldatum innerhalb der Frist (skonto_period_expired), hoechstens vereinbarter Satz auf Brutto abzueglich Gutschriften (skonto_exceeds_terms) und nur wenn der Rest damit ausgeglichen ist (skonto_must_settle). 409: payment_voided, document_not_final, conflict (schon zugeordnet). Optional Idempotency-Key.
+         * @description Nur mit confirmed=true. Beleg, Betrag und Skonto kommen ausschliesslich aus der Anfrage. Grenzen (422): exceeds_payment; exceeds_open_amount ohne overpayment=true; Skonto nur mit Bedingung am Beleg (skonto_not_allowed), Zahldatum innerhalb der Frist (skonto_period_expired), hoechstens vereinbarter Satz auf Brutto abzueglich Gutschriften (skonto_exceeds_terms) und nur wenn der Rest damit ausgeglichen ist (skonto_must_settle). 409: payment_voided, document_not_final, conflict (schon zugeordnet). WP-R7b: Zahlungen direction=out nur auf finale Gutschriften (sonst document_id not_a_credit_note), ohne Skonto, hoechstens der nicht zurueckgezahlte Gutschriftbetrag (amount exceeds_refundable); Zahlungen kind=tax_refund nie (kind not_allocatable). Optional Idempotency-Key.
          */
         post: operations["allocateInvoicePayment"];
         delete?: never;
@@ -4761,6 +4761,8 @@ export interface components {
             skonto: string;
             /** @description Summe finalisierter Gutschriften (positiv) */
             credited: string;
+            /** @description WP-R7b: an den Kunden zurueckgezahlt (Zahlungen out auf die Gutschriften); zaehlt im total_balance wieder hinzu */
+            refunded: string;
             open_balance: string;
             /** @description negativ = ueberzahlt */
             total_balance: string;
@@ -4955,6 +4957,16 @@ export interface components {
             currency: string;
             /** @enum {string} */
             method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
+            /**
+             * @description WP-R7b: out = Rueckzahlung an den Kunden (nur auf finale Gutschriften zuordenbar)
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * @description WP-R7b: tax_refund = Erstattung durch das Finanzamt (immer in, nie zugeordnet, EUER-Einnahme)
+             * @enum {string}
+             */
+            kind: "customer" | "tax_refund";
             reference: string | null;
             note: string | null;
             /** Format: date-time */
@@ -5004,6 +5016,18 @@ export interface components {
             note?: string | null;
             /** Format: uuid */
             contact_id?: string | null;
+            /**
+             * @description WP-R7b: out = Rueckzahlung an den Kunden
+             * @default in
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * @description WP-R7b: tax_refund = Erstattung durch das Finanzamt; mit direction=out 422 (kind invalid)
+             * @default customer
+             * @enum {string}
+             */
+            kind: "customer" | "tax_refund";
         };
         InvoiceAllocationInput: {
             /** Format: uuid */
@@ -5040,8 +5064,12 @@ export interface components {
             gross_amount: string;
             tax_rate: string;
             tax_amount: string;
-            /** @description Brutto minus Steuer (vom Server) */
+            /** @description Brutto minus Steuer (vom Server); bei reverse_charge gleich Brutto */
             net_amount: string;
+            /** @description Paragraf 13b UStG (WP-R7b): Brutto = gezahlter Nettobetrag, tax_amount = Steuer des Leistungsempfaengers (Netto mal Satz) */
+            reverse_charge: boolean;
+            /** @description Anlagegut (WP-R7b): Nutzungsdauer in Jahren; bis 800 EUR netto GWG, darueber lineare AfA monatsgenau; null = gewoehnliche Ausgabe */
+            useful_life_years: number | null;
             rev: number;
             /** Format: date-time */
             created_at: string;
@@ -5070,6 +5098,13 @@ export interface components {
             tax_rate: string;
             /** @description Steuer laut Beleg, 0 bis Brutto; bei Satz 0 nur 0 */
             tax_amount?: string | null;
+            /**
+             * @description Paragraf 13b UStG; nur mit Satz groesser 0 und nicht fuer vat_payment
+             * @default false
+             */
+            reverse_charge: boolean;
+            /** @description Anlagegut mit Nutzungsdauer in Jahren; nicht fuer vat_payment */
+            useful_life_years?: number | null;
         };
         InvoiceExpensePatch: {
             /** Format: date */
@@ -5084,6 +5119,8 @@ export interface components {
             gross_amount?: string;
             tax_rate?: string;
             tax_amount?: string | null;
+            reverse_charge?: boolean;
+            useful_life_years?: number | null;
         };
         InvoiceReportPeriod: {
             /** Format: date */
@@ -5093,8 +5130,11 @@ export interface components {
         };
         /** @description Herkunftsposten: Zuordnung einer Zahlung (auch Skonto-Korrektur im Soll), finaler Beleg oder Ausgabe, mit Rechenweg */
         InvoiceReportSource: {
-            /** @enum {string} */
-            kind: "allocation" | "document" | "expense";
+            /**
+             * @description payment = Erstattung des Finanzamts (WP-R7b)
+             * @enum {string}
+             */
+            kind: "allocation" | "document" | "expense" | "payment";
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -5108,7 +5148,7 @@ export interface components {
             /** Format: date */
             date: string;
             /** @enum {string} */
-            bucket: "income" | "expense" | "vat_payment" | "output" | "input" | "small_business" | "zero_rate_undecided";
+            bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "reverse_charge" | "input" | "depreciation" | "small_business" | "zero_rate_undecided";
             rate: string | null;
             net: string;
             tax: string;
@@ -5120,15 +5160,19 @@ export interface components {
             report: "euer";
             currency: string;
             period: components["schemas"]["InvoiceReportPeriod"];
+            /** @description net und vat nach Abzug von Rueckzahlungen an Kunden; tax_refunds = Erstattungen des Finanzamts (WP-R7b) */
             income: {
                 net: string;
                 vat: string;
+                tax_refunds: string;
                 total: string;
             };
+            /** @description net enthaelt GWG im Anschaffungsjahr; depreciation = AfA der Anlagegueter im Zeitraum (WP-R7b) */
             expenses: {
                 net: string;
                 input_vat: string;
                 vat_payments: string;
+                depreciation: string;
                 total: string;
             };
             expense_categories: {
@@ -5154,8 +5198,13 @@ export interface components {
                 tax: string;
             }[];
             output_tax: string;
+            /** @description Paragraf 13b UStG (WP-R7b): Bemessungsgrundlage und Steuer, die der Hub als Leistungsempfaenger schuldet (nach Rechnungsdatum) */
+            reverse_charge: {
+                net: string;
+                tax: string;
+            };
             input_tax: string;
-            /** @description Umsatzsteuer minus Vorsteuer; negativ = Erstattung */
+            /** @description Umsatzsteuer plus Steuer nach Paragraf 13b minus Vorsteuer; negativ = Erstattung */
             payable: string;
             /** @description Umsaetze nach Paragraf 19 UStG (ohne Steuer) */
             small_business_revenue: string;

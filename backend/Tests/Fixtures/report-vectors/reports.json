@@ -23,7 +23,10 @@
     { "id": "derive-zero", "gross": "12.00", "rate": "0", "tax": "0.00", "net": "12.00" },
     { "id": "tax-above-gross", "gross": "10.00", "rate": "19", "given_tax": "10.01", "invalid": "tax_amount" },
     { "id": "tax-at-zero-rate", "gross": "10.00", "rate": "0", "given_tax": "0.50", "invalid": "tax_amount" },
-    { "id": "gross-zero", "gross": "0", "rate": "19", "invalid": "gross_amount" }
+    { "id": "gross-zero", "gross": "0", "rate": "19", "invalid": "gross_amount" },
+    { "id": "reverse-charge-19", "gross": "1000.00", "rate": "19", "reverse_charge": true, "tax": "190.00", "net": "1000.00" },
+    { "id": "reverse-charge-7-rounding", "gross": "10.05", "rate": "7", "reverse_charge": true, "tax": "0.70", "net": "10.05" },
+    { "id": "reverse-charge-zero-rate", "gross": "100.00", "rate": "0", "reverse_charge": true, "invalid": "tax_rate" }
   ],
   "vectors": [
     {
@@ -212,6 +215,150 @@
       ],
       "expenses": [],
       "expected": { "income_net": "196.00", "income_vat": "25.48", "income_total": "221.48", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "0.00", "profit": "221.48", "sources": ["A1"] }
+    },
+    {
+      "id": "euer-refund-and-tax-refund",
+      "report": "euer", "period": "2026",
+      "why": "WP-R7b (1). Rechnung 140,40 (19 %: 100 + 19; 7 %: 20 + 1,40), voll bezahlt am 10.02. Gutschrift -70,20 (19 %: -50 - 9,50; 7 %: -10 - 0,70) am 01.03., an den Kunden zurückgezahlt in zwei Teilen je 35,10 (05.03. und 02.04., Zahlungsrichtung aus). Aufteilung je Rückzahlung nach Bruttoanteil der Gutschrift: 35,10 × 59,50/70,20 = 29,75 (USt 29,75 × 9,50/59,50 = 4,75) und 35,10 × 10,70/70,20 = 5,35 (USt 5,35 × 0,70/10,70 = 0,35). Die Rückzahlung mindert die Einnahmen im Abflussjahr: netto 120 - 2 × 30 = 60, USt 20,40 - 2 × 5,10 = 10,20. Erstattung des Finanzamts 120,00 am 20.03. ist Betriebseinnahme (eigene Zeile, keine USt). Einnahmen 70,20 + 120 = 190,20, Gewinn 190,20.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "income_net": "60.00", "income_vat": "10.20", "income_tax_refunds": "120.00", "income_total": "190.20", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "0.00", "profit": "190.20", "sources": ["A1", "A2", "A3", "T1"] }
+    },
+    {
+      "id": "vat-cash-refund-q1",
+      "report": "vat", "period": "2026-Q1", "basis": "cash",
+      "why": "WP-R7b (1), Daten wie euer-refund-and-tax-refund. Ist Q1: Zufluss 140,40 (19 %: 100/19; 7 %: 20/1,40) minus Rückzahlung vom 05.03. (19 %: 25/4,75; 7 %: 5/0,35). 19 %: netto 75, USt 14,25; 7 %: netto 15, USt 1,05; USt 15,30. Die Erstattung des Finanzamts ist keine Umsatzsteuer und fehlt hier; die Rückzahlung vom 02.04. gehört in Q2.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "75.00", "tax": "14.25" }, { "rate": "7", "net": "15.00", "tax": "1.05" }], "output_tax": "15.30", "input_tax": "0.00", "payable": "15.30", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A1", "A2"] }
+    },
+    {
+      "id": "vat-cash-refund-q2",
+      "report": "vat", "period": "2026-Q2", "basis": "cash",
+      "why": "WP-R7b (1), Daten wie euer-refund-and-tax-refund. Ist Q2: nur die zweite Rückzahlung vom 02.04. (19 %: -25/-4,75; 7 %: -5/-0,35). USt -5,10, Zahllast -5,10.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "-25.00", "tax": "-4.75" }, { "rate": "7", "net": "-5.00", "tax": "-0.35" }], "output_tax": "-5.10", "input_tax": "0.00", "payable": "-5.10", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A3"] }
+    },
+    {
+      "id": "vat-accrual-refund",
+      "report": "vat", "period": "2026-Q1", "basis": "accrual",
+      "why": "WP-R7b (1), Daten wie euer-refund-and-tax-refund. Soll Q1: Rechnung (19 %: 100/19; 7 %: 20/1,40) und Gutschrift (19 %: -50/-9,50; 7 %: -10/-0,70) nach Belegdatum. 19 %: netto 50, USt 9,50; 7 %: netto 10, USt 0,70; USt 10,20. Die Rückzahlungen ändern das Soll nicht (die Gutschrift hat das Entgelt schon gemindert), die Erstattung des Finanzamts auch nicht.",
+      "documents": [
+        { "id": "D1", "number": "RE-0040", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "140.40",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }, { "rate": "7", "net": "20.00", "tax": "1.40", "gross": "21.40" }] },
+        { "id": "D2", "number": "GS-0040", "kind": "credit_note", "issue_date": "2026-03-01", "regime": "standard", "gross_total": "-70.20",
+          "tax_totals": [{ "rate": "19", "net": "-50.00", "tax": "-9.50", "gross": "-59.50" }, { "rate": "7", "net": "-10.00", "tax": "-0.70", "gross": "-10.70" }] }
+      ],
+      "allocations": [
+        { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-10", "amount": "140.40" },
+        { "id": "A2", "payment_id": "P2", "document_id": "D2", "paid_on": "2026-03-05", "amount": "35.10", "direction": "out" },
+        { "id": "A3", "payment_id": "P3", "document_id": "D2", "paid_on": "2026-04-02", "amount": "35.10", "direction": "out" }
+      ],
+      "tax_refunds": [ { "id": "T1", "paid_on": "2026-03-20", "amount": "120.00" } ],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "50.00", "tax": "9.50" }, { "rate": "7", "net": "10.00", "tax": "0.70" }], "output_tax": "10.20", "input_tax": "0.00", "payable": "10.20", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "D2"] }
+    },
+    {
+      "id": "vat-reverse-charge-standard",
+      "report": "vat", "period": "2026-Q1", "basis": "accrual",
+      "why": "WP-R7b (2). Rechnung 119 (19 %): USt 19. Eingangsleistung nach § 13b UStG vom 10.02.: Lieferant stellt 1.000 netto ohne Steuer in Rechnung; der Empfänger schuldet 1.000 × 19 % = 190 und zieht sie in gleicher Höhe als Vorsteuer ab (§ 15 Abs. 1 Nr. 4 UStG). Steuer nach § 13b 190, Vorsteuer 190, Zahllast 19 + 190 - 190 = 19. Eine normale Ausgabe 59,50 (19 %) mit Rechnungsdatum 10.04. gehört nicht in Q1.",
+      "documents": [
+        { "id": "D1", "number": "RE-0050", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] }
+      ],
+      "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-02-10", "paid_on": "2026-02-20", "category": "services", "regime": "standard", "reverse_charge": true, "net": "1000.00", "tax": "190.00", "gross": "1000.00" },
+        { "id": "E2", "expense_date": "2026-04-10", "paid_on": "2026-04-10", "category": "office", "regime": "standard", "net": "50.00", "tax": "9.50", "gross": "59.50" }
+      ],
+      "expected": { "outputs": [{ "rate": "19", "net": "100.00", "tax": "19.00" }], "output_tax": "19.00", "reverse_charge_net": "1000.00", "reverse_charge_tax": "190.00", "input_tax": "190.00", "payable": "19.00", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "E1"] }
+    },
+    {
+      "id": "vat-reverse-charge-small-business",
+      "report": "vat", "period": "2026-Q1", "basis": "cash",
+      "why": "WP-R7b (2). Unter § 19 UStG schuldet der Empfänger die Steuer nach § 13b trotzdem (§ 19 Abs. 1 UStG nimmt § 13b nicht aus), darf sie aber nicht als Vorsteuer abziehen. Eingangsleistung 500 netto zu 19 % am 05.03.: Steuer nach § 13b 95, Vorsteuer 0, Zahllast 95. Die Ist-Versteuerung ändert daran nichts (die Steuer entsteht mit der Rechnung).",
+      "documents": [],
+      "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-03-05", "paid_on": null, "category": "services", "regime": "small_business", "reverse_charge": true, "net": "500.00", "tax": "95.00", "gross": "500.00" }
+      ],
+      "expected": { "outputs": [], "output_tax": "0.00", "reverse_charge_net": "500.00", "reverse_charge_tax": "95.00", "input_tax": "0.00", "payable": "95.00", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["E1"] }
+    },
+    {
+      "id": "euer-reverse-charge",
+      "report": "euer", "period": "2026",
+      "why": "WP-R7b (2). Zufluss 119 (netto 100, USt 19). Eingangsleistung nach § 13b, 1.000 netto bezahlt am 20.02.: Ausgabe ist der gezahlte Betrag 1.000; die Steuer nach § 13b fließt nicht an den Lieferanten und ist keine Vorsteuer in der EÜR (sie geht über die USt-Voranmeldung, eine Zahlung an das Finanzamt bleibt Kategorie vat_payment). Gewinn 119 - 1.000 = -881.",
+      "documents": [
+        { "id": "D1", "number": "RE-0050", "kind": "invoice", "issue_date": "2026-02-01", "regime": "standard", "gross_total": "119.00",
+          "tax_totals": [{ "rate": "19", "net": "100.00", "tax": "19.00", "gross": "119.00" }] }
+      ],
+      "allocations": [ { "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-02-05", "amount": "119.00" } ],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-02-10", "paid_on": "2026-02-20", "category": "services", "regime": "standard", "reverse_charge": true, "net": "1000.00", "tax": "190.00", "gross": "1000.00" }
+      ],
+      "expected": { "income_net": "100.00", "income_vat": "19.00", "income_total": "119.00", "expense_net": "1000.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_total": "1000.00", "profit": "-881.00", "sources": ["A1", "E1"] }
+    },
+    {
+      "id": "euer-depreciation-2026",
+      "why": "WP-R7b (3): Anlagegüter. E1 Regelbesteuerung, netto 1500 über 3 Jahre ab April 2026: 1500 × 9 / 36 = 375,00; Vorsteuer 285 im Zahljahr. E2 netto 800 = GWG (§ 6 Abs. 2 EStG, bis 800 EUR netto): voll im Anschaffungsjahr. E3 aus November 2025, netto 1000 über 36 Monate: kumuliert Ende 2026 1000 × 14 / 36 = 388,89 minus Ende 2025 1000 × 2 / 36 = 55,56 = 333,33; Vorsteuer schon 2025. E4 unter § 19: Anschaffungskosten brutto 1190 (netto 1000 über der GWG-Grenze), 24 Monate ab Juli: 1190 × 6 / 24 = 297,50. E5 unbezahlt, netto 2000 über 48 Monate ab Oktober: 2000 × 3 / 48 = 125,00 (AfA unabhängig von der Zahlung, Vorsteuer erst mit Zahlung). AfA 375 + 333,33 + 297,50 + 125 = 1130,83; Ausgaben 800 + Vorsteuer 285 + 152 = 437; Summe 2367,83.",
+      "report": "euer", "period": "2026",
+      "documents": [], "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-04-15", "paid_on": "2026-04-20", "category": "office", "regime": "standard", "useful_life_years": 3, "net": "1500.00", "tax": "285.00", "gross": "1785.00" },
+        { "id": "E2", "expense_date": "2026-05-10", "paid_on": "2026-05-10", "category": "office", "regime": "standard", "useful_life_years": 5, "net": "800.00", "tax": "152.00", "gross": "952.00" },
+        { "id": "E3", "expense_date": "2025-11-03", "paid_on": "2025-11-10", "category": "goods", "regime": "standard", "useful_life_years": 3, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E4", "expense_date": "2026-07-01", "paid_on": "2026-07-01", "category": "office", "regime": "small_business", "useful_life_years": 2, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E5", "expense_date": "2026-10-05", "paid_on": null, "category": "vehicle", "regime": "standard", "useful_life_years": 4, "net": "2000.00", "tax": "380.00", "gross": "2380.00" }
+      ],
+      "expected": { "income_net": "0.00", "income_vat": "0.00", "income_total": "0.00", "expense_net": "800.00", "expense_input_vat": "437.00", "expense_vat_payments": "0.00", "expense_depreciation": "1130.83", "expense_total": "2367.83", "profit": "-2367.83", "sources": ["E1", "E2", "E3", "E4", "E5"] }
+    },
+    {
+      "id": "euer-depreciation-2028",
+      "why": "WP-R7b (3): dieselben Anlagegüter 2028. E1: kumuliert Ende 2028 1500 × 33 / 36 = 1375,00 minus Ende 2027 1500 × 21 / 36 = 875,00 = 500,00. E3 endet im Oktober 2028: 1000 (voll) minus Ende 2027 1000 × 26 / 36 = 722,22 = 277,78 (Summe über 2025 bis 2028 genau 1000,00). E2 (GWG) zählt 2028 nicht. E4 ist Ende Juni 2028 fertig: 1190 minus Ende 2027 1190 × 18 / 24 = 892,50 = 297,50. E5: 2000 × 27 / 48 = 1125,00 minus 2000 × 15 / 48 = 625,00 = 500,00. AfA 500 + 277,78 + 297,50 + 500 = 1575,28.",
+      "report": "euer", "period": "2028",
+      "documents": [], "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2026-04-15", "paid_on": "2026-04-20", "category": "office", "regime": "standard", "useful_life_years": 3, "net": "1500.00", "tax": "285.00", "gross": "1785.00" },
+        { "id": "E2", "expense_date": "2026-05-10", "paid_on": "2026-05-10", "category": "office", "regime": "standard", "useful_life_years": 5, "net": "800.00", "tax": "152.00", "gross": "952.00" },
+        { "id": "E3", "expense_date": "2025-11-03", "paid_on": "2025-11-10", "category": "goods", "regime": "standard", "useful_life_years": 3, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E4", "expense_date": "2026-07-01", "paid_on": "2026-07-01", "category": "office", "regime": "small_business", "useful_life_years": 2, "net": "1000.00", "tax": "190.00", "gross": "1190.00" },
+        { "id": "E5", "expense_date": "2026-10-05", "paid_on": null, "category": "vehicle", "regime": "standard", "useful_life_years": 4, "net": "2000.00", "tax": "380.00", "gross": "2380.00" }
+      ],
+      "expected": { "income_net": "0.00", "income_vat": "0.00", "income_total": "0.00", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_depreciation": "1575.28", "expense_total": "1575.28", "profit": "-1575.28", "sources": ["E1", "E3", "E4", "E5"] }
     }
   ]
 }
