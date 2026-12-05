@@ -155,7 +155,7 @@
 		<p class="text-muted-foreground text-sm">{tx('invoice.form.noContacts.text')}</p>
 	</section>
 {:else}
-	<form class="max-w-3xl space-y-5" onsubmit={save} novalidate data-testid={draft ? 'invoice-editor' : 'invoice-form'} data-kind={draft?.kind ?? kind}>
+	<form class="max-w-3xl space-y-5 max-sm:[&_input]:scroll-mb-24" onsubmit={save} novalidate data-testid={draft ? 'invoice-editor' : 'invoice-form'} data-kind={draft?.kind ?? kind}>
 		{#if problems.length > 0}
 			<div role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="invoice-problems">
 				<p class="font-medium">{tx('invoice.form.problems')}</p>
@@ -267,7 +267,7 @@
 				<p>{tx('invoice.conflict.text')}</p>
 				<div class="flex flex-wrap gap-2">
 					<Button href={`/invoice/${draft.id}`} target="_blank" rel="noopener" variant="outline" data-testid="invoice-conflict-view">{tx('invoice.conflict.view')}</Button>
-					<Button type="button" variant="outline" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx('invoice.conflict.reload')}</Button>
+					<Button type="button" variant="outline" class="h-auto py-2 text-left whitespace-normal" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx('invoice.conflict.reload')}</Button>
 				</div>
 			</div>
 		{/if}

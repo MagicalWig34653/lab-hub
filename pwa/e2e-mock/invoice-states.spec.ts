@@ -6,7 +6,8 @@ import { MOCK_SETUP_TOKEN } from '../mock/api';
 // WP-F6b follow-up (acceptance f-96a0d5cd): the editor and PDF states beyond the happy path. Failures are produced by
 // intercepting requests; synthetic data only. E2E_STATES_DIR=<dir> writes every state at 1280/390 px, light and dark.
 const shotDir = process.env.E2E_STATES_DIR;
-test.use({ locale: 'de-DE', launchOptions: { args: ['--lang=de-DE'] } });
+// the full Chromium (not the headless shell) formats native date fields in the browser language
+test.use({ locale: 'de-DE', channel: 'chromium', launchOptions: { args: ['--lang=de-DE'], env: { ...process.env, LANG: 'de_DE.UTF-8', LANGUAGE: 'de_DE' } } });
 test.setTimeout(120_000);
 
 test.beforeEach(async ({ request }) => {
@@ -52,7 +53,14 @@ async function state(page: Page, name: string) {
 			await page.emulateMedia({ colorScheme: scheme });
 			await settled(page);
 			await expectNoSeriousA11y(page);
-			if (shotDir) await page.screenshot({ path: `${shotDir}/${name}-${width}-${scheme}.png`, animations: 'disabled', fullPage: true });
+			// nothing may stick out of the screen sideways
+			if (width === 390) expect(await page.evaluate(() => [...document.querySelectorAll('main a, main button')].filter((e) => e.getBoundingClientRect().right > 390).map((e) => e.textContent?.trim()))).toEqual([]);
+			if (!shotDir) continue;
+			// a window as tall as the page: sticky bars rest where they belong instead of floating mid-picture
+			const height = await page.evaluate(() => document.documentElement.scrollHeight);
+			await page.setViewportSize({ width, height: Math.max(height, width === 390 ? 844 : 900) });
+			await page.screenshot({ path: `${shotDir}/${name}-${width}-${scheme}.png`, animations: 'disabled', fullPage: true });
+			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 		}
 	}
 	await page.setViewportSize({ width: 1280, height: 900 });
@@ -136,6 +144,9 @@ test('AK-F6b-N1 editor states: loading, load error with retry, preview error wit
 	await page.getByTestId('invoice-line-price').fill('300');
 	await expect(page.getByTestId('invoice-mobile-totals')).toContainText('357,00');
 	await expect(page.getByTestId('invoice-mobile-totals')).toBeInViewport();
+	const field = (await page.getByTestId('invoice-line-price').boundingBox())!;
+	const bar = (await page.getByTestId('invoice-mobile-totals').boundingBox())!;
+	expect(field.y + field.height).toBeLessThanOrEqual(bar.y);
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
 		await settled(page);
