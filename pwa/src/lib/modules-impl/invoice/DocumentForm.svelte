@@ -1,17 +1,20 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { untrack } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
-	import { contactApi, invoiceApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
+	import { ApiError, contactApi, invoiceApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { formatMoney } from '#lib/format';
+	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { draftProblems, emptyLine, formFromDocument, lineInputs, previewLines, toInput, todayIso, typeForKind, type DraftForm, type DraftProblem, type EntryKind } from './documents';
 	import Totals from './Totals.svelte';
 
 	/** New quote or order (`kind`), or the editor of a stored draft (`draft`, WP-F6b) with a live totals preview. */
-	let { tenant, kind, draft }: { tenant: string; kind?: EntryKind; draft?: InvoiceDocument } = $props();
+	let { tenant, kind, draft, onreload }: { tenant: string; kind?: EntryKind; draft?: InvoiceDocument; onreload?: () => void } = $props();
 
 	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm';
 	let contacts = $state<Contact[]>([]);
@@ -22,6 +25,25 @@
 	let submitted = $state(false);
 	// svelte-ignore state_referenced_locally -- the route remounts the editor per document
 	let form = $state<DraftForm>(draft ? formFromDocument(draft) : { contactId: '', issueDate: todayIso(), deliveryDate: '', note: '', lines: [emptyLine()] });
+
+	// unsaved input is never dropped without asking; closing the tab gets the browser's own question
+	const initial = untrack(() => JSON.stringify(form));
+	const dirty = $derived(JSON.stringify(form) !== initial);
+	let leaveTo = $state<URL | null>(null);
+	let leaving = false;
+	beforeNavigate((navigation) => {
+		if (leaving || !dirty) return;
+		navigation.cancel();
+		if (!navigation.willUnload && navigation.to) leaveTo = navigation.to.url;
+	});
+	async function leave() {
+		const target = leaveTo!;
+		leaving = true;
+		leaveTo = null;
+		await goto(target);
+	}
+	/** The draft changed elsewhere (412) or was finalized meanwhile: saving again cannot work, the input stays. */
+	let conflict = $state(false);
 
 	async function load() {
 		try {
@@ -48,9 +70,11 @@
 	let calculating = $state(false);
 	const pending = $derived(draft ? previewLines(form.lines) : null);
 	const pendingKey = $derived(JSON.stringify(pending));
+	let attempt = $state(0);
 	let sequence = 0;
 	$effect(() => {
 		const key = pendingKey;
+		void attempt;
 		if (!draft) return;
 		const current = ++sequence;
 		previewError = null;
@@ -84,6 +108,7 @@
 		if ((!draft && !documentType) || draftProblems(form).length > 0) return;
 		busy = true;
 		error = null;
+		conflict = false;
 		try {
 			const saved = draft
 				? await invoiceApi.update(
@@ -93,9 +118,12 @@
 						draft.rev
 					)
 				: await invoiceApi.create(tenant, toInput(form, documentType!.id));
+			leaving = true;
 			await goto(`/invoice/${saved.id}`);
 		} catch (e) {
-			error = errorMessage(e);
+			leaving = false;
+			if (draft && e instanceof ApiError && (e.status === 412 || e.code === 'document_final_immutable')) conflict = true;
+			else error = errorMessage(e);
 			busy = false;
 		}
 	}
@@ -214,13 +242,16 @@
 					{#if pending === null}
 						<span data-testid="invoice-preview-incomplete">{tx('invoice.preview.incomplete')}</span>
 					{:else if previewError}
-						<span class="text-destructive">{tx('invoice.preview.failed')} {previewError}</span>
+						<span class="text-destructive">{tx('invoice.preview.failed')} {previewError} {tx('invoice.preview.failedHint')}</span>
 					{:else if calculating}
 						{tx('invoice.preview.calculating')}
 					{:else}
-						{tx('invoice.preview.current')}
+						{tx(dirty ? 'invoice.preview.current' : 'invoice.preview.unchanged')}
 					{/if}
 				</p>
+				{#if previewError && pending !== null}
+					<Button type="button" variant="outline" onclick={() => attempt++} data-testid="invoice-preview-retry">{tx('common.retry')}</Button>
+				{/if}
 				{#if preview && pending !== null && !previewError}
 					<Totals totals={preview} currency={draft.currency} testid="invoice-preview-totals" prefix="preview" />
 				{/if}
@@ -230,9 +261,39 @@
 			</section>
 		{/if}
 
+		{#if conflict && draft}
+			<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border px-3 py-3 text-sm" data-testid="invoice-conflict">
+				<p class="text-destructive font-medium">{tx('invoice.conflict.title')}</p>
+				<p>{tx('invoice.conflict.text')}</p>
+				<div class="flex flex-wrap gap-2">
+					<Button href={`/invoice/${draft.id}`} target="_blank" rel="noopener" variant="outline" data-testid="invoice-conflict-view">{tx('invoice.conflict.view')}</Button>
+					<Button type="button" variant="outline" onclick={() => onreload?.()} data-testid="invoice-conflict-reload">{tx('invoice.conflict.reload')}</Button>
+				</div>
+			</div>
+		{/if}
+
+		{#if draft}
+			<!-- phone: the totals sit below all lines, this bar keeps the effect of typing on screen (the section above announces it) -->
+			<p class="bg-background sticky bottom-0 z-10 border-t py-2 text-sm tabular-nums sm:hidden" aria-hidden="true" data-testid="invoice-mobile-totals">
+				{#if pending === null}
+					{tx('invoice.preview.barIncomplete')}
+				{:else if previewError}
+					{tx('invoice.preview.failed')}
+				{:else if calculating || !preview}
+					{tx('invoice.preview.calculating')}
+				{:else}
+					{tx('invoice.preview.bar', { net: formatMoney(preview.net_total, draft.currency, i18n.locale), tax: formatMoney(preview.tax_total, draft.currency, i18n.locale) })}
+					<strong class="block text-base">{tx('invoice.preview.barGross', { gross: formatMoney(preview.gross_total, draft.currency, i18n.locale) })}</strong>
+				{/if}
+			</p>
+		{/if}
+
 		<div class="flex flex-wrap gap-2">
 			<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
 			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
 	</form>
+	<ConfirmDialog open={leaveTo !== null} title={tx('invoice.leave.title')} confirmLabel={tx('invoice.leave.confirm')} destructive testid="invoice-leave" onconfirm={leave} oncancel={() => (leaveTo = null)}>
+		<p>{tx('invoice.leave.text')}</p>
+	</ConfirmDialog>
 {/if}

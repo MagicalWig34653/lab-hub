@@ -223,7 +223,7 @@ test('AK-F6b-N3 PDF states, with and without the right to create it', async ({ p
 	await expect(async () => {
 		await page.clock.runFor(10_000);
 		await expect(page.getByTestId('invoice-pdf-status')).toContainText('noch nicht fertig', { timeout: 100 });
-	}).toPass({ timeout: 60_000 });
+	}).toPass({ timeout: 60_000, intervals: [50] });
 	await state(page, 'pdf-zu-langsam');
 
 	for (const [code, name] of [['render_failed', 'pdf-fehlgeschlagen'], ['render_not_started', 'pdf-noch-keins']] as const) {
