@@ -13,6 +13,8 @@ on:
       - "docs/**"
       - "**.md"
   pull_request:
+    # Entwurfs-PRs überspringen jeden Job; „Ready for review“ startet den vollen Lauf (Karte 19549773, wie Todolino 57A7D9C0)
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "Dockerfile"
       - "Dockerfile.worker"
@@ -37,6 +39,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Bauen und prüfen (${{ matrix.platform }})
     strategy:
       fail-fast: false
