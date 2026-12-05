@@ -3454,6 +3454,8 @@ export interface components {
             source?: components["schemas"]["DmsDocumentSource"];
             /** @description WP-D9: Anzahl offener Vorschlaege */
             open_suggestions?: number;
+            /** @description WP-PA4: Miniatur (Rolle thumbnail) vorhanden; Abruf ueber documents/{id}/file?role=thumbnail */
+            has_thumbnail?: boolean;
             /** @description Nur in der Einzelansicht */
             tag_ids?: string[];
             /** @description Wert je Feldcode (nur Einzelansicht) */
@@ -3596,6 +3598,8 @@ export interface components {
             snippet?: string | null;
             source?: components["schemas"]["DmsDocumentSource"];
             open_suggestions?: number;
+            /** @description WP-PA4: Miniatur vorhanden */
+            has_thumbnail?: boolean;
             /** @description WP-D9: Dokumentart und Uebersichtswerte (Betrag, Waehrung, Datum, Faelligkeit, Referenz); fehlt ohne Extraktion */
             extraction?: components["schemas"]["DmsExtraction"];
         };

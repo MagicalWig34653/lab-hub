@@ -107,6 +107,12 @@ Job `kind=dms.ocr`, Payload `{ingest_item_id}`; Worker holt per `JobService.clai
 - Reihenfolge/Priorität: manuelle Uploads vor Massenimport (`run_at`/Priorität – `jobs` braucht dafür eine Spalte `priority`, Migration in WP-O1).
 - Original bleibt **unverändert**; OCR erzeugt nur abgeleitete Dateien (`role=archive`).
 
+### 5.2a Miniaturen (WP-PA4)
+Job `kind=dms.thumbnail`, Payload `{document_id, tenant_id}`. Eingereiht wird er in derselben Transaktion, in der die OCR ein Dokument abschließt; für den Bestand mit dem Nachlauf (unten). Der Worker rendert die erste Seite der Archivfassung (sonst des Originals, wenn es ein PDF ist) mit `pdftoppm` als eigenem Prozess (Zeitlimit 60 s, Adressraum 1 GiB, längere Kante 400 px, JPEG, höchstens 2 MiB) und legt sie als Datei mit Rolle `thumbnail` ab. Die Datei zählt zur Speicherquota des Mandanten (WP-H11).
+- Zustand je Dokument in `dms_thumbnails`: `queued`, `done`, `unsupported` (keine PDF-Quelle, z. B. Mail), `failed` mit `error_code` (`thumbnail_timeout`, `thumbnail_failed`, `thumbnail_too_large`, `storage_quota_exceeded`, `source_missing`). Zeitlimit, Werkzeugfehler und Quota sind dauerhaft; ein nicht startendes Werkzeug wird bis zu dreimal versucht.
+- Auslieferung über `GET documents/{id}/file?role=thumbnail` mit `dms.document.read` (kein `download_original` nötig), fremder Mandant 404. Liste, Suche und Einzelansicht melden `has_thumbnail`.
+- **Nachlauf für den Bestand:** `App dms-thumbnails [--batch 200] [--limit N] [--retry-failed]` (im Backend- oder Worker-Container, z. B. `docker compose run --rm worker dms-thumbnails`). Er reiht nur Dokumente ohne Zeile in `dms_thumbnails` ein (nicht im Papierkorb), je Stapel eine Transaktion. Abbrechen und neu starten ist jederzeit möglich: ein abgebrochener Stapel wird zurückgerollt, der nächste Lauf macht beim Rest weiter; zwei gleichzeitige Läufe reihen jedes Dokument genau einmal ein. `--retry-failed` gibt gescheiterte Dokumente (z. B. nach Quota-Erhöhung) wieder frei. Erzeugt werden die Miniaturen vom Worker (`--kinds` enthält `dms.thumbnail`).
+
 ### 5.3 Textextraktion und Normalisierung
 Text Unicode-normalisiert (NFC), Silbentrennung am Zeilenende optional bereinigt (Regel, abschaltbar), Sprache erkannt (Heuristik, F-07). Aus dem Text werden **Extraktionskandidaten** gebildet (Datum, IBAN, USt-ID, Beträge, Rechnungsnummer) mit Offset, als Vorschläge (`dms_suggestions kind=field`), nicht als Wahrheit.
 

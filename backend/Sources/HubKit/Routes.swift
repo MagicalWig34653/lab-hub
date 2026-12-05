@@ -46,6 +46,7 @@ public func configure(_ app: Application, environment: [String: String] = Proces
     }
     app.asyncCommands.use(MigrateCommand(), as: "migrate")
     app.asyncCommands.use(WorkerCommand(), as: "worker")  // WP-O1
+    for module in modules { for (name, command) in module.commands.sorted(by: { $0.key < $1.key }) { app.asyncCommands.use(command, as: name) } }
     // WP-K4: X-Request-Id außen, Problem-Details-Fehler statt Vapors Standard-ErrorMiddleware
     ContentConfiguration.global.use(decoder: JSONDecoder(), for: HTTPMediaType(type: "application", subType: "problem+json"))
     app.middleware = Middlewares()

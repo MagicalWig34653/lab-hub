@@ -174,6 +174,7 @@ enum DMSOCR {
             // WP-D3/D7: Klassifikation (Regeln, Kontakt-Matching, Duplikate) und Extraktion (Dokumentart, Fakten) zwischen ocr_done und classified, in derselben Transaktion unter der Zeilensperre des Items
             try await DMSTextStep.complete(item: item, document: document, tenant: tenant, text: extraction.text, on: txDB)
             for next in [DMSIngest.State.classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: next, on: tx) }
+            try await DMSThumbnail.enqueue(document: document, tenant: tenant, on: tx)   // WP-PA4
             try await AuditLog.record(AuditEvent(action: "dms.ingest.ocr_done", actor: nil, tenant: tenant, subjectType: "dms.ingest_item", subjectID: item.uuidString,
                                                  meta: ["engine": .safe(extraction.engine), "ocr": .number(extraction.usedOCR ? 1 : 0), "pdfa": .number(extraction.pdfa ? 1 : 0),
                                                         "pages": .number(Int64(extraction.pages ?? 0)), "characters": .number(Int64(extraction.text.count))]), on: tx)

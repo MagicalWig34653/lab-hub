@@ -26,6 +26,8 @@ struct DMSSearchHit: Content, Sendable {
     /// WP-D9: Quelle, offene Vorschläge und Übersichtswerte der Extraktion (wie in der Dokumentliste).
     let source: String
     let open_suggestions: Int
+    /// WP-PA4: Miniatur vorhanden.
+    let has_thumbnail: Bool
     let extraction: DMSExtractionOut?
 }
 
@@ -204,6 +206,7 @@ enum DMSSearch {
                      AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
                   d.asn, d.status, d.created_at, d.source,
                   (SELECT count(*) FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open')::int AS open_suggestions,
+                  EXISTS (SELECT 1 FROM dms_document_files tf WHERE tf.tenant_id = d.tenant_id AND tf.document_id = d.id AND tf.role = 'thumbnail') AS has_thumbnail,
                   p.score, p.sort_text AS score_text, \(unsafeRaw: DMSDocuments.extractionColumns),
                   \(snippetSQL) AS snippet
                 FROM page p JOIN dms_documents d ON d.id = p.id
@@ -221,7 +224,7 @@ enum DMSSearch {
                     correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
                     status: try r.decode(column: "status", as: String.self), created_at: iso(try r.decode(column: "created_at", as: Date.self)),
                     score: try r.decode(column: "score", as: Double.self), snippet: try r.decode(column: "snippet", as: String?.self),
-                    source: try r.decode(column: "source", as: String.self), open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)),
+                    source: try r.decode(column: "source", as: String.self), open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self),
                     extraction: try DMSDocuments.extractionSummary(r))
             }
             let page = HubPage(fetched: hitsOut, limit: p.page.limit, cursorOf: { PageCursor(createdAt: scoreText[$0.id] ?? "0", id: $0.id) })

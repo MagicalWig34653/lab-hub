@@ -40,6 +40,7 @@
 	import { parseSnippet } from './snippet';
 	import { isProcessingOver, isQuarantined } from './upload.svelte';
 	import UploadPanel from './UploadPanel.svelte';
+	import DocumentThumb from './DocumentThumb.svelte';
 
 	/**
 	 * Central document table (WP-F4c, WP-F4d): one calm overview for all document kinds. Filters, sorting and the search term live in the URL.
@@ -65,6 +66,8 @@
 		source?: DmsDocumentSource;
 		/** Open suggestions of the document (server count). */
 		open_suggestions?: number;
+		/** A thumbnail (role `thumbnail`) exists (WP-PA4). */
+		has_thumbnail?: boolean;
 	}
 
 	const fromDoc = (d: DmsDocument): Row => ({ ...d, extraction: d.extraction ?? null });
@@ -573,32 +576,37 @@
 								{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
 							</td>
 							<td class="min-w-0 px-3 py-2 break-words">
-								<a
-									href={`/dms/${row.id}`}
-									class="focus-visible:ring-ring/50 block rounded-md font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:outline-none"
-									tabindex={index === active ? 0 : -1}
-									data-row-link
-									onfocus={() => (active = index)}
-								>
-									{row.title}
-								</a>
-								<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs">
-									{#if row.correspondent_id}<span data-testid="dms-row-sender">{nameOf(masters.contacts, row.correspondent_id)}</span>{/if}
-									{#if row.document_type_id}<span>{nameOf(masters.types, row.document_type_id)}</span>{/if}
-									{#if row.asn}<span>{tx('dms.field.asn')} {row.asn}</span>{/if}
-								</p>
-								<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs max-[760px]:hidden lg:hidden">
-									{#if date}<span>{formatDate(date, i18n.locale)}</span>{/if}
-									{#if money}<span>{money}</span>{/if}
-									{#if ex?.due_date}<span class={overdue ? 'text-destructive font-medium' : ''}>{tx('dms.col.due')} {formatDate(ex.due_date, i18n.locale)}</span>{/if}
-									{#if ex?.reference}<span>{ex.reference}</span>{/if}
-								</p>
-								{#if row.snippet}
-									<!-- Snippet markers become <mark>; the text itself is inserted as text, never as HTML. -->
-									<p class="mt-1 text-sm" data-testid="dms-snippet">
-										{#each parseSnippet(row.snippet) as part, i (i)}{#if part.mark}<mark class="rounded-sm bg-amber-200 px-0.5 text-black dark:bg-amber-400">{part.text}</mark>{:else}{part.text}{/if}{/each}
-									</p>
-								{/if}
+								<div class="flex items-start gap-3">
+									<DocumentThumb tenant={tenantId} id={row.id} available={row.has_thumbnail === true} />
+									<div class="min-w-0 flex-1">
+										<a
+											href={`/dms/${row.id}`}
+											class="focus-visible:ring-ring/50 block rounded-md font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:outline-none"
+											tabindex={index === active ? 0 : -1}
+											data-row-link
+											onfocus={() => (active = index)}
+										>
+											{row.title}
+										</a>
+										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs">
+											{#if row.correspondent_id}<span data-testid="dms-row-sender">{nameOf(masters.contacts, row.correspondent_id)}</span>{/if}
+											{#if row.document_type_id}<span>{nameOf(masters.types, row.document_type_id)}</span>{/if}
+											{#if row.asn}<span>{tx('dms.field.asn')} {row.asn}</span>{/if}
+										</p>
+										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs max-[760px]:hidden lg:hidden">
+											{#if date}<span>{formatDate(date, i18n.locale)}</span>{/if}
+											{#if money}<span>{money}</span>{/if}
+											{#if ex?.due_date}<span class={overdue ? 'text-destructive font-medium' : ''}>{tx('dms.col.due')} {formatDate(ex.due_date, i18n.locale)}</span>{/if}
+											{#if ex?.reference}<span>{ex.reference}</span>{/if}
+										</p>
+										{#if row.snippet}
+											<!-- Snippet markers become <mark>; the text itself is inserted as text, never as HTML. -->
+											<p class="mt-1 text-sm" data-testid="dms-snippet">
+												{#each parseSnippet(row.snippet) as part, i (i)}{#if part.mark}<mark class="rounded-sm bg-amber-200 px-0.5 text-black dark:bg-amber-400">{part.text}</mark>{:else}{part.text}{/if}{/each}
+											</p>
+										{/if}
+									</div>
+								</div>
 							</td>
 							<td class="hidden px-3 py-2 whitespace-nowrap md:table-cell" data-testid="dms-row-date" data-label={tx('dms.col.date')} data-empty={!date ? '' : undefined}>{date ? formatDate(date, i18n.locale) : '–'}</td>
 							<td class="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell" data-testid="dms-row-amount" data-label={tx('dms.col.amount')} data-empty={!money ? '' : undefined}>{money || '–'}</td>

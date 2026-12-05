@@ -52,4 +52,13 @@ curl http://127.0.0.1:8080/health
 
 Baseline (WP-K0, 01.11.2026): `scripts/ci.sh` (shellcheck, Build, Tests) läuft grün; 11 Tests, davon 6 gegen Postgres, ohne `--build-system native`. Lizenzbefund BoringSSL offen: `docs/LIZENZEN.md`.
 
+Miniaturen für vorhandene Dokumente (WP-PA4, z. B. nach einem Paperless-Import) einreihen; fortsetzbar, Abbruch jederzeit möglich (Betrieb mit `deploy/compose/compose.yaml`, lokal `swift run … App dms-thumbnails`):
+
+```
+docker compose run --rm worker dms-thumbnails            # alle offenen, Stapel zu 200
+docker compose run --rm worker dms-thumbnails --limit 1000 --retry-failed
+```
+
+Details: `docs/MODUL-DMS.md` Abschnitt 5.2a.
+
 Nächster Schritt: Kern laut `docs/ROADMAP.md` (K1, K4, K6, D1 u. a.).
