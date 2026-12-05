@@ -160,7 +160,7 @@ enum DMSUpload {
     static func handle(_ req: Request, module: DMSModule, shareToken: UUID? = nil) async throws -> Response {
         let context = try req.requireTenant()
         let actor = try req.requireAuth().user.id
-        let headerKey = req.headers.first(name: IdempotencyMiddleware.header)
+        let headerKey = req.headers.first(name: IdempotencyService.header)
         if shareToken == nil || headerKey != nil {
             guard let k = headerKey, !k.isEmpty, k.count <= 255 else { throw HubError(.badRequest, "idempotency_key_required") }
         }
@@ -181,13 +181,15 @@ enum DMSUpload {
         let result: StoredResponse
         do {
             let hash = requestHash(sha256: stored.key.sha256, params: params)
-            result = try await IdempotencyService(s).execute(tenant: tenant, key: headerKey ?? "share:" + hash, requestHash: hash) {
+            result = try await IdempotencyService(s).executeAtomic(tenant: tenant, key: headerKey ?? "share:" + hash, requestHash: hash) { s in
+                // `create` öffnet seine Transaktion auf derselben Verbindung (Fluent: verschachtelt = dieselbe), Dokument und `done` committen zusammen.
+                guard let tx = s as? any Database else { throw Abort(.internalServerError) }
                 let doc = try await DMSDocuments.create(
                     tenant: tenant, actor: actor, requestID: requestID,
                     doc: .init(title: params.title, docDate: params.docDate, typeID: params.typeID, originalName: params.originalName, archive: params.archive,
                                kind: kind, stored: stored, backend: store.kind, quotaBytes: module.tenantQuotaBytes,
                                verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: module.enqueueOCR ? DMSOCR.priorityManual : nil,
-                               ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }), on: db)
+                               ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }), on: tx)
                 let encoder = JSONEncoder()
                 return StoredResponse(status: 201, body: String(decoding: try encoder.encode(doc), as: UTF8.self))
             }

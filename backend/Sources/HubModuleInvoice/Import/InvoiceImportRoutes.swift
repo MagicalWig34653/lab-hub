@@ -150,7 +150,7 @@ enum InvoiceImportRoutes {
         let access = try Access(req)
         let id = try InvoiceValidation.id(req)
         let requestID = req.requestId
-        guard let key = req.headers.first(name: IdempotencyMiddleware.header), !key.isEmpty, key.utf8.count <= 255 else {
+        guard let key = req.headers.first(name: IdempotencyService.header), !key.isEmpty, key.utf8.count <= 255 else {
             throw HubError(.badRequest, "idempotency_key_required")
         }
         let input = try InvoiceValidation.body(req)

@@ -160,13 +160,6 @@ final class ContractTests: XCTestCase {
         for c in ProblemCatalog.codes { XCTAssertTrue(ProblemCatalog.message(c).hasSuffix("."), "Meldung \(c)") }
     }
 
-    /// AK-K4-2: Idempotency-Key fehlt = Problem 400 (ohne Datenbank prüfbar).
-    func testAKK4_2_MissingIdempotencyKeyIsProblem() async throws {
-        let app = try await makeApp(); defer { Task { try? await app.asyncShutdown() } }
-        app.grouped(IdempotencyMiddleware()).post("api", "v1", "tenants", ":tenant", "x") { _ in "x" }
-        try await app.test(.POST, "api/v1/tenants/\(UUID())/x") { res async throws in try assertProblem(res, status: .badRequest, code: "idempotency_key_required") }
-    }
-
     /// WP-K4: X-Request-Id wird erzeugt bzw. gültig übernommen, ungültig ersetzt.
     func testRequestIdGeneratedAdoptedAndSanitized() async throws {
         let app = try await makeApp(); defer { Task { try? await app.asyncShutdown() } }

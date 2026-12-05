@@ -20,7 +20,7 @@ Status: Entwurf, Stand 01.11.2026. Entschieden sind nur ADR 0001–0003 (Postgre
 Clients:  PWA (pwa/)   Swift-Apps (je Modul)   MCP-Clients   Webhooks (aus)
               │ REST/JSON + OpenAPI (/api/v1)        │
 Backend:  ┌───▼──────────────────────────────────────▼───┐
-          │ HTTP-Schicht: Middleware (Auth, Mandant, Modul-Guard, Idempotency, Fehlerformat, Rate-Limit)
+          │ HTTP-Schicht: Middleware (Auth, Mandant, Modul-Guard, Fehlerformat, Rate-Limit)
           ├──────────────────────────────────────────────┤
           │ Module (HubModule): Routen · Services · Migrationen · Jobs · Events
           ├──────────────────────────────────────────────┤
