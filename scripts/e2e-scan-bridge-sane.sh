@@ -94,7 +94,7 @@ VIEWER_ID="$(uuidgen | lc)"; VIEWER_SESSION="$(openssl rand -base64 32 | tr '+/'
 VIEWER_HASH="$(printf '%s' "$VIEWER_SESSION" | (sha256sum 2> /dev/null || shasum -a 256) | cut -d' ' -f1)"
 psql_db << SQL
 INSERT INTO users (id, handle, display_name) VALUES ('$VIEWER_ID', 'e2e-lesen', 'E2E Synthetic Reader');
-INSERT INTO memberships (tenant_id, user_id, role) VALUES ('$TENANT', '$VIEWER_ID', 'viewer');
+INSERT INTO memberships (tenant_id, user_id, role) VALUES ('$TENANT', '$VIEWER_ID', 'tax_advisor');
 INSERT INTO sessions (user_id, token_hash, kind, expires_at) VALUES ('$VIEWER_ID', '$VIEWER_HASH', 'normal', now() + interval '1 day');
 SQL
 request "$SESSION" PUT "/tenants/$TENANT/modules/dms" '{"enabled":true}'; expect "DMS einschalten" 200
