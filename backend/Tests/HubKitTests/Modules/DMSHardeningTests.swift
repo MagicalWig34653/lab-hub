@@ -41,6 +41,28 @@ final class DMSUploadCleanupTests: DMSTestBase {
         try await aEq(try await chunkHashes(), 1)
     }
 
+    /// E88A8029: scheitert das Schreiben von `done`, bleibt weder Dokument noch Key (eine Transaktion); die Wiederholung über die zweite Instanz ergibt genau ein Dokument.
+    func testE88A8029_failedDoneWriteThenRetryCreatesExactlyOneDocument() async throws {
+        let w = try await world()
+        let key = "k-" + UUID().uuidString, data = pdf("done-fail", padding: 300)
+        try await db.raw("CREATE OR REPLACE FUNCTION test_fail_done() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test: done write fails'; END $$").run()
+        try await db.raw("CREATE TRIGGER test_fail_done BEFORE UPDATE ON idempotency_keys FOR EACH ROW WHEN (NEW.state = 'done') EXECUTE FUNCTION test_fail_done()").run()
+        let failed = try await upload(w.alice, w.tenantA, data, key: key)
+        try await db.raw("DROP TRIGGER test_fail_done ON idempotency_keys").run()
+        XCTAssertEqual(failed.status, .internalServerError, "\(failed.json)")
+        try await aEq(try await count("dms_documents"), 0, "Dokument mit dem Key zurückgerollt")
+        try await aEq(try await count("files"), 0)
+        try await aEq(try await chunkHashes(), 0, "Blob verworfen")
+        try await aEq(try await count("idempotency_keys"), 0)
+
+        let retry = try await upload(w.alice, w.tenantA, data, key: key, via: app2)
+        XCTAssertEqual(retry.status, .created, "\(retry.json)")
+        print("DEBUGK2 docs=\(try await count("dms_documents")) retry=\(retry.json["id"] ?? "-") dups=\(retry.json["duplicates"] ?? "-") failed=\(failed.json)")
+        try await aEq(try await count("dms_documents"), 1, "genau ein Dokument")
+        try await aEq(try await count("files"), 1)
+        try await aEq(try await chunkHashes(), 1)
+    }
+
     /// Dedup: ein fehlgeschlagener Upload derselben Bytes darf den Blob des bestehenden Dokuments nicht löschen.
     func testH6_1_failedDuplicateKeepsReferencedBlob() async throws {
         let w = try await world()
