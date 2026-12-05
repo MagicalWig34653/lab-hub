@@ -182,6 +182,7 @@ final class DMSScanDeviceTests: DMSScanTestBase {
         XCTAssertEqual(items.first?["name"] as? String, "Büro-Scanner")
         XCTAssertEqual(items.first?["online"] as? Bool, true)
         XCTAssertEqual(items.first?["busy"] as? Bool, false)
+        XCTAssertNil(items.first?["job_id"] as? String)
         let caps = items.first?["capabilities"] as? [String: Any] ?? [:]
         XCTAssertEqual(caps["sources"] as? [String], ["flatbed", "adf"])
         XCTAssertEqual(caps["resolutions"] as? [Int], [150, 300, 600])
@@ -278,6 +279,8 @@ final class DMSScanJobTests: DMSScanTestBase {
         XCTAssertEqual(busy.problemCode, "scan_device_busy")
         let devices = try await call(app1, .GET, scan(t) + "/devices", token: f.w.alice.token)
         XCTAssertEqual((devices.json["items"] as? [[String: Any]])?.first?["busy"] as? Bool, true)
+        // BR3, Abnahme R1 B5: die Liste nennt den offenen Auftrag, damit ein zweiter Browser ihn steuern kann
+        XCTAssertEqual((devices.json["items"] as? [[String: Any]])?.first?["job_id"] as? String, created.json["id"] as? String)
         _ = try await userAction(f.w.alice, t, created.json["id"] as? String ?? "", "cancel")
         // Parameter
         let type = try await call(app1, .POST, base(t) + "/types", json: ["name": "Rechnung"], token: f.w.alice.token)
