@@ -559,6 +559,7 @@ final class DMSTests: DMSTestBase {
             "POST uploads": .created, "GET documents": .ok, "GET documents/{document}": .ok, "PATCH documents/{document}": .ok,
             "POST documents/{document}/archive": .ok, "POST documents/{document}/trash": .ok, "POST documents/{document}/restore": .ok, "GET documents/{document}/file": .ok,
             "GET search": .ok, "GET stats": .ok, "GET documents/{document}/processing": .ok,   // WP-D9: stats
+            "GET sync/changes": .ok,   // WP-AB2
             "POST documents/{document}/processing/retry": .conflict,   // WP-H6: Probe-Dokument ohne Quarantäne-Vorgang -> 409 ingest_not_failed
             // WP-D5: Probe-Dokument liegt nicht im Papierkorb -> Purge 409 document_not_trashed; Lauf/Export der Probe sind vorhanden bzw. (Export-Datei) noch nicht fertig
             "GET documents/{document}/retention": .ok, "PATCH documents/{document}/retention": .ok, "POST documents/{document}/purge": .conflict, "GET deletion-log": .ok,
@@ -906,6 +907,7 @@ final class DMSTests: DMSTestBase {
 
         let migration = CreateDMSCore()
         try await CreateDMSThumbnails().revert(on: app1.db(.psql)) // WP-PA4: Miniatur-Zustand (verweist auf dms_documents)
+        try await CreateDMSChangeFeed().revert(on: app1.db(.psql)) // WP-AB2: Log und Trigger auf DMS-Tabellen
         try await CreateDMSExportExpiry().revert(on: app1.db(.psql)) // WP-PA7: Zustand `expired` an dms_exports
         try await CreateDMSScanBridge().revert(on: app1.db(.psql)) // WP-BR1: Bridge, Geräte, Aufträge (verweist auf api_tokens und users)
         try await CreateDMSDocumentSource().revert(on: app1.db(.psql)) // WP-D9: Quelle, Indizes
@@ -934,6 +936,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSDocumentSource().prepare(on: app1.db(.psql))
         try await CreateDMSScanBridge().prepare(on: app1.db(.psql))
         try await CreateDMSExportExpiry().prepare(on: app1.db(.psql))
+        try await CreateDMSChangeFeed().prepare(on: app1.db(.psql))
         try await CreateDMSThumbnails().prepare(on: app1.db(.psql))
     }
 }

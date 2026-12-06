@@ -932,6 +932,28 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sync/changes:
+    get:
+      operationId: listDmsChanges
+      summary: "Aenderungs-Feed fuer App-Zwischenstaende (dms.document.read, WP-AB2)"
+      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field. Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu."
+      security: [{ bearer: [] }, { cookie: [] }, { deviceToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 100 } }
+        - { name: kinds, in: query, required: false, description: "Kommagetrennt, Teilmenge der Arten; ohne Angabe alle. Anderes 400 invalid_kinds.", schema: { type: string, maxLength: 80 } }
+      responses:
+        "200":
+          description: Eintraege nach dem Cursor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsChangePage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/stats:
     get:
       operationId: getDmsStats
@@ -5894,6 +5916,23 @@ components:
         active: { type: boolean }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    DmsChangePage:
+      type: object
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [kind, id, rev, op]
+            properties:
+              kind: { type: string, enum: [document, type, tag_group, tag, storage_path, custom_field] }
+              id: { type: string }
+              rev: { type: integer }
+              op: { type: string, enum: [upsert, delete] }
+              data: { type: object, description: "nur bei upsert; document wie GET documents/{id}, Stammdaten wie die jeweilige Liste" }
+        next_cursor: { type: string, description: "opak; mit den Daten gemeinsam speichern" }
+        has_more: { type: boolean }
     InvoiceChangePage:
       type: object
       required: [items, next_cursor, has_more]

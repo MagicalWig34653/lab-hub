@@ -17,9 +17,9 @@ final class MigrationNamesTests: XCTestCase {
             "dms_026_api_token_tenant", "021_idempotency_lease", "022_user_accent", "023_object_chunk_age", "024_device_logins",  // gitleaks:allow (Migrationsname, kein Schlüssel)
             "dms_016_core", "dms_017_ingest", "dms_018_search", "dms_019_ocr", "dms_020_rules", "dms_021_revision", "dms_022_sources",
             "dms_023_import", "dms_024_extraction", "dms_025_document_source", "dms_027_ocr_quarantine_sync", "dms_028_scan_bridge",
-            "dms_032_export_expiry", "dms_039_thumbnails",
+            "dms_032_export_expiry", "dms_046_change_feed", "dms_039_thumbnails",
             "invoice_027_master", "invoice_028_documents", "invoice_029_payments", "invoice_030_render", "invoice_031_layouts",
-            "invoice_033_einvoice", "invoice_034_einvoice_policy", "invoice_035_sync_import", "invoice_036_change_feed", "invoice_037_change_feed_kinds", "invoice_038_client_ref", "invoice_039_change_feed_core_links", "invoice_040_sync_devices", "invoice_041_foreign_orders", "invoice_042_expenses", "invoice_043_payment_direction", "invoice_044_expense_reverse_charge", "invoice_045_expense_useful_life"
+            "invoice_033_einvoice", "invoice_034_einvoice_policy", "invoice_035_sync_import", "invoice_036_change_feed", "invoice_037_change_feed_kinds", "invoice_038_client_ref", "invoice_039_change_feed_core_links", "invoice_040_sync_devices", "invoice_041_foreign_orders", "invoice_042_expenses", "invoice_043_payment_direction", "invoice_044_expense_reverse_charge", "invoice_045_expense_useful_life", "invoice_047_change_feed_lock"
         ])
     }
 }

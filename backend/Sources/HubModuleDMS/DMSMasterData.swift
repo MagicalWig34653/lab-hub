@@ -155,6 +155,12 @@ struct DMSMasterSpec: Sendable {
 
     private static let json = "to_jsonb(r) - 'tenant_id'"
 
+    /// Eine Zeile in der Form der Leseroute; fremd oder unbekannt: nil.
+    func row(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String? {
+        try await s.raw("SELECT (\(unsafeRaw: Self.json))::text AS j FROM \(unsafeRaw: table) r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)")
+            .first().map { Self.canonical(try $0.decode(column: "j", as: String.self)) }
+    }
+
     func list(tenant: UUID, on s: any SQLDatabase) async throws -> Response {
         let rows = try await s.raw("""
             SELECT (\(unsafeRaw: Self.json))::text AS j FROM \(unsafeRaw: table) r WHERE r.tenant_id = \(bind: tenant) ORDER BY lower(r.name), r.id LIMIT 1000
