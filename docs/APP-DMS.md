@@ -46,6 +46,7 @@ Später, nur als Vorschlag mit Bestätigung: Fristen (z. B. Kündigungstermine) 
 | iPhone | **erste Welle:** Erfassen, Klären unterwegs, Finden | Kamera, Sperrbildschirm, Teilen | M1 |
 | iPad | **erste Welle:** Klärstapel in zwei Spalten, Anmerken | Stage Manager, Pencil, Tastatur | M1 (Grundlayout), M2 |
 | Mac | **erste Welle:** Arbeitsplatz: Massenklärung, Scanner am Mac, Finder | **native macOS-App, nicht Mac Catalyst** (`ICScannerDevice` gibt es nur für macOS) | M3 |
+| iPhone Duo (zwei Displays) | wie iPhone, aufgeklappt wie iPad: Klärstapel links, Dokument rechts | **erste Welle**; kein eigenes Ziel: das iOS-Ziel nutzt eine adaptive Zweispalten-Struktur (`NavigationSplitView`), schon in M0 angelegt; beim Zuklappen nur die Detailspalte | M0, M1 |
 | Watch | Hinweis „n Dokumente zu klären“, Fertigmeldung eines Scans, Komplikation, Steuerelement „Scannen“ (startet am iPhone) | **erste Welle, nicht mehr optional** (Nutzer 06.12.2026); keine Dokumentansicht; Anmeldung ohne Passkey: Gerätetoken wird vom iPhone übergeben | M4a |
 | Vision Pro | Lesen und Vergleichen in großen Fenstern | **später**; läuft als eigenes Fensterlayout; ob der Dokumentenscanner dort praktisch nutzbar ist, ist trotz gelisteter API zu prüfen | M7 |
 | Apple TV | Klärstapel und Dokumente auf dem großen Bildschirm ansehen, kein Scannen, keine Eingabe langer Texte | **später**; Fernbedienung und Fokus; Anmeldung über Code am iPhone (Gerätecode, kein Browser auf dem Gerät); Nutzerentscheidung vor Beginn | M7 |
