@@ -579,7 +579,9 @@ final class DMSTests: DMSTestBase {
             "POST scan/jobs/{job}/cancel": .ok,
             "GET documents/{document}/notes": .ok,
             // WP-D7: Probe-Dokument ohne Text -> Extraktion lesen 404, Neu-Lauf 409 (kein Text)
-            "GET documents/{document}/extraction": .notFound, "POST documents/{document}/extraction/run": .conflict]
+            "GET documents/{document}/extraction": .notFound, "POST documents/{document}/extraction/run": .conflict,
+            // WP-PA5: Massenbearbeitung (Ergebnis je Dokument, Antwort 200), gespeicherte Ansichten; Löschen einer fremden/fehlenden Ansicht -> 404
+            "POST documents/bulk": .ok, "POST documents/bulk-trash": .ok, "GET views": .ok, "POST views": .created, "DELETE views/{view}": .notFound]
         let masters = ["types", "tag-groups", "tags", "storage-paths", "custom-fields"]
         var expectedAll = expected
         for m in masters { expectedAll["GET \(m)"] = .ok; expectedAll["POST \(m)"] = .created; expectedAll["PATCH \(m)/{id}"] = .ok; expectedAll["DELETE \(m)/{id}"] = .noContent }
@@ -671,7 +673,7 @@ final class DMSTests: DMSTestBase {
                     .replacingOccurrences(of: "{id}", with: typeID.uuidString).replacingOccurrences(of: "{run}", with: runID.uuidString).replacingOccurrences(of: "{export}", with: exportID.uuidString)
                     .replacingOccurrences(of: "{rule}", with: ruleID.uuidString).replacingOccurrences(of: "{source}", with: sourceID.uuidString).replacingOccurrences(of: "{import}", with: importID.uuidString)
                     .replacingOccurrences(of: "{suggestion}", with: suggestionID.uuidString).replacingOccurrences(of: "{duplicate}", with: duplicateID.uuidString)
-                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString)
+                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{view}", with: UUID().uuidString)
                 var body: Data?
                 var headers: [String: String] = [:]
                 switch key {
@@ -687,6 +689,9 @@ final class DMSTests: DMSTestBase {
                 case "PATCH sources/{source}": body = Data(#"{"enabled":false}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST duplicates/{duplicate}/resolve": body = Data(#"{"state":"dismissed"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST scan/jobs": body = Data(#"{"device_id":"\#(scanDevice.uuidString)"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/bulk": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"document_type_id":null}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/bulk-trash": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST views": body = Data(#"{"name":"Probe \#(cells)","filter":{"q":"probe"}}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST types": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tag-groups": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tags": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
@@ -906,6 +911,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSSavedViews().revert(on: app1.db(.psql)) // WP-PA5: Ansichten
         try await CreateDMSThumbnails().revert(on: app1.db(.psql)) // WP-PA4: Miniatur-Zustand (verweist auf dms_documents)
         try await CreateDMSChangeFeed().revert(on: app1.db(.psql)) // WP-AB2: Log und Trigger auf DMS-Tabellen
         try await CreateDMSExportExpiry().revert(on: app1.db(.psql)) // WP-PA7: Zustand `expired` an dms_exports
@@ -938,6 +944,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSExportExpiry().prepare(on: app1.db(.psql))
         try await CreateDMSChangeFeed().prepare(on: app1.db(.psql))
         try await CreateDMSThumbnails().prepare(on: app1.db(.psql))
+        try await CreateDMSSavedViews().prepare(on: app1.db(.psql))
     }
 }
 

@@ -19,6 +19,8 @@ struct DMSSearchHit: Content, Sendable {
     let asn: Int64?
     let status: String
     let created_at: String
+    /// WP-PA5: Stand des Dokuments (Massenbearbeitung schickt ihn je Dokument mit).
+    let rev: Int
     /// Volltexttreffer haben Score >= 1, reine Tippfehler-Treffer Score < 1.
     let score: Double
     /// Textauszug (Text, sonst Titel); Treffer stehen zwischen U+E000 und U+E001 (private Zeichen, kein HTML, der Client escaped selbst).
@@ -204,7 +206,7 @@ enum DMSSearch {
                 SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id,
                   (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
                      AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
-                  d.asn, d.status, d.created_at, d.source,
+                  d.asn, d.status, d.created_at, d.rev, d.source,
                   (SELECT count(*) FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open')::int AS open_suggestions,
                   EXISTS (SELECT 1 FROM dms_document_files tf WHERE tf.tenant_id = d.tenant_id AND tf.document_id = d.id AND tf.role = 'thumbnail') AS has_thumbnail,
                   p.score, p.sort_text AS score_text, \(unsafeRaw: DMSDocuments.extractionColumns),
@@ -223,7 +225,7 @@ enum DMSSearch {
                     document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
                     correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
                     status: try r.decode(column: "status", as: String.self), created_at: iso(try r.decode(column: "created_at", as: Date.self)),
-                    score: try r.decode(column: "score", as: Double.self), snippet: try r.decode(column: "snippet", as: String?.self),
+                    rev: Int(try r.decode(column: "rev", as: Int32.self)), score: try r.decode(column: "score", as: Double.self), snippet: try r.decode(column: "snippet", as: String?.self),
                     source: try r.decode(column: "source", as: String.self), open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self),
                     extraction: try DMSDocuments.extractionSummary(r))
             }

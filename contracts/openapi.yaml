@@ -1082,6 +1082,124 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/bulk:
+    post:
+      operationId: bulkEditDmsDocuments
+      summary: Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Tags fuer bis zu 200 Dokumente
+      description: >-
+        Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder
+        correspondent_id entfernt den Wert; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die
+        ganze Anfrage (Feld changes, document_type_id, correspondent_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents: { $ref: "#/components/schemas/DmsBulkTargets" }
+                document_type_id: { type: [string, "null"], format: uuid }
+                correspondent_id: { type: [string, "null"], format: uuid }
+                add_tag_ids: { type: array, items: { type: string, format: uuid } }
+                remove_tag_ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Ergebnis je Dokument in der Reihenfolge der Anfrage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsBulkResult" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/bulk-trash:
+    post:
+      operationId: bulkTrashDmsDocuments
+      summary: Mehrere Dokumente in den Papierkorb (WP-PA5, Berechtigung dms.document.trash), je Dokument mit rev
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents, reason]
+              properties:
+                documents: { $ref: "#/components/schemas/DmsBulkTargets" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: Ergebnis je Dokument in der Reihenfolge der Anfrage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsBulkResult" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/views:
+    get:
+      operationId: listDmsSavedViews
+      summary: Eigene gespeicherte Ansichten (WP-PA5, Berechtigung dms.document.read), nach Name sortiert
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Ansichten des angemeldeten Nutzers in diesem Mandanten
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DmsSavedView" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsSavedView
+      summary: Ansicht speichern (Name je Nutzer eindeutig ohne Gross-/Kleinschreibung, sonst 409 view_name_taken); Audit dms.view.created
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, filter]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }
+      responses:
+        "201":
+          description: Gespeicherte Ansicht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsSavedView" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/views/{view}:
+    delete:
+      operationId: deleteDmsSavedView
+      summary: Eigene Ansicht loeschen; fremde oder unbekannte 404; Audit dms.view.deleted
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: view, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/documents/{document}/archive:
     post:
       operationId: archiveDmsDocument
@@ -4882,6 +5000,7 @@ components:
             - document_not_final
             - document_not_trashed
             - document_trashed
+            - view_name_taken
             - forbidden
             - handle_taken
             - idempotency_in_progress
@@ -5154,6 +5273,68 @@ components:
         reasons: { type: array, items: { type: string }, description: Nur in der Einzelansicht }
         facts: { type: array, items: { $ref: "#/components/schemas/DmsFact" }, description: Nur in der Einzelansicht }
         invoice: { $ref: "#/components/schemas/DmsInvoiceProfile", description: "Nur bei kind=invoice in der Einzelansicht" }
+    DmsSavedViewFilter:
+      type: object
+      description: >-
+        Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma,
+        from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source).
+        Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422.
+      additionalProperties: false
+      properties:
+        q: { type: string, maxLength: 500 }
+        type: { type: string, maxLength: 500 }
+        corr: { type: string, maxLength: 500 }
+        tags: { type: string, maxLength: 500 }
+        from: { type: string, maxLength: 500 }
+        to: { type: string, maxLength: 500 }
+        trash: { type: string, maxLength: 500 }
+        kind: { type: string, maxLength: 500 }
+        min: { type: string, maxLength: 500 }
+        max: { type: string, maxLength: 500 }
+        cur: { type: string, maxLength: 500 }
+        due: { type: string, maxLength: 500 }
+        sort: { type: string, maxLength: 500 }
+        order: { type: string, maxLength: 500 }
+        open: { type: string, maxLength: 500 }
+        source: { type: string, maxLength: 500 }
+    DmsSavedView:
+      type: object
+      required: [id, name, filter, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DmsBulkTargets:
+      type: array
+      minItems: 1
+      maxItems: 200
+      description: Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal)
+      items:
+        type: object
+        required: [id, rev]
+        properties:
+          id: { type: string, format: uuid }
+          rev: { type: integer }
+    DmsBulkResult:
+      type: object
+      required: [results, updated]
+      properties:
+        updated: { type: integer, description: Anzahl geaenderter Dokumente }
+        results:
+          type: array
+          items:
+            type: object
+            required: [id, status]
+            properties:
+              id: { type: string, format: uuid }
+              status:
+                type: string
+                enum: [updated, conflict, not_found, trashed, invalid]
+                description: conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
+              rev: { type: integer, description: Neue rev bei updated }
+              code: { type: string }
     DmsMaster:
       type: object
       required: [id, created_at]
@@ -5181,6 +5362,7 @@ components:
         asn: { type: [integer, "null"], format: int64 }
         status: { type: string, enum: [processing, needs_review, archived] }
         created_at: { type: string, format: date-time }
+        rev: { type: integer, description: "WP-PA5: Stand des Dokuments fuer die Massenbearbeitung" }
         score: { type: number, format: double, description: "Relevanz; Volltexttreffer >= 1, reine Tippfehler-Treffer < 1" }
         snippet: { type: [string, "null"], description: "Textauszug; Treffer zwischen U+E000 und U+E001, kein HTML" }
         source: { $ref: "#/components/schemas/DmsDocumentSource" }

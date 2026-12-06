@@ -86,6 +86,7 @@ public enum ProblemCatalog {
         "payment_allocated": "Die Zahlung ist noch Belegen zugeordnet. Bitte zuerst die Zuordnungen zurücknehmen.",
         "tax_period_overlap": "Der Steuerzeitraum überschneidet sich mit einem vorhandenen Zeitraum.",
         "document_trashed": "Das Dokument liegt im Papierkorb.",
+        "view_name_taken": "Eine Ansicht mit diesem Namen gibt es schon.",
         "document_not_trashed": "Das Dokument muss zuerst in den Papierkorb verschoben werden.",
         "retention_not_expired": "Die Aufbewahrungsfrist ist noch nicht abgelaufen.",
         "legal_hold": "Das Dokument hat eine Löschsperre.",

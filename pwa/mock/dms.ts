@@ -151,6 +151,8 @@ export interface TenantData {
 	uploads: Map<string, { hash: string; body: unknown }>;
 	interrupted: Set<string>;
 	nextAsn: number;
+	/** WP-PA5: saved views (the mock has one user per tenant). */
+	views: { id: string; name: string; filter: Record<string, string>; created_at: string; updated_at: string }[];
 }
 
 function detectMime(b: Buffer): string | null {
@@ -195,7 +197,8 @@ export function createDmsMock() {
 				imports: [],
 				uploads: new Map(),
 				interrupted: new Set(),
-				nextAsn: 1
+				nextAsn: 1,
+				views: []
 			};
 			data.set(tenantId, d);
 		}
@@ -342,6 +345,7 @@ export function createDmsMock() {
 					asn: doc.asn,
 					status: doc.status,
 					created_at: doc.created_at,
+					rev: doc.rev,
 					score: tokens.length === 0 ? Date.parse(doc.created_at) / 1000 : 1.5,
 					snippet: snippets.get(doc.id) ?? null,
 					source: doc.source,
@@ -536,6 +540,54 @@ export function createDmsMock() {
 		if (m === 'POST' && resource === 'uploads') return upload(d, ctx), true;
 		if (m === 'GET' && resource === 'stats' && !id) return need(ctx, 'dms.document.read'), ctx.send(200, stats(d, ctx)), true;
 		if (m === 'GET' && resource === 'search') return need(ctx, 'dms.document.read'), ctx.send(200, search(d, ctx)), true;
+
+		// WP-PA5: saved views and bulk editing (same rules as the backend: rev per document, one result each)
+		if (resource === 'views') {
+			need(ctx, 'dms.document.read');
+			if (m === 'GET' && !id) return ctx.send(200, { items: [...d.views].sort((a, b) => a.name.localeCompare(b.name)) }), true;
+			if (m === 'POST' && !id) {
+				const name = String(ctx.json.name ?? '').trim();
+				if (!name || name.length > 100) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+				if (d.views.some((v) => v.name.toLowerCase() === name.toLowerCase())) ctx.fail(409, 'view_name_taken', 'Name vergeben');
+				const now = new Date().toISOString();
+				const view = { id: randomUUID(), name, filter: (ctx.json.filter ?? {}) as Record<string, string>, created_at: now, updated_at: now };
+				d.views.push(view);
+				return ctx.send(201, view), true;
+			}
+			if (m === 'DELETE' && id) {
+				const index = d.views.findIndex((v) => v.id === id);
+				if (index < 0) ctx.fail(404, 'not_found', 'Nicht gefunden');
+				d.views.splice(index, 1);
+				return ctx.send(204), true;
+			}
+		}
+		if (resource === 'documents' && (id === 'bulk' || id === 'bulk-trash') && m === 'POST') {
+			need(ctx, id === 'bulk' ? 'dms.document.update' : 'dms.document.trash');
+			const targets = (ctx.json.documents ?? []) as { id: string; rev: number }[];
+			if (targets.length === 0 || targets.length > 200) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			const add = (ctx.json.add_tag_ids ?? []) as string[];
+			const remove = (ctx.json.remove_tag_ids ?? []) as string[];
+			const reason = String(ctx.json.reason ?? '').trim();
+			if (id === 'bulk-trash' && !reason) ctx.fail(422, 'validation_failed', 'Grund fehlt');
+			const results = targets.map((t) => {
+				const doc = d.docs.find((x) => x.id === t.id);
+				if (!doc) return { id: t.id, status: 'not_found' };
+				if (doc.trashed_at) return { id: t.id, status: 'trashed' };
+				if (doc.rev !== t.rev) return { id: t.id, status: 'conflict' };
+				if (id === 'bulk-trash') {
+					doc.trashed_at = new Date().toISOString();
+					doc.trash_reason = reason;
+				} else {
+					if ('document_type_id' in ctx.json) doc.document_type_id = (ctx.json.document_type_id as string | null) ?? null;
+					if ('correspondent_id' in ctx.json) doc.correspondent_id = (ctx.json.correspondent_id as string | null) ?? null;
+					doc.tag_ids = [...new Set([...doc.tag_ids, ...add])].filter((tag) => !remove.includes(tag));
+				}
+				doc.rev += 1;
+				doc.updated_at = new Date().toISOString();
+				return { id: t.id, status: 'updated', rev: doc.rev };
+			});
+			return ctx.send(200, { results, updated: results.filter((r) => r.status === 'updated').length }), true;
+		}
 
 		if (resource === 'documents' && !id && m === 'GET') {
 			need(ctx, 'dms.document.read');
