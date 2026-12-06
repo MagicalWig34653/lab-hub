@@ -14,6 +14,11 @@ extension DMSModule {
         map[DMSOCR.kind] = DMSOCR.handler(engine: OCRToolEngine(config: ocr), tempRoot: ocr.tempRoot) { s in
             try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s)
         }
+        // WP-PA4: Miniaturen (pdftoppm, gleiches Arbeitsverzeichnis wie OCR)
+        map[DMSThumbnail.kind] = DMSThumbnail.handler(engine: ThumbnailToolEngine(config: ThumbnailConfig()), tempRoot: ocr.tempRoot,
+                                                      quotaBytes: DMSSourceLimits.fromEnvironment(environment).quotaBytes) { s in
+            try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s)
+        }
         // WP-D5: Prüf-Job und Export-Job
         map[DMSIntegrity.kind] = DMSIntegrity.handler { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
         map[DMSExport.kind] = DMSExport.handler(tempRoot: ocr.tempRoot) { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
@@ -41,12 +46,17 @@ extension DMSModule {
                 }]
     }
 
-    /// OCR-Werkzeuge und Arbeitsverzeichnis prüfen, bevor ein Worker `dms.ocr` übernimmt.
+    /// OCR-Werkzeuge (bzw. `pdftoppm` für Miniaturen) und Arbeitsverzeichnis prüfen, bevor ein Worker `dms.ocr` oder `dms.thumbnail` übernimmt.
     public func workerPreflight(kinds: Set<String>, environment: [String: String]) async -> String? {
-        guard kinds.contains(DMSOCR.kind) else { return nil }
         let config = OCRConfig.fromEnvironment(environment)
-        return await OCRToolEngine.preflight(config: config, workDir: URL(fileURLWithPath: config.tempRoot, isDirectory: true))
+        let workDir = URL(fileURLWithPath: config.tempRoot, isDirectory: true)
+        if kinds.contains(DMSOCR.kind), let problem = await OCRToolEngine.preflight(config: config, workDir: workDir) { return problem }
+        if kinds.contains(DMSThumbnail.kind) { return await ThumbnailToolEngine.preflight(config: ThumbnailConfig(), workDir: workDir) }
+        return nil
     }
+
+    /// WP-PA4: Nachlauf der Miniaturen für den Bestand.
+    public var commands: [String: any AnyAsyncCommand] { ["dms-thumbnails": DMSThumbnailBackfillCommand()] }
 
     /// WP-H14: `dms.*`-Seiten sieht man über die generische Route nur bei aktivem Modul und Recht `dms.document.read`; sonst fehlen sie in Listen,
     /// eine direkte `dms.*`-Abfrage gibt 404 `module_disabled` bzw. 403 (Existenz und Korrespondent eines Dokuments bleiben so verborgen).

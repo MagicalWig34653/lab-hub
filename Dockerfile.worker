@@ -42,7 +42,7 @@ COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 USER labhub
 ENV OCR_TMPDIR=/tmp HOME=/tmp
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["worker", "--kinds", "dms.ocr"]
+CMD ["worker", "--kinds", "dms.ocr,dms.thumbnail"]
 
 # Nur für Tests: Swift-Toolchain plus dieselben Werkzeuge (swift test mit echtem ocrmypdf und Typst, siehe scripts/ocr-container-test.sh, scripts/ci-backend.sh)
 FROM swift:6.2-noble AS worker-test

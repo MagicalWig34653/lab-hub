@@ -207,6 +207,18 @@ export function createDmsMock() {
 		if (doc.status === 'processing' && Date.now() >= doc.processingUntil) doc.status = 'needs_review';
 	}
 
+	/** WP-PA4: PDFs get a thumbnail once processed (the real backend renders the first page with a worker). */
+	function hasThumbnail(doc: MockDoc): boolean {
+		return doc.file.mime === 'application/pdf' && doc.status !== 'processing' && !doc.quarantined;
+	}
+
+	/** A small page drawing as the mock thumbnail (white page, a coloured header band, grey text lines). */
+	function thumbnailSvg(title: string): string {
+		const hue = [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+		const lines = Array.from({ length: 9 }, (_, i) => `<rect x="24" y="${120 + i * 26}" width="${200 - ((i * 37) % 90)}" height="9" rx="2" fill="#c9ccd1"/>`).join('');
+		return `<svg xmlns="http://www.w3.org/2000/svg" width="283" height="400" viewBox="0 0 283 400"><rect width="283" height="400" fill="#fff"/><rect x="24" y="28" width="150" height="44" rx="4" fill="hsl(${hue} 55% 45%)"/><rect x="190" y="34" width="69" height="12" rx="2" fill="#9aa0a6"/>${lines}</svg>`;
+	}
+
 	function openSuggestions(d: TenantData, documentId: string): number {
 		return d.admin.suggestions.filter((x) => x.document_id === documentId && x.state === 'open').length;
 	}
@@ -229,7 +241,8 @@ export function createDmsMock() {
 			updated_at: doc.updated_at,
 			rev: doc.rev,
 			source: doc.source,
-			open_suggestions: openSuggestions(d, doc.id)
+			open_suggestions: openSuggestions(d, doc.id),
+			has_thumbnail: hasThumbnail(doc)
 		};
 		const ex = doc.extraction && doc.status !== 'processing' && !doc.quarantined ? doc.extraction : null;
 		if (ex) {
@@ -333,6 +346,7 @@ export function createDmsMock() {
 					snippet: snippets.get(doc.id) ?? null,
 					source: doc.source,
 					open_suggestions: pub.open_suggestions,
+					has_thumbnail: pub.has_thumbnail,
 					...(pub.extraction ? { extraction: pub.extraction } : {})
 				};
 			}),
@@ -583,6 +597,15 @@ export function createDmsMock() {
 						'content-security-policy': "default-src 'none'; sandbox",
 						'cache-control': 'private, no-store',
 						'content-disposition': 'inline; filename="mail.html"'
+					}), true;
+				}
+				if (role === 'thumbnail' && hasThumbnail(doc)) {
+					return ctx.sendRaw(200, Buffer.from(thumbnailSvg(doc.title)), {
+						'content-type': 'image/svg+xml',
+						'x-content-type-options': 'nosniff',
+						'content-security-policy': "default-src 'none'; sandbox",
+						'cache-control': 'private, no-store',
+						'content-disposition': 'inline; filename="thumbnail.svg"'
 					}), true;
 				}
 				if (role !== 'original') ctx.fail(404, 'not_found', 'Nicht gefunden');

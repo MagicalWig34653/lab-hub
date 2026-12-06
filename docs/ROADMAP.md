@@ -97,7 +97,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | 9 Ablösung | PA1 | Paperless-Import gegen echte Instanz (lokal, erfundene Daten) und Sicherheitsprüfung | D6 | M | P ST4 | fertig (bac77a2; Übergabe `docs/handoff/WP-PA1.md`; echter E2E gegen paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA2 | PWA: Import anlegen, Trockenlauf, Bericht, Notizen | PA1, F2 | M |  | fertig (Übergabe `docs/handoff/WP-PA2.md`; E2E gegen echtes Backend und lokale paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA3 | Probelauf mit API-Lese-Token gegen die echte Instanz und Inventur der Eingangswege (Nutzer) | PA1, PA2, PA7 (Teil 1) | S |  | offen |
-|  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | offen |
+|  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | in Arbeit (Agent, Branch `k8/miniaturen-pa4`) |
 |  | PA5 | Gespeicherte Ansichten, Mehrfachauswahl, Massenbearbeitung | F4c, S1 | L | P PA4 | offen |
 |  | PA6 | Lücken aus dem Probelauf (Dateitypen, signierte PDFs, Import-Abbildung) | PA3 | M–L |  | offen |
 |  | PA7 | Betriebsreife: Zielrechner, Restore, Zeitplan Prüflauf, Aufräumen Exporte | H2, H9 | M |  | fertig 28.11.2026 (PA7-1 bis PA7-3; Übergabe `docs/handoff/WP-PA7.md`) |
@@ -317,7 +317,7 @@ Grundlage und Reihenfolge: `docs/PAPERLESS-ABLOESUNG.md`. Private Bestandsdaten 
 
 **WP-PA3 Probelauf (S, Nutzer).** Weg entschieden (F-34, 25.11.2026): API-Token nur zum Lesen, vom Nutzer selbst im Hub eingetragen. Start erst nach PA1 und PA2. Akzeptanz: AK-PA3-1 Anleitung (Entwurf liegt vor: `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, mit interner-Ziele-und-Allowlist-Abschnitt; eigener Paperless-Benutzer nur mit Leserechten, Netz- und Zertifikatsvoraussetzungen (Zertifikat öffentlich gültig, keine eigene CA, entschieden 27.11.2026), Token widerrufen) ohne Datenweitergabe; PA3-2 Trockenlauf-Zahlen und Befundcodes liegen vor, Anzahl Dokumente mit Paperless verglichen; PA3-3 genutzte Eingangswege und Funktionen aufgelistet, Lücken eingestuft.
 
-**WP-PA4 Miniaturen (M).** Akzeptanz: AK-PA4-1 Worker erzeugt Rolle `thumbnail`, Quota und Zeitlimit; PA4-2 Nachlauf für Bestand, fortsetzbar; PA4-3 Liste hell/dunkel, ohne Recht kein Zugriff.
+**WP-PA4 Miniaturen (M).** Akzeptanz: AK-PA4-1 Worker erzeugt Rolle `thumbnail`, Quota und Zeitlimit; PA4-2 Nachlauf für Bestand, fortsetzbar; PA4-3 Liste hell/dunkel, ohne Recht kein Zugriff. Umsetzung: Job `dms.thumbnail`, Tabelle `dms_thumbnails`, Befehl `App dms-thumbnails` (MODUL-DMS 5.2a). Tests `DMSThumbnailTests.swift` (AK-PA4-1…3, E2E mit echtem `pdftoppm` im Worker-Image), PWA `e2e-mock/dms-thumbnails.spec.ts` (Bilder hell/dunkel, 390/1280 px).
 
 **WP-PA5 Ansichten und Massenbearbeitung (L).** Akzeptanz: AK-PA5-1 gespeicherte Ansichten je Nutzer/Mandant; PA5-2 Mehrfachauswahl mit Typ, Tags, Korrespondent, Papierkorb, mit `rev`-Konflikten je Dokument und Audit; PA5-3 E2E.
 

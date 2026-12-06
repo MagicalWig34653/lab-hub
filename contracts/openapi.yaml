@@ -5071,6 +5071,7 @@ components:
         rev: { type: integer, description: "Fuer If-Match" }
         source: { $ref: "#/components/schemas/DmsDocumentSource", description: "WP-D9: Eingangsquelle (der Server liefert sie immer; im Schema nicht Pflicht, damit aeltere Clients und Testdaten gueltig bleiben)" }
         open_suggestions: { type: integer, minimum: 0, description: "WP-D9: Anzahl offener Vorschlaege" }
+        has_thumbnail: { type: boolean, description: "WP-PA4: Miniatur (Rolle thumbnail) vorhanden; Abruf ueber documents/{id}/file?role=thumbnail" }
         tag_ids: { type: array, items: { type: string, format: uuid }, description: Nur in der Einzelansicht }
         fields: { type: object, additionalProperties: true, description: "Wert je Feldcode (nur Einzelansicht)" }
         files: { type: array, items: { $ref: "#/components/schemas/DmsFile" } }
@@ -5184,6 +5185,7 @@ components:
         snippet: { type: [string, "null"], description: "Textauszug; Treffer zwischen U+E000 und U+E001, kein HTML" }
         source: { $ref: "#/components/schemas/DmsDocumentSource" }
         open_suggestions: { type: integer, minimum: 0 }
+        has_thumbnail: { type: boolean, description: "WP-PA4: Miniatur vorhanden" }
         extraction: { $ref: "#/components/schemas/DmsExtraction", description: "WP-D9: Dokumentart und Uebersichtswerte (Betrag, Waehrung, Datum, Faelligkeit, Referenz); fehlt ohne Extraktion" }
     DmsFacetEntry:
       type: object

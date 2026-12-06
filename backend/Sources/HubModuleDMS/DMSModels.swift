@@ -39,6 +39,8 @@ struct DMSDocumentOut: Content, Sendable {
     let source: String
     /// WP-D9: Anzahl offener Vorschläge (Regeln, Kontakt-Abgleich, Extraktion).
     let open_suggestions: Int
+    /// WP-PA4: Miniatur (Rolle `thumbnail`) vorhanden.
+    let has_thumbnail: Bool
     var tag_ids: [UUID]?
     var fields: [String: DMSFieldValue]?
     var files: [DMSFileOut]?
