@@ -33,7 +33,7 @@ Status: Planung, Stand 25.11.2026. Vergleichsstände (nur gelesen): `timetrack-b
 | Fachcode | `lib/<fachgebiet>` + `components/<fachgebiet>` | `lib/modules-impl/dms` (Komponenten und Logik zusammen) | lab-hub-Weg behalten: ein Ordner je Modul; Rechnung (F6) als `modules-impl/invoice` mit eigenem Manifest |
 | Module | `lib/modules/map.ts` (Routen-Zuordnung), `store.svelte.ts` | `manifest.ts`, `registry.ts`, `resolve.ts`, `routes.ts`, `sidebar.ts` | lab-hub weiter |
 | Darstellung | `lib/theme` (System/Hell/Dunkel, Akzent), Seite „Darstellung“ | `.dark`-Farben in `routes/layout.css`, aber **kein Code setzt die Klasse `dark`** und `prefers-color-scheme` wird nicht ausgewertet | Nutzer sehen immer Hell → **ST4** (hoch) |
-| Installierbar/offline | `service-worker.ts`, `lib/pwa/*`, `manifest.webmanifest`, `offline.html`, Icons, eigener Playwright-PWA-Lauf | nichts davon (`static/` enthält nur `licenses.json`) | vorhandenes **WP-F3** (offen), nicht neu angelegt |
+| Installierbar/offline | `service-worker.ts`, `lib/pwa/*`, `manifest.webmanifest`, `offline.html`, Icons, eigener Playwright-PWA-Lauf | nichts davon (`static/` enthält nur `licenses.json`) | vorhandenes **WP-F3** (später/optional seit 06.12.2026), nicht neu angelegt |
 | Fehler und API-Stand | `lib/errors/describe`, `lib/api/api-version`, `capabilities` | `lib/api/{client,errors,types}` | **ST5**: Versions-/Fähigkeitsprüfung (wichtig, sobald Apps und Bridge mitreden) |
 | Betreiberseiten | `routes/(app)/admin/*` (u. a. Module) | `settings/modules` schaltet nur je Mandant; Betreiberschalter nur per API | **ST5** |
 | E2E | `e2e`, `e2e-mock`, `e2e-pwa` | `e2e`, `e2e-mock`, Stack-Läufe | PWA-Lauf kommt mit F3 |

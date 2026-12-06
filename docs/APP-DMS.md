@@ -1,6 +1,6 @@
 # App „docs“ (DMS-Modul): Konzept und Meilensteine
 
-Status: Planung, Stand 25.11.2026. Noch kein Code, kein Xcode-Projekt. Interne Bezeichner im Hub bleiben `dms`.
+Status: Planung, Stand 25.11.2026, Plattformzuschnitt 06.12.2026 (Nutzer: native App statt installierbarer PWA). Xcode-Projekt mit Paketen: APP-M0, Ort und Namen siehe Abschnitt 7. Interne Bezeichner im Hub bleiben `dms`.
 
 **Namen und Zuschnitt (Nutzer, 25.11.2026):** Die Web-PWA heißt „LAB hub“, die Module „docs“, „invoice“ usw. **Jedes Modul hat eine eigene native App**, die an den Hub angebunden werden kann – keine Sammel-App. Dieses Dokument beschreibt die App „docs“ und die Grundlage, die alle Modul-Apps teilen (Abschnitt 7). Offen (F-33, beim Anlegen in Xcode): Anzeigename im Store („docs“ oder „LAB docs“), Bundle-ID, Aufteilung der Repositories.
 
@@ -43,13 +43,14 @@ Später, nur als Vorschlag mit Bestätigung: Fristen (z. B. Kündigungstermine) 
 
 | Gerät | Rolle | Besonderheit | Ab |
 | --- | --- | --- | --- |
-| iPhone | Erfassen, Klären unterwegs, Finden | Kamera, Sperrbildschirm, Teilen | M1 |
-| iPad | Klärstapel in zwei Spalten, Anmerken | Stage Manager, Pencil, Tastatur | M1 (Grundlayout), M2 |
-| Mac | Arbeitsplatz: Massenklärung, Scanner am Mac, Finder | **native macOS-App, nicht Mac Catalyst** (`ICScannerDevice` gibt es nur für macOS) | M3 |
-| Vision Pro | Lesen und Vergleichen in großen Fenstern | läuft als eigenes Fensterlayout; ob der Dokumentenscanner dort praktisch nutzbar ist, ist trotz gelisteter API zu prüfen | M7 |
-| Watch | nur Hinweis „n Dokumente zu klären“ und Fertigmeldung eines Scans | keine Dokumentansicht; nur bauen, wenn der Nutzer es will | M7 (optional) |
+| iPhone | **erste Welle:** Erfassen, Klären unterwegs, Finden | Kamera, Sperrbildschirm, Teilen | M1 |
+| iPad | **erste Welle:** Klärstapel in zwei Spalten, Anmerken | Stage Manager, Pencil, Tastatur | M1 (Grundlayout), M2 |
+| Mac | **erste Welle:** Arbeitsplatz: Massenklärung, Scanner am Mac, Finder | **native macOS-App, nicht Mac Catalyst** (`ICScannerDevice` gibt es nur für macOS) | M3 |
+| Watch | Hinweis „n Dokumente zu klären“, Fertigmeldung eines Scans, Komplikation, Steuerelement „Scannen“ (startet am iPhone) | **erste Welle, nicht mehr optional** (Nutzer 06.12.2026); keine Dokumentansicht; Anmeldung ohne Passkey: Gerätetoken wird vom iPhone übergeben | M4a |
+| Vision Pro | Lesen und Vergleichen in großen Fenstern | **später**; läuft als eigenes Fensterlayout; ob der Dokumentenscanner dort praktisch nutzbar ist, ist trotz gelisteter API zu prüfen | M7 |
+| Apple TV | Klärstapel und Dokumente auf dem großen Bildschirm ansehen, kein Scannen, keine Eingabe langer Texte | **später**; Fernbedienung und Fokus; Anmeldung über Code am iPhone (Gerätecode, kein Browser auf dem Gerät); Nutzerentscheidung vor Beginn | M7 |
 
-Mindestsystem (Vorschlag): iOS, iPadOS, macOS, visionOS 26 (Dokumenterkennung, Foundation Models und PaperKit gibt es laut Apple-Dokumentation ab 26).
+Erste Welle: iPhone, iPad, Mac (nativ) und Watch. visionOS und tvOS folgen später und sind im Projektzuschnitt (APP-M0) vorbereitet. Mindestsystem (Vorschlag): iOS, iPadOS, macOS, watchOS, visionOS, tvOS 26 (Dokumenterkennung, Foundation Models und PaperKit gibt es laut Apple-Dokumentation ab 26).
 
 ## 3. Mit Hub und eigenständig
 
@@ -120,7 +121,7 @@ Mindestversionen laut Apple-Dokumentation, abgerufen am 25.11.2026; „–“ = 
 | Foundation Models (auf dem Gerät) | Titelvorschlag, Frage in Suchmerkmale übersetzen; **Opt-in**, abschaltbar, nichts verlässt das Gerät | iOS, macOS, visionOS 26 | M7 |
 | Push-Mitteilungen | „neue Dokumente zu klären“ ohne offene App; braucht APNs-Schlüssel des Betreibers | alle | M7 |
 | Eigener eSCL-Client (`NWBrowser`) | Scannen ohne Bridge und ohne Hub | iOS 13+ | M7 |
-| Watch-Komplikation | Zahl zu klären | watchOS | M7 |
+| Watch-Komplikation | Zahl zu klären | watchOS | M4a |
 
 **Bewusst nicht geplant:** MailKit-Erweiterung (nur macOS; Anhänge kommen über Teilen/Ziehen und den Mail-Eingang des Hubs), Finder-Sync-Erweiterung (File Provider deckt es ab), Visual Intelligence (wenig Nutzen).
 
@@ -142,7 +143,7 @@ Mindestversionen laut Apple-Dokumentation, abgerufen am 25.11.2026; „–“ = 
 | `DocsCapture` | „docs“ | `ScanSource` mit Adaptern Kamera, Bridge, ImageCaptureCore, Continuity, später eSCL |
 | App-Ziel(e) | „docs“ | gemeinsame SwiftUI-App mit eigenem Mac-Layout; Erweiterungen je Meilenstein |
 
-Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; Annahme: das ist die vorhandene Rechnungs-App). Vorschlag zur Ablage: **ein Repository für alle nativen Apps** mit den gemeinsamen Paketen und je App eigenem Ziel; Alternative je App ein Repository und ein Paket-Repository. Entscheidung des Nutzers beim Anlegen (APP-M0). Die gemeinsamen Pakete werden ab M1 ohne DMS-Bezug geschnitten. Code Englisch, Texte Deutsch. Tests: Paket-Tests, Integration gegen einen lokalen Hub mit Wegwerf-Postgres, UI-Durchlauf im Simulator, Bilder hell und dunkel.
+Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; Annahme: das ist die vorhandene Rechnungs-App). **Entschieden in APP-M0 (06.12.2026, `entscheidungen.md`):** ein Repository `lab-hub-apple` (lokal `~/Development/Xcode/lab-hub-apple`, wie `todo-apple`/`timetrack-apple`) mit den Paketen `LabHubClient` und `LabHubDesign` und je App eigenem Ziel; Bundle-ID `de.linolaske.labhub.docs` (iPhone, iPad und Mac gemeinsam, eine Universal-Purchase-Kennung), Watch `de.linolaske.labhub.docs.watchkitapp`, Anzeigename „docs“. Die gemeinsamen Pakete werden ab M1 ohne DMS-Bezug geschnitten. Code Englisch, Texte Deutsch. Tests: Paket-Tests, Integration gegen einen lokalen Hub mit Wegwerf-Postgres, UI-Durchlauf im Simulator, Bilder hell und dunkel.
 
 ## 8. Voraussetzungen im Hub
 
@@ -159,13 +160,14 @@ Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; 
 
 | M | Inhalt | Fertig, wenn | Abh. |
 | --- | --- | --- | --- |
-| APP-M0 | Anzeigename, Bundle-ID, Xcode-Projekt (Nutzer), gemeinsame und eigene Pakete, CI | leere App „docs“ baut auf iOS und macOS; Entscheidungen dokumentiert | F-33 (Rest) |
+| APP-M0 | Anzeigename, Bundle-ID, Xcode-Projekt, gemeinsame und eigene Pakete (so geschnitten, dass Watch, visionOS und tvOS dazukommen), CI | leere App „docs“ baut auf iPhone, iPad, Mac und Watch; Entscheidungen dokumentiert (`entscheidungen.md`) | F-33 (Rest) |
 | APP-M1 | iPhone/iPad: Anmeldung, App-Sperre, Dokumentenscanner, Share Extension, Eingang mit Hintergrund-Upload | Scan und geteiltes PDF landen genau einmal im Hub, auch nach Abbruch (E2E im Simulator) | M0, AB1 |
 | APP-M2 | Finden, Dokumentansicht, Klärstapel mit Belegstellen, Live Text, Drag and Drop, Mehrfenster, Scan über Bridge | Scan per Bridge-`test`-Gerät gestartet, geklärt, gefunden; Konfliktfall getestet | M1, AB2, BR2, PA4 |
 | APP-M3 | native Mac-App, ImageCaptureCore, Continuity Camera, Dienste, Action Extension, Spotlight, App Intents | Scan am Mac mit echtem Gerät (Nutzerprobe) und über Bridge; Spotlight findet, Löschen räumt auf | M2 |
 | APP-M4 | Widgets, Steuerelemente, Sperrbildschirm-Aufnahme, Live Activities, Mitteilungen, Handoff | je Funktion Gerätebeleg hell/dunkel | M2 |
+| APP-M4a | **Watch** (aus M7 herausgelöst und vorgezogen): Watch-App, Komplikation, Hinweis „n zu klären“, Fertigmeldung eines Scans, Steuerelement; Gerätetoken vom iPhone | Watch zeigt Zahl und Fertigmeldung aus dem Hub, Komplikation hell/dunkel am Simulator belegt; ohne iPhone kein Datenabruf nötig (nur Token-Übergabe) | M1, M4 |
 | APP-M5 | File Provider, Quick Look, Miniaturen, Drucken in den Hub | Dokument aus fremdem Dateidialog öffnen und ablegen | M3, PA4 |
 | APP-M6 | eigenständiger Modus, OCR am Gerät, CloudKit, Verbinden mit Hub, Anmerkungen | ohne Hub erfassen und finden; Übernahme ohne Doppel | M3, AB3 |
-| APP-M7 | Foundation Models, Vision Pro, Watch, Push, eSCL direkt | je Punkt Nutzerentscheidung vor Beginn | M4–M6 |
+| APP-M7 | Foundation Models, Vision Pro (visionOS), Apple TV (tvOS), Push, eSCL direkt | je Punkt Nutzerentscheidung vor Beginn | M4–M6 |
 
 Für die Paperless-Ablösung ist die App **nicht** Voraussetzung (`PAPERLESS-ABLOESUNG.md`).

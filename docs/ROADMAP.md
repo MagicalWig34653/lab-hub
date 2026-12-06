@@ -27,7 +27,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | S2 | Globale Suche im Kern | S1, K3 | M | P F2 | offen |
 | 3 PWA | F1 | PWA-Gerüst, Login, Shell | K1, K4 | M | P D2, S1 | fertig (ba87814; Übergabe `docs/handoff/WP-F1.md`) |
 | | F2 | Modul-Navigation, Mandantenwechsel, Einstellungen | F1, K3 | M | P S2 | fertig (538637a; Übergabe `docs/handoff/WP-F2.md`) |
-| | F3 | Service Worker, Offline-Shell, Update | F1 | M | P F2, F4 | offen |
+| | F3 | Service Worker, Offline-Shell, Update | F1 | M | P F2, F4 | später/optional (Nutzer 06.12.2026: native App statt installierbarer PWA; keine Voraussetzung der Paperless-Ablösung) |
 | | F4 | DMS-UI: Upload, Liste, Detail, Suche | F2, D2, S1 | L | P F3 | fertig (b70fab8; Übergabe `docs/handoff/WP-F4.md`) |
 | | F4b | PWA an Backend-Stand (Verarbeitungsstatus, Durchsuchen, Quota/Unterbrechung) und echter E2E mit OCR-Worker | F4, O2, H6 | S | | fertig (1e41b5f), echter E2E nur mit lokalem Backend-Patch grün (Übergabe `docs/handoff/WP-F4b.md`) |
 | 3b DMS vertiefen | D3 | Regeln, Vorschläge, Kontakt-Matching, Duplikate | O2, S1 | L | P F4 | fertig (47824cc, 677793e; Übergabe `docs/handoff/WP-D3.md`) |
@@ -172,7 +172,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 **WP-F2 Modulnavigation (M).** AK-F2-1…3 (`FRONTEND.md` 4), Mandantenwechsel, Einstellungsseiten (Profil, Passkeys, Sitzungen, Module). Abh.: F1, K3.
 *Status WP-F2: umgesetzt und getestet (Branch wp-F2): Modulnavigation, Mandantenwechsel, Einstellungen (Profil, Passkeys, Recovery-Codes, Sitzungen, Module, Mitglieder/Einladungen), Platzhalter `/dms`; siehe `docs/handoff/WP-F2.md`.*
 
-**WP-F3 PWA/Offline (M).** AK siehe `FRONTEND.md` Abschnitt 7; Manifest, Icons, Service Worker, Update-Hinweis. Test: Playwright-PWA-Lauf. Abh.: F1.
+**WP-F3 PWA/Offline (M), später/optional.** Nutzer 06.12.2026: „Die PWA muss nicht unbedingt installierbar sein“, die native App hat Vorrang; F3 blockiert nichts und wird nur gebaut, wenn der Nutzer es später will. AK siehe `FRONTEND.md` Abschnitt 7; Manifest, Icons, Service Worker, Update-Hinweis. Test: Playwright-PWA-Lauf. Abh.: F1.
 
 **WP-F4 DMS-UI (L).** Upload (Dropzone, Fortschritt), Liste + Suche + Filter, Detail + Vorschau, Metadaten bearbeiten, Papierkorb. Akzeptanz: AK-F4-1 E2E Upload → Verarbeitung abgeschlossen → Treffer in Suche; F4-2 a11y (axe) ohne serious/critical; F4-3 Tastaturbedienung der Liste; F4-4 Fehlerzustände (Quarantäne, Duplikat) sichtbar. Abh.: F2, D2, S1.
 
@@ -275,7 +275,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 ## Phase 7 – Struktur (Abgleich Timetrack)
 
-Grundlage: `docs/ARCHITEKTUR-ABGLEICH-TIMETRACK.md` (25.11.2026). Timetrack ist Strukturidee, kein Code wird kopiert. PWA offline/installierbar bleibt **WP-F3**.
+Grundlage: `docs/ARCHITEKTUR-ABGLEICH-TIMETRACK.md` (25.11.2026). Timetrack ist Strukturidee, kein Code wird kopiert. PWA offline/installierbar bleibt **WP-F3** (später/optional seit 06.12.2026).
 
 **WP-ST1 GitHub-CI (S).** Akzeptanz: AK-ST1-1 Push/PR startet Backend-Tests gegen Postgres 17 (übersprungene Tests werden sichtbar, ein Lauf ohne Datenbanktests ist rot); ST1-2 PWA `check`, Unit-Tests, Mock-E2E, Vertragsprüfung; ST1-3 Actions auf Commit gepinnt, keine Secrets, kein Image-Push, kein Release; ST1-4 Lauf auf `main` grün.
 
@@ -341,7 +341,7 @@ Grundlage: `docs/APP-DMS.md`. Je Modul eine eigene native App, an den Hub anbind
 
 *Stand 06.12.2026: Hub-Seite fertig (Branch `k8/ab3-fassungen`, Tests `DMSDerivativeTests.swift`). `POST /api/v1/tenants/{tenant}/dms/documents/{document}/derivatives` (Recht `dms.document.update`, `Idempotency-Key` Pflicht) legt eine weitere Datei mit Rolle `derivative` an; `files[]` trägt `id` und `created_at`, Abruf einer bestimmten Datei mit `file?role=derivative&file_id=`. Keine Migration. Offen: Fassungen sind nicht Teil des ZIP-Exports (der enthält wie bisher Original und Archivfassung); einzelne Fassungen lassen sich nicht löschen (nur mit dem Dokument); Oberfläche in PWA und App (APP-M6).*
 
-**APP-M0 bis APP-M7 (App „docs“).** Inhalt und „Fertig, wenn“ je Meilenstein: `docs/APP-DMS.md` Abschnitt 9; Integrationen je Meilenstein Abschnitt 5.
+**APP-M0 bis APP-M7 (App „docs“; Watch als APP-M4a vorgezogen, Stand 06.12.2026).** Inhalt und „Fertig, wenn“ je Meilenstein: `docs/APP-DMS.md` Abschnitt 9; Integrationen je Meilenstein Abschnitt 5.
 
 **WP-APP-I0 App „invoice“ (S, Konzept).** Annahme: Die vorhandene Rechnungs-App (Bestandsprodukt) wird die native App des Moduls. Akzeptanz: AK-APP-I0-1 Konzept für das Anbinden an den Hub (Anmeldung und gemeinsame Pakete aus `APP-DMS.md` Abschnitt 7, Betrieb mit und ohne Hub, Übernahme gemäß R4a); AK-APP-I0-2 nötige Hub-WPs benannt; kein Eingriff in das App-Repository ohne Absprache.
 

@@ -44,7 +44,8 @@ Einstufung: **B** blockiert die Ablösung, **P** hängt vom Probelauf ab, **S** 
 | Scanner, die per SMB/FTP liefern (F-22) | OFFENE-FRAGEN | P | BR4 |
 | ~~Prüflauf ohne Zeitplaner; alte Export-ZIPs bleiben und zählen zur Quota~~ (erledigt 28.11.2026, WP-PA7 Teil 3) | Handoff D5 | B (Betrieb) | PA7 |
 | Betrieb: echter Swarm ungetestet (H4, nur falls Swarm), TLS-Proxy/HSTS ungeprüft, getrennte Migrationsrolle nur dokumentiert | Handoff H9 | B (Betrieb) | PA7, H4 |
-| PWA nicht installierbar (WP-F3), nie dunkel | Struktur-Abgleich | B (Alltag, Annahme) | F3, ST4 |
+| PWA nie dunkel | Struktur-Abgleich | B (Alltag, Annahme) | ST4 |
+| PWA nicht installierbar (WP-F3) | Struktur-Abgleich | S (Nutzer 06.12.2026: eine gute native Swift-App ist lieber als eine installierbare PWA; F3 ist später/optional, keine Voraussetzung) | F3 (später), App-Meilensteine `APP-DMS.md` |
 | S3-Backend fehlt (F-06) | Handoff D1 | S | – |
 | Ereignisse/Webhooks (K7), globale Suche (S2), Dokumentversionen, Freigabelinks, Objektrechte je Dokument, ASN-Barcode-Trennblätter | Code/Roadmap | S, sofern der Probelauf nichts anderes zeigt | K7, S2 |
 | Aufbewahrung/GoBD fachlich ungeprüft (F-24) | OFFENE-FRAGEN | Nutzerentscheidung | – |
@@ -58,11 +59,11 @@ Einstufung: **B** blockiert die Ablösung, **P** hängt vom Probelauf ab, **S** 
 | 2 | PA2 Import in der PWA | Agent | Trockenlauf und Bericht ohne Kommandozeile (**erledigt 28.11.2026**, `docs/handoff/WP-PA2.md`) |
 | 3 | PA7 Betrieb (Teil Probelauf: Zielrechner, Backup, Speicherbedarf) | Agent bereitet vor (**Anleitung und Messung erledigt 28.11.2026**: `docs/ANLEITUNG-ZIELRECHNER.md`, `docs/handoff/WP-PA7.md`), **Nutzer setzt auf** | Hub läuft beim Nutzer, Restore erprobt |
 | 4 | **PA3 Probelauf** (Trockenlauf gegen die echte Instanz per API-Lese-Token, erst nach PA1 und PA2) + Inventur der Eingangswege | **Nutzer** | Bericht mit Anzahlen liegt vor; Lückenliste bewertet |
-| 5 | PA4, PA5, PA6, F3, ST4 | Agent | Lücken der Stufe B/P geschlossen |
+| 5 | PA4, PA5, PA6, ST4 | Agent | Lücken der Stufe B/P geschlossen |
 | 6 | PA7 Rest | Agent/Nutzer | Zeitplan für Prüflauf, Aufräumen (**erledigt 28.11.2026**), Aktualisierung erprobt |
 | 7 | **PA8** Vollimport, Parallelbetrieb, Umschalten | **Nutzer** | Abnahme unten erfüllt |
 
-Scan-Bridge (BR1–BR4) und App (APP-M0 ff.) sind **nicht** Voraussetzung, außer die Inventur zeigt, dass ein Eingangsweg ohne sie wegfällt.
+WP-F3 (PWA installierbar, Offline-Shell) ist **später/optional** und keine Voraussetzung mehr (Nutzer 06.12.2026). Scan-Bridge (BR1–BR4) und App (APP-M0 ff.) sind **nicht** Voraussetzung, außer die Inventur zeigt, dass ein Eingangsweg ohne sie wegfällt.
 
 ## 5. Probelauf (PA3)
 
