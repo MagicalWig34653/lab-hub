@@ -171,3 +171,12 @@ Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; 
 | APP-M7 | Foundation Models, Vision Pro (visionOS), Apple TV (tvOS), Push, eSCL direkt | je Punkt Nutzerentscheidung vor Beginn | M4–M6 |
 
 Für die Paperless-Ablösung ist die App **nicht** Voraussetzung (`PAPERLESS-ABLOESUNG.md`).
+
+### Zuschnittsprüfung M1–M7 (06.12.2026, nach APP-M0)
+
+- **M0 fertig:** Repository `lab-hub-apple`, Apps iPhone/iPad (ein Ziel), Mac, Watch; Pakete `LabHubClient`, `LabHubDesign` für fünf Plattformen (visionOS/tvOS bauen in der CI).
+- **M1 ist zu groß für einen Schritt:** Vorschlag M1a (Anmeldung per `/app-login` mit PKCE, Schlüsselbund-Token, App-Sperre, Eingang mit Hintergrund-Upload; läuft durch den gemeinsamen Code auch auf dem Mac) und M1b (Dokumentenscanner, Share Extension). M1a zuerst: Watch (M4a) und alles Weitere brauchen nur die Anmeldung.
+- **M4a (Watch)** braucht eine billige Zahl „zu klären“ vom Hub (Zählroute oder Feed-Abfrage); das ist eine Lücke im Hub (zusammen mit PA5 Ansichten klären).
+- **M3** bleibt die Mac-spezifische Stufe; die Mac-App existiert schon ab M0.
+- **M7** schrumpft auf Foundation Models, visionOS, tvOS, Push, eSCL; je Punkt Nutzerentscheidung.
+
