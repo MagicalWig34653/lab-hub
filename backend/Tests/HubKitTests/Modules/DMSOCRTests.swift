@@ -73,7 +73,33 @@ final class DMSOCRPreflightTests: XCTestCase {
     }
 }
 
+/// Testengine, die das Dokument mitten im Lauf entfernt (wie ein Purge zwischen Quelle lesen und Ergebnis eintragen).
+final class DocumentGoneOCREngine: OCRExtracting, @unchecked Sendable {
+    let inner = FakeOCREngine()
+    let gone: @Sendable () async throws -> Void
+    init(_ gone: @escaping @Sendable () async throws -> Void) { self.gone = gone }
+    func extract(input: URL, mime: String, workDir: URL) async throws -> OCRExtraction {
+        let out = try await inner.extract(input: input, mime: mime, workDir: workDir)
+        do { try await gone() } catch { XCTFail("Dokument entfernen: \(String(reflecting: error))") }
+        return out
+    }
+}
+
 final class DMSOCRPipelineTests: DMSOCRTestBase {
+
+    /// Pflege 2A19ECDA: Ist das Dokument beim OCR-Abschluss weg, bleibt keine verwaiste `files`-Zeile der Archivdatei zurück.
+    func testPflege2A19ECDA_documentGoneAtOcrFinishLeavesNoOrphanFilesRow() async throws {
+        let w = try await world()
+        let docID = (try await newDoc(w.alice, w.tenantA, seed: "pflege-ocr-gone"))["id"] as! String
+        let files = try await count("files")
+        let engine = DocumentGoneOCREngine { [self] in try await removeDocumentRows(docID) }
+        let worker = makeWorker(engine)
+        let run = Task { await worker.run() }
+        try await waitFor("ocr job done") { try await count("jobs", where: "kind = 'dms.ocr' AND state IN ('done', 'failed_permanent')") == 1 }
+        worker.requestShutdown(); await run.value
+        XCTAssertEqual(engine.inner.calls, 1)
+        try await aEq(try await count("files"), files)
+    }
 
     /// Upload mit Worker-Anbindung: Antwort enthält `ingest_item_id`, der Job `dms.ocr` (Priorität manuell) liegt in derselben Transaktion, Item steht auf `ocr_queued`.
     func testUploadEnqueuesOcrJobAndReturnsIngestItem() async throws {

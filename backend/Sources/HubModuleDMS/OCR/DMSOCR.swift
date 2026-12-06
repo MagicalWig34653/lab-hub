@@ -127,7 +127,7 @@ enum DMSOCR {
         let extraction: OCRExtraction
         do {
             let input = workDir.appendingPathComponent("input")
-            try await copy(try await store.get(try ObjectKey(tenantID: tenant, sha256: sha)), to: input)
+            try await DMSFiles.copy(try await store.get(try ObjectKey(tenantID: tenant, sha256: sha)), to: input, unwritable: OCRFailure(code: "workdir_unwritable", permanent: false))
             extraction = try await engine.extract(input: input, mime: mime, workDir: workDir)
         } catch is CancellationError {
             throw CancellationError()
@@ -148,17 +148,18 @@ enum DMSOCR {
         // Archivdatei in den Objektspeicher (inhaltsadressiert, idempotent), danach alles Weitere in einer Transaktion
         let archive: StoredObject?
         if let url = extraction.archive {
-            archive = try await store.put(tenant: tenant, stream: try fileStream(url), expectedSHA256: nil)
+            archive = try await store.put(tenant: tenant, stream: try DMSFiles.stream(url), expectedSHA256: nil)
         } else { archive = nil }
         guard let database = s as? any Database else { throw OCRFailure(code: "database_unavailable", permanent: false) }
         do {
-        _ = try await dmsTransaction(database) { txDB, tx in
-            // WP-H11: Quota unter Blob- und Quota-Sperre vor der files-Zeile der Archivdatei (Zeile entsteht nur zusammen mit dem Ergebnis)
-            var archiveFile: UUID? = nil
-            if let archive { archiveFile = try await DMSUpload.registerWithinQuota(archive, backend: store.kind, contentType: "application/pdf", quotaBytes: quotaBytes, on: tx) }
+        let completed = try await dmsTransaction(database) { txDB, tx in
             guard let cur = try await tx.raw("SELECT state FROM dms_ingest_items WHERE tenant_id = \(bind: tenant) AND id = \(bind: item) FOR UPDATE").first() else { return false }
             let state = try cur.decode(column: "state", as: String.self)
             guard state == "ocr_queued" else { return false }   // ein anderer Worker war schneller (oder Item steht im Fehlerzustand): kein zweites Ergebnis
+            // WP-H11: Quota unter Blob- und Quota-Sperre vor der files-Zeile der Archivdatei (Zeile entsteht nur zusammen mit dem Ergebnis, nach der Prüfung oben:
+            // sonst bliebe sie bei weggefallenem Dokument oder fertigem Item verwaist stehen, Pflege 2A19ECDA)
+            var archiveFile: UUID? = nil
+            if let archive { archiveFile = try await DMSUpload.registerWithinQuota(archive, backend: store.kind, contentType: "application/pdf", quotaBytes: quotaBytes, on: tx) }
             try await DMSTexts.add(document: document, tenant: tenant, engine: extraction.engine, lang: extraction.lang, text: extraction.text, on: txDB)
             if let archive, let archiveFile {
                 try await tx.raw("""
@@ -180,6 +181,8 @@ enum DMSOCR {
                                                         "pages": .number(Int64(extraction.pages ?? 0)), "characters": .number(Int64(extraction.text.count))]), on: tx)
             return true
         }
+        // Nichts eingetragen (Item weg oder von anderem Worker erledigt): die Archivdatei gehört niemandem, Blob verwerfen (nur wenn nichts auf ihn zeigt)
+        if !completed, let archive { await DMSUpload.discardIfUnreferenced(archive.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) }
         } catch let e as HubError where e.code == "storage_quota_exceeded" {
             // Archivdatei verwerfen (nur wenn nichts auf sie zeigt); Auftrag endgültig fehlgeschlagen, wiederholbar über `retryPermanent`, sobald Platz ist
             if let archive { await DMSUpload.discardIfUnreferenced(archive.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) }
@@ -191,23 +194,6 @@ enum DMSOCR {
     /// Fehler im Ingest-Item festhalten (endgültig oder wiederholbar). Aus `done` oder bei gleichem Zustand ohne Wirkung.
     private static func giveUp(_ item: UUID, tenant: UUID, code: String, job: ClaimedJob, permanent: Bool, on s: any SQLDatabase) async throws {
         _ = try await DMSIngest.fail(item, tenant: tenant, code: code, retryable: !permanent, on: s)
-    }
-
-    // MARK: Dateien
-
-    private static func copy(_ stream: ByteStream, to url: URL) async throws {
-        guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw OCRFailure(code: "workdir_unwritable", permanent: false) }
-        let h = try FileHandle(forWritingTo: url)
-        defer { try? h.close() }
-        for try await chunk in stream { try h.write(contentsOf: Data(buffer: chunk)) }
-    }
-
-    private static func fileStream(_ url: URL) throws -> ByteStream {
-        let box = UnsafeSendableBox(try FileHandle(forReadingFrom: url))
-        return ByteStream(unfolding: {
-            guard let d = try box.value.read(upToCount: objectStoreChunkSize), !d.isEmpty else { try? box.value.close(); return nil }
-            return ByteBuffer(data: d)
-        })
     }
 
     // MARK: Status (GET documents/{id}/processing)
