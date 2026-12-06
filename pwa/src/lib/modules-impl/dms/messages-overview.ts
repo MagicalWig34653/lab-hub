@@ -195,7 +195,17 @@ export const overviewDe: Record<string, string> = {
 	'dms.bulk.doneMany': '{count} Dokumente geändert.',
 	'dms.bulk.trashedOne': 'Ein Dokument liegt jetzt im Papierkorb.',
 	'dms.bulk.trashedMany': '{count} Dokumente liegen jetzt im Papierkorb.',
-	'dms.bulk.partial': '{updated} von {count} geändert. {skipped} übersprungen, weil sie inzwischen geändert, gelöscht oder nicht mehr vorhanden sind; diese bleiben ausgewählt.'
+	'dms.bulk.partialEdit': '{updated} von {count} geändert. Übersprungen: {names}.',
+	'dms.bulk.partialTrash': '{updated} von {count} in den Papierkorb gelegt. Übersprungen: {names}.',
+	'dms.bulk.keepOne': 'Es bleibt ausgewählt, Ihre Eingaben bleiben stehen.',
+	'dms.bulk.keepMany': 'Sie bleiben ausgewählt, Ihre Eingaben bleiben stehen.',
+	'dms.bulk.reason.conflict': 'inzwischen geändert',
+	'dms.bulk.reason.not_found': 'nicht mehr vorhanden',
+	'dms.bulk.reason.trashed': 'liegt schon im Papierkorb',
+	'dms.bulk.reason.invalid': 'Eingabe nicht zulässig',
+	'dms.bulk.reasonRequired': 'Bitte einen Grund angeben.',
+	'dms.bulk.fieldsShow': 'Felder ändern',
+	'dms.bulk.fieldsHide': 'Felder ausblenden'
 };
 
 export const overviewEn: Record<string, string> = {
@@ -394,5 +404,15 @@ export const overviewEn: Record<string, string> = {
 	'dms.bulk.doneMany': '{count} documents changed.',
 	'dms.bulk.trashedOne': 'One document is now in the trash.',
 	'dms.bulk.trashedMany': '{count} documents are now in the trash.',
-	'dms.bulk.partial': '{updated} of {count} changed. {skipped} skipped because they were changed, deleted or removed in the meantime; they stay selected.'
+	'dms.bulk.partialEdit': '{updated} of {count} changed. Skipped: {names}.',
+	'dms.bulk.partialTrash': '{updated} of {count} moved to the trash. Skipped: {names}.',
+	'dms.bulk.keepOne': 'It stays selected and your input stays in place.',
+	'dms.bulk.keepMany': 'They stay selected and your input stays in place.',
+	'dms.bulk.reason.conflict': 'changed in the meantime',
+	'dms.bulk.reason.not_found': 'no longer exists',
+	'dms.bulk.reason.trashed': 'already in the trash',
+	'dms.bulk.reason.invalid': 'input not allowed',
+	'dms.bulk.reasonRequired': 'Please give a reason.',
+	'dms.bulk.fieldsShow': 'Change fields',
+	'dms.bulk.fieldsHide': 'Hide fields'
 };

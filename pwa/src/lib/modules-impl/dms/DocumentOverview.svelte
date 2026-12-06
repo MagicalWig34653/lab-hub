@@ -232,6 +232,7 @@
 		bulkNotice = message;
 		void load(true);
 	}
+	const titleOf = (id: string) => rows.find((r) => r.id === id)?.title ?? '';
 
 	/** Documents uploaded in this session appear (and processing results update) without a manual reload. */
 	function refreshAfterUpload() {
@@ -573,16 +574,22 @@
 			{/if}
 		</p>
 	</div>
-	{#if bulkNotice}<p role="status" class="rounded-md border px-3 py-2 text-sm" data-testid="dms-bulk-notice">{bulkNotice}</p>{/if}
-	{#if canBulk && selectedIds.length > 0}
-		<BulkBar
-			tenant={tenantId}
-			selected={selectedTargets}
-			{masters}
-			canTrash={workspace.can(P.documentTrash)}
-			ondone={bulkDone}
-			onclear={() => ((selectedIds = []), (bulkNotice = null))}
-		/>
+	<!-- On the phone the notice and the bulk bar stay at the bottom edge, so they are reachable far down a long list. -->
+	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+		<div class="space-y-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:px-4 max-sm:pb-3">
+			{#if bulkNotice}<p role="status" class="bg-background rounded-md border px-3 py-2 text-sm" data-testid="dms-bulk-notice">{bulkNotice}</p>{/if}
+			{#if canBulk && selectedIds.length > 0}
+				<BulkBar
+					tenant={tenantId}
+					selected={selectedTargets}
+					{masters}
+					canTrash={workspace.can(P.documentTrash)}
+					{titleOf}
+					ondone={bulkDone}
+					onclear={() => ((selectedIds = []), (bulkNotice = null))}
+				/>
+			{/if}
+		</div>
 	{/if}
 
 	{#if !loading && rows.length === 0 && !error}
@@ -717,6 +724,10 @@
 		</div>
 	{:else if f.q && !f.trash}
 		<p class="text-muted-foreground text-xs" data-testid="dms-totals-hint">{tx('dms.totals.hintQ')}</p>
+	{/if}
+
+	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+		<div class="h-40 sm:hidden" aria-hidden="true"></div>
 	{/if}
 
 	{#if nextCursor}

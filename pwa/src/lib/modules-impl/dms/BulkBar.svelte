@@ -6,7 +6,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import type { Masters } from './masters';
-	import { bulkOutcome, bulkPayload, type BulkChoice } from './views';
+	import { bulkOutcome, bulkPayload, skippedSummary, type BulkChoice } from './views';
 
 	/**
 	 * WP-PA5: bulk edit of the selected documents (type, correspondent, add/remove one tag) and bulk trash. Each document is sent with
@@ -17,6 +17,7 @@
 		selected,
 		masters,
 		canTrash,
+		titleOf,
 		ondone,
 		onclear
 	}: {
@@ -24,6 +25,8 @@
 		selected: DmsBulkTarget[];
 		masters: Masters;
 		canTrash: boolean;
+		/** Title of a document as the list showed it (to name skipped ones). */
+		titleOf: (id: string) => string;
 		/** Called after a request with the IDs that were skipped (they stay selected) and a message for the status line. */
 		ondone: (skipped: string[], message: string) => void;
 		onclear: () => void;
@@ -35,15 +38,28 @@
 	let trashOpen = $state(false);
 	let reason = $state('');
 	let trashError = $state<string | null>(null);
+	let reasonInput = $state<HTMLInputElement | null>(null);
+	let fieldsOpen = $state(false);
 
 	const payload = $derived(bulkPayload(choice));
 	const count = $derived(selected.length);
 
+	function reasonOf(status: string): string {
+		if (status === 'conflict') return tx('dms.bulk.reason.conflict');
+		if (status === 'not_found') return tx('dms.bulk.reason.not_found');
+		if (status === 'trashed') return tx('dms.bulk.reason.trashed');
+		return tx('dms.bulk.reason.invalid');
+	}
+
 	function message(r: DmsBulkResult, kind: 'edit' | 'trash'): string {
 		const o = bulkOutcome(r);
-		if (o.skipped.length > 0) return tx('dms.bulk.partial', { updated: o.updated, count: o.total, skipped: o.skipped.length });
-		if (kind === 'trash') return tx(o.updated === 1 ? 'dms.bulk.trashedOne' : 'dms.bulk.trashedMany', { count: o.updated });
-		return tx(o.updated === 1 ? 'dms.bulk.doneOne' : 'dms.bulk.doneMany', { count: o.updated });
+		if (o.skipped.length === 0) {
+			if (kind === 'trash') return tx(o.updated === 1 ? 'dms.bulk.trashedOne' : 'dms.bulk.trashedMany', { count: o.updated });
+			return tx(o.updated === 1 ? 'dms.bulk.doneOne' : 'dms.bulk.doneMany', { count: o.updated });
+		}
+		const names = skippedSummary(o.details, titleOf, reasonOf);
+		const head = tx(kind === 'trash' ? 'dms.bulk.partialTrash' : 'dms.bulk.partialEdit', { updated: o.updated, count: o.total, names });
+		return `${head} ${tx(o.skipped.length === 1 ? 'dms.bulk.keepOne' : 'dms.bulk.keepMany')}`;
 	}
 
 	async function apply() {
@@ -52,8 +68,10 @@
 		error = null;
 		try {
 			const r = await dmsApi.bulkEdit(tenant, selected, payload);
-			choice = { type: 'keep', corr: 'keep', addTag: '', removeTag: '' };
-			ondone(bulkOutcome(r).skipped, message(r, 'edit'));
+			const o = bulkOutcome(r);
+			// after a partial success the fields stay as they are, so a new attempt needs no re-entering
+			if (o.skipped.length === 0) choice = { type: 'keep', corr: 'keep', addTag: '', removeTag: '' };
+			ondone(o.skipped, message(r, 'edit'));
 		} catch (e) {
 			error = errorMessage(e);
 		} finally {
@@ -62,14 +80,20 @@
 	}
 
 	async function trash() {
-		if (!reason.trim()) return;
+		if (!reason.trim()) {
+			trashError = tx('dms.bulk.reasonRequired');
+			reasonInput?.focus();
+			return;
+		}
 		busy = true;
 		trashError = null;
 		try {
 			const r = await dmsApi.bulkTrash(tenant, selected, reason.trim());
 			trashOpen = false;
-			reason = '';
-			ondone(bulkOutcome(r).skipped, message(r, 'trash'));
+			const o = bulkOutcome(r);
+			// after a partial success the reason stays for the new attempt
+			if (o.skipped.length === 0) reason = '';
+			ondone(o.skipped, message(r, 'trash'));
 		} catch (e) {
 			trashError = errorMessage(e);
 		} finally {
@@ -80,12 +104,24 @@
 	const selectClass = 'border-input bg-background h-9 w-full rounded-lg border px-2 text-sm';
 </script>
 
-<section aria-labelledby="dms-bulk-title" class="border-ui-accent bg-background space-y-3 rounded-lg border p-3 shadow-sm" data-testid="dms-bulk">
+<section aria-labelledby="dms-bulk-title" class="border-ui-accent bg-background space-y-3 rounded-lg border p-3 shadow-sm max-sm:space-y-2" data-testid="dms-bulk">
 	<div class="flex flex-wrap items-center gap-2">
 		<h3 id="dms-bulk-title" class="text-sm font-semibold" data-testid="dms-bulk-count">{tx('dms.bulk.selected', { count })}</h3>
+		<Button
+			type="button"
+			variant="outline"
+			size="sm"
+			class="sm:hidden"
+			aria-expanded={fieldsOpen}
+			aria-controls="dms-bulk-fields"
+			onclick={() => (fieldsOpen = !fieldsOpen)}
+			data-testid="dms-bulk-fields-toggle"
+		>
+			{tx(fieldsOpen ? 'dms.bulk.fieldsHide' : 'dms.bulk.fieldsShow')}
+		</Button>
 		<Button type="button" variant="ghost" size="sm" class="ml-auto" onclick={onclear} data-testid="dms-bulk-clear">{tx('dms.bulk.deselect')}</Button>
 	</div>
-	<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+	<div id="dms-bulk-fields" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 {fieldsOpen ? '' : 'max-sm:hidden'}">
 		<label class="text-xs">
 			<span class="mb-1 block font-medium">{tx('dms.bulk.type')}</span>
 			<select class={selectClass} bind:value={choice.type} data-testid="dms-bulk-type">
@@ -143,6 +179,15 @@
 	<p class="text-muted-foreground text-sm">{tx('dms.bulk.trashBody', { count })}</p>
 	<label class="mt-3 block text-sm">
 		<span class="mb-1 block">{tx('dms.bulk.trashReason')}</span>
-		<Input bind:value={reason} maxlength={500} data-testid="dms-bulk-trash-reason" />
+		<Input
+				bind:ref={reasonInput}
+				bind:value={reason}
+				maxlength={500}
+				aria-invalid={trashError === tx('dms.bulk.reasonRequired') ? 'true' : undefined}
+				oninput={() => {
+					if (trashError === tx('dms.bulk.reasonRequired')) trashError = null;
+				}}
+				data-testid="dms-bulk-trash-reason"
+			/>
 	</label>
 </ConfirmDialog>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bulkOutcome, bulkPayload, sameFilter, viewFilter, viewHref } from './views';
+import { bulkOutcome, bulkPayload, sameFilter, skippedSummary, viewFilter, viewHref } from './views';
 
 describe('WP-PA5 saved views', () => {
 	it('AK-PA5-1: keeps only the overview filter keys with a value', () => {
@@ -32,6 +32,29 @@ describe('WP-PA5 bulk edit', () => {
 				{ id: 'd', status: 'not_found' }
 			]
 		});
-		expect(out).toEqual({ updated: 2, total: 4, skipped: ['b', 'd'] });
+		expect(out).toEqual({
+			updated: 2,
+			total: 4,
+			skipped: ['b', 'd'],
+			details: [
+				{ id: 'b', status: 'conflict' },
+				{ id: 'd', status: 'not_found' }
+			]
+		});
+	});
+
+	it('AK-PA5-2: the skipped documents are named with their reason', () => {
+		const title = (id: string) => ({ b: 'Rechnung B', d: '' })[id] ?? id;
+		const reason = (status: string) => ({ conflict: 'inzwischen geändert', not_found: 'nicht mehr vorhanden' })[status] ?? status;
+		expect(
+			skippedSummary(
+				[
+					{ id: 'b', status: 'conflict' },
+					{ id: 'd', status: 'not_found' }
+				],
+				title,
+				reason
+			)
+		).toBe('„Rechnung B“ (inzwischen geändert), „d“ (nicht mehr vorhanden)');
 	});
 });

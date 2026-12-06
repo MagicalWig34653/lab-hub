@@ -43,6 +43,22 @@ export function bulkPayload(c: BulkChoice): DmsBulkChanges | null {
 }
 
 /** Counts of a bulk result; skipped documents (conflict, trashed, gone, invalid) stay selected. */
-export function bulkOutcome(r: DmsBulkResult): { updated: number; total: number; skipped: string[] } {
-	return { updated: r.updated, total: r.results.length, skipped: r.results.filter((x) => x.status !== 'updated').map((x) => x.id) };
+export function bulkOutcome(r: DmsBulkResult): {
+	updated: number;
+	total: number;
+	skipped: string[];
+	details: { id: string; status: string }[];
+} {
+	const rest = r.results.filter((x) => x.status !== 'updated');
+	return {
+		updated: r.updated,
+		total: r.results.length,
+		skipped: rest.map((x) => x.id),
+		details: rest.map((x) => ({ id: x.id, status: x.status }))
+	};
+}
+
+/** Names the skipped documents with the reason, e.g. „Rechnung B“ (inzwischen geändert). */
+export function skippedSummary(details: { id: string; status: string }[], titleOf: (id: string) => string, reasonOf: (status: string) => string): string {
+	return details.map((d) => `„${titleOf(d.id) || d.id}“ (${reasonOf(d.status)})`).join(', ');
 }
