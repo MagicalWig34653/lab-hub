@@ -916,6 +916,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/documents/{document}/derivatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abgeleitete Fassung hochladen, z. B. eine annotierte PDF (Berechtigung dms.document.update, WP-AB3). Body = Dateiinhalt, gestreamt; Typen wie beim Upload
+         * @description Die Fassung kommt als weitere Datei (role derivative) zum Dokument; Original, Titel und rev bleiben unveraendert. Je Dokument sind mehrere Fassungen moeglich.
+         *     Idempotency-Key ist Pflicht; gleicher Key + gleicher Inhalt/Parameter liefert die gespeicherte Antwort, anderer Inhalt oder anderes Dokument 422 idempotency_key_reused.
+         *     Dokument im Papierkorb 409 document_trashed; zu gross 413 payload_too_large; Speicherquota 413 storage_quota_exceeded; unbekannter Typ 415 unsupported_media_type;
+         *     409 upload_interrupted wie beim Upload. Audit dms.document.derivative_added. Endgueltiges Loeschen des Dokuments entfernt auch die Fassungen.
+         */
+        post: operations["addDmsDerivative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/documents/{document}/file": {
         parameters: {
             query?: never;
@@ -925,7 +948,7 @@ export interface paths {
         };
         /**
          * Datei ausliefern (Streaming; Berechtigung dms.document.read, fuer role=original zusaetzlich dms.document.download_original)
-         * @description role original (Standard), archive, thumbnail, derivative. disposition attachment (Standard) oder inline (Vorschau).
+         * @description role original (Standard), archive, thumbnail, derivative. file_id (id aus files des Dokuments) waehlt eine bestimmte Datei der Rolle, ohne file_id die aelteste. disposition attachment (Standard) oder inline (Vorschau).
          *     Der Dateiname kommt aus dem Titel. Header nosniff, CSP sandbox, Cache-Control private, no-store. Download des Originals wird im Audit protokolliert.
          */
         get: operations["getDmsDocumentFile"];
@@ -3425,6 +3448,13 @@ export interface components {
             removed_by?: string | null;
         };
         DmsFile: {
+            /**
+             * Format: uuid
+             * @description Fuer file_id beim Abruf
+             */
+            id: string;
+            /** Format: date-time */
+            created_at: string;
             /** @enum {string} */
             role: "original" | "archive" | "thumbnail" | "derivative";
             /** @description Auch message/rfc822 (Mail-Original) und text/html (Derivat mail_html: nie aktiv ausgeliefert, nur mit CSP default-src 'none'; sandbox und nosniff) */
@@ -7168,10 +7198,52 @@ export interface operations {
             404: components["responses"]["Problem"];
         };
     };
+    addDmsDerivative: {
+        parameters: {
+            query?: {
+                filename?: string;
+            };
+            header: {
+                /** @description Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                document: components["parameters"]["DmsDocument"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Dokument mit der neuen Fassung in files */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsDocument"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getDmsDocumentFile: {
         parameters: {
             query?: {
                 role?: "original" | "archive" | "thumbnail" | "derivative";
+                file_id?: string;
                 disposition?: "attachment" | "inline";
             };
             header?: never;

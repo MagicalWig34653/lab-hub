@@ -1232,18 +1232,53 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/{document}/derivatives:
+    post:
+      operationId: addDmsDerivative
+      summary: Abgeleitete Fassung hochladen, z. B. eine annotierte PDF (Berechtigung dms.document.update, WP-AB3). Body = Dateiinhalt, gestreamt; Typen wie beim Upload
+      description: |
+        Die Fassung kommt als weitere Datei (role derivative) zum Dokument; Original, Titel und rev bleiben unveraendert. Je Dokument sind mehrere Fassungen moeglich.
+        Idempotency-Key ist Pflicht; gleicher Key + gleicher Inhalt/Parameter liefert die gespeicherte Antwort, anderer Inhalt oder anderes Dokument 422 idempotency_key_reused.
+        Dokument im Papierkorb 409 document_trashed; zu gross 413 payload_too_large; Speicherquota 413 storage_quota_exceeded; unbekannter Typ 415 unsupported_media_type;
+        409 upload_interrupted wie beim Upload. Audit dms.document.derivative_added. Endgueltiges Loeschen des Dokuments entfernt auch die Fassungen.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsDocument" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: filename, in: query, schema: { type: string, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Dokument mit der neuen Fassung in files
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsDocument" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/documents/{document}/file:
     get:
       operationId: getDmsDocumentFile
       summary: Datei ausliefern (Streaming; Berechtigung dms.document.read, fuer role=original zusaetzlich dms.document.download_original)
       description: |
-        role original (Standard), archive, thumbnail, derivative. disposition attachment (Standard) oder inline (Vorschau).
+        role original (Standard), archive, thumbnail, derivative. file_id (id aus files des Dokuments) waehlt eine bestimmte Datei der Rolle, ohne file_id die aelteste. disposition attachment (Standard) oder inline (Vorschau).
         Der Dateiname kommt aus dem Titel. Header nosniff, CSP sandbox, Cache-Control private, no-store. Download des Originals wird im Audit protokolliert.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { $ref: "#/components/parameters/DmsDocument" }
         - { name: role, in: query, schema: { type: string, enum: [original, archive, thumbnail, derivative], default: original } }
+        - { name: file_id, in: query, schema: { type: string, format: uuid } }
         - { name: disposition, in: query, schema: { type: string, enum: [attachment, inline], default: attachment } }
       responses:
         "200":
@@ -5042,8 +5077,10 @@ components:
     # --- WP-D2 ---
     DmsFile:
       type: object
-      required: [role, mime, size_bytes, sha256]
+      required: [id, role, mime, size_bytes, sha256, created_at]
       properties:
+        id: { type: string, format: uuid, description: "Fuer file_id beim Abruf" }
+        created_at: { type: string, format: date-time }
         role: { type: string, enum: [original, archive, thumbnail, derivative] }
         mime: { type: string, description: "Auch message/rfc822 (Mail-Original) und text/html (Derivat mail_html: nie aktiv ausgeliefert, nur mit CSP default-src 'none'; sandbox und nosniff)" }
         size_bytes: { type: integer, format: int64 }

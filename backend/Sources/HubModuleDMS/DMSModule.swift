@@ -83,6 +83,10 @@ public struct DMSModule: HubModule {
         routes.on(.POST, "uploads", permission: "dms.document.create", body: .stream) { req in try await DMSUpload.handle(req, module: module) }
 
         // Dokumente
+        // WP-AB3: abgeleitete Fassung (Anmerkungen) zum Dokument; das Original bleibt unverändert
+        routes.on(.POST, "documents", ":document", "derivatives", permission: "dms.document.update", body: .stream) { req in
+            try await DMSUpload.handleDerivative(req, module: module)
+        }
         routes.on(.GET, "documents", permission: "dms.document.read") { req in
             var filter = DMSDocuments.Filter()
             filter.trashed = (req.query["trashed"] as String?) == "true"
@@ -158,7 +162,12 @@ public struct DMSModule: HubModule {
             guard ["attachment", "inline"].contains(disposition) else { throw DMSError.invalid("disposition") }
             let id = try dmsDocumentID(req)
             let s = try sql(req.db)
-            guard let file = try await DMSDocuments.file(of: id, role: role, tenant: context.tenantID, on: s) else { throw DMSError.notFound }
+            let wanted: String? = req.query["file_id"]
+            let fileID = try wanted.map { v -> UUID in
+                guard let u = UUID(uuidString: v) else { throw DMSError.invalid("file_id") }
+                return u
+            }
+            guard let file = try await DMSDocuments.file(of: id, role: role, fileID: fileID, tenant: context.tenantID, on: s) else { throw DMSError.notFound }
             if role == "original" {
                 try await AuditLog.record(AuditEvent(action: "dms.document.downloaded", actor: try req.requireAuth().user.id, tenant: context.tenantID,
                                                      subjectType: "dms.document", subjectID: id.uuidString, meta: ["role": .token(role)], requestID: req.requestId), on: s)
@@ -268,7 +277,7 @@ public struct DMSModule: HubModule {
     }
 }
 
-private func dmsDocumentID(_ req: Request) throws -> UUID {
+func dmsDocumentID(_ req: Request) throws -> UUID {
     guard let id = req.parameters.get("document", as: UUID.self) else { throw DMSError.notFound }
     return id
 }

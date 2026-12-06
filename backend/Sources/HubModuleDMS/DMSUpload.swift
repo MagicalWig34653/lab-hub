@@ -165,11 +165,44 @@ enum DMSUpload {
             guard let k = headerKey, !k.isEmpty, k.count <= 255 else { throw HubError(.badRequest, "idempotency_key_required") }
         }
         let params = try DMSUploadParams(req)
+        let requestID = req.requestId
+        let tenant = context.tenantID
+        return try await receive(req, module: module, key: headerKey, keyPrefix: "share:", requestHash: { requestHash(sha256: $0, params: params) }) { tx, kind, stored, store, config in
+            let doc = try await DMSDocuments.create(
+                tenant: tenant, actor: actor, requestID: requestID,
+                doc: .init(title: params.title, docDate: params.docDate, typeID: params.typeID, originalName: params.originalName, archive: params.archive,
+                           kind: kind, stored: stored, backend: store.kind, quotaBytes: module.tenantQuotaBytes,
+                           verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: module.enqueueOCR ? DMSOCR.priorityManual : nil,
+                           ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }), on: tx)
+            return doc
+        }
+    }
+
+    /// WP-AB3: abgeleitete Fassung (z. B. annotierte PDF) zu einem Dokument. Gleiche Eingangsprüfung, Quota und Idempotenz wie der Upload.
+    static func handleDerivative(_ req: Request, module: DMSModule) async throws -> Response {
+        let context = try req.requireTenant()
+        let actor = try req.requireAuth().user.id
+        let id = try dmsDocumentID(req)
+        guard let key = req.headers.first(name: IdempotencyService.header), !key.isEmpty, key.count <= 255 else { throw HubError(.badRequest, "idempotency_key_required") }
+        let name = try DMSUploadParams(req).originalName
+        let requestID = req.requestId
+        let tenant = context.tenantID
+        let hash: @Sendable (String) -> String = { sha in
+            SHA256.hash(data: Data("dms-derivative\n\(id.uuidString)\n\(sha)\n\(name ?? "")".utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        return try await receive(req, module: module, key: key, keyPrefix: "", requestHash: hash) { tx, kind, stored, store, config in
+            try await DMSDocuments.addDerivative(id, tenant: tenant, actor: actor, requestID: requestID, name: name, kind: kind, stored: stored, backend: store.kind,
+                                                 quotaBytes: module.tenantQuotaBytes, verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, on: tx)
+        }
+    }
+
+    /// Strom speichern, dann `write` idempotent in einer Transaktion; Antwort 201 mit dem Dokument. Ohne `key` gilt `keyPrefix` + Anfrage-Hash.
+    private static func receive(_ req: Request, module: DMSModule, key: String?, keyPrefix: String, requestHash: @escaping @Sendable (String) -> String,
+                                write: @escaping @Sendable (any Database, DMSFileKind, StoredObject, any ObjectStore, ObjectStoreConfig) async throws -> DMSDocumentOut) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID
         let config = try module.objectStore.get()
         let store = try config.makeStore(db: try sql(req.db))
         let s = try sql(req.db)
-        let requestID = req.requestId
-        let tenant = context.tenantID
         let db = req.db
         // WP-H6: Quota schon vor dem Lesen des Bodys prüfen, wenn die Größe bekannt ist (Endprüfung unter Sperre in `DMSDocuments.create`).
         if let length = req.headers.first(name: .contentLength).flatMap(Int64.init) {
@@ -180,18 +213,12 @@ enum DMSUpload {
         let stored = try await store.put(tenant: tenant, stream: stream, expectedSHA256: nil)
         let result: StoredResponse
         do {
-            let hash = requestHash(sha256: stored.key.sha256, params: params)
-            result = try await IdempotencyService(s).executeAtomic(tenant: tenant, key: headerKey ?? "share:" + hash, requestHash: hash) { s in
-                // `create` öffnet seine Transaktion auf derselben Verbindung (Fluent: verschachtelt = dieselbe), Dokument und `done` committen zusammen.
+            let hash = requestHash(stored.key.sha256)
+            result = try await IdempotencyService(s).executeAtomic(tenant: tenant, key: key ?? keyPrefix + hash, requestHash: hash) { s in
+                // `write` öffnet seine Transaktion auf derselben Verbindung (Fluent: verschachtelt = dieselbe), Dokument und `done` committen zusammen.
                 guard let tx = s as? any Database else { throw Abort(.internalServerError) }
-                let doc = try await DMSDocuments.create(
-                    tenant: tenant, actor: actor, requestID: requestID,
-                    doc: .init(title: params.title, docDate: params.docDate, typeID: params.typeID, originalName: params.originalName, archive: params.archive,
-                               kind: kind, stored: stored, backend: store.kind, quotaBytes: module.tenantQuotaBytes,
-                               verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: module.enqueueOCR ? DMSOCR.priorityManual : nil,
-                               ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }), on: tx)
-                let encoder = JSONEncoder()
-                return StoredResponse(status: 201, body: String(decoding: try encoder.encode(doc), as: UTF8.self))
+                let doc = try await write(tx, kind, stored, store, config)
+                return StoredResponse(status: 201, body: String(decoding: try JSONEncoder().encode(doc), as: UTF8.self))
             }
         } catch {
             // WP-H6: Fehler oder Key-Konflikt nach dem Speichern: den Blob verwerfen, falls ihn keine `files`-Zeile referenziert (Dedup bleibt unberührt).
