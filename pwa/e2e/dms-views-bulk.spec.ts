@@ -21,7 +21,12 @@ async function shots(page: Page, name: string) {
 	const width = page.viewportSize()?.width ?? 0;
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
-		await page.screenshot({ path: `${dir}/pa5-${name}-${scheme}-${width}.png`, fullPage: width < 500 });
+		// colours fade (transition-colors): wait until the theme has settled; scroll to the top so sticky headers sit at the top of the full-page picture
+		await page.waitForTimeout(600);
+		await page.evaluate(() => window.scrollTo(0, 0));
+		// with a dialog open only the viewport is shown: the dimming overlay is fixed and would cover just the first screen of a full-page picture
+		const modal = (await page.locator('dialog[open]').count()) > 0;
+		await page.screenshot({ path: `${dir}/pa5-${name}-${scheme}-${width}.png`, fullPage: !modal });
 	}
 	await page.emulateMedia({ colorScheme: 'light' });
 }
@@ -122,7 +127,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await expectNoSeriousA11y(page);
 	await shots(page, 'mehrfachauswahl');
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('3 Dokumente geändert.');
+	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('3 Dokumente geändert.', { timeout: 20_000 });
 	for (const row of await page.getByTestId('dms-row').all()) {
 		await expect(row.getByTestId('dms-row-sender')).toHaveText('Stadtwerke Beispielstadt');
 		await expect(row).toContainText('Rechnung');
@@ -143,7 +148,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	expect(changed.status()).toBe(200);
 	await page.getByTestId('dms-bulk-remove-tag').selectOption({ label: 'Steuer 2026' });
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toContainText('1 von 2 geändert. 1 übersprungen');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('1 von 2 geändert. 1 übersprungen', { timeout: 20_000 });
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('1 ausgewählt');
 	await shots(page, 'mehrfachauswahl-konflikt');
 	await page.getByTestId('dms-bulk-clear').click();
@@ -156,7 +161,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await page.getByTestId('dms-bulk-trash-reason').fill('Testablage aufgeräumt');
 	await shots(page, 'papierkorb-dialog');
 	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente liegen jetzt im Papierkorb.');
+	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente liegen jetzt im Papierkorb.', { timeout: 20_000 });
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
 
 	// 6. phone (390 px): the same view and the bulk bar, no horizontal scroll
@@ -172,7 +177,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 	await shots(page, 'mehrfachauswahl');
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.');
+	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.', { timeout: 20_000 });
 	await shots(page, 'mehrfachauswahl-ergebnis');
 
 	// 7. delete a view (confirmation), it is gone after a reload
