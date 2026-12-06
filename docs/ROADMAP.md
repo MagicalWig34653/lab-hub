@@ -104,7 +104,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | PA8 | Vollimport, Parallelbetrieb, Umschalten (Nutzer) | PA3–PA7 | M |  | offen |
 | 10 Modul-Apps | AB1 | Geräteanmeldung für Apps (Token mit Scopes, Widerruf) | ST2 | M |  | fertig ([Handoff](handoff/WP-AB1.md)) |
 |  | AB2 | Änderungs-Feed für Zwischenstände | D2 | M | P AB1 | fertig |
-|  | AB3 | Abgeleitete Fassungen (Anmerkungen) hochladen | D2, D5 | M |  | offen |
+|  | AB3 | Abgeleitete Fassungen (Anmerkungen) hochladen | D2, D5 | M |  | fertig (Hub-Seite) |
 |  | APP-M0 | App „docs“: Anzeigename, Bundle-ID, Xcode-Projekt, gemeinsame Pakete, CI | F-33 (Rest) | S |  | offen |
 |  | APP-M1 | iPhone/iPad: Anmeldung, Dokumentenscanner, Teilen, Eingang | APP-M0, AB1 | L |  | offen |
 |  | APP-M2 | Finden, Klärstapel, Live Text, Mehrfenster, Scan über Bridge | APP-M1, AB2, BR2, PA4 | L |  | offen |
@@ -338,6 +338,8 @@ Grundlage: `docs/APP-DMS.md`. Je Modul eine eigene native App, an den Hub anbind
 *Stand 05.12.2026: fertig (Branch `k1/aenderungs-feed-ab2`). `GET /api/v1/tenants/{tenant}/dms/sync/changes` (`DMSChangeFeed.swift`) für Dokumente und DMS-Stammdaten mit Löschmarkern, Cursor-Ablauf und Aufräumen (`DMS_CHANGE_RETENTION_DAYS`, Standard 90, im Aufräumschritt des Export-Workers). Cursor, Seitenform und Aufräumen teilt er mit dem Rechnungs-Feed (`HubCore/API/ChangeFeed.swift`). Migrationen `dms_046_change_feed` und `invoice_047_change_feed_lock` (gemeinsame Sperre beim COMMIT). Tests: `DMSChangeFeedTests` (AK-AB2-1, AK-AB2-2), rot in `08bba28` (7 Tests, 51 Fehler). Offen: App-Seite (APP-M2).*
 
 **WP-AB3 Fassungen (M).** Akzeptanz: AK-AB3-1 Upload einer abgeleiteten Datei, Original unverändert; AB3-2 Quota, Audit, Löschkonzept erfasst sie.
+
+*Stand 06.12.2026: Hub-Seite fertig (Branch `k8/ab3-fassungen`, Tests `DMSDerivativeTests.swift`). `POST /api/v1/tenants/{tenant}/dms/documents/{document}/derivatives` (Recht `dms.document.update`, `Idempotency-Key` Pflicht) legt eine weitere Datei mit Rolle `derivative` an; `files[]` trägt `id` und `created_at`, Abruf einer bestimmten Datei mit `file?role=derivative&file_id=`. Keine Migration. Offen: Fassungen sind nicht Teil des ZIP-Exports (der enthält wie bisher Original und Archivfassung); einzelne Fassungen lassen sich nicht löschen (nur mit dem Dokument); Oberfläche in PWA und App (APP-M6).*
 
 **APP-M0 bis APP-M7 (App „docs“).** Inhalt und „Fertig, wenn“ je Meilenstein: `docs/APP-DMS.md` Abschnitt 9; Integrationen je Meilenstein Abschnitt 5.
 

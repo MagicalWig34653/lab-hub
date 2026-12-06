@@ -556,7 +556,7 @@ final class DMSTests: DMSTestBase {
             granted[role]!.contains(permission.replacingOccurrences(of: "dms.document.", with: "").replacingOccurrences(of: "dms.", with: ""))
         }
         let expected: [String: HTTPStatus] = [
-            "POST uploads": .created, "GET documents": .ok, "GET documents/{document}": .ok, "PATCH documents/{document}": .ok,
+            "POST uploads": .created, "POST documents/{document}/derivatives": .created, "GET documents": .ok, "GET documents/{document}": .ok, "PATCH documents/{document}": .ok,
             "POST documents/{document}/archive": .ok, "POST documents/{document}/trash": .ok, "POST documents/{document}/restore": .ok, "GET documents/{document}/file": .ok,
             "GET search": .ok, "GET stats": .ok, "GET documents/{document}/processing": .ok,   // WP-D9: stats
             "GET sync/changes": .ok,   // WP-AB2
@@ -676,6 +676,7 @@ final class DMSTests: DMSTestBase {
                 var headers: [String: String] = [:]
                 switch key {
                 case "POST uploads": body = pdf("probe-\(cells)"); headers["Idempotency-Key"] = UUID().uuidString
+                case "POST documents/{document}/derivatives": body = pdf("probe-derivative-\(cells)"); headers["Idempotency-Key"] = UUID().uuidString
                 case "PATCH documents/{document}/retention": body = Data(#"{"legal_hold":false}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST exports": body = Data("{}".utf8); headers["Content-Type"] = "application/json"
                 case "PATCH documents/{document}": body = Data(#"{"title":"Geändert"}"#.utf8); headers["Content-Type"] = "application/json"

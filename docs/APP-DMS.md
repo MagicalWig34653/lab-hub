@@ -153,7 +153,7 @@ Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; 
 | PA4 Miniaturen | Rolle `thumbnail` vorgesehen, nichts erzeugt sie | M2, M5 |
 | BR1–BR2 Scan-Bridge | – | M2 |
 | PA5 Ansichten/Massenbearbeitung | fehlt | M2 (Ansichten) |
-| AB3 Fassungen/Anmerkungen | kein Weg, eine abgeleitete Datei zu ergänzen | M6 |
+| AB3 Fassungen/Anmerkungen | umgesetzt: `POST dms/documents/{document}/derivatives`, Abruf über `file?role=derivative&file_id=` | M6 |
 
 ## 9. Meilensteine
 

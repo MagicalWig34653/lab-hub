@@ -81,10 +81,11 @@ enum DMSDocuments {
         }
         out.fields = fields
         out.files = try await s.raw("""
-            SELECT role, mime, size_bytes, sha256, page_count, original_name FROM dms_document_files
+            SELECT id, created_at, role, mime, size_bytes, sha256, page_count, original_name FROM dms_document_files
             WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: id) ORDER BY created_at, id
             """).all().map {
-            DMSFileOut(role: try $0.decode(column: "role", as: String.self), mime: try $0.decode(column: "mime", as: String.self),
+            DMSFileOut(id: try $0.decode(column: "id", as: UUID.self), created_at: iso(try $0.decode(column: "created_at", as: Date.self)),
+                       role: try $0.decode(column: "role", as: String.self), mime: try $0.decode(column: "mime", as: String.self),
                        size_bytes: try $0.decode(column: "size_bytes", as: Int64.self), sha256: try $0.decode(column: "sha256", as: String.self),
                        page_count: try $0.decode(column: "page_count", as: Int32?.self).map(Int.init), original_name: try $0.decode(column: "original_name", as: String?.self))
         }
@@ -279,6 +280,31 @@ enum DMSDocuments {
         }
     }
 
+    /// WP-AB3: weitere Datei (Rolle `derivative`) zu einem bestehenden Dokument. Original und Dokumentzeile bleiben unverändert.
+    /// Sperrreihenfolge wie beim endgültigen Löschen (`DMSPurge`): Dokumentzeile, dann Blob, dann Quota.
+    static func addDerivative(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, name: String?, kind: DMSFileKind, stored: StoredObject, backend: ObjectStoreKind,
+                              quotaBytes: Int64, verifyBlob: @escaping @Sendable (any SQLDatabase) async throws -> Bool, on db: any Database) async throws -> DMSDocumentOut {
+        try await dmsTransaction(db) { _, s in
+            guard let row = try await s.raw("SELECT trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first()
+            else { throw DMSError.notFound }
+            if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
+            try await DMSUpload.lockBlob(tenant: tenant, sha256: stored.key.sha256, on: s)
+            if try await s.raw("SELECT 1 AS x FROM files WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: stored.key.sha256)").first() == nil {
+                try await DMSUpload.enforceQuota(tenant: tenant, adding: stored.size, limit: quotaBytes, on: s)
+            }
+            if !(try await verifyBlob(s)) { throw HubError(.conflict, "upload_interrupted") }
+            let fileID = try await FileRecordService(s).register(stored, backend: backend, contentType: kind.mime)
+            try await s.raw("""
+                INSERT INTO dms_document_files (tenant_id, document_id, role, file_id, mime, size_bytes, sha256, original_name)
+                VALUES (\(bind: tenant), \(bind: id), 'derivative', \(bind: fileID), \(bind: kind.mime), \(bind: stored.size), \(bind: stored.key.sha256), \(bind: name))
+                """).run()
+            try await AuditLog.record(AuditEvent(action: "dms.document.derivative_added", actor: actor, tenant: tenant, subjectType: "dms.document", subjectID: id.uuidString,
+                                                 meta: ["kind": .safe(kind.rawValue), "size": .number(stored.size)], requestID: requestID), on: s)
+            guard let out = try await load(id, tenant: tenant, on: s) else { throw Abort(.internalServerError) }
+            return out
+        }
+    }
+
     /// Verweis auf eine Stammdatenzeile des Mandanten; fremd oder unbekannt: 422 (keine Auskunft über andere Mandanten).
     static func requireRef(_ table: String, _ id: UUID, tenant: UUID, field: String, on s: any SQLDatabase) async throws {
         guard try await s.raw("SELECT 1 AS x FROM \(unsafeRaw: table) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() != nil
@@ -455,11 +481,12 @@ enum DMSDocuments {
 
     struct StoredFile: Sendable { let sha256: String; let size: Int64; let mime: String; let originalName: String?; let title: String }
 
-    static func file(of id: UUID, role: String, tenant: UUID, on s: any SQLDatabase) async throws -> StoredFile? {
+    static func file(of id: UUID, role: String, fileID: UUID? = nil, tenant: UUID, on s: any SQLDatabase) async throws -> StoredFile? {
         guard let r = try await s.raw("""
             SELECT f.sha256, f.size_bytes, f.mime, f.original_name, d.title FROM dms_document_files f
             JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
-            WHERE f.tenant_id = \(bind: tenant) AND f.document_id = \(bind: id) AND f.role = \(bind: role) ORDER BY f.created_at, f.id LIMIT 1
+            WHERE f.tenant_id = \(bind: tenant) AND f.document_id = \(bind: id) AND f.role = \(bind: role)
+              AND (\(bind: fileID)::uuid IS NULL OR f.id = \(bind: fileID)::uuid) ORDER BY f.created_at, f.id LIMIT 1
             """).first() else { return nil }
         return StoredFile(sha256: try r.decode(column: "sha256", as: String.self), size: try r.decode(column: "size_bytes", as: Int64.self),
                           mime: try r.decode(column: "mime", as: String.self), originalName: try r.decode(column: "original_name", as: String?.self),
