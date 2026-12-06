@@ -726,13 +726,14 @@
 		<p class="text-muted-foreground text-xs" data-testid="dms-totals-hint">{tx('dms.totals.hintQ')}</p>
 	{/if}
 
-	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
-		<div class="h-40 sm:hidden" aria-hidden="true"></div>
-	{/if}
-
 	{#if nextCursor}
 		<div class="text-center">
 			<Button type="button" variant="outline" disabled={loading} onclick={() => load(false)} data-testid="dms-more">{tx('dms.list.more')}</Button>
 		</div>
+	{/if}
+
+	<!-- Room under the list (and under "Mehr laden") for the fixed bar on the phone. -->
+	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+		<div class="h-72 sm:hidden" aria-hidden="true"></div>
 	{/if}
 </section>

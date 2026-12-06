@@ -202,6 +202,8 @@ for (const width of [1280, 390]) {
 			}
 			await page.goto('/dms?q=Stromrechnung');
 			await expect(page.getByTestId('dms-row')).toHaveCount(2);
+			await expect(page.getByTestId('dms-view-save')).toBeVisible();
+			await shots(page, 'ansicht-knopf', width);
 			await page.getByTestId('dms-view-save').click();
 			await page.getByTestId('dms-view-name').fill('Stromrechnungen');
 			await shots(page, 'ansicht-formular', width);
@@ -291,5 +293,24 @@ test.describe('AK-PA5 Zustand Handy: lange Liste', () => {
 		await page.getByTestId('dms-row-select').nth(16).check();
 		await expect(page.getByTestId('dms-bulk-count')).toBeInViewport();
 		await shots(page, 'lange-liste', 390, { keepScroll: true });
+	});
+});
+
+test.describe('AK-PA5 Befund 9: Mehr laden bleibt mit Auswahl erreichbar (Handy)', () => {
+	test.use({ viewport: { width: 390, height: 844 } });
+	test('with a selection the "Mehr laden" button is not covered by the bulk bar', async ({ page, context, request }) => {
+		await bootstrap(page, context);
+		expect((await request.post('/api/__mock/dms/seed', { data: { count: 30, title: 'Beleg' } })).status()).toBe(204);
+		await page.goto('/dms');
+		await expect(page.getByTestId('dms-row')).toHaveCount(25);
+		await page.getByTestId('dms-row-select').nth(20).check();
+		await page.getByTestId('dms-more').scrollIntoViewIfNeeded();
+		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+		await expect(page.getByTestId('dms-more')).toBeInViewport({ ratio: 1 });
+		await shots(page, 'lange-liste-mehr-laden', 390, { keepScroll: true });
+		// a real tap works: nothing covers the button
+		await page.getByTestId('dms-more').click();
+		await expect(page.getByTestId('dms-row')).toHaveCount(30);
+		await expect(page.getByTestId('dms-bulk-count')).toHaveText('1 ausgewählt');
 	});
 });
