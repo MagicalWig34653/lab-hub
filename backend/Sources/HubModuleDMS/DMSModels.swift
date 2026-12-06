@@ -11,6 +11,8 @@ enum DMSError {
 }
 
 struct DMSFileOut: Content, Sendable, Equatable {
+    var id: UUID
+    var created_at: String
     let role: String
     let mime: String
     let size_bytes: Int64
