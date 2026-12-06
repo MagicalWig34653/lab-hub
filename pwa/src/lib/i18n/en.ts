@@ -246,6 +246,7 @@ export const en: Record<MessageKey, string> = {
 	'error.order_not_final': 'The order confirmation has to be finalized first.',
 	'error.csrf_invalid': 'The security check failed. Please reload the page.',
 	'error.document_trashed': 'The document is in the trash.',
+	'error.view_name_taken': 'A view with this name already exists.',
 	'error.suggestion_decided': 'The suggestion has already been decided.',
 	'error.series_in_use': 'The number series is in use already (numbers issued or first number set). Pattern and delete are locked.',
 	'error.document_final_immutable': 'The document is final and can no longer be changed, deleted or finalized again.',

@@ -777,6 +777,78 @@ export interface paths {
         patch: operations["updateDmsDocument"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/documents/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Tags fuer bis zu 200 Dokumente
+         * @description Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder correspondent_id entfernt den Wert; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die ganze Anfrage (Feld changes, document_type_id, correspondent_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
+         */
+        post: operations["bulkEditDmsDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/bulk-trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mehrere Dokumente in den Papierkorb (WP-PA5, Berechtigung dms.document.trash), je Dokument mit rev */
+        post: operations["bulkTrashDmsDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eigene gespeicherte Ansichten (WP-PA5, Berechtigung dms.document.read), nach Name sortiert */
+        get: operations["listDmsSavedViews"];
+        put?: never;
+        /** Ansicht speichern (Name je Nutzer eindeutig ohne Gross-/Kleinschreibung, sonst 409 view_name_taken); Audit dms.view.created */
+        post: operations["createDmsSavedView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/views/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Eigene Ansicht loeschen; fremde oder unbekannte 404; Audit dms.view.deleted */
+        delete: operations["deleteDmsSavedView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/documents/{document}/archive": {
         parameters: {
             query?: never;
@@ -3344,7 +3416,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -3607,6 +3679,57 @@ export interface components {
             /** @description Nur bei kind=invoice in der Einzelansicht */
             invoice?: components["schemas"]["DmsInvoiceProfile"];
         };
+        /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
+        DmsSavedViewFilter: {
+            q?: string;
+            type?: string;
+            corr?: string;
+            tags?: string;
+            from?: string;
+            to?: string;
+            trash?: string;
+            kind?: string;
+            min?: string;
+            max?: string;
+            cur?: string;
+            due?: string;
+            sort?: string;
+            order?: string;
+            open?: string;
+            source?: string;
+        };
+        DmsSavedView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            filter: components["schemas"]["DmsSavedViewFilter"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal) */
+        DmsBulkTargets: {
+            /** Format: uuid */
+            id: string;
+            rev: number;
+        }[];
+        DmsBulkResult: {
+            /** @description Anzahl geaenderter Dokumente */
+            updated: number;
+            results: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
+                 * @enum {string}
+                 */
+                status: "updated" | "conflict" | "not_found" | "trashed" | "invalid";
+                /** @description Neue rev bei updated */
+                rev?: number;
+                code?: string;
+            }[];
+        };
         /** @description Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, exclusive, group_id, color, template, data_type, options). */
         DmsMaster: {
             /** Format: uuid */
@@ -3639,6 +3762,8 @@ export interface components {
             status: "processing" | "needs_review" | "archived";
             /** Format: date-time */
             created_at: string;
+            /** @description WP-PA5: Stand des Dokuments fuer die Massenbearbeitung */
+            rev?: number;
             /**
              * Format: double
              * @description Relevanz; Volltexttreffer >= 1, reine Tippfehler-Treffer < 1
@@ -6995,6 +7120,163 @@ export interface operations {
             409: components["responses"]["Problem"];
             412: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    bulkEditDmsDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documents: components["schemas"]["DmsBulkTargets"];
+                    /** Format: uuid */
+                    document_type_id?: string | null;
+                    /** Format: uuid */
+                    correspondent_id?: string | null;
+                    add_tag_ids?: string[];
+                    remove_tag_ids?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Ergebnis je Dokument in der Reihenfolge der Anfrage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsBulkResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    bulkTrashDmsDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documents: components["schemas"]["DmsBulkTargets"];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Ergebnis je Dokument in der Reihenfolge der Anfrage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsBulkResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsSavedViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ansichten des angemeldeten Nutzers in diesem Mandanten */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsSavedView"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    createDmsSavedView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    filter: components["schemas"]["DmsSavedViewFilter"];
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeicherte Ansicht */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsSavedView"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsSavedView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     archiveDmsDocument: {

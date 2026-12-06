@@ -84,6 +84,11 @@ struct DMSDocumentPatch: Decodable, Sendable {
     private(set) var present: Set<String> = []
 
     private enum Keys: String, CodingKey { case title, doc_date, document_type_id, storage_path_id, correspondent_id, tag_ids, fields }
+    /// Leere Änderung für die Massenbearbeitung (WP-PA5), danach je Feld `set`.
+    init() {}
+    mutating func set(document_type_id v: UUID?) { document_type_id = v; present.insert("document_type_id") }
+    mutating func set(correspondent_id v: UUID?) { correspondent_id = v; present.insert("correspondent_id") }
+    mutating func set(tag_ids v: [UUID]) { tag_ids = v; present.insert("tag_ids") }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         for key in c.allKeys { present.insert(key.rawValue) }

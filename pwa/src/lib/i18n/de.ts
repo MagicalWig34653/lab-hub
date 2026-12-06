@@ -244,6 +244,7 @@ export const de = {
 	'error.order_not_final': 'Dafür muss die Auftragsbestätigung finalisiert sein.',
 	'error.csrf_invalid': 'Die Sicherheitsprüfung ist fehlgeschlagen. Bitte lade die Seite neu.',
 	'error.document_trashed': 'Das Dokument liegt im Papierkorb.',
+	'error.view_name_taken': 'Eine Ansicht mit diesem Namen gibt es schon.',
 	'error.suggestion_decided': 'Der Vorschlag wurde schon entschieden.',
 	'error.series_in_use': 'Die Nummernserie ist schon in Gebrauch (Nummern vergeben oder erste Nummer festgelegt). Muster und Löschen sind deshalb gesperrt.',
 	'error.document_final_immutable': 'Der Beleg ist finalisiert und kann nicht mehr geändert, gelöscht oder erneut finalisiert werden.',

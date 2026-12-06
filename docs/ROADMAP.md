@@ -98,7 +98,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | PA2 | PWA: Import anlegen, Trockenlauf, Bericht, Notizen | PA1, F2 | M |  | fertig (Übergabe `docs/handoff/WP-PA2.md`; E2E gegen echtes Backend und lokale paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA3 | Probelauf mit API-Lese-Token gegen die echte Instanz und Inventur der Eingangswege (Nutzer) | PA1, PA2, PA7 (Teil 1) | S |  | offen |
 |  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | in Arbeit (Agent, Branch `k8/miniaturen-pa4`) |
-|  | PA5 | Gespeicherte Ansichten, Mehrfachauswahl, Massenbearbeitung | F4c, S1 | L | P PA4 | offen |
+|  | PA5 | Gespeicherte Ansichten, Mehrfachauswahl, Massenbearbeitung | F4c, S1 | L | P PA4 | umgesetzt (Branch k6/pa5-ansichten, PR offen) |
 |  | PA6 | Lücken aus dem Probelauf (Dateitypen, signierte PDFs, Import-Abbildung) | PA3 | M–L |  | offen |
 |  | PA7 | Betriebsreife: Zielrechner, Restore, Zeitplan Prüflauf, Aufräumen Exporte | H2, H9 | M |  | fertig 28.11.2026 (PA7-1 bis PA7-3; Übergabe `docs/handoff/WP-PA7.md`) |
 |  | PA8 | Vollimport, Parallelbetrieb, Umschalten (Nutzer) | PA3–PA7 | M |  | offen |
@@ -320,6 +320,8 @@ Grundlage und Reihenfolge: `docs/PAPERLESS-ABLOESUNG.md`. Private Bestandsdaten 
 **WP-PA4 Miniaturen (M).** Akzeptanz: AK-PA4-1 Worker erzeugt Rolle `thumbnail`, Quota und Zeitlimit; PA4-2 Nachlauf für Bestand, fortsetzbar; PA4-3 Liste hell/dunkel, ohne Recht kein Zugriff. Umsetzung: Job `dms.thumbnail`, Tabelle `dms_thumbnails`, Befehl `App dms-thumbnails` (MODUL-DMS 5.2a). Tests `DMSThumbnailTests.swift` (AK-PA4-1…3, E2E mit echtem `pdftoppm` im Worker-Image), PWA `e2e-mock/dms-thumbnails.spec.ts` (Bilder hell/dunkel, 390/1280 px).
 
 **WP-PA5 Ansichten und Massenbearbeitung (L).** Akzeptanz: AK-PA5-1 gespeicherte Ansichten je Nutzer/Mandant; PA5-2 Mehrfachauswahl mit Typ, Tags, Korrespondent, Papierkorb, mit `rev`-Konflikten je Dokument und Audit; PA5-3 E2E.
+
+*Status WP-PA5: umgesetzt. Backend `GET/POST dms/views`, `DELETE dms/views/{id}` (nur eigene Ansichten, Filter = Schlüssel der Übersichts-URL), `POST dms/documents/bulk` (Typ, Korrespondent, Tags hinzufügen/entfernen) und `POST dms/documents/bulk-trash`, je Dokument mit `rev` über den Einzelweg; Suchtreffer tragen `rev`. PWA: Ansichtsleiste über den Filtern, Auswahlkästchen und Bearbeitungsleiste in der Übersicht. Tests: `DMSViewsBulkTests` (AK-PA5-1/2), `views.test.ts`, Mock-E2E `e2e-mock/dms-views-bulk.spec.ts` (CI), echter E2E `e2e/dms-views-bulk.spec.ts` (AK-PA5-3, lokal mit echtem Backend, nicht in der CI). Offen: Teilen von Ansichten (Spalte `shared` aus dem Entwurf entfällt bis zum Bedarf).*
 
 **WP-PA6 Lücken aus dem Probelauf (M–L).** Umfang erst nach PA3; je Lücke eigenes Akzeptanzkriterium.
 

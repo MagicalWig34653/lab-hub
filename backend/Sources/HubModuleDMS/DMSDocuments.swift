@@ -447,12 +447,13 @@ enum DMSDocuments {
 
     // MARK: Papierkorb
 
-    static func trash(_ id: UUID, reason: String?, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSDocumentOut {
+    static func trash(_ id: UUID, reason: String?, tenant: UUID, actor: UUID, requestID: String, ifMatch: Int? = nil, on db: any Database) async throws -> DMSDocumentOut {
         guard let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty else { throw DMSError.invalid("reason", "required") }
         guard reason.count <= 500 else { throw DMSError.invalid("reason", "too_long") }
         return try await dmsTransaction(db) { _, s in
-            guard let row = try await s.raw("SELECT trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw DMSError.notFound }
+            guard let row = try await s.raw("SELECT rev, trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw DMSError.notFound }
             if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
+            if let ifMatch, ifMatch != Int(try row.decode(column: "rev", as: Int32.self)) { throw HubError(.preconditionFailed, "precondition_failed") }
             try await s.raw("""
                 UPDATE dms_documents SET trashed_at = now(), trashed_by = \(bind: actor), trash_reason = \(bind: reason), rev = rev + 1, updated_at = now()
                 WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
