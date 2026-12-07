@@ -60,3 +60,4 @@ Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehe
 - `calculation` in `reports/euer` und `reports/vat`, `category` an den Ausgabeposten (`MODUL-RECHNUNG.md` Abschnitt 20). Der Rechenkern rechnet die Zahlen nur noch über diese Schritte.
 - Test zuerst rot: `testAKR7_16_EveryFigureHasACalculationPathOverHttp` (HTTP gegen Postgres, erfundener Referenzfall von Hand gerechnet), 57 Fehler ohne `calculation`; danach alle 26 Berichtstests grün.
 - Weiter offen (eigene Karte): Export CSV/PDF samt Steuerberater-Export, F-41 (Soll/Ist-Standard), F-42 (10-Tage-Regel), Verknüpfung Ausgabe ↔ DMS-Beleg, Cursor für Listen. Oberfläche in F6.
+- Gemergt als PR #47 (`772ddb6`) auf `main`; PR-Prüfungen (Backend Postgres 17, PWA/Vertrag, beide Images) grün. Der erste `main`-Lauf zu diesem Merge blieb bei GitHub ohne Jobs in der Warteschlange.
