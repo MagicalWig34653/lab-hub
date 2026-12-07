@@ -160,7 +160,7 @@ enum DMSThumbnail {
         let image: URL
         do {
             let input = workDir.appendingPathComponent("input")
-            try await copy(try await store.get(try ObjectKey(tenantID: tenant, sha256: source.sha)), to: input)
+            try await DMSFiles.copy(try await store.get(try ObjectKey(tenantID: tenant, sha256: source.sha)), to: input, unwritable: ThumbnailFailure(code: "workdir_unwritable", permanent: false))
             image = try await engine.render(input: input, mime: source.mime, workDir: workDir)
         } catch is CancellationError {
             throw CancellationError()
@@ -178,23 +178,27 @@ enum DMSThumbnail {
             throw error
         }
 
-        let stored = try await store.put(tenant: tenant, stream: try fileStream(image), expectedSHA256: nil)
+        let blob = try await store.put(tenant: tenant, stream: try DMSFiles.stream(image), expectedSHA256: nil)
         guard let database = s as? any Database else { throw ThumbnailFailure(code: "database_unavailable", permanent: false) }
         do {
-            try await dmsTransaction(database) { _, tx in
-                let fileID = try await DMSUpload.registerWithinQuota(stored, backend: store.kind, contentType: "image/jpeg", quotaBytes: quotaBytes, on: tx)
+            let registered = try await dmsTransaction(database) { _, tx -> Bool in
+                // Zuerst prüfen, ob es noch etwas einzutragen gibt (Zustandszeile gesperrt, Dokument gehalten); erst dann die `files`-Zeile.
+                // Sonst bliebe sie bei weggefallenem Dokument oder fertigem Zustand verwaist stehen (Pflege 2A19ECDA).
                 guard try await tx.raw("SELECT state FROM dms_thumbnails WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) FOR UPDATE").first()?
-                    .decode(column: "state", as: String.self) == "queued" else { return }
-                guard try await tx.raw("SELECT 1 AS x FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR SHARE").first() != nil else { return }
+                    .decode(column: "state", as: String.self) == "queued" else { return false }
+                guard try await tx.raw("SELECT 1 AS x FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR SHARE").first() != nil else { return false }
+                let fileID = try await DMSUpload.registerWithinQuota(blob, backend: store.kind, contentType: "image/jpeg", quotaBytes: quotaBytes, on: tx)
                 try await tx.raw("""
                     INSERT INTO dms_document_files (tenant_id, document_id, role, file_id, mime, size_bytes, sha256)
-                    VALUES (\(bind: tenant), \(bind: document), 'thumbnail', \(bind: fileID), 'image/jpeg', \(bind: stored.size), \(bind: stored.key.sha256))
+                    VALUES (\(bind: tenant), \(bind: document), 'thumbnail', \(bind: fileID), 'image/jpeg', \(bind: blob.size), \(bind: blob.key.sha256))
                     ON CONFLICT (document_id, role) WHERE role IN ('archive', 'thumbnail') DO NOTHING
                     """).run()
                 try await finish(document, tenant: tenant, state: "done", code: nil, on: tx)
+                return true
             }
+            if !registered { await DMSUpload.discardIfUnreferenced(blob.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.thumbnail")) }
         } catch let e as HubError where e.code == "storage_quota_exceeded" {
-            await DMSUpload.discardIfUnreferenced(stored.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.thumbnail"))
+            await DMSUpload.discardIfUnreferenced(blob.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.thumbnail"))
             try await finish(document, tenant: tenant, state: "failed", code: "storage_quota_exceeded", on: s)
             throw PermanentJobError(code: "storage_quota_exceeded")
         }
@@ -205,21 +209,6 @@ enum DMSThumbnail {
             UPDATE dms_thumbnails SET state = \(bind: state), error_code = \(bind: code), updated_at = now()
             WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) AND state = 'queued'
             """).run()
-    }
-
-    private static func copy(_ stream: ByteStream, to url: URL) async throws {
-        guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw ThumbnailFailure(code: "workdir_unwritable", permanent: false) }
-        let h = try FileHandle(forWritingTo: url)
-        defer { try? h.close() }
-        for try await chunk in stream { try h.write(contentsOf: Data(buffer: chunk)) }
-    }
-
-    private static func fileStream(_ url: URL) throws -> ByteStream {
-        let box = UnsafeSendableBox(try FileHandle(forReadingFrom: url))
-        return ByteStream(unfolding: {
-            guard let d = try box.value.read(upToCount: objectStoreChunkSize), !d.isEmpty else { try? box.value.close(); return nil }
-            return ByteBuffer(data: d)
-        })
     }
 }
 

@@ -78,7 +78,52 @@ class DMSThumbnailTestBase: DMSOCRTestBase {
     }
 }
 
+/// Testengine, die das Dokument mitten im Lauf entfernt (wie ein Purge zwischen Quelle lesen und Ergebnis eintragen).
+final class DocumentGoneThumbnailEngine: ThumbnailRendering, @unchecked Sendable {
+    let inner = FakeThumbnailEngine()
+    let gone: @Sendable () async throws -> Void
+    init(_ gone: @escaping @Sendable () async throws -> Void) { self.gone = gone }
+    func render(input: URL, mime: String, workDir: URL) async throws -> URL {
+        let out = try await inner.render(input: input, mime: mime, workDir: workDir)
+        do { try await gone() } catch { XCTFail("Dokument entfernen: \(String(reflecting: error))") }
+        return out
+    }
+}
+
+extension DMSTestBase {
+    /// Entfernt das Dokument samt Kindzeilen wie `DMSPurge.purge` (Löschprotokoll in derselben Transaktion, sonst sperrt der Trigger das Original),
+    /// lässt aber die `files`-Zeilen stehen (der Test zählt sie).
+    func removeDocumentRows(_ doc: String) async throws {
+        try await app1.db(.psql).transaction { tx in
+            let s = tx as! any SQLDatabase
+            try await s.raw("""
+                INSERT INTO dms_deletion_log (tenant_id, document_id, retention_until, original_sha256, original_size, file_count, purged_by)
+                SELECT d.tenant_id, d.id, current_date, f.sha256, f.size_bytes, 1, (SELECT id FROM users LIMIT 1)
+                FROM dms_documents d JOIN dms_document_files f ON f.document_id = d.id AND f.role = 'original' WHERE d.id = '\(unsafeRaw: doc)'
+                """).run()
+            try await s.raw("DELETE FROM dms_ingest_transitions WHERE ingest_item_id IN (SELECT id FROM dms_ingest_items WHERE document_id = '\(unsafeRaw: doc)')").run()
+            for table in DMSPurge.childTables.dropFirst() { try await s.raw("DELETE FROM \(unsafeRaw: table) WHERE document_id = '\(unsafeRaw: doc)'").run() }
+            try await s.raw("DELETE FROM dms_documents WHERE id = '\(unsafeRaw: doc)'").run()
+        }
+    }
+}
+
 final class DMSThumbnailWorkerTests: DMSThumbnailTestBase {
+
+    /// Pflege 2A19ECDA: Ist das Dokument beim Abschluss weg, bleibt keine verwaiste `files`-Zeile der Miniatur zurück.
+    func testPflege2A19ECDA_documentGoneAtThumbnailFinishLeavesNoOrphanFilesRow() async throws {
+        let w = try await world()
+        let docID = (try await newDoc(w.alice, w.tenantA, seed: "pflege-thumb-gone"))["id"] as! String
+        try await runOCR(until: [docID])
+        let files = try await count("files")
+        let engine = DocumentGoneThumbnailEngine { [self] in try await removeDocumentRows(docID) }
+        let worker = thumbWorker(engine)
+        let run = Task { await worker.run() }
+        try await waitFor("thumbnail job done") { try await count("jobs", where: "kind = '\(DMSThumbnail.kind)' AND state IN ('done', 'failed_permanent')") == 1 }
+        worker.requestShutdown(); await run.value
+        XCTAssertEqual(engine.inner.calls, 1)
+        try await aEq(try await count("files"), files)
+    }
 
     /// AK-PA4-1: OCR fertig -> Miniatur-Job in derselben Transaktion; zwei Worker auf zwei Instanzen erzeugen genau eine Datei (Rolle `thumbnail`).
     func testAKPA4_1_ocrDoneQueuesThumbnailAndTwoWorkersStoreExactlyOne() async throws {

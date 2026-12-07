@@ -286,13 +286,6 @@ final class DMSImportRunner: @unchecked Sendable {
 
     // MARK: Dokumente
 
-    private func fileStream(_ url: URL) throws -> ByteStream {
-        let box = UnsafeSendableBox(try FileHandle(forReadingFrom: url))
-        return ByteStream(unfolding: {
-            guard let d = try box.value.read(upToCount: objectStoreChunkSize), !d.isEmpty else { try? box.value.close(); return nil }
-            return ByteBuffer(data: d)
-        })
-    }
 
     private func importDocument(_ doc: PLDoc) async throws {
         count("documents_seen")
@@ -369,10 +362,10 @@ final class DMSImportRunner: @unchecked Sendable {
 
         // Dateien in den Objektspeicher (Dedup, Hash gegen die Messung geprüft), danach alles in einer Transaktion
         let store = try config.makeStore(db: s)
-        let stored = try await store.put(tenant: tenant, stream: try fileStream(original.url), expectedSHA256: original.sha256)
+        let stored = try await store.put(tenant: tenant, stream: try DMSFiles.stream(original.url), expectedSHA256: original.sha256)
         var archiveStored: StoredObject?
         do {
-            if let a = archive { archiveStored = try await store.put(tenant: tenant, stream: try fileStream(a.url), expectedSHA256: a.sha256) }
+            if let a = archive { archiveStored = try await store.put(tenant: tenant, stream: try DMSFiles.stream(a.url), expectedSHA256: a.sha256) }
         } catch { await discard(stored.key); throw error }
         let logger = Logger(label: "dms.import")
         do {
