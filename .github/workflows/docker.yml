@@ -25,6 +25,8 @@ on:
       - "legal/**"
       - "deploy/**"
       - "scripts/deploy-smoke.sh"
+      - "scripts/image-changes.sh"
+      - "scripts/test-update.sh"
       - "scripts/e2e-invoice-stack.sh"
       - "scripts/sync-deploy-branch.sh"
       - ".github/workflows/docker.yml"
@@ -64,6 +66,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 60
+      - name: Änderungsliste fürs Image-Label (deploy/changes.sh zeigt sie vor dem Update)
+        run: echo "CHANGES=$(scripts/image-changes.sh HEAD 40)" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Backend bauen (lokal laden für den Smoke-Test)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -87,6 +92,8 @@ jobs:
           tags: labhub-ci:smoke-worker
           cache-from: type=gha,scope=worker-${{ matrix.pair }}
           cache-to: type=gha,mode=max,scope=worker-${{ matrix.pair }}
+      - name: Test „Was ist neu“ im update.sh
+        run: scripts/test-update.sh
       - name: Smoke-Test Swarm (setup.sh, Migration, /ready, settings.sh, Update-Rollout)
         timeout-minutes: 30
         env:
@@ -136,6 +143,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=AGPL-3.0-only
+            de.labhub.changes=${{ env.CHANGES }}
           provenance: mode=max
           sbom: true
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
@@ -153,6 +161,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=AGPL-3.0-only
+            de.labhub.changes=${{ env.CHANGES }}
           provenance: mode=max
           sbom: true
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
