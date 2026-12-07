@@ -198,7 +198,7 @@ enum DMSExport {
         }
 
         // ZIP in den Objektspeicher (inhaltsadressiert, idempotent), danach Ergebnis in einer Transaktion
-        let stored = try await store.put(tenant: tenant, stream: try fileStream(zipURL), expectedSHA256: nil)
+        let stored = try await store.put(tenant: tenant, stream: try DMSFiles.stream(zipURL), expectedSHA256: nil)
         zipSHA = stored.key.sha256; zipSize = stored.size
         guard let database = s as? any Database else { throw PermanentJobError(code: "database_unavailable") }
         let (docCount, fileCount, finalSHA, finalSize, manifestHash) = (docs.count, written.count, zipSHA, zipSize, manifestSHA)
@@ -266,11 +266,4 @@ enum DMSExport {
 
     private static func hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
-    private static func fileStream(_ url: URL) throws -> ByteStream {
-        let box = UnsafeSendableBox(try FileHandle(forReadingFrom: url))
-        return ByteStream(unfolding: {
-            guard let d = try box.value.read(upToCount: objectStoreChunkSize), !d.isEmpty else { try? box.value.close(); return nil }
-            return ByteBuffer(data: d)
-        })
-    }
 }
