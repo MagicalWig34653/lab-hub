@@ -148,7 +148,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	expect(changed.status()).toBe(200);
 	await page.getByTestId('dms-bulk-remove-tag').selectOption({ label: 'Steuer 2026' });
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toContainText('1 von 2 geändert. 1 übersprungen', { timeout: 20_000 });
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText(/1 von 2 geändert\. Übersprungen: „Stromrechnung (Januar|Februar) 2026“ \(inzwischen geändert\)/, { timeout: 20_000 });
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('1 ausgewählt');
 	await shots(page, 'mehrfachauswahl-konflikt');
 	await page.getByTestId('dms-bulk-clear').click();
@@ -173,6 +173,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await shots(page, 'ansicht-offen');
 	await page.getByTestId('dms-row-select').nth(0).check();
 	await page.getByTestId('dms-row-select').nth(2).check();
+	await page.getByTestId('dms-bulk-fields-toggle').click(); // below sm the fields are collapsed
 	await page.getByTestId('dms-bulk-add-tag').selectOption({ label: 'Ungeprüft' });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 	await shots(page, 'mehrfachauswahl');
