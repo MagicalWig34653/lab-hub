@@ -116,18 +116,69 @@ struct InvoiceReportSource: Sendable, Equatable {
     /// Lieferant und Revision einer Ausgabe (bei Belegen und Zuordnungen `nil`).
     var supplier: String? = nil
     var rev: Int? = nil
+    /// Kategorie einer Ausgabe (sonst `nil`), damit sich die Kategoriesummen aufklappen lassen.
+    var category: InvoiceExpenseCategory? = nil
+}
+
+/// Ein Schritt des Rechenwegs. Entweder Summe eines Felds über die Herkunftsposten der genannten Töpfe (ggf. nur ein Satz oder eine Kategorie)
+/// oder Verrechnung früherer Kennzahlen. `figure` ist der Pfad der Zahl in der Antwort. Die Berichtszahlen werden nur hierüber gerechnet.
+struct InvoiceReportStep: Sendable, Equatable {
+    enum Field: String, Sendable { case net, tax, amount }
+    let figure: String
+    var sum: Field? = nil
+    var buckets: [String] = []
+    var rate: Decimal? = nil
+    var category: InvoiceExpenseCategory? = nil
+    var add: [String] = []
+    var subtract: [String] = []
+    var value: Decimal = 0
+}
+
+/// Sammelt die Schritte eines Berichts und rechnet jeden beim Hinzufügen aus.
+private struct InvoiceReportSteps {
+    let sources: [InvoiceReportSource]
+    var list: [InvoiceReportStep] = []
+
+    mutating func sum(_ figure: String, _ field: InvoiceReportStep.Field, _ buckets: [String], rate: Decimal? = nil, category: InvoiceExpenseCategory? = nil) {
+        var step = InvoiceReportStep(figure: figure, sum: field, buckets: buckets, rate: rate, category: category)
+        for s in sources where buckets.contains(s.bucket) && (rate == nil || s.rate == rate) && (category == nil || s.category == category) {
+            switch field {
+            case .net: step.value += s.net
+            case .tax: step.value += s.tax
+            case .amount: step.value += s.amount
+            }
+        }
+        list.append(step)
+    }
+
+    /// Die genannten Kennzahlen müssen schon als Schritt vorliegen.
+    mutating func combine(_ figure: String, add: [String], subtract: [String] = []) {
+        var step = InvoiceReportStep(figure: figure, add: add, subtract: subtract)
+        step.value = add.reduce(0) { $0 + list.value($1) } - subtract.reduce(0) { $0 + list.value($1) }
+        list.append(step)
+    }
+}
+
+extension [InvoiceReportStep] {
+    /// Wert einer Kennzahl ohne Satz und Kategorie.
+    func value(_ figure: String) -> Decimal { first { $0.figure == figure && $0.rate == nil && $0.category == nil }?.value ?? 0 }
 }
 
 struct InvoiceEuerReport: Sendable {
     let period: InvoiceReportPeriod
-    var incomeNet: Decimal = 0, incomeVat: Decimal = 0, incomeTaxRefunds: Decimal = 0
-    var expenseNet: Decimal = 0, expenseInputVat: Decimal = 0, expenseVatPayments: Decimal = 0
-    /// AfA der Anlagegüter im Zeitraum (WP-R7b); GWG zählen unter `expenseNet`.
-    var expenseDepreciation: Decimal = 0
     var sources: [InvoiceReportSource] = []
-    var incomeTotal: Decimal { incomeNet + incomeVat + incomeTaxRefunds }
-    var expenseTotal: Decimal { expenseNet + expenseInputVat + expenseVatPayments + expenseDepreciation }
-    var profit: Decimal { incomeTotal - expenseTotal }
+    var calculation: [InvoiceReportStep] = []
+    var incomeNet: Decimal { calculation.value("income.net") }
+    var incomeVat: Decimal { calculation.value("income.vat") }
+    var incomeTaxRefunds: Decimal { calculation.value("income.tax_refunds") }
+    var incomeTotal: Decimal { calculation.value("income.total") }
+    var expenseNet: Decimal { calculation.value("expenses.net") }
+    var expenseInputVat: Decimal { calculation.value("expenses.input_vat") }
+    var expenseVatPayments: Decimal { calculation.value("expenses.vat_payments") }
+    /// AfA der Anlagegüter im Zeitraum (WP-R7b); GWG zählen unter `expenseNet`.
+    var expenseDepreciation: Decimal { calculation.value("expenses.depreciation") }
+    var expenseTotal: Decimal { calculation.value("expenses.total") }
+    var profit: Decimal { calculation.value("profit") }
 }
 
 struct InvoiceVatReport: Sendable {
@@ -135,15 +186,22 @@ struct InvoiceVatReport: Sendable {
     struct Output: Sendable, Equatable { let rate: Decimal; var net: Decimal; var tax: Decimal }
     let period: InvoiceReportPeriod
     let basis: Basis
-    var outputs: [Output] = []
-    var inputTax: Decimal = 0
-    /// § 13b UStG (WP-R7b): Bemessungsgrundlage und Steuer, die der Hub als Leistungsempfänger schuldet.
-    var reverseChargeNet: Decimal = 0, reverseChargeTax: Decimal = 0
-    var smallBusinessRevenue: Decimal = 0
-    var zeroRateUndecided: Decimal = 0
     var sources: [InvoiceReportSource] = []
-    var outputTax: Decimal { outputs.reduce(0) { $0 + $1.tax } }
-    var payable: Decimal { outputTax + reverseChargeTax - inputTax }
+    var calculation: [InvoiceReportStep] = []
+    var outputs: [Output] {
+        calculation.filter { $0.figure == "outputs.net" }.compactMap { n in
+            guard let rate = n.rate, let t = calculation.first(where: { $0.figure == "outputs.tax" && $0.rate == rate }) else { return nil }
+            return Output(rate: rate, net: n.value, tax: t.value)
+        }
+    }
+    var inputTax: Decimal { calculation.value("input_tax") }
+    /// § 13b UStG (WP-R7b): Bemessungsgrundlage und Steuer, die der Hub als Leistungsempfänger schuldet.
+    var reverseChargeNet: Decimal { calculation.value("reverse_charge.net") }
+    var reverseChargeTax: Decimal { calculation.value("reverse_charge.tax") }
+    var smallBusinessRevenue: Decimal { calculation.value("small_business_revenue") }
+    var zeroRateUndecided: Decimal { calculation.value("zero_rate_undecided") }
+    var outputTax: Decimal { calculation.value("output_tax") }
+    var payable: Decimal { calculation.value("payable") }
 }
 
 enum InvoiceReportCalculator {
@@ -187,7 +245,7 @@ enum InvoiceReportCalculator {
 
     private static func expenseSource(_ e: InvoiceReportExpense, date: String, bucket: String, net: Decimal, tax: Decimal, method: String) -> InvoiceReportSource {
         InvoiceReportSource(kind: .expense, id: e.id, documentID: nil, number: e.reference, date: date, bucket: bucket, rate: nil, net: net, tax: tax, amount: net + tax,
-                            method: method, supplier: e.supplier, rev: e.rev)
+                            method: method, supplier: e.supplier, rev: e.rev, category: e.category)
     }
 
     /// GWG-Grenze nach § 6 Abs. 2 EStG (Anschaffungskosten netto, ohne Vorsteuer). Linos Regel F-44 (3); bei Änderung nur hier anpassen.
@@ -206,7 +264,6 @@ enum InvoiceReportCalculator {
         let cost = e.regime == .standard || e.reverseCharge ? net : e.gross
         if net <= gwgLimit {
             if period.contains(e.expenseDate) {
-                r.expenseNet += cost
                 r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "expense", net: cost, tax: 0,
                                                method: "GWG (§ 6 Abs. 2 EStG): \(fmt(net)) netto bis \(fmt(gwgLimit)), Anschaffungskosten \(fmt(cost)) voll im Anschaffungsjahr \(e.expenseDate.prefix(4))"))
             }
@@ -216,14 +273,12 @@ enum InvoiceReportCalculator {
             let nUp = elapsed(monthIndex(period.to)), nBefore = elapsed(monthIndex(period.from) - 1)
             let upTo = cents(cost * Decimal(nUp) / Decimal(months)), before = cents(cost * Decimal(nBefore) / Decimal(months))
             if upTo != before {
-                r.expenseDepreciation += upTo - before
                 r.sources.append(expenseSource(e, date: max(e.expenseDate, period.from), bucket: "depreciation", net: upTo - before, tax: 0,
                                                method: "AfA linear: Anschaffungskosten \(fmt(cost)) über \(years) Jahre (\(months) Monate ab \(e.expenseDate.prefix(7))); "
                                                        + "\(fmt(cost)) × \(nUp) / \(months) = \(fmt(upTo)) minus \(fmt(cost)) × \(nBefore) / \(months) = \(fmt(before))"))
             }
         }
         if e.regime == .standard, !e.reverseCharge, e.tax != 0, let paid = e.paidOn, period.contains(paid) {
-            r.expenseInputVat += e.tax
             r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: 0, tax: e.tax,
                                            method: "Anlagegut: Vorsteuer \(fmt(e.tax)) im Zahljahr; Anschaffungskosten über AfA/GWG"))
         }
@@ -238,14 +293,12 @@ enum InvoiceReportCalculator {
             let out = a.direction == .out, sign: Decimal = out ? -1 : 1
             for share in split(a.amount, of: d) {
                 let tax = sign * (d.regime == .smallBusiness ? 0 : share.tax), gross = sign * share.gross, net = gross - tax
-                r.incomeNet += net; r.incomeVat += tax
                 r.sources.append(InvoiceReportSource(kind: .allocation, id: a.id, documentID: d.id, number: d.number, date: a.paidOn, bucket: out ? "refund" : "income", rate: share.rate,
                                                      net: net, tax: tax, amount: gross,
                                                      method: (out ? "Rückzahlung an den Kunden \(a.paidOn) mindert die Einnahmen: " : "Zahlung \(a.paidOn): ") + share.method))
             }
         }
         for t in input.taxRefunds where period.contains(t.paidOn) {
-            r.incomeTaxRefunds += t.amount
             r.sources.append(InvoiceReportSource(kind: .payment, id: t.id, documentID: nil, number: nil, date: t.paidOn, bucket: "tax_refund", rate: nil, net: t.amount, tax: 0,
                                                  amount: t.amount, method: "Erstattung des Finanzamts \(t.paidOn): \(fmt(t.amount)) Betriebseinnahme, keine Umsatzsteuer"))
         }
@@ -253,31 +306,43 @@ enum InvoiceReportCalculator {
             if let years = e.usefulLifeYears, e.category != .vatPayment { asset(e, years: years, period: period, into: &r); continue }
             guard let paid = e.paidOn, period.contains(paid) else { continue }
             if e.category == .vatPayment {
-                r.expenseVatPayments += e.gross
                 r.sources.append(expenseSource(e, date: paid, bucket: "vat_payment", net: e.gross, tax: 0, method: "an das Finanzamt gezahlte Umsatzsteuer \(fmt(e.gross))"))
             } else if e.reverseCharge {
-                r.expenseNet += e.gross
                 r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0,
                                                method: "§ 13b UStG: \(fmt(e.gross)) netto an den Lieferanten gezahlt; die Steuer \(fmt(e.tax)) steht im USt-Bericht, keine Vorsteuer in der EÜR"))
             } else if e.regime == .smallBusiness {
-                r.expenseNet += e.gross
                 r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0, method: "§ 19 UStG: kein Vorsteuerabzug, Ausgabe brutto \(fmt(e.gross))"))
             } else {
-                r.expenseNet += e.net; r.expenseInputVat += e.tax
                 r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.net, tax: e.tax, method: "netto \(fmt(e.net)) und Vorsteuer \(fmt(e.tax))"))
             }
         }
+        var c = InvoiceReportSteps(sources: r.sources)
+        c.sum("income.net", .net, ["income", "refund"])
+        c.sum("income.vat", .tax, ["income", "refund"])
+        c.sum("income.tax_refunds", .amount, ["tax_refund"])
+        c.combine("income.total", add: ["income.net", "income.vat", "income.tax_refunds"])
+        c.sum("expenses.net", .net, ["expense"])
+        c.sum("expenses.input_vat", .tax, ["expense"])
+        c.sum("expenses.vat_payments", .amount, ["vat_payment"])
+        c.sum("expenses.depreciation", .amount, ["depreciation"])
+        c.combine("expenses.total", add: ["expenses.net", "expenses.input_vat", "expenses.vat_payments", "expenses.depreciation"])
+        c.combine("profit", add: ["income.total"], subtract: ["expenses.total"])
+        for category in Set(r.sources.compactMap(\.category)).sorted(by: { $0.rawValue < $1.rawValue }) {
+            for (name, field) in [("net", InvoiceReportStep.Field.net), ("tax", .tax), ("total", .amount)] {
+                c.sum("expense_categories.\(name)", field, ["expense", "vat_payment", "depreciation"], category: category)
+            }
+        }
+        r.calculation = c.list
         return r
     }
 
     static func vat(_ input: InvoiceReportInput, period: InvoiceReportPeriod, basis: InvoiceVatReport.Basis) -> InvoiceVatReport {
         var r = InvoiceVatReport(period: period, basis: basis)
-        var outputs: [Decimal: InvoiceVatReport.Output] = [:]
         func add(_ kind: InvoiceReportSource.Kind, id: String, doc: InvoiceReportDocument, date: String, rate: Decimal, net: Decimal, tax: Decimal, gross: Decimal, method: String) {
             let bucket: String
-            if doc.regime == .smallBusiness { bucket = "small_business"; r.smallBusinessRevenue += gross }
-            else if rate == 0 { bucket = "zero_rate_undecided"; r.zeroRateUndecided += net }
-            else { bucket = "output"; outputs[rate, default: .init(rate: rate, net: 0, tax: 0)].net += net; outputs[rate]!.tax += tax }
+            if doc.regime == .smallBusiness { bucket = "small_business" }
+            else if rate == 0 { bucket = "zero_rate_undecided" }
+            else { bucket = "output" }
             r.sources.append(InvoiceReportSource(kind: kind, id: id, documentID: doc.id, number: doc.number, date: date, bucket: bucket, rate: rate,
                                                  net: bucket == "small_business" ? gross : net, tax: bucket == "output" ? tax : 0, amount: gross, method: method))
         }
@@ -316,22 +381,31 @@ enum InvoiceReportCalculator {
         }
         // § 13b UStG: Steuer des Leistungsempfängers und (außer unter § 19) Vorsteuer in gleicher Höhe, beide nach Rechnungsdatum.
         for e in input.expenses where period.contains(e.expenseDate) && e.category != .vatPayment && e.reverseCharge {
-            r.reverseChargeNet += e.net; r.reverseChargeTax += e.tax
             let deductible = e.regime == .standard
             r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "reverse_charge", net: e.net, tax: e.tax,
                                            method: "§ 13b UStG: Steuer des Leistungsempfängers \(fmt(e.tax)) auf \(fmt(e.net)) netto nach Rechnungsdatum \(e.expenseDate)"
                                                    + (deductible ? "" : "; § 19 UStG: kein Vorsteuerabzug")))
             if deductible {
-                r.inputTax += e.tax
                 r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "input", net: e.net, tax: e.tax,
                                                method: "§ 13b UStG: Vorsteuer in gleicher Höhe \(fmt(e.tax)) (§ 15 Abs. 1 Nr. 4 UStG), Rechnungsdatum \(e.expenseDate)"))
             }
         }
         for e in input.expenses where period.contains(e.expenseDate) && e.category != .vatPayment && !e.reverseCharge && e.regime == .standard && e.tax != 0 {
-            r.inputTax += e.tax
             r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "input", net: e.net, tax: e.tax, method: "Vorsteuer nach Rechnungsdatum \(e.expenseDate)"))
         }
-        r.outputs = outputs.values.sorted { $0.rate > $1.rate }
+        var c = InvoiceReportSteps(sources: r.sources)
+        for rate in Set(r.sources.filter { $0.bucket == "output" }.compactMap(\.rate)).sorted(by: >) {
+            c.sum("outputs.net", .net, ["output"], rate: rate)
+            c.sum("outputs.tax", .tax, ["output"], rate: rate)
+        }
+        c.sum("output_tax", .tax, ["output"])
+        c.sum("reverse_charge.net", .net, ["reverse_charge"])
+        c.sum("reverse_charge.tax", .tax, ["reverse_charge"])
+        c.sum("input_tax", .tax, ["input"])
+        c.combine("payable", add: ["output_tax", "reverse_charge.tax"], subtract: ["input_tax"])
+        c.sum("small_business_revenue", .amount, ["small_business"])
+        c.sum("zero_rate_undecided", .net, ["zero_rate_undecided"])
+        r.calculation = c.list
         return r
     }
 }

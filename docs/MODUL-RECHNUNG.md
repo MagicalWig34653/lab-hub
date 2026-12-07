@@ -293,6 +293,8 @@ Teil 1, nur Backend (die Oberfläche folgt in F6). Migration `invoice_042_expens
 
 - Tests: `InvoiceReportCalculatorTests` (AK-R7-1 bis -4 mit 10 Vektoren, darunter Skonto Soll/Ist/EÜR; AK-R7-10 bis -12: Skonto-Rechenweg, Ausgabeposten, Hinweise und leerer Zeitraum), `InvoiceReportTests` (AK-R7-5 bis -9: CRUD, Prüfungen, Mandantentrennung, Rechte, EÜR und USt über HTTP gegen Postgres, zwei Instanzen, Migration Revert/Reapply; AK-R7-13 bis -15: Skonto und Ausgabeposten über HTTP, leerer Zeitraum, Audit mit Beträgen).
 
+**Rechenweg je Kennzahl (07.12.2026).** Beide Berichte liefern neben den Herkunftsposten (`sources`) die Liste `calculation`. Jede Zahl der Antwort hat dort genau einen Schritt (`figure` = Pfad in der Antwort, `value`): entweder `sum` (`net`, `tax` oder `amount`) über die Posten der genannten `buckets`, bei `rate` oder `category` nur die passenden, oder `add`/`subtract` über weiter oben aufgeführte Kennzahlen. Der Rechenkern rechnet die Zahlen nur über diese Schritte; Zahl und Rechenweg können nicht auseinanderlaufen. Ausgabeposten tragen dafür zusätzlich `category`.
+
 ## 21. R7b – Nicht abgebildete Steuerfälle (WP-R7b, 04.12.2026)
 
 Nutzerentscheidung F-44 (04.12.2026): in dieser Reihenfolge (1) Rückzahlungen und Erstattungen, (2) § 13b UStG an der Ausgabe, (3) AfA/GWG. Jeder Fall mit eigenen synthetischen Vektoren in `backend/Tests/Fixtures/report-vectors/reports.json` (Rechenweg je Fall in `why`), Herkunftsposten und `Decimal`. Annahmen ohne Steuerberatung, fachliche Freigabe offen.

@@ -5382,10 +5382,25 @@ export interface components {
             /** @enum {string} */
             bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "reverse_charge" | "input" | "depreciation" | "small_business" | "zero_rate_undecided";
             rate: string | null;
+            /** @description Kategorie einer Ausgabe, sonst null */
+            category: string | null;
             net: string;
             tax: string;
             amount: string;
             method: string;
+        };
+        /** @description Rechenweg einer Kennzahl: entweder sum und buckets (Summe dieses Felds ueber die Herkunftsposten dieser Toepfe, bei rate oder category nur die passenden) oder add und subtract (frueher aufgefuehrte Kennzahlen) */
+        InvoiceReportStep: {
+            /** @description Pfad der Zahl in der Antwort, z. B. income.net, profit, outputs.tax (mit rate), expense_categories.total (mit category) */
+            figure: string;
+            value: string;
+            /** @enum {string} */
+            sum?: "net" | "tax" | "amount";
+            buckets?: string[];
+            rate?: string;
+            category?: string;
+            add?: string[];
+            subtract?: string[];
         };
         InvoiceEuerReport: {
             /** @enum {string} */
@@ -5415,6 +5430,7 @@ export interface components {
             }[];
             profit: string;
             sources: components["schemas"]["InvoiceReportSource"][];
+            calculation: components["schemas"]["InvoiceReportStep"][];
             notes: string[];
         };
         InvoiceVatReport: {
@@ -5443,6 +5459,7 @@ export interface components {
             /** @description 0 Prozent in der Regelbesteuerung ohne Fallzuordnung (netto) */
             zero_rate_undecided: string;
             sources: components["schemas"]["InvoiceReportSource"][];
+            calculation: components["schemas"]["InvoiceReportStep"][];
             notes: string[];
         };
         InvoiceAllocationSuggestion: {
