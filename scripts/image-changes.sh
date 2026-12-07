@@ -4,4 +4,5 @@
 # Aufruf: scripts/image-changes.sh [REV=HEAD] [ANZAHL=40]   (Merge-Commits zählen nicht)
 set -euo pipefail
 REV="${1:-HEAD}"; N="${2:-40}"
-git log --no-merges -n "$N" --format='%h|||%s' "$REV" | tr -d '\r' | sed 's/|||/\x01/; s/|/\//g; s/\x01/|||/' | paste -sd '#' - | sed 's/#/|||/g'
+git log --no-merges -n "$N" --format='%h %s' "$REV" | tr -d '\r' |
+  awk '{ sha = $1; sub(/^[^ ]* */, ""); gsub(/\|/, "/"); printf "%s%s|||%s", (NR > 1 ? "|||" : ""), sha, $0 } END { print "" }'
