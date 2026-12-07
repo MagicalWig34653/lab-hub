@@ -55,3 +55,8 @@ Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehe
 - Abweichung `vat-cash-month`: Die Vorsteuer einer im März erhaltenen und im April bezahlten Rechnung zählt im Hub im März (Rechnungsdatum, Abschnitt 20 Punkt 4), im Referenzwerkzeug im April (Zahldatum).
 - Nicht vergleichbar sind die 3 Soll-Fälle, weil das Referenzwerkzeug nur Ist rechnet.
 - Bewertung des Nutzers (04.12.2026, Frage 42826A2B): Kriterium 2 erfüllt; der Hub bleibt bei Vorsteuer nach Rechnungsdatum (§ 15 UStG, auch bei Ist-Versteuerung). Die Zahldatum-Logik prüft der Nutzer gesondert im Referenzwerkzeug.
+
+## Rechenweg je Kennzahl (07.12.2026)
+- `calculation` in `reports/euer` und `reports/vat`, `category` an den Ausgabeposten (`MODUL-RECHNUNG.md` Abschnitt 20). Der Rechenkern rechnet die Zahlen nur noch über diese Schritte.
+- Test zuerst rot: `testAKR7_16_EveryFigureHasACalculationPathOverHttp` (HTTP gegen Postgres, erfundener Referenzfall von Hand gerechnet), 57 Fehler ohne `calculation`; danach alle 26 Berichtstests grün.
+- Weiter offen (eigene Karte): Export CSV/PDF samt Steuerberater-Export, F-41 (Soll/Ist-Standard), F-42 (10-Tage-Regel), Verknüpfung Ausgabe ↔ DMS-Beleg, Cursor für Listen. Oberfläche in F6.

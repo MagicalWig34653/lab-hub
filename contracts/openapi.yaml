@@ -6719,7 +6719,7 @@ components:
         to: { type: string, format: date }
     InvoiceReportSource:
       type: object
-      required: [kind, id, document_id, number, supplier, rev, date, bucket, rate, net, tax, amount, method]
+      required: [kind, id, document_id, number, supplier, rev, date, bucket, rate, category, net, tax, amount, method]
       description: "Herkunftsposten: Zuordnung einer Zahlung (auch Skonto-Korrektur im Soll), finaler Beleg oder Ausgabe, mit Rechenweg"
       properties:
         kind: { type: string, enum: [allocation, document, expense, payment], description: "payment = Erstattung des Finanzamts (WP-R7b)" }
@@ -6731,13 +6731,27 @@ components:
         date: { type: string, format: date }
         bucket: { type: string, enum: [income, refund, tax_refund, expense, vat_payment, output, reverse_charge, input, depreciation, small_business, zero_rate_undecided] }
         rate: { type: [string, "null"] }
+        category: { type: [string, "null"], description: "Kategorie einer Ausgabe, sonst null" }
         net: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
         tax: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
         amount: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
         method: { type: string }
+    InvoiceReportStep:
+      type: object
+      required: [figure, value]
+      description: "Rechenweg einer Kennzahl: entweder sum und buckets (Summe dieses Felds ueber die Herkunftsposten dieser Toepfe, bei rate oder category nur die passenden) oder add und subtract (frueher aufgefuehrte Kennzahlen)"
+      properties:
+        figure: { type: string, description: "Pfad der Zahl in der Antwort, z. B. income.net, profit, outputs.tax (mit rate), expense_categories.total (mit category)" }
+        value: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
+        sum: { type: string, enum: [net, tax, amount] }
+        buckets: { type: array, items: { type: string } }
+        rate: { type: string }
+        category: { type: string }
+        add: { type: array, items: { type: string } }
+        subtract: { type: array, items: { type: string } }
     InvoiceEuerReport:
       type: object
-      required: [report, currency, period, income, expenses, expense_categories, profit, sources, notes]
+      required: [report, currency, period, income, expenses, expense_categories, profit, sources, calculation, notes]
       properties:
         report: { type: string, enum: [euer] }
         currency: { type: string }
@@ -6760,10 +6774,11 @@ components:
             properties: { category: { type: string }, net: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, tax: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }, total: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" } }
         profit: { type: string, pattern: "^-?[0-9]+\\.[0-9]{2}$" }
         sources: { type: array, items: { $ref: "#/components/schemas/InvoiceReportSource" } }
+        calculation: { type: array, items: { $ref: "#/components/schemas/InvoiceReportStep" } }
         notes: { type: array, items: { type: string } }
     InvoiceVatReport:
       type: object
-      required: [report, currency, period, basis, outputs, output_tax, reverse_charge, input_tax, payable, small_business_revenue, zero_rate_undecided, sources, notes]
+      required: [report, currency, period, basis, outputs, output_tax, reverse_charge, input_tax, payable, small_business_revenue, zero_rate_undecided, sources, calculation, notes]
       properties:
         report: { type: string, enum: [vat] }
         currency: { type: string }
@@ -6786,6 +6801,7 @@ components:
         small_business_revenue: { type: string, description: "Umsaetze nach Paragraf 19 UStG (ohne Steuer)" }
         zero_rate_undecided: { type: string, description: "0 Prozent in der Regelbesteuerung ohne Fallzuordnung (netto)" }
         sources: { type: array, items: { $ref: "#/components/schemas/InvoiceReportSource" } }
+        calculation: { type: array, items: { $ref: "#/components/schemas/InvoiceReportStep" } }
         notes: { type: array, items: { type: string } }
     InvoiceAllocationSuggestion:
       type: object

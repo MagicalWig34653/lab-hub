@@ -97,7 +97,17 @@ enum InvoiceReportRoutes {
     private static func sources(_ list: [InvoiceReportSource]) -> [[String: Any]] {
         list.map { s in
             ["kind": s.kind.rawValue, "id": s.id, "document_id": s.documentID ?? NSNull(), "number": s.number ?? NSNull(), "supplier": s.supplier ?? NSNull(), "rev": s.rev ?? NSNull(), "date": s.date, "bucket": s.bucket,
-             "rate": s.rate.map { "\($0)" } ?? NSNull(), "net": money(s.net), "tax": money(s.tax), "amount": money(s.amount), "method": s.method]
+             "rate": s.rate.map { "\($0)" } ?? NSNull(), "category": s.category?.rawValue ?? NSNull(), "net": money(s.net), "tax": money(s.tax), "amount": money(s.amount), "method": s.method]
+        }
+    }
+
+    private static func calculation(_ steps: [InvoiceReportStep]) -> [[String: Any]] {
+        steps.map { s in
+            var o: [String: Any] = ["figure": s.figure, "value": money(s.value)]
+            if let field = s.sum { o["sum"] = field.rawValue; o["buckets"] = s.buckets } else { o["add"] = s.add; o["subtract"] = s.subtract }
+            if let rate = s.rate { o["rate"] = "\(rate)" }
+            if let category = s.category { o["category"] = category.rawValue }
+            return o
         }
     }
 
@@ -116,18 +126,16 @@ enum InvoiceReportRoutes {
         let (input, currency): (InvoiceReportInput, String)
         (input, currency) = try await load(tenant: tenant, period: p, on: try sql(req.db))
         let r = InvoiceReportCalculator.euer(input, period: p)
-        var categories: [String: (net: Decimal, tax: Decimal)] = [:]
-        for s in r.sources where s.kind == .expense {
-            let c = input.expenses.first { $0.id == s.id }?.category.rawValue ?? "other"
-            categories[c, default: (0, 0)].net += s.net; categories[c]!.tax += s.tax
-        }
         return try respond([
             "report": "euer", "currency": currency, "period": ["from": p.from, "to": p.to],
             "income": ["net": money(r.incomeNet), "vat": money(r.incomeVat), "tax_refunds": money(r.incomeTaxRefunds), "total": money(r.incomeTotal)],
             "expenses": ["net": money(r.expenseNet), "input_vat": money(r.expenseInputVat), "vat_payments": money(r.expenseVatPayments), "depreciation": money(r.expenseDepreciation), "total": money(r.expenseTotal)],
-            "expense_categories": categories.keys.sorted().map { ["category": $0, "net": money(categories[$0]!.net), "tax": money(categories[$0]!.tax),
-                                                                  "total": money(categories[$0]!.net + categories[$0]!.tax)] },
-            "profit": money(r.profit), "sources": sources(r.sources), "notes": notes(currency)])
+            "expense_categories": r.calculation.filter { $0.figure == "expense_categories.net" }.compactMap(\.category).map { c in
+                var row = ["category": c.rawValue]
+                for step in r.calculation where step.category == c { row[String(step.figure.dropFirst("expense_categories.".count))] = money(step.value) }
+                return row
+            },
+            "profit": money(r.profit), "sources": sources(r.sources), "calculation": calculation(r.calculation), "notes": notes(currency)])
     }
 
     static func vat(_ req: Request) async throws -> Response {
@@ -142,6 +150,6 @@ enum InvoiceReportRoutes {
             "output_tax": money(r.outputTax), "reverse_charge": ["net": money(r.reverseChargeNet), "tax": money(r.reverseChargeTax)],
             "input_tax": money(r.inputTax), "payable": money(r.payable),
             "small_business_revenue": money(r.smallBusinessRevenue), "zero_rate_undecided": money(r.zeroRateUndecided),
-            "sources": sources(r.sources), "notes": notes(currency)])
+            "sources": sources(r.sources), "calculation": calculation(r.calculation), "notes": notes(currency)])
     }
 }
