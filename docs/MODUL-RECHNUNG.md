@@ -281,9 +281,9 @@ Teil 1, nur Backend (die Oberfläche folgt in F6). Migration `invoice_042_expens
 - Rechenkern `InvoiceReportCalculator` ohne Datenbank, geprüft gegen die synthetischen Vektoren `backend/Tests/Fixtures/report-vectors/reports.json`.
 
 **Annahmen (keine Steuerberatung, fachliche Freigabe offen):**
-1. EÜR nach Zahlungsdatum (§ 11 EStG). Einnahmen sind aktive Zuordnungen nicht stornierter Zahlungen auf finale Rechnungen und Gutschriften. Eine nicht zugeordnete Zahlung fehlt. Die 10-Tage-Regel ist nicht abgebildet (F-42).
+1. EÜR nach Zahlungsdatum (§ 11 EStG). Einnahmen sind aktive Zuordnungen nicht stornierter Zahlungen auf finale Rechnungen und Gutschriften. Eine nicht zugeordnete Zahlung fehlt. Die 10-Tage-Regel ist noch nicht abgebildet; entschieden ist ein von Hand gesetztes Feld „Zuordnung zum Jahr“ (F-42, 06.12.2026).
 2. Die Aufteilung einer Teilzahlung auf Steuersätze erfolgt im Verhältnis der Bruttosummen je Satz; der Rest geht an den größten Satz, dann folgt die Steuer je Satz auf Cent.
-3. USt Soll (`accrual`, Standard bis F-41): finale Rechnungen und Gutschriften nach Leistungsdatum, sonst Belegdatum. Ist (`cash`): wie bei der EÜR nach Zahlungseingang. Gutschriften sind negative Belege.
+3. USt Soll (`accrual`, Standard; F-41 entschieden 06.12.2026: künftig je Mandant einstellbar): finale Rechnungen und Gutschriften nach Leistungsdatum, sonst Belegdatum. Ist (`cash`): wie bei der EÜR nach Zahlungseingang. Gutschriften sind negative Belege.
 4. Vorsteuer wird nach dem Rechnungsdatum der Ausgabe gezogen. Die Kategorie `vat_payment` (an das Finanzamt gezahlte USt) ist eine EÜR-Ausgabe, aber keine Vorsteuer.
 5. § 19 UStG: Für Belege mit `tax_regime = small_business` gibt es keine Umsatzsteuer; sie stehen in `small_business_revenue`. Für Ausgaben in einem Kleinunternehmer-Steuerzeitraum am Rechnungsdatum gibt es keinen Vorsteuerabzug; die Ausgabe zählt brutto.
 6. 0 % in der Regelbesteuerung landet ohne Fallzuordnung gesondert in `zero_rate_undecided` (`EINVOICE-STEUERKATEGORIEN.md`, F-40).

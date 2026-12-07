@@ -30,9 +30,9 @@ Danach grün:
 - Angepasst: Revert-Listen in AK-R1-12 und AK-R2-14, Tabellenliste der Testdatenbank, Migrationsnamen, ObjectStore-Migrationsliste.
 
 ## Annahmen (zur Bestätigung durch den Nutzer)
-Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehen auf der Karte und in `OFFENE-FRAGEN.md`:
-- F-41: Soll/Ist-Standard, Frage F7C1124F
-- F-42: 10-Tage-Regel, Frage EED5FDF2
+Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die Fragen stehen auf der Karte und in `OFFENE-FRAGEN.md` (Abschnitt „Entschieden“):
+- F-41 (Frage F7C1124F), entschieden 06.12.2026: Soll/Ist je Mandant in den Einstellungen, Standard Soll
+- F-42 (Frage EED5FDF2), entschieden 06.12.2026: Feld „Zuordnung zum Jahr“ an der Ausgabe, von Hand, mit Hinweis im Bericht
 - F-43: Referenzwerte, Frage C7DFDFC5, entschieden 04.12.2026: synthetische Vektoren, Nachrechnung durch den Nutzer
 
 ## Nachforderung der Abnahme (04.12.2026)
@@ -59,5 +59,19 @@ Siehe `MODUL-RECHNUNG.md` Abschnitt 20, Punkte 1 bis 7. Die offenen Fragen stehe
 ## Rechenweg je Kennzahl (07.12.2026)
 - `calculation` in `reports/euer` und `reports/vat`, `category` an den Ausgabeposten (`MODUL-RECHNUNG.md` Abschnitt 20). Der Rechenkern rechnet die Zahlen nur noch über diese Schritte.
 - Test zuerst rot: `testAKR7_16_EveryFigureHasACalculationPathOverHttp` (HTTP gegen Postgres, erfundener Referenzfall von Hand gerechnet), 57 Fehler ohne `calculation`; danach alle 26 Berichtstests grün.
-- Weiter offen (eigene Karte): Export CSV/PDF samt Steuerberater-Export, F-41 (Soll/Ist-Standard), F-42 (10-Tage-Regel), Verknüpfung Ausgabe ↔ DMS-Beleg, Cursor für Listen. Oberfläche in F6.
+- Der Rest steht unten als Karte „WP-R7 Rest“.
 - Gemergt als PR #47 (`772ddb6`) auf `main`; PR-Prüfungen (Backend Postgres 17, PWA/Vertrag, beide Images) grün. Der erste `main`-Lauf zu diesem Merge blieb bei GitHub ohne Jobs in der Warteschlange.
+
+## Karte „WP-R7 Rest“
+Umsetzen (entschieden von Lino am 06.12.2026, nicht erneut fragen):
+- F-41: Soll- oder Ist-Versteuerung je Mandant in den Einstellungen, Standard Soll. Bis dahin gilt der Parameter `basis` mit Standard Soll.
+- F-42: optionales Feld „Zuordnung zum Jahr“ an der Ausgabe, von Hand gesetzt, mit Hinweis im Bericht; nichts automatisch.
+
+Vor dem Abschluss (Lino, Kommentar 2096E71C):
+- Beide Punkte (Soll/Ist, 10-Tage-Regel) von Opus rechtlich prüfen lassen und das Ergebnis auf die Karte schreiben. Was je Unternehmen verschieden ist, soll einstellbar sein; Rechtliches mit Opus klären oder offen lassen.
+
+Außerdem:
+- Export CSV/PDF samt Steuerberater-Export
+- Verknüpfung Ausgabe ↔ DMS-Beleg
+- Cursor für die Listen
+- Oberfläche in F6
