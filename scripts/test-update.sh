@@ -57,9 +57,16 @@ grep -q "Keine Änderungsliste" <<< "$out" && ok "Hinweis ohne Label" || bad "ke
 out="$(run --dry-run --image reg/lab-hub:old || true)"
 grep -q "Keine neuen Änderungen" <<< "$out" && ok "gleiche Version" || bad "gleiche Version: $out"
 
-# 5) image-changes.sh erzeugt das Label (letzte Commits, getrennt mit |||)
-lbl="$("$ROOT/scripts/image-changes.sh" HEAD 3)"
-n="$(awk -F'[|][|][|]' '{print NF}' <<< "$lbl")"
-[ "$n" -ge 2 ] && [ $((n % 2)) = 0 ] && ok "image-changes.sh: Paare sha|||Titel" || bad "image-changes.sh Ausgabe: $lbl"
+# 5) image-changes.sh erzeugt das Label (Paare sha|||Titel, neueste zuerst); '#' im Titel bleibt, '|' wird '/'
+G="$T/repo"; git init -q "$G"
+commit() { git -C "$G" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "$1"; }
+commit "Alter Stand"; old="$(git -C "$G" log -1 --format=%h)"
+commit "Merge PR #42 | #43"; new="$(git -C "$G" log -1 --format=%h)"
+lbl="$(cd "$G" && "$ROOT/scripts/image-changes.sh" HEAD 3)"
+[ "$lbl" = "$new${SEP}Merge PR #42 / #43$SEP$old${SEP}Alter Stand" ] && ok "image-changes.sh: '#' im Titel" || bad "image-changes.sh Ausgabe: $lbl"
+# … und update.sh zeigt genau dieses Label an
+lab reg/lab-hub:real "$lbl" de.labhub.changes
+out="$(run --dry-run --image reg/lab-hub:real || true)"
+grep -qF -- "- Merge PR #42 / #43 ($new)" <<< "$out" && ok "Anzeige mit '#'" || bad "Anzeige mit '#': $out"
 
 exit $fail
