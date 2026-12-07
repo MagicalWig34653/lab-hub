@@ -31,7 +31,7 @@ Jede Erfassung wird zuerst ein lokales Eingangsobjekt mit sichtbarem Zustand: `l
 
 - Ein Suchfeld; erkannte Teile werden zu **Merkmalen** (Korrespondent, Typ, Zeitraum, Betrag, Tag), die man antippen und ändern kann.
 - Treffer mit Textausschnitt, Sprung zur Fundseite und Markierung.
-- Gespeicherte Suchen als Ansichten (Hub-Funktion fehlt noch, PA5).
+- Gespeicherte Suchen als Ansichten (Hub: `dms/views` seit PA5, Filter mit den Schlüsseln der PWA-Übersicht).
 
 ### 1.4 Dokument-Arbeitsfläche
 
@@ -152,7 +152,7 @@ Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; 
 | AB2 Änderungs-Feed | umgesetzt: `GET dms/sync/changes` (Dokumente, Stammdaten, Löschmarker, Cursor) | M2 |
 | PA4 Miniaturen | Rolle `thumbnail` vorgesehen, nichts erzeugt sie | M2, M5 |
 | BR1–BR2 Scan-Bridge | – | M2 |
-| PA5 Ansichten/Massenbearbeitung | fehlt | M2 (Ansichten) |
+| PA5 Ansichten/Massenbearbeitung | im Hub vorhanden (`dms/views`, `dms/documents/bulk`) | M2 (Ansichten) |
 | AB3 Fassungen/Anmerkungen | umgesetzt: `POST dms/documents/{document}/derivatives`, Abruf über `file?role=derivative&file_id=` | M6 |
 
 ## 9. Meilensteine

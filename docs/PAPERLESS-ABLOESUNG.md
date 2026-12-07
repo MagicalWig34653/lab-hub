@@ -39,7 +39,7 @@ Einstufung: **B** blockiert die Ablösung, **P** hängt vom Probelauf ab, **S** 
 | Nur PDF, PNG, JPEG, TIFF, WebP; keine Office-/ZIP-Dateien | Handoff D2/D4 | P | PA6 |
 | Digital signierte und passwortgeschützte PDFs scheitern bei OCR; Textschicht-PDFs ohne PDF/A | Handoff O2 | P | PA6 |
 | Keine Miniaturen | Handoff O2 | B (Alltag) | PA4 |
-| Keine gespeicherten Ansichten, keine Massenbearbeitung/Mehrfachauswahl | Code, Handoff F4 | B (Alltag, Annahme) | PA5 |
+| ~~Keine gespeicherten Ansichten, keine Massenbearbeitung/Mehrfachauswahl~~ geschlossen mit PA5 (Ansichten je Nutzer, Mehrfachauswahl mit Typ, Korrespondent, Tags, Papierkorb) | Code, Handoff F4 | B (Alltag, Annahme) | PA5 |
 | Mail: nur ungelesene Mails, nur App-Passwörter (kein OAuth2) | Handoff D4/F5b | P | PA3 Inventur |
 | Scanner, die per SMB/FTP liefern (F-22) | OFFENE-FRAGEN | P | BR4 |
 | ~~Prüflauf ohne Zeitplaner; alte Export-ZIPs bleiben und zählen zur Quota~~ (erledigt 28.11.2026, WP-PA7 Teil 3) | Handoff D5 | B (Betrieb) | PA7 |

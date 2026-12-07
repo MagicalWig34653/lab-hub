@@ -41,6 +41,9 @@
 	import { isProcessingOver, isQuarantined } from './upload.svelte';
 	import UploadPanel from './UploadPanel.svelte';
 	import DocumentThumb from './DocumentThumb.svelte';
+	import SavedViews from './SavedViews.svelte';
+	import BulkBar from './BulkBar.svelte';
+	import { viewFilter } from './views';
 
 	/**
 	 * Central document table (WP-F4c, WP-F4d): one calm overview for all document kinds. Filters, sorting and the search term live in the URL.
@@ -68,6 +71,8 @@
 		open_suggestions?: number;
 		/** A thumbnail (role `thumbnail`) exists (WP-PA4). */
 		has_thumbnail?: boolean;
+		/** Revision for the bulk edit (WP-PA5). */
+		rev?: number;
 	}
 
 	const fromDoc = (d: DmsDocument): Row => ({ ...d, extraction: d.extraction ?? null });
@@ -201,8 +206,33 @@
 
 	$effect(() => {
 		void filterKey;
-		untrack(() => void load(true));
+		untrack(() => {
+			selectedIds = [];
+			bulkNotice = null;
+			void load(true);
+		});
 	});
+
+	// --- WP-PA5: multi-select and bulk edit (not in the trash) ---
+	let selectedIds = $state<string[]>([]);
+	let bulkNotice = $state<string | null>(null);
+	const canBulk = $derived(workspace.can(P.documentUpdate) && !f.trash);
+	const selectedTargets = $derived(rows.filter((r) => selectedIds.includes(r.id)).map((r) => ({ id: r.id, rev: r.rev ?? 0 })));
+	const allSelected = $derived(rows.length > 0 && rows.every((r) => selectedIds.includes(r.id)));
+	function toggleRow(id: string) {
+		selectedIds = selectedIds.includes(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id];
+		bulkNotice = null;
+	}
+	function toggleAll() {
+		selectedIds = allSelected ? [] : rows.map((r) => r.id);
+		bulkNotice = null;
+	}
+	function bulkDone(skipped: string[], message: string) {
+		selectedIds = skipped;
+		bulkNotice = message;
+		void load(true);
+	}
+	const titleOf = (id: string) => rows.find((r) => r.id === id)?.title ?? '';
 
 	/** Documents uploaded in this session appear (and processing results update) without a manual reload. */
 	function refreshAfterUpload() {
@@ -367,6 +397,8 @@
 	</form>
 	<p class="text-muted-foreground text-[13px] max-[760px]:hidden">{tx('dms.search.shortcuts')}</p>
 
+	<SavedViews tenant={tenantId} current={viewFilter(new URLSearchParams(page.url.search))} canSave={hasAnyFilter(f)} />
+
 	<div class="flex flex-wrap items-center gap-2">
 	<div class="bg-muted flex max-w-full gap-1 overflow-x-auto rounded-lg p-1" role="group" aria-label={tx('dms.preset.label')} data-testid="dms-presets">
 		{#each [['today', 'dms.preset.today'], ['week', 'dms.preset.week'], ['month', 'dms.preset.month'], ['year', 'dms.preset.year']] as const as [key, label] (key)}
@@ -525,15 +557,40 @@
 
 	<ErrorBanner message={error} />
 
-	<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-testid="dms-count">
-		{#if loading && rows.length === 0}
-			{tx('common.loading')}
-		{:else if f.trash}
-			{tx('dms.list.countTrash', { count: rows.length })}
-		{:else}
-			{tx(searching ? 'dms.list.countHits' : 'dms.list.count', { count: rows.length })}
+	<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+		{#if canBulk && rows.length > 0}
+			<label class="inline-flex min-h-10 items-center gap-2 text-sm">
+				<input type="checkbox" class="accent-ui-accent size-5" checked={allSelected} onchange={toggleAll} data-testid="dms-select-all" />
+				{tx('dms.bulk.selectAll')}
+			</label>
 		{/if}
-	</p>
+		<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-testid="dms-count">
+			{#if loading && rows.length === 0}
+				{tx('common.loading')}
+			{:else if f.trash}
+				{tx('dms.list.countTrash', { count: rows.length })}
+			{:else}
+				{tx(searching ? 'dms.list.countHits' : 'dms.list.count', { count: rows.length })}
+			{/if}
+		</p>
+	</div>
+	<!-- On the phone the notice and the bulk bar stay at the bottom edge, so they are reachable far down a long list. -->
+	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+		<div class="space-y-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:px-4 max-sm:pb-3">
+			{#if bulkNotice}<p role="status" class="bg-background rounded-md border px-3 py-2 text-sm" data-testid="dms-bulk-notice">{bulkNotice}</p>{/if}
+			{#if canBulk && selectedIds.length > 0}
+				<BulkBar
+					tenant={tenantId}
+					selected={selectedTargets}
+					{masters}
+					canTrash={workspace.can(P.documentTrash)}
+					{titleOf}
+					ondone={bulkDone}
+					onclear={() => ((selectedIds = []), (bulkNotice = null))}
+				/>
+			{/if}
+		</div>
+	{/if}
 
 	{#if !loading && rows.length === 0 && !error}
 		<p class="text-muted-foreground rounded-md border p-6 text-center" data-testid="dms-empty">
@@ -571,9 +628,21 @@
 						{@const date = row.doc_date ?? ex?.extracted_date}
 						{@const money = formatMoney(ex?.amount, ex?.currency, i18n.locale)}
 						{@const overdue = isOverdue(ex?.due_date, today) && !f.trash}
-						<tr class="hover:bg-muted/40 border-t align-top" data-testid="dms-row">
+						<tr class="hover:bg-muted/40 border-t align-top {selectedIds.includes(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
 							<td class="px-3 py-2">
-								{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
+								<div class="flex items-center gap-2">
+									{#if canBulk}
+										<input
+											type="checkbox"
+											class="accent-ui-accent m-0.5 size-5 shrink-0"
+											checked={selectedIds.includes(row.id)}
+											onchange={() => toggleRow(row.id)}
+											aria-label={tx('dms.bulk.select', { title: row.title })}
+											data-testid="dms-row-select"
+										/>
+									{/if}
+									{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
+								</div>
 							</td>
 							<td class="min-w-0 px-3 py-2 break-words">
 								<div class="flex items-start gap-3">
@@ -661,5 +730,10 @@
 		<div class="text-center">
 			<Button type="button" variant="outline" disabled={loading} onclick={() => load(false)} data-testid="dms-more">{tx('dms.list.more')}</Button>
 		</div>
+	{/if}
+
+	<!-- Room under the list (and under "Mehr laden") for the fixed bar on the phone. -->
+	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+		<div class="h-72 sm:hidden" aria-hidden="true"></div>
 	{/if}
 </section>

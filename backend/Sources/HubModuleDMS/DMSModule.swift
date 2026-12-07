@@ -62,7 +62,7 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.scan.use", roles: [.accountant, .member])] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
     }
 
-    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails()] }
+    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews()] }
     /// WP-H12 (Codex-Befund 10): Ein abgeschaltetes DMS beendet die Job-Kette jeder Quelle (die Läufe enden ohne Folgejob). Beim Wiedereinschalten wird die
     /// Kette für jede aktive Quelle neu angestoßen; `DMSSources.schedule` legt nur dann einen Job an, wenn kein queued/running Job existiert (idempotent).
     public func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {
@@ -132,6 +132,24 @@ public struct DMSModule: HubModule {
             let body = try req.content.decode(DMSDocumentPatch.self)
             return try dmsJSON(try await DMSDocuments.patch(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
                                                          requestID: req.requestId, body: body, ifMatch: ifMatch, on: req.db))
+        }
+        // WP-PA5: Massenbearbeitung (je Dokument mit rev) und gespeicherte Ansichten (nur eigene)
+        routes.on(.POST, "documents", "bulk", permission: "dms.document.update") { req in
+            try dmsJSON(try await DMSBulk.edit(try req.content.decode(DMSBulkEdit.self), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
+                                               requestID: req.requestId, on: req.db))
+        }
+        routes.on(.POST, "documents", "bulk-trash", permission: "dms.document.trash") { req in
+            try dmsJSON(try await DMSBulk.trash(try req.content.decode(DMSBulkTrash.self), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
+                                                requestID: req.requestId, on: req.db))
+        }
+        routes.on(.GET, "views", permission: "dms.document.read") { req in
+            try dmsJSON(["items": try await DMSSavedViews.list(tenant: try req.requireTenant().tenantID, user: try req.requireAuth().user.id, on: try sql(req.db))])
+        }
+        routes.on(.POST, "views", permission: "dms.document.read") { req in try dmsJSON(try await DMSSavedViews.create(req), status: .created) }
+        routes.on(.DELETE, "views", ":view", permission: "dms.document.read") { req in
+            guard let id = req.parameters.get("view", as: UUID.self) else { throw DMSError.notFound }
+            try await DMSSavedViews.delete(id, tenant: try req.requireTenant().tenantID, user: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
+            return Response(status: .noContent)
         }
         routes.on(.POST, "documents", ":document", "processing", "retry", permission: "dms.document.update") { req in
             let tenant = try req.requireTenant().tenantID
