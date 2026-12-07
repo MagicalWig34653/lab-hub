@@ -48,6 +48,7 @@ say "Stack: $STACK (Betriebsart $MODE)"
 say "Aktuelles Image: $CURRENT"
 say "Ziel-Image:      $TARGET"
 if [ "$TARGET" = "$CURRENT" ] && [ -z "$NEW_IMAGE" ]; then say "Hinweis: gleiches Image-Tag; es wird neu gezogen (z. B. bei :latest)."; fi
+"$HERE/changes.sh" "$CURRENT" "$TARGET" || true   # „Was ist neu“ vor der Bestätigung
 [ "$DRY" = 1 ] && { say "Trockenlauf: keine Änderung."; exit 0; }
 
 if [ "$BACKUP_CHECK" = 1 ] && [ "$YES" = 0 ]; then
