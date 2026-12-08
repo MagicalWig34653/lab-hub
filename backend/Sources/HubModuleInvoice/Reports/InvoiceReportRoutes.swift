@@ -29,7 +29,10 @@ enum InvoiceReportRoutes {
             FROM invoice_payment_allocations a JOIN invoice_payments p ON p.id = a.payment_id AND p.tenant_id = a.tenant_id
             WHERE a.tenant_id = \(bind: tenant) AND a.revoked_at IS NULL AND p.voided_at IS NULL AND p.currency = \(bind: currency) AND
             """
-        aq += " "; aq += inPeriod("p.paid_on")
+        aq += " ("; aq += inPeriod("p.paid_on")
+        // Soll: Anzahlungen vor einer Leistung im Zeitraum mindern deren Steuer (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG), auch wenn sie vorher gezahlt wurden.
+        aq += " OR (p.direction = 'in' AND EXISTS (SELECT 1 FROM invoice_documents d WHERE d.id = a.document_id AND d.tenant_id = a.tenant_id AND p.paid_on < coalesce(d.delivery_date, d.issue_date) AND "
+        aq += inPeriod("coalesce(d.delivery_date, d.issue_date)"); aq += ")))"
         aq += " ORDER BY p.paid_on, a.id"
         for r in try await s.raw(aq).all() {
             input.allocations.append(InvoiceReportAllocation(id: try r.decode(column: "id", as: String.self), paymentID: try r.decode(column: "pid", as: String.self),
