@@ -212,10 +212,11 @@ enum InvoiceReportCalculator {
         "Zahlungen werden im Verhältnis der Steuersummen des Belegs auf Steuersätze aufgeteilt (Bruttoanteil, dann Steuer je Satz, kaufmännisch auf Cent).",
         "Unter § 19 UStG keine Umsatzsteuer und kein Vorsteuerabzug; ausgewiesene Steuer einer Ausgabe ist dann Teil der Ausgabe.",
         "Umsätze zu 0 % in der Regelbesteuerung stehen ohne Fallzuordnung gesondert (EINVOICE-STEUERKATEGORIEN.md).",
+        "Soll: vor der Leistung vereinnahmte Anzahlungen zählen im Zeitraum der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG), die Leistung zählt nur noch den Rest.",
         "Skonto mindert das Entgelt: Soll korrigiert Entgelt und Umsatzsteuer im Zeitraum der Zahlung (§ 17 UStG), je Steuersatz nach Bruttoanteil; Ist und EÜR zählen nur den gezahlten Betrag.",
         "Rückzahlungen an Kunden (Zahlung mit Richtung „aus“ zu einer Gutschrift) mindern Einnahmen und im Ist die Umsatzsteuer im Zeitraum der Rückzahlung, je Steuersatz nach Bruttoanteil der Gutschrift; im Soll hat schon die Gutschrift das Entgelt gemindert. Erstattungen des Finanzamts sind Betriebseinnahme in eigener Zeile und keine Umsatzsteuer.",
         "§ 13b UStG (Ausgabe mit reverse_charge): Steuer nach § 13b und Vorsteuer in gleicher Höhe im Zeitraum des Rechnungsdatums, unter § 19 UStG nur die Steuer; die EÜR zählt den gezahlten Nettobetrag, die Steuer geht über die Voranmeldung (Zahlung an das Finanzamt: Kategorie vat_payment).",
-        "Anlagegüter (Ausgabe mit useful_life_years): bis 800 EUR netto GWG (§ 6 Abs. 2 EStG), voll im Anschaffungsjahr (Rechnungsdatum); darüber lineare AfA monatsgenau ab dem Anschaffungsmonat über die Nutzungsdauer, unabhängig von der Zahlung. Die Vorsteuer bleibt Ausgabe im Zahljahr; unter § 19 UStG gehört die Steuer zu den Anschaffungskosten.",
+        "Anlagegüter (Ausgabe mit useful_life_years): bis 800 EUR netto GWG (§ 6 Abs. 2 EStG; Anschaffung vor 2018: 410 EUR), voll im Anschaffungsjahr (Rechnungsdatum); darüber lineare AfA monatsgenau ab dem Anschaffungsmonat über die Nutzungsdauer, unabhängig von der Zahlung. Die Vorsteuer bleibt Ausgabe im Zahljahr; unter § 19 UStG gehört die Steuer zu den Anschaffungskosten.",
         "Nicht enthalten: Sammelposten (§ 6 Abs. 2a EStG), degressive AfA und Sonderabschreibungen (§ 7g EStG) sowie der Restbuchwert beim Abgang eines Anlageguts. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
@@ -248,8 +249,9 @@ enum InvoiceReportCalculator {
                             method: method, supplier: e.supplier, rev: e.rev, category: e.category)
     }
 
-    /// GWG-Grenze nach § 6 Abs. 2 EStG (Anschaffungskosten netto, ohne Vorsteuer). Linos Regel F-44 (3); bei Änderung nur hier anpassen.
-    static let gwgLimit: Decimal = 800
+    /// GWG-Grenze nach § 6 Abs. 2 EStG (Anschaffungskosten netto, ohne Vorsteuer, auch unter § 19 UStG; R 6.13 EStR) zum Anschaffungsdatum:
+    /// 410 EUR bis 31.12.2017, 800 EUR ab 01.01.2018 (docs/RECHTSPRUEFUNG-R7B.md). Linos Regel F-44 (3); bei Änderung nur hier anpassen.
+    static func gwgLimit(on date: String) -> Decimal { date < "2018-01-01" ? 410 : 800 }
 
     /// Monatsnummer seit Jahr 0 aus `JJJJ-MM-TT`.
     private static func monthIndex(_ date: String) -> Int {
@@ -262,10 +264,11 @@ enum InvoiceReportCalculator {
     private static func asset(_ e: InvoiceReportExpense, years: Int, period: InvoiceReportPeriod, into r: inout InvoiceEuerReport) {
         let net = e.reverseCharge ? e.gross : e.gross - e.tax
         let cost = e.regime == .standard || e.reverseCharge ? net : e.gross
-        if net <= gwgLimit {
+        let limit = gwgLimit(on: e.expenseDate)
+        if net <= limit {
             if period.contains(e.expenseDate) {
                 r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "expense", net: cost, tax: 0,
-                                               method: "GWG (§ 6 Abs. 2 EStG): \(fmt(net)) netto bis \(fmt(gwgLimit)), Anschaffungskosten \(fmt(cost)) voll im Anschaffungsjahr \(e.expenseDate.prefix(4))"))
+                                               method: "GWG (§ 6 Abs. 2 EStG): \(fmt(net)) netto bis \(fmt(limit)), Anschaffungskosten \(fmt(cost)) voll im Anschaffungsjahr \(e.expenseDate.prefix(4))"))
             }
         } else {
             let months = years * 12, start = monthIndex(e.expenseDate)
@@ -348,6 +351,10 @@ enum InvoiceReportCalculator {
         }
         switch basis {
         case .accrual:
+            let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            // Anzahlungen: vor der Leistung vereinnahmtes Entgelt wird im Zeitraum der Zahlung versteuert (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG)
+            // und mindert die Steuer bei der Leistung.
+            let early = input.allocations.filter { a in a.direction == .in && docs[a.documentID].map { a.paidOn < ($0.deliveryDate ?? $0.issueDate) } == true }
             for d in input.documents {
                 let date = d.deliveryDate ?? d.issueDate
                 guard period.contains(date) else { continue }
@@ -355,9 +362,21 @@ enum InvoiceReportCalculator {
                     add(.document, id: d.id, doc: d, date: date, rate: t.rate, net: t.net, tax: t.tax, gross: t.gross,
                         method: "Soll: \(d.deliveryDate == nil ? "Belegdatum" : "Leistungsdatum") \(date), Steuersumme \(rateText(t.rate)) % des Belegs")
                 }
+                for a in early where a.documentID == d.id {
+                    for s in split(a.amount, of: d) {
+                        add(.allocation, id: a.id, doc: d, date: date, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
+                            method: "Soll: Anzahlung vom \(a.paidOn) schon im Zeitraum der Zahlung versteuert, mindert die Steuer bei der Leistung \(date): " + s.method)
+                    }
+                }
+            }
+            for a in early where period.contains(a.paidOn) {
+                guard let d = docs[a.documentID] else { continue }
+                for s in split(a.amount, of: d) {
+                    add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross,
+                        method: "Soll: Anzahlung \(a.paidOn) vor der Leistung \(d.deliveryDate ?? d.issueDate), Steuer im Zeitraum der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG): " + s.method)
+                }
             }
             // Skonto mindert das Entgelt im Zeitraum der Zahlung (§ 17 UStG), anteilig je Satz wie eine Teilzahlung.
-            let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for a in input.allocations where a.skonto != 0 && period.contains(a.paidOn) {
                 guard let d = docs[a.documentID] else { continue }
                 for s in split(a.skonto, of: d) {

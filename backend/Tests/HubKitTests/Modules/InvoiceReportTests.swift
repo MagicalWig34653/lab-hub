@@ -503,4 +503,32 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await m.prepare(on: database)
         try await aEq(try await count("information_schema.columns", where: column), 1)
     }
+
+    // MARK: WP-R7b Rechtsprüfung (docs/RECHTSPRUEFUNG-R7B.md)
+
+    /// AK-R7b-11: Soll-Versteuerung versteuert eine vor der Leistung vereinnahmte Anzahlung im Zeitraum der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG)
+    /// und mit der Leistung nur noch den Rest. GWG-Grenze nach dem Anschaffungsjahr: vor 2018 410 EUR netto (§ 6 Abs. 2 EStG a. F.), danach 800 EUR.
+    func testAKR7b_11_PrepaymentAndGwgLimitByYearOverHttp() async throws {
+        let s = try await setup()
+        let doc = try await taxedInvoice(s, net: "1000", rate: "19", date: "2026-03-10", delivery: "2026-04-15")
+        let pid = try await payment(s, "595", on: "2026-03-20")
+        try await aEq((try await allocate(s, pid, doc, "595")).status, .created)
+        let q1 = try await report(s, "vat?period=2026-Q1&basis=accrual")
+        XCTAssertEqual(q1.status, .ok, "\(q1.json)")
+        XCTAssertEqual(num(q1.json["output_tax"]), dec("95"), "Anzahlung im Zeitraum der Zahlung")
+        let prepay = (q1.json["sources"] as? [[String: Any]] ?? []).first { $0["kind"] as? String == "allocation" }
+        XCTAssertTrue((prepay?["method"] as? String ?? "").contains("Anzahlung"), "\(String(describing: prepay))")
+        let q2 = try await report(s, "vat?period=2026-Q2&basis=accrual")
+        XCTAssertEqual(num(q2.json["output_tax"]), dec("95"), "Rest mit der Leistung")
+        let year = try await report(s, "vat?period=2026&basis=accrual")
+        XCTAssertEqual(num(year.json["output_tax"]), dec("190"), "im Jahr genau einmal versteuert")
+
+        _ = try await expense(s, "595.00", date: "2017-06-10", paid: "2017-06-10", extra: ["useful_life_years": 5])
+        _ = try await expense(s, "487.90", date: "2017-06-12", paid: "2017-06-12", extra: ["useful_life_years": 5])
+        let y17 = try await report(s, "euer?year=2017")
+        XCTAssertEqual(y17.status, .ok, "\(y17.json)")
+        XCTAssertEqual(num(sub(y17, "expenses")["net"]), dec("410")); XCTAssertEqual(num(sub(y17, "expenses")["depreciation"]), dec("58.33"))
+        let y21 = try await report(s, "euer?year=2021")
+        XCTAssertEqual(num(sub(y21, "expenses")["depreciation"]), dec("100"), "500 EUR aus 2017 laufen über fünf Jahre weiter")
+    }
 }

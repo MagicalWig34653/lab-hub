@@ -359,6 +359,35 @@
         { "id": "E5", "expense_date": "2026-10-05", "paid_on": null, "category": "vehicle", "regime": "standard", "useful_life_years": 4, "net": "2000.00", "tax": "380.00", "gross": "2380.00" }
       ],
       "expected": { "income_net": "0.00", "income_vat": "0.00", "income_total": "0.00", "expense_net": "0.00", "expense_input_vat": "0.00", "expense_vat_payments": "0.00", "expense_depreciation": "1575.28", "expense_total": "1575.28", "profit": "-1575.28", "sources": ["E1", "E3", "E4", "E5"] }
+    },
+    {
+      "id": "vat-accrual-prepayment-q1",
+      "why": "WP-R7b Rechtsprüfung: Anzahlung vor der Leistung. Soll versteuert vereinnahmte Anzahlungen im Zeitraum der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG). Rechnung D1 vom 10.03., Leistung 15.04., 1190 brutto zu 19 %; am 20.03. gezahlt 595 = 500 netto, USt 95. Q1: nur die Anzahlung, 500 / 95.",
+      "report": "vat", "period": "2026-Q1", "basis": "accrual",
+      "documents": [{ "id": "D1", "number": "RE-0050", "kind": "invoice", "issue_date": "2026-03-10", "delivery_date": "2026-04-15", "regime": "standard", "gross_total": "1190.00", "tax_totals": [{ "rate": "19", "net": "1000.00", "tax": "190.00", "gross": "1190.00" }] }],
+      "allocations": [{ "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-03-20", "amount": "595.00" }],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "500.00", "tax": "95.00" }], "output_tax": "95.00", "input_tax": "0.00", "payable": "95.00", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["A1"] }
+    },
+    {
+      "id": "vat-accrual-prepayment-q2",
+      "why": "WP-R7b Rechtsprüfung: derselbe Fall im Q2. Mit der Leistung am 15.04. entsteht die Steuer auf das ganze Entgelt (1000 / 190) abzüglich der schon im Q1 versteuerten Anzahlung (500 / 95): 500 / 95.",
+      "report": "vat", "period": "2026-Q2", "basis": "accrual",
+      "documents": [{ "id": "D1", "number": "RE-0050", "kind": "invoice", "issue_date": "2026-03-10", "delivery_date": "2026-04-15", "regime": "standard", "gross_total": "1190.00", "tax_totals": [{ "rate": "19", "net": "1000.00", "tax": "190.00", "gross": "1190.00" }] }],
+      "allocations": [{ "id": "A1", "payment_id": "P1", "document_id": "D1", "paid_on": "2026-03-20", "amount": "595.00" }],
+      "expenses": [],
+      "expected": { "outputs": [{ "rate": "19", "net": "500.00", "tax": "95.00" }], "output_tax": "95.00", "input_tax": "0.00", "payable": "95.00", "small_business_revenue": "0.00", "zero_rate_undecided": "0.00", "sources": ["D1", "A1"] }
+    },
+    {
+      "id": "euer-gwg-before-2018",
+      "why": "WP-R7b Rechtsprüfung: GWG-Grenze nach dem Anschaffungsjahr. Bis 31.12.2017 galten 410 EUR netto (§ 6 Abs. 2 EStG a. F.), ab 2018 800 EUR. E1 (Juni 2017, 500 netto, 5 Jahre) ist kein GWG: AfA 500 × 7 / 60 = 58,33. E2 (410 netto) liegt genau auf der Grenze und ist GWG: 410. Vorsteuer 95 + 77,90 = 172,90 im Zahljahr. Summe 410 + 172,90 + 58,33 = 641,23.",
+      "report": "euer", "period": "2017",
+      "documents": [], "allocations": [],
+      "expenses": [
+        { "id": "E1", "expense_date": "2017-06-10", "paid_on": "2017-06-10", "category": "office", "regime": "standard", "useful_life_years": 5, "net": "500.00", "tax": "95.00", "gross": "595.00" },
+        { "id": "E2", "expense_date": "2017-06-12", "paid_on": "2017-06-12", "category": "office", "regime": "standard", "useful_life_years": 5, "net": "410.00", "tax": "77.90", "gross": "487.90" }
+      ],
+      "expected": { "income_net": "0.00", "income_vat": "0.00", "income_total": "0.00", "expense_net": "410.00", "expense_input_vat": "172.90", "expense_vat_payments": "0.00", "expense_depreciation": "58.33", "expense_total": "641.23", "profit": "-641.23", "sources": ["E1", "E2"] }
     }
   ]
 }

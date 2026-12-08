@@ -75,3 +75,8 @@ Außerdem:
 - Verknüpfung Ausgabe ↔ DMS-Beleg
 - Cursor für die Listen
 - Oberfläche in F6
+
+## Rechtsprüfung 08.12.2026 (Karte WP-R7b Opus-Prüfung)
+- Bericht: `docs/RECHTSPRUEFUNG-R7B.md` (je Annahme bestätigt/abweichend/offen mit Fundstelle und Code-Stelle).
+- Behoben: Anzahlungen bei Soll (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG) und GWG-Grenze vor 2018 (410 EUR).
+- Nachforderungen N1–N4 (GWG-Obergrenze je Mandant, Sammelposten je Wirtschaftsjahr, Grenzen für „Zuordnung zum Jahr“, Soll/Ist mit Gültigkeit) gehören zur Karte „WP-R7 Rest“.

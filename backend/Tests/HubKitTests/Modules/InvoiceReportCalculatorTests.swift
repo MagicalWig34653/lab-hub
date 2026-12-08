@@ -80,7 +80,7 @@ final class InvoiceReportCalculatorTests: XCTestCase {
     /// AK-R7-3: EÜR nach Zahlung (Zufluss/Abfluss) und AK-R7-4: USt nach Soll und Ist stimmen mit allen Berichtsvektoren überein; jede Summe nennt ihre Herkunftsposten.
     func testAKR7_3_4_ReportsMatchVectors() throws {
         let all = try root()["vectors"] as! [[String: Any]]
-        XCTAssertEqual(all.count, 19)
+        XCTAssertEqual(all.count, 22)
         for v in all {
             let id = v["id"] as! String, e = v["expected"] as! [String: Any]
             let period = try XCTUnwrap(InvoiceReportPeriod.parse(v["period"] as! String), id)
