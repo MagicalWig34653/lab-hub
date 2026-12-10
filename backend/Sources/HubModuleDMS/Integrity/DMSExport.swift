@@ -125,9 +125,19 @@ enum DMSExport {
     private struct DocRow { let id: UUID; let title: String; let docDate: String?; let typeName: String?; let asn: Int64? }
     private struct FileRow { let doc: DocRow; let role: String; let sha256: String; let size: Int64; let mime: String; let path: String }
 
+    /// Release frozen report data if a worker died before it could finish the export.
+    static func discardFailedAdvisorReports(on s: any SQLDatabase) async throws {
+        try await s.raw("""
+            UPDATE dms_exports e SET state = 'failed', finished_at = now(), error_code = 'export_failed',
+                                    params = e.params - 'report_files'
+            FROM jobs j WHERE e.job_id = j.id AND j.kind = \(bind: advisorKind) AND j.state = 'failed_permanent'
+              AND e.state IN ('queued', 'running') AND e.params ? 'report_files'
+            """).run()
+    }
+
     private static func fail(_ run: UUID, tenant: UUID, code: String, on s: any SQLDatabase) async throws {
         try await s.raw("""
-            UPDATE dms_exports SET state = 'failed', error_code = \(bind: code), finished_at = now() WHERE tenant_id = \(bind: tenant) AND id = \(bind: run) AND state = 'running'
+            UPDATE dms_exports SET state = 'failed', error_code = \(bind: code), finished_at = now(), params = params - 'report_files' WHERE tenant_id = \(bind: tenant) AND id = \(bind: run) AND state = 'running'
             """).run()
     }
 
@@ -235,7 +245,7 @@ enum DMSExport {
             // WP-H11: Quota unter Blob- und Quota-Sperre (Reihenfolge wie DMSDocuments.create), erst dann die files-Zeile
             let fileID = try await DMSUpload.registerWithinQuota(stored, backend: store.kind, contentType: "application/zip", quotaBytes: quotaBytes, on: tx)
             guard try await tx.raw("""
-                UPDATE dms_exports SET state = 'done', finished_at = now(), document_count = \(bind: docCount), file_count = \(bind: fileCount), size_bytes = \(bind: finalSize),
+                UPDATE dms_exports SET state = 'done', finished_at = now(), params = params - 'report_files', document_count = \(bind: docCount), file_count = \(bind: fileCount), size_bytes = \(bind: finalSize),
                   sha256 = \(bind: finalSHA), manifest_sha256 = \(bind: manifestHash), file_id = \(bind: fileID)
                 WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND state = 'running' RETURNING id
                 """).first() != nil else { return false }

@@ -964,6 +964,8 @@ final class InvoiceAdvisorExportTests: DMSRevisionTestBase, @unchecked Sendable 
             try await self.scalar("SELECT state NOT IN ('queued', 'running') AS v FROM dms_exports WHERE id = '\(id)'", as: Bool.self)
         }
 
+        try await aEq(try await scalar("SELECT params ? 'report_files' AS v FROM dms_exports WHERE id = '\(id)'", as: Bool.self), false)
+
         let dl = try await raw(app2, .GET, base(w.tenantA) + "/exports/\(id)/file", token: w.alice.token)
         XCTAssertEqual(dl.status, .ok)
         let files = try ZIPReader.read(dl.body)
@@ -981,5 +983,16 @@ final class InvoiceAdvisorExportTests: DMSRevisionTestBase, @unchecked Sendable 
         for entry in [report, gwg, index] {
             XCTAssertEqual(manifestEntries.first { ($0["path"] as? String) == entry.name }?["sha256"] as? String, hex(entry.data))
         }
+
+        let another = try await call(app1, .POST, path, token: w.alice.token)
+        let failedID = try XCTUnwrap(another.json["id"] as? String)
+        try await db.raw("""
+            UPDATE jobs SET state = 'failed_permanent'
+            WHERE id IN (SELECT job_id FROM dms_exports WHERE id = \(bind: failedID)::text::uuid)
+            """).run()
+        let sweep = try XCTUnwrap(DMSModule().jobSweeps(environment: [:])[DMSExport.advisorKind])
+        try await sweep(try sql(app2.db(.psql)))
+        try await aEq(try await scalar("SELECT state AS v FROM dms_exports WHERE id = '\(failedID)'", as: String.self), "failed")
+        try await aEq(try await scalar("SELECT params ? 'report_files' AS v FROM dms_exports WHERE id = '\(failedID)'", as: Bool.self), false)
     }
 }

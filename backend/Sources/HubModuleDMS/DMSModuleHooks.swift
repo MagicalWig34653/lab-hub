@@ -42,6 +42,7 @@ extension DMSModule {
         let changeDays = DMSChangeFeed.retentionDays(environment)
         return [DMSImport.kind: { s in try await DMSImport.sweepOrphans(s) },
                 DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
+                DMSExport.advisorKind: { s in try await DMSExport.discardFailedAdvisorReports(on: s) },
                 DMSExport.kind: { s in
                     try await DMSExportExpiry.run(retentionDays: exportDays, config: { try ObjectStoreConfig.fromEnvironment(environment) }, on: s)
                     try await DMSChangeFeed.feed.purgeDeleteMarkers(retentionDays: changeDays, on: s)
