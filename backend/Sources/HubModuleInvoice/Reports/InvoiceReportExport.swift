@@ -55,18 +55,28 @@ struct InvoiceReportExport {
         let columns = ["record", "report", "period_from", "period_to", "currency", "basis", "key", "category", "rate", "date",
                        "assigned_year", "id", "document_id", "number", "supplier", "net", "tax", "amount", "detail"]
         let context = [key, period.from, period.to, currency, basis?.rawValue ?? ""]
-        let figures = steps.map { s in
-            ["figure"] + context + [s.figure, s.category?.rawValue ?? "", s.rate.map { "\($0)" } ?? "", "", "", "", "", "", "", "", "", money(s.value), ""]
+        var rows = [columns]
+        for step in steps {
+            var row = ["figure"] + context
+            let rate = step.rate.map { "\($0)" } ?? ""
+            row += [step.figure, step.category?.rawValue ?? "", rate, "", "", "", "", "", "", "", "", money(step.value), ""]
+            rows.append(row)
         }
-        let sourceRows = sources.map { s in
-            ["source"] + context + [s.bucket, s.category?.rawValue ?? "", s.rate.map { "\($0)" } ?? "", s.date,
-                                    s.assignedYear.map(String.init) ?? "", s.id, s.documentID ?? "", HubCSV.text(s.number),
-                                    HubCSV.text(s.supplier), money(s.net), money(s.tax), money(s.amount), HubCSV.text(s.method)]
+        for source in sources {
+            var row = ["source"] + context
+            let rate = source.rate.map { "\($0)" } ?? ""
+            let year = source.assignedYear.map(String.init) ?? ""
+            row += [source.bucket, source.category?.rawValue ?? "", rate, source.date, year, source.id, source.documentID ?? ""]
+            row += [HubCSV.text(source.number), HubCSV.text(source.supplier), money(source.net), money(source.tax), money(source.amount), HubCSV.text(source.method)]
+            rows.append(row)
         }
-        let notes = InvoiceReportRoutes.notes(currency).map { note in
-            ["note"] + context + Array(repeating: "", count: 12) + [HubCSV.text(note)]
+        for note in InvoiceReportRoutes.notes(currency) {
+            var row = ["note"] + context
+            row += Array(repeating: "", count: 12)
+            row.append(HubCSV.text(note))
+            rows.append(row)
         }
-        return HubCSV.data([columns] + figures + sourceRows + notes)
+        return HubCSV.data(rows)
     }
 
     var pdf: PDFInput {
