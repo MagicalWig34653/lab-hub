@@ -397,10 +397,12 @@ final class InvoicePaymentTests: InvoicePaymentTestBase, @unchecked Sendable {
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_029_payments'"), 1)
         let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_029_payments" } as? any AsyncMigration), database = app1.db(.psql)
+        try await CreateInvoiceReportingSettings().revert(on: database)
         try await m.revert(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 0, tbl) }
         try await aEq(try await count("information_schema.columns", where: "table_name = 'invoice_documents' AND column_name LIKE 'skonto%'"), 0)
         try await m.prepare(on: database)
+        try await CreateInvoiceReportingSettings().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
     }
 }

@@ -270,7 +270,13 @@ public struct DMSModule: HubModule {
         routes.on(.GET, "exports", ":export", "file", permission: "dms.export.run") { req in
             let context = try req.requireTenant()
             let s = try sql(req.db)
-            guard let id = req.parameters.get("export", as: UUID.self), let result = try await DMSExport.result(id, tenant: context.tenantID, on: s) else { throw DMSError.notFound }
+            guard let id = req.parameters.get("export", as: UUID.self),
+                  let result = try await DMSExport.result(id, tenant: context.tenantID, on: s) else { throw DMSError.notFound }
+            if result.isAdvisor {
+                guard try await ModuleService.isActive("invoice", tenant: context.tenantID, on: s) else { throw HubError(.notFound, "module_disabled") }
+                guard req.application.hubModules.permissions(of: context.role, module: "invoice").contains("invoice.report.read")
+                else { throw HubError(.forbidden, "forbidden") }
+            }
             try await AuditLog.record(AuditEvent(action: "dms.export.downloaded", actor: try req.requireAuth().user.id, tenant: context.tenantID, subjectType: "dms.export",
                                                  subjectID: id.uuidString, requestID: req.requestId), on: s)
             let file = DMSDocuments.StoredFile(sha256: result.sha256, size: result.size, mime: "application/zip", originalName: nil, title: "dms-export-\(id.uuidString.lowercased().prefix(8))")
@@ -304,4 +310,18 @@ private func dmsJSON(_ body: some Encodable, status: HTTPStatus = .ok) throws ->
     var headers = HTTPHeaders()
     headers.contentType = .json
     return Response(status: status, headers: headers, body: .init(data: try JSONEncoder().encode(body)))
+}
+
+
+extension DMSModule: DocumentArchiveExporting {
+    package func enqueueArchive(documentIDs: [UUID], reportYear: Int, files: [String: Data], request: Request) async throws -> Response {
+        let context = try request.requireTenant()
+        guard try await DMSSources.dmsActive(tenant: context.tenantID, on: sql(request.db)) else { throw HubError(.notFound, "module_disabled") }
+        guard request.application.hubModules.permissions(of: context.role, module: key).contains("dms.export.run")
+        else { throw HubError(.forbidden, "forbidden") }
+        let export = try await DMSExport.enqueue(DMSExportParams(document_ids: documentIDs), tenant: context.tenantID,
+                                                 actor: request.requireAuth().user.id, requestID: request.requestId, on: request.db,
+                                                 reportYear: reportYear, reportFiles: files)
+        return try dmsJSON(export, status: .accepted)
+    }
 }

@@ -21,7 +21,9 @@ extension DMSModule {
         }
         // WP-D5: Prüf-Job und Export-Job
         map[DMSIntegrity.kind] = DMSIntegrity.handler { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
-        map[DMSExport.kind] = DMSExport.handler(tempRoot: ocr.tempRoot) { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
+        let export = DMSExport.handler(tempRoot: ocr.tempRoot) { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
+        map[DMSExport.kind] = export
+        map[DMSExport.advisorKind] = export
         // WP-D4: Quellen. Mail-Passwort nur über SECRET_KEY(_FILE) entschlüsselbar; Konsumordner nur als eingebundenes Volume `DMS_FOLDER_ROOT` im Worker.
         let limits = DMSSourceLimits.fromEnvironment(environment)
         let storeConfig: @Sendable () throws -> ObjectStoreConfig = { try ObjectStoreConfig.fromEnvironment(environment) }
@@ -40,6 +42,7 @@ extension DMSModule {
         let changeDays = DMSChangeFeed.retentionDays(environment)
         return [DMSImport.kind: { s in try await DMSImport.sweepOrphans(s) },
                 DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
+                DMSExport.advisorKind: { s in try await DMSExport.discardFailedAdvisorReports(on: s) },
                 DMSExport.kind: { s in
                     try await DMSExportExpiry.run(retentionDays: exportDays, config: { try ObjectStoreConfig.fromEnvironment(environment) }, on: s)
                     try await DMSChangeFeed.feed.purgeDeleteMarkers(retentionDays: changeDays, on: s)

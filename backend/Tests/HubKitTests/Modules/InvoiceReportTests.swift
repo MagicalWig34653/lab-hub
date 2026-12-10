@@ -34,6 +34,265 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
     func sourceIDs(_ r: Resp) -> Set<String> { Set((r.json["sources"] as? [[String: Any]] ?? []).compactMap { ($0["id"] as? String)?.uppercased() }) }
     func sub(_ r: Resp, _ key: String) -> [String: Any] { r.json[key] as? [String: Any] ?? [:] }
 
+    // MARK: WP-R7 Rest
+
+    func testAKR7_17_TenantVatBasisOverHttp() async throws {
+        let s = try await setup()
+        let settings = s.base + "/settings/reporting"
+        let defaults = try await call(app2, .GET, settings, token: s.token)
+        XCTAssertEqual(defaults.status, .ok)
+        XCTAssertEqual(defaults.json["vat_basis"] as? String, "accrual")
+        let updated = try await call(app1, .PUT, settings, json: [
+            "vat_basis": "cash", "vat_valid_from": "2026-01-01"
+        ], token: s.token)
+        XCTAssertEqual(updated.status, .ok, "\(updated.json)")
+        let read = try await call(app2, .GET, settings, token: s.token)
+        XCTAssertEqual(read.json["vat_valid_from"] as? String, "2026-01-01")
+
+        let oldInvoice = try await taxedInvoice(s, net: "100", rate: "19", date: "2025-12-10")
+        let newInvoice = try await taxedInvoice(s, net: "200", rate: "19", date: "2026-01-15")
+        let oldPayment = try await payment(s, "119", on: "2026-02-01")
+        let newPayment = try await payment(s, "238", on: "2026-02-01")
+        try await aEq((try await allocate(s, oldPayment, oldInvoice, "119")).status, .created)
+        try await aEq((try await allocate(s, newPayment, newInvoice, "238")).status, .created)
+        let december = try await report(s, "vat?period=2025-12")
+        XCTAssertEqual(december.json["basis"] as? String, "accrual")
+        XCTAssertEqual(num(december.json["output_tax"]), dec("19"))
+        let january = try await report(s, "vat?period=2026-01")
+        XCTAssertEqual(january.json["basis"] as? String, "cash")
+        XCTAssertEqual(num(january.json["output_tax"]), 0)
+        let february = try await report(s, "vat?period=2026-02")
+        XCTAssertEqual(num(february.json["output_tax"]), dec("38"))
+        let comparison = try await report(s, "vat?period=2026-01&basis=accrual")
+        XCTAssertEqual(num(comparison.json["output_tax"]), dec("38"))
+
+        let member = try await addUser("member", handle: "report-member", tenant: s.w.tenantA, by: s.w.alice)
+        try await aEq((try await call(app2, .PUT, settings, json: ["vat_basis": "accrual"], token: member.token)).status, .forbidden)
+        let other = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.token)
+        let tenantID = try XCTUnwrap(other.json["id"] as? String)
+        try await setModule(tenantID, true, by: s.w.alice)
+        let otherSettings = try await call(app2, .GET, base(tenantID) + "/settings/reporting", token: s.token)
+        XCTAssertEqual(otherSettings.json["vat_basis"] as? String, "accrual")
+        let invalid = try await call(app1, .PUT, settings, json: [
+            "vat_basis": "cash", "vat_valid_from": "2026-02-01"
+        ], token: s.token)
+        assertField(invalid, "vat_valid_from", "invalid")
+    }
+
+    func testAKR7_18_ManualYearOnlyChangesEuerOverHttp() async throws {
+        let s = try await setup()
+        let doc = try await taxedInvoice(s, net: "100", rate: "19", date: "2025-12-20")
+        let pid = try await payment(s, "119", on: "2026-01-10", extra: ["assigned_year": 2025])
+        try await aEq((try await allocate(s, pid, doc, "119")).status, .created)
+        let moved = try await expense(s, "12", rate: "0", date: "2025-12-30", paid: "2026-01-10",
+                                      category: "vat_payment", extra: ["assigned_year": 2025])
+        let rent = try await expense(s, "23.80", date: "2026-01-01", paid: "2025-12-22",
+                                     category: "rent", extra: ["assigned_year": 2026])
+        _ = try await expense(s, "8", rate: "0", date: "2025-12-30", paid: "2026-01-03")
+        let prior = try await report(s, "euer?year=2025")
+        let current = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(sub(prior, "income")["total"]), dec("119"))
+        XCTAssertEqual(num(sub(prior, "expenses")["vat_payments"]), dec("12"))
+        XCTAssertEqual(num(sub(current, "income")["total"]), 0)
+        XCTAssertEqual(num(sub(current, "expenses")["total"]), dec("31.80"))
+        let source = try XCTUnwrap((prior.json["sources"] as? [[String: Any]])?.first { $0["kind"] as? String == "allocation" })
+        XCTAssertEqual(source["date"] as? String, "2026-01-10")
+        XCTAssertEqual(source["assigned_year"] as? Int, 2025)
+        XCTAssertTrue((source["method"] as? String ?? "").contains("2025"))
+
+        let currentVat = try await report(s, "vat?period=2026-01&basis=cash")
+        XCTAssertEqual(num(currentVat.json["output_tax"]), dec("19"))
+        XCTAssertEqual(num(currentVat.json["input_tax"]), dec("3.80"))
+        let movedID = try XCTUnwrap(moved["id"] as? String)
+        let invalid = try await call(app2, .PATCH, expenses(s) + "/" + movedID, json: ["paid_on": "2026-01-11"], token: s.token)
+        assertField(invalid, "assigned_year", "invalid")
+        let rentID = try XCTUnwrap(rent["id"] as? String)
+        let cleared = try await call(app2, .PATCH, expenses(s) + "/" + rentID, json: ["assigned_year": NSNull()], token: s.token)
+        XCTAssertEqual(cleared.status, .ok)
+        let after = try await report(s, "euer?year=2025")
+        XCTAssertEqual(num(sub(after, "expenses")["total"]), dec("35.80"))
+        let invalidPayment = try await call(app1, .POST, s.payments, json: [
+            "paid_on": "2025-12-21", "amount": "10", "assigned_year": 2026
+        ], token: s.token)
+        assertField(invalidPayment, "assigned_year", "invalid")
+    }
+
+    func testAKR7_24_ExistingPaymentCanBeAssignedWithoutChangingTheBooking() async throws {
+        let s = try await setup()
+        let doc = try await taxedInvoice(s, net: "100", rate: "19", date: "2025-12-10")
+        let paymentID = try await payment(s, "119", on: "2026-01-03")
+        try await aEq((try await allocate(s, paymentID, doc, "119")).status, .created)
+        let path = s.payments + "/" + paymentID + "/assigned-year"
+        let initial = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(sub(initial, "income")["total"]), dec("119"))
+
+        let member = try await addUser("member", handle: "payment-year-member", tenant: s.w.tenantA, by: s.w.alice)
+        try await aEq((try await call(app2, .PUT, path, json: ["assigned_year": 2025], token: member.token)).status, .forbidden)
+        let other = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.token)
+        let tenantID = try XCTUnwrap(other.json["id"] as? String)
+        try await setModule(tenantID, true, by: s.w.alice)
+        try await aEq((try await call(app2, .PUT, base(tenantID) + "/payments/" + paymentID + "/assigned-year",
+                                     json: ["assigned_year": 2025], token: s.token)).status, .notFound)
+        let invalid = try await call(app2, .PUT, path, json: ["assigned_year": 2024], token: s.token)
+        assertField(invalid, "assigned_year", "invalid")
+
+        let feedPath = s.base + "/sync/changes?kinds=payment"
+        let before = try await call(app1, .GET, feedPath, token: s.token)
+        let cursor = try XCTUnwrap(before.json["next_cursor"] as? String)
+        let moved = try await call(app2, .PUT, path, json: ["assigned_year": 2025], token: s.token)
+        XCTAssertEqual(moved.status, .ok)
+        XCTAssertEqual(moved.json["assigned_year"] as? Int, 2025)
+        XCTAssertEqual(moved.json["paid_on"] as? String, "2026-01-03")
+        XCTAssertEqual(num(moved.json["amount"]), dec("119"))
+        XCTAssertEqual((moved.json["allocations"] as? [Any])?.count, 1)
+        let delta = try await call(app1, .GET, feedPath + "&cursor=" + cursor, token: s.token)
+        XCTAssertEqual(items(delta).count, 1)
+        XCTAssertEqual((items(delta).first?["data"] as? [String: Any])?["assigned_year"] as? Int, 2025)
+        let prior = try await report(s, "euer?year=2025", via: app1)
+        XCTAssertEqual(num(sub(prior, "income")["total"]), dec("119"))
+        let cash = try await report(s, "vat?period=2026-01&basis=cash", via: app1)
+        XCTAssertEqual(num(cash.json["output_tax"]), dec("19"))
+
+        try await aEq((try await call(app1, .PUT, path, json: ["assigned_year": NSNull()], token: s.token)).status, .ok)
+        let cleared = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(sub(cleared, "income")["total"]), dec("119"))
+    }
+
+    func testAKR7_19_GwgAndPoolByAcquisitionYearOverHttp() async throws {
+        let s = try await setup()
+        let settings = s.base + "/settings/reporting"
+        let updated = try await call(app1, .PUT, settings, json: [
+            "vat_basis": "accrual", "gwg_limit": "300.00", "pool_years": [2026]
+        ], token: s.token)
+        XCTAssertEqual(updated.status, .ok, "\(updated.json)")
+        let invalid = try await call(app1, .PUT, settings, json: [
+            "vat_basis": "accrual", "gwg_limit": "800.01"
+        ], token: s.token)
+        assertField(invalid, "gwg_limit", "invalid")
+
+        _ = try await expense(s, "500", rate: "0", date: "2025-01-01", paid: nil, extra: ["useful_life_years": 10])
+        _ = try await expense(s, "1000", rate: "0", date: "2026-12-01", paid: nil, extra: ["useful_life_years": 10])
+        _ = try await expense(s, "250", rate: "0", date: "2026-12-01", paid: nil, extra: ["useful_life_years": 10])
+        let prior = try await report(s, "euer?year=2025")
+        XCTAssertEqual(num(sub(prior, "expenses")["depreciation"]), dec("50"))
+        let current = try await report(s, "euer?year=2026")
+        XCTAssertEqual(num(sub(current, "expenses")["depreciation"]), dec("250"))
+        XCTAssertEqual(num(sub(current, "expenses")["net"]), dec("250"))
+        let next = try await report(s, "euer?year=2030")
+        XCTAssertEqual(num(sub(next, "expenses")["depreciation"]), dec("250"))
+        let later = try await report(s, "euer?year=2031")
+        XCTAssertEqual(num(sub(later, "expenses")["depreciation"]), dec("50"))
+    }
+
+    func testAKR7_20_ReportExportOverHttp() async throws {
+        let s = try await setup()
+        _ = try await expense(s, "23.80", extra: ["reference": "=MUSTER", "supplier": "Muster, \"Büro\""])
+        let path = s.base + "/reports/euer?year=2026&format=csv"
+        var headers = HTTPHeaders()
+        headers.bearerAuthorization = BearerAuthorization(token: s.token)
+        try await app2.test(.GET, path, headers: headers) { response async throws in
+            XCTAssertEqual(response.status, .ok)
+            XCTAssertTrue(response.headers.first(name: .contentType)?.hasPrefix("text/csv") == true)
+            XCTAssertTrue(response.headers.first(name: .contentDisposition)?.contains(".csv") == true)
+            let csv = String(decoding: response.body.readableBytesView, as: UTF8.self)
+            XCTAssertTrue(csv.contains("expenses.total"))
+            XCTAssertTrue(csv.contains("23.80"))
+            XCTAssertTrue(csv.contains("'=MUSTER"))
+            XCTAssertTrue(csv.contains("Muster, \"\"Büro\"\""))
+        }
+        let unknown = try await report(s, "euer?year=2026&format=unknown")
+        assertField(unknown, "format", "invalid")
+        let viewer = try await addUser("customer_viewer", handle: "export-viewer", tenant: s.w.tenantA, by: s.w.alice)
+        try await aEq((try await report(s, "euer?year=2026&format=csv", token: viewer.token)).status, .forbidden)
+    }
+
+    func testAKR7_22_ReportPDFOverHttp() async throws {
+        let s = try await setup()
+        _ = try await expense(s, "23.80")
+        let requested = try await call(app1, .POST, s.base + "/reports/euer/pdf?year=2026", token: s.token)
+        XCTAssertEqual(requested.status, .accepted)
+        let id = try XCTUnwrap(requested.json["id"] as? String)
+        let path = s.base + "/reports/pdf/" + id
+        try await aEq((try await call(app2, .GET, path, token: s.token)).problemCode, "render_pending")
+
+        let other = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.token)
+        let tenantID = try XCTUnwrap(other.json["id"] as? String)
+        try await setModule(tenantID, true, by: s.w.alice)
+        try await aEq((try await call(app2, .GET, base(tenantID) + "/reports/pdf/" + id, token: s.token)).status, .notFound)
+        let viewer = try await addUser("customer_viewer", handle: "pdf-viewer", tenant: s.w.tenantA, by: s.w.alice)
+        try await aEq((try await call(app1, .POST, s.base + "/reports/euer/pdf?year=2026", token: viewer.token)).status, .forbidden)
+        try await aEq((try await call(app2, .GET, path, token: viewer.token)).status, .forbidden)
+
+        _ = try await taxedInvoice(s, net: "100", rate: "19")
+        let vat = try await call(app2, .POST, s.base + "/reports/vat/pdf?period=2026", token: s.token)
+        XCTAssertEqual(vat.status, .accepted)
+        let vatID = try XCTUnwrap(vat.json["id"] as? String)
+
+        try await RenderFixtures.requireTools()
+        let tools = RenderFixtures.tools
+        let config = ["RENDER_TYPST": tools.typst, "RENDER_FONT_DIR": tools.fontDirectory, "RENDER_TMPDIR": tools.tempRoot]
+        let kind = "invoice.report_pdf"
+        let handlers = InvoiceModule().jobHandlers(environment: config)
+        let handler = try XCTUnwrap(handlers[kind])
+        let worker = JobWorker(db: try sql(app1.db(.psql)), kinds: [kind], handlers: [kind: handler], leaseSeconds: 60,
+                               pollInterval: .milliseconds(50), retryBackoffSeconds: 0, logger: Logger(label: "test.report-pdf"))
+        let run = Task { await worker.run() }
+        defer { worker.requestShutdown() }
+        var completed: Int64 = 0
+        for _ in 0..<200 {
+            completed = try await count("jobs", where: "kind = 'invoice.report_pdf' AND state = 'done'")
+            let failed = try await count("jobs", where: "kind = 'invoice.report_pdf' AND state = 'failed_permanent'")
+            if completed == 2 || failed > 0 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        worker.requestShutdown()
+        await run.value
+        XCTAssertEqual(completed, 2)
+
+        var headers = HTTPHeaders()
+        headers.bearerAuthorization = BearerAuthorization(token: s.token)
+        let reports = [(path, "Einnahmenüberschussrechnung", "23.80", "euer-report.pdf"),
+                       (s.base + "/reports/pdf/" + vatID, "Umsatzsteuerbericht", "19.00", "ust-report.pdf")]
+        for (download, title, amount, filename) in reports {
+            try await app2.test(.GET, download, headers: headers) { response async throws in
+                XCTAssertEqual(response.status, .ok)
+                XCTAssertEqual(response.headers.first(name: .contentType), "application/pdf")
+                XCTAssertTrue(response.headers.first(name: .contentDisposition)?.contains(".pdf") == true)
+                XCTAssertEqual(String(decoding: response.body.readableBytesView.prefix(5), as: UTF8.self), "%PDF-")
+                let dir = try RenderFixtures.scratch()
+                defer { try? FileManager.default.removeItem(at: dir) }
+                let pdf = Data(buffer: response.body)
+                try pdf.write(to: dir.appendingPathComponent("euer.pdf"))
+                if let output = RenderFixtures.environment["LH_RENDER_OUT"] {
+                    try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
+                    try pdf.write(to: URL(fileURLWithPath: output).appendingPathComponent(filename))
+                }
+                let result = try await ToolProcess.run("pdftotext", ["euer.pdf", "-"], workDir: dir, timeout: 10)
+                XCTAssertEqual(result.exitCode, 0)
+                XCTAssertTrue(result.stdout.contains(title))
+                XCTAssertTrue(result.stdout.contains(amount))
+            }
+        }
+    }
+
+    func testAKR7_21_ExpenseAndPaymentCursorsOverHttp() async throws {
+        let s = try await setup()
+        for day in ["2026-01-11", "2026-01-12", "2026-01-13"] {
+            _ = try await expense(s, "12", date: day)
+            _ = try await payment(s, "12", on: day)
+        }
+        for path in [expenses(s), s.payments] {
+            let first = try await call(app1, .GET, path + "?limit=2", token: s.token)
+            XCTAssertEqual(items(first).count, 2)
+            let cursor = try XCTUnwrap(first.json["next_cursor"] as? String)
+            let second = try await call(app2, .GET, path + "?limit=2&cursor=" + cursor, token: s.token)
+            XCTAssertEqual(items(second).count, 1)
+            XCTAssertNil(second.json["next_cursor"] as? String)
+            let ids = (items(first) + items(second)).compactMap { $0["id"] as? String }
+            XCTAssertEqual(Set(ids).count, 3)
+        }
+    }
+
     // MARK: AK-R7-5 Ausgaben
 
     /// AK-R7-5: Ausgaben anlegen, lesen, ändern, löschen; der Server rechnet Netto und Vorsteuer; Prüfungen; Mandantentrennung (404) und Rechte (403).
@@ -184,6 +443,7 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_042_expenses'"), 1)
         let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_042_expenses" } as? any AsyncMigration), database = app1.db(.psql)
+        try await CreateInvoiceReportingSettings().revert(on: database)
         try await CreateInvoiceExpenseUsefulLife().revert(on: database)
         try await CreateInvoiceExpenseReverseCharge().revert(on: database)
         try await m.revert(on: database)
@@ -191,6 +451,7 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await m.prepare(on: database)
         try await CreateInvoiceExpenseReverseCharge().prepare(on: database)
         try await CreateInvoiceExpenseUsefulLife().prepare(on: database)
+        try await CreateInvoiceReportingSettings().prepare(on: database)
         try await aEq(try await count("information_schema.tables", where: "table_name = 'invoice_expenses'"), 1)
     }
 

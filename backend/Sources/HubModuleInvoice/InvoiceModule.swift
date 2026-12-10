@@ -53,7 +53,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -61,6 +61,8 @@ public struct InvoiceModule: HubModule {
         let module = self
         routes.on(.GET, "settings", permission: "invoice.master.read") { req in try await InvoiceSettings.read(req) }
         routes.on(.PUT, "settings", permission: "invoice.master.manage") { req in try await InvoiceSettings.replace(req) }
+        routes.on(.GET, "settings", "reporting", permission: "invoice.master.read") { req in try await InvoiceReportingSettings.read(req) }
+        routes.on(.PUT, "settings", "reporting", permission: "invoice.master.manage", body: .collect(maxSize: "16kb")) { req in try await InvoiceReportingSettings.replace(req) }
         for spec in InvoiceMasterSpec.all {
             let segment = PathComponent.constant(spec.segment)
             routes.on(.GET, segment, permission: "invoice.master.read") { req in try await spec.list(req) }
@@ -131,6 +133,7 @@ public struct InvoiceModule: HubModule {
         routes.on(.GET, "payments", permission: "invoice.payment.read") { req in try await InvoicePayments.list(req) }
         routes.on(.POST, "payments", permission: "invoice.payment.write") { req in try await InvoicePayments.create(req) }
         routes.on(.GET, "payments", ":id", permission: "invoice.payment.read") { req in try await InvoicePayments.get(req) }
+        routes.on(.PUT, "payments", ":id", "assigned-year", permission: "invoice.payment.write", body: .collect(maxSize: "16kb")) { req in try await InvoicePayments.assignReportYear(req) }
         routes.on(.GET, "payments", ":id", "suggestions", permission: "invoice.payment.read") { req in try await InvoicePayments.suggestions(req) }
         routes.on(.POST, "payments", ":id", "allocations", permission: "invoice.payment.write") { req in try await InvoicePayments.allocate(req) }
         routes.on(.DELETE, "payments", ":id", "allocations", ":allocation", permission: "invoice.payment.write") { req in try await InvoicePayments.revoke(req) }
@@ -143,5 +146,9 @@ public struct InvoiceModule: HubModule {
         routes.on(.DELETE, "expenses", ":id", permission: "invoice.expense.write") { req in try await InvoiceExpenses.delete(req) }
         routes.on(.GET, "reports", "euer", permission: "invoice.report.read") { req in try await InvoiceReportRoutes.euer(req) }
         routes.on(.GET, "reports", "vat", permission: "invoice.report.read") { req in try await InvoiceReportRoutes.vat(req) }
+        routes.on(.POST, "reports", "euer", "pdf", permission: "invoice.report.read") { req in try await InvoiceReportPDF.createEuer(req) }
+        routes.on(.POST, "reports", "vat", "pdf", permission: "invoice.report.read") { req in try await InvoiceReportPDF.createVat(req) }
+        routes.on(.GET, "reports", "pdf", ":id", permission: "invoice.report.read") { req in try await InvoiceReportPDF.get(req) }
+        routes.on(.POST, "reports", "euer", "advisor-export", permission: "invoice.report.read") { req in try await InvoiceAdvisorExport.create(req) }
     }
 }

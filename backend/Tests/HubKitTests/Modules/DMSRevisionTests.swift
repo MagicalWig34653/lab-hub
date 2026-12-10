@@ -15,7 +15,8 @@ class DMSRevisionTestBase: DMSTestBase {
     func makeWorker(on app: Application? = nil, kinds: [String] = [DMSIntegrity.kind, DMSExport.kind]) -> JobWorker {
         let handlers: [String: JobHandler] = [
             DMSIntegrity.kind: DMSIntegrity.handler { s in try ObjectStoreConfig(kind: .db).makeStore(db: s) },
-            DMSExport.kind: DMSExport.handler(tempRoot: NSTemporaryDirectory()) { s in try ObjectStoreConfig(kind: .db).makeStore(db: s) }]
+            DMSExport.kind: DMSExport.handler(tempRoot: NSTemporaryDirectory()) { s in try ObjectStoreConfig(kind: .db).makeStore(db: s) },
+            DMSExport.advisorKind: DMSExport.handler(tempRoot: NSTemporaryDirectory()) { s in try ObjectStoreConfig(kind: .db).makeStore(db: s) }]
         return JobWorker(db: (app ?? app1).db(.psql) as! any SQLDatabase, kinds: kinds, handlers: handlers.filter { kinds.contains($0.key) }, leaseSeconds: 30,
                          pollInterval: .milliseconds(100), retryBackoffSeconds: 0, logger: Logger(label: "test.revision"))
     }
@@ -920,5 +921,78 @@ final class DMSOrphanSweepTests: DMSRevisionTestBase {
         let exists = { (k: ObjectKey) in FileManager.default.fileExists(atPath: root.appendingPathComponent(k.path).path) }
         XCTAssertFalse(exists(old.key)); XCTAssertTrue(exists(referenced.key)); XCTAssertTrue(exists(young.key)); XCTAssertTrue(exists(dedup.key))
         XCTAssertFalse(FileManager.default.fileExists(atPath: deadPart.path)); XCTAssertTrue(FileManager.default.fileExists(atPath: livePart.path))
+    }
+}
+
+final class InvoiceAdvisorExportTests: DMSRevisionTestBase, @unchecked Sendable {
+    override var testModules: [any HubModule] { super.testModules + [InvoiceModule()] }
+
+    func testAKR7_23_AdvisorArchiveContainsReportAndLinkedEvidence() async throws {
+        let w = try await world()
+        let tenantURL = "api/v1/tenants/\(w.tenantA)"
+        let invoiceURL = tenantURL + "/invoice"
+        let enabled = try await call(app1, .PUT, tenantURL + "/modules/invoice", json: ["enabled": true], token: w.alice.token)
+        XCTAssertEqual(enabled.status, .ok)
+        let evidence = pdf("expense-r7-evidence")
+        let linked = try await upload(w.alice, w.tenantA, evidence)
+        let documentID = try XCTUnwrap(linked.json["id"] as? String)
+        let unrelated = pdf("expense-r7-unrelated")
+        _ = try await upload(w.alice, w.tenantA, unrelated)
+        let expense = try await call(app1, .POST, invoiceURL + "/expenses", json: [
+            "expense_date": "2026-03-01", "paid_on": "2026-03-05", "category": "office",
+            "gross_amount": "357.00", "tax_rate": "19", "useful_life_years": 5
+        ], token: w.alice.token)
+        XCTAssertEqual(expense.status, .created)
+        let expenseID = try XCTUnwrap(expense.json["id"] as? String)
+        var link: [String: String] = [
+            "from_type": "invoice.expense", "from_id": expenseID,
+            "to_type": "dms.document", "to_id": documentID, "kind": "evidence"
+        ]
+        let valid = try await call(app2, .POST, tenantURL + "/links", json: link, token: w.alice.token)
+        XCTAssertEqual(valid.status, .created, "\(valid.json)")
+        link["from_id"] = UUID().uuidString
+        try await aEq((try await call(app1, .POST, tenantURL + "/links", json: link, token: w.alice.token)).status, .notFound)
+        try await aEq((try await call(app1, .DELETE, invoiceURL + "/expenses/" + expenseID, token: w.alice.token)).status, .conflict)
+
+        let path = invoiceURL + "/reports/euer/advisor-export?year=2026"
+        let member = try await addUser("member", handle: "archive-member", tenant: w.tenantA, by: w.alice)
+        try await aEq((try await call(app2, .POST, path, token: member.token)).status, .forbidden)
+        let started = try await call(app1, .POST, path, token: w.alice.token)
+        XCTAssertEqual(started.status, .accepted, "\(started.json)")
+        let id = try XCTUnwrap(started.json["id"] as? String)
+        try await withWorker(kinds: [DMSExport.advisorKind]) {
+            try await self.scalar("SELECT state NOT IN ('queued', 'running') AS v FROM dms_exports WHERE id = '\(id)'", as: Bool.self)
+        }
+
+        try await aEq(try await scalar("SELECT params ? 'report_files' AS v FROM dms_exports WHERE id = '\(id)'", as: Bool.self), false)
+
+        let dl = try await raw(app2, .GET, base(w.tenantA) + "/exports/\(id)/file", token: w.alice.token)
+        XCTAssertEqual(dl.status, .ok)
+        let files = try ZIPReader.read(dl.body)
+        XCTAssertTrue(files.contains { $0.data == evidence })
+        XCTAssertFalse(files.contains { $0.data == unrelated })
+        let report = try XCTUnwrap(files.first { $0.name == "euer.csv" })
+        XCTAssertTrue(String(decoding: report.data, as: UTF8.self).contains("357.00"))
+        let gwg = try XCTUnwrap(files.first { $0.name == "gwg.csv" })
+        XCTAssertTrue(String(decoding: gwg.data, as: UTF8.self).contains("2026-03-01"))
+        let index = try XCTUnwrap(files.first { $0.name == "belegverknuepfungen.csv" })
+        XCTAssertTrue(String(decoding: index.data, as: UTF8.self).localizedCaseInsensitiveContains(documentID))
+        let manifestData = try XCTUnwrap(files.first { $0.name == "manifest.json" }?.data)
+        let manifest = try XCTUnwrap(try JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+        let manifestEntries = try XCTUnwrap(manifest["files"] as? [[String: Any]])
+        for entry in [report, gwg, index] {
+            XCTAssertEqual(manifestEntries.first { ($0["path"] as? String) == entry.name }?["sha256"] as? String, hex(entry.data))
+        }
+
+        let another = try await call(app1, .POST, path, token: w.alice.token)
+        let failedID = try XCTUnwrap(another.json["id"] as? String)
+        try await db.raw("""
+            UPDATE jobs SET state = 'failed_permanent'
+            WHERE id IN (SELECT job_id FROM dms_exports WHERE id = \(bind: failedID)::text::uuid)
+            """).run()
+        let sweep = try XCTUnwrap(DMSModule().jobSweeps(environment: [:])[DMSExport.advisorKind])
+        try await sweep(try sql(app2.db(.psql)))
+        try await aEq(try await scalar("SELECT state AS v FROM dms_exports WHERE id = '\(failedID)'", as: String.self), "failed")
+        try await aEq(try await scalar("SELECT params ? 'report_files' AS v FROM dms_exports WHERE id = '\(failedID)'", as: Bool.self), false)
     }
 }

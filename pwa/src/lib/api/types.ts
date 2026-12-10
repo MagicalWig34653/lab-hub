@@ -2146,6 +2146,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/settings/reporting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Berichtseinstellungen des Mandanten (Berechtigung invoice.master.read) */
+        get: operations["getInvoiceReportingSettings"];
+        /**
+         * Berichtseinstellungen ersetzen (Berechtigung invoice.master.manage)
+         * @description Nicht angegebene GWG-Obergrenze und Sammelpostenjahre werden auf den Standard gesetzt. Ist gilt ab dem angegebenen 1. Januar, davor gilt Soll.
+         */
+        put: operations["replaceInvoiceReportingSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/tax-periods": {
         parameters: {
             query?: never;
@@ -2907,7 +2928,7 @@ export interface paths {
         };
         /**
          * Zahlungen (Berechtigung invoice.payment.read)
-         * @description Neueste zuerst, hoechstens 1000. unassigned=true: nicht stornierte Zahlungen mit nicht zugeordnetem Rest.
+         * @description Neueste zuerst. unassigned=true: nicht stornierte Zahlungen mit nicht zugeordnetem Rest.
          */
         get: operations["listInvoicePayments"];
         put?: never;
@@ -2932,6 +2953,26 @@ export interface paths {
         /** Zahlung mit Zuordnungen samt Historie (Berechtigung invoice.payment.read) */
         get: operations["getInvoicePayment"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/payments/{id}/assigned-year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * EÜR-Jahreszuordnung einer Zahlung setzen (Berechtigung invoice.payment.write)
+         * @description Ersetzt ausschließlich die Berichtszuordnung einer vorhandenen Zahlung. null entfernt sie. Beleg, Zahlbetrag, Zahldatum und Zuordnungen bleiben erhalten.
+         */
+        put: operations["setInvoicePaymentReportYear"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3028,7 +3069,7 @@ export interface paths {
         };
         /**
          * Ausgaben (Berechtigung invoice.expense.read)
-         * @description WP-R7: neueste Rechnungsdaten zuerst, hoechstens 1000; optional from/to (Rechnungsdatum, einschliesslich).
+         * @description Neueste Rechnungsdaten zuerst. from/to filtern das Rechnungsdatum einschließlich.
          */
         get: operations["listInvoiceExpenses"];
         put?: never;
@@ -3074,7 +3115,7 @@ export interface paths {
         };
         /**
          * Einnahmen-Ueberschuss-Rechnung (Berechtigung invoice.report.read)
-         * @description WP-R7: reine Berechnung nach Zahlungsdatum (Zufluss/Abfluss) in der Waehrung der Einstellungen. period (JJJJ, JJJJ-Qn, JJJJ-MM) oder year. Jede Summe nennt ihre Herkunftsposten (sources) mit Rechenweg (method); Annahmen in notes. Keine Steuerberatung.
+         * @description EÜR nach Zahlungsdatum bzw. manueller Zuordnung zum Nachbarjahr. Jede Summe nennt ihre Herkunftsposten, Rechenwege und Annahmen.
          */
         get: operations["getInvoiceEuerReport"];
         put?: never;
@@ -3094,11 +3135,88 @@ export interface paths {
         };
         /**
          * Umsatzsteuer je Zeitraum (Berechtigung invoice.report.read)
-         * @description WP-R7: basis accrual (Soll, Leistungs- sonst Belegdatum, Standard) oder cash (Ist, Zahlungseingang); Vorsteuer nach Rechnungsdatum der Ausgabe, unter Paragraf 19 UStG keine. Umsaetze nach Paragraf 19 und zu 0 Prozent in der Regelbesteuerung stehen gesondert. Keine Steuerberatung.
+         * @description Die Mandanteneinstellung bestimmt Soll oder Ist für den Zeitraum. basis setzt für diesen Abruf eine Vergleichsberechnung. Eine manuelle EÜR-Jahreszuordnung wirkt sich hier nicht aus.
          */
         get: operations["getInvoiceVatReport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/reports/euer/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * EÜR als PDF anfordern (Berechtigung invoice.report.read)
+         * @description Friert den berechneten Bericht ein und reiht den PDF-Auftrag ein.
+         */
+        post: operations["createInvoiceEuerReportPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/reports/vat/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Umsatzsteuerbericht als PDF anfordern (Berechtigung invoice.report.read)
+         * @description Friert den berechneten Bericht ein und reiht den PDF-Auftrag ein.
+         */
+        post: operations["createInvoiceVatReportPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/reports/pdf/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Berichts-PDF herunterladen (Berechtigung invoice.report.read) */
+        get: operations["downloadInvoiceReportPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/reports/euer/advisor-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Steuerberater-Export für ein Jahr (Berechtigungen invoice.report.read und dms.export.run)
+         * @description Reiht einen DMS-ZIP-Export mit EÜR, GWG-Verzeichnis, Verknüpfungsindex und den verknüpften DMS-Belegen ein. Status und Download unter dms/exports/{export}.
+         */
+        post: operations["createInvoiceAdvisorExport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3416,7 +3534,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -3926,6 +4044,7 @@ export interface components {
             } | null;
         };
         DmsExportParams: {
+            /** @description Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben. */
             document_ids?: string[];
             /** Format: date */
             date_from?: string;
@@ -3942,7 +4061,10 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "running" | "done" | "failed" | "expired";
-            params: components["schemas"]["DmsExportParams"];
+            params: components["schemas"]["DmsExportParams"] & {
+                /** @description Steuerberater-Export für dieses EÜR-Jahr. */
+                advisor_year?: number;
+            };
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -5185,6 +5307,8 @@ export interface components {
             contact_id: string | null;
             /** Format: date */
             paid_on: string;
+            /** @description Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig. */
+            assigned_year: number | null;
             amount: string;
             currency: string;
             /** @enum {string} */
@@ -5237,6 +5361,8 @@ export interface components {
             amount: string;
             /** Format: date */
             paid_on: string;
+            /** @description Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig. */
+            assigned_year?: number | null;
             /** @description Standard: Waehrung der Einstellungen, sonst EUR */
             currency?: string;
             /**
@@ -5288,6 +5414,8 @@ export interface components {
              * @description Zahlungsdatum (EUeR); null = unbezahlt
              */
             paid_on: string | null;
+            /** @description Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig. */
+            assigned_year: number | null;
             category: components["schemas"]["InvoiceExpenseCategory"];
             supplier: string | null;
             description: string | null;
@@ -5318,6 +5446,8 @@ export interface components {
             expense_date: string;
             /** Format: date */
             paid_on?: string | null;
+            /** @description Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig. */
+            assigned_year?: number | null;
             category: components["schemas"]["InvoiceExpenseCategory"];
             supplier?: string | null;
             description?: string | null;
@@ -5343,6 +5473,8 @@ export interface components {
             expense_date?: string;
             /** Format: date */
             paid_on?: string | null;
+            /** @description Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig. */
+            assigned_year?: number | null;
             category?: components["schemas"]["InvoiceExpenseCategory"];
             supplier?: string | null;
             description?: string | null;
@@ -5353,6 +5485,34 @@ export interface components {
             tax_amount?: string | null;
             reverse_charge?: boolean;
             useful_life_years?: number | null;
+        };
+        InvoiceReportingSettingsInput: {
+            /** @enum {string} */
+            vat_basis: "accrual" | "cash";
+            /**
+             * Format: date
+             * @description Für Ist erforderlich: 1. Januar des ersten Ist-Jahrs.
+             */
+            vat_valid_from?: string | null;
+            /**
+             * @description Dezimalbetrag von 0 bis 800 EUR netto. Für ältere Anschaffungen gilt höchstens die damalige gesetzliche Grenze.
+             * @default 800.00
+             */
+            gwg_limit: string;
+            /**
+             * @description Anschaffungsjahre, für die § 6 Abs. 2a EStG gewählt wurde.
+             * @default []
+             */
+            pool_years: number[];
+        };
+        InvoiceReportingSettings: components["schemas"]["InvoiceReportingSettingsInput"] & Record<string, never>;
+        InvoiceReportPdfTicket: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            status: "pending";
+            /** Format: date-time */
+            expires_at: string;
         };
         InvoiceReportPeriod: {
             /** Format: date */
@@ -5379,6 +5539,8 @@ export interface components {
             rev: number | null;
             /** Format: date */
             date: string;
+            /** @description Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig. */
+            assigned_year: number | null;
             /** @enum {string} */
             bucket: "income" | "refund" | "tax_refund" | "expense" | "vat_payment" | "output" | "reverse_charge" | "input" | "depreciation" | "small_business" | "zero_rate_undecided";
             rate: string | null;
@@ -9982,6 +10144,63 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    getInvoiceReportingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gespeicherter Stand oder Standardwerte. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceReportingSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    replaceInvoiceReportingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceReportingSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Stand. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceReportingSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     listInvoiceTaxPeriods: {
         parameters: {
             query?: never;
@@ -11669,6 +11888,11 @@ export interface operations {
     listInvoicePayments: {
         parameters: {
             query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaker Cursor aus next_cursor der vorigen Seite. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Gesamtzahl nur auf Anforderung (teuer). */
+                count?: components["parameters"]["Count"];
                 unassigned?: boolean;
                 contact_id?: string;
             };
@@ -11689,9 +11913,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["InvoicePayment"][];
+                        next_cursor?: string;
+                        total?: number;
                     };
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
@@ -11755,6 +11982,41 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    setInvoicePaymentReportYear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    assigned_year: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Zahlung mit neuer Berichtszuordnung. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePayment"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     suggestInvoiceAllocations: {
@@ -11883,6 +12145,11 @@ export interface operations {
     listInvoiceExpenses: {
         parameters: {
             query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaker Cursor aus next_cursor der vorigen Seite. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Gesamtzahl nur auf Anforderung (teuer). */
+                count?: components["parameters"]["Count"];
                 from?: string;
                 to?: string;
             };
@@ -11903,9 +12170,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["InvoiceExpense"][];
+                        next_cursor?: string;
+                        total?: number;
                     };
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
@@ -11994,6 +12264,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
         };
     };
     updateInvoiceExpense: {
@@ -12033,6 +12304,7 @@ export interface operations {
             query?: {
                 period?: string;
                 year?: string;
+                format?: "json" | "csv";
             };
             header?: never;
             path: {
@@ -12050,6 +12322,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceEuerReport"];
+                    "text/csv": string;
                 };
             };
             401: components["responses"]["Problem"];
@@ -12063,6 +12336,7 @@ export interface operations {
             query: {
                 period: string;
                 basis?: "accrual" | "cash";
+                format?: "json" | "csv";
             };
             header?: never;
             path: {
@@ -12080,11 +12354,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceVatReport"];
+                    "text/csv": string;
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createInvoiceEuerReportPdf: {
+        parameters: {
+            query?: {
+                period?: string;
+                year?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF-Auftrag eingereiht. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceReportPdfTicket"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+        };
+    };
+    createInvoiceVatReportPdf: {
+        parameters: {
+            query: {
+                period: string;
+                basis?: "accrual" | "cash";
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF-Auftrag eingereiht. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceReportPdfTicket"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+        };
+    };
+    downloadInvoiceReportPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fertiges PDF innerhalb der Gültigkeitsdauer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    createInvoiceAdvisorExport: {
+        parameters: {
+            query: {
+                year: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ZIP-Auftrag eingereiht. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsExport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

@@ -9,6 +9,7 @@ import HubCore
 enum InvoiceExpenses {
     static let spec = InvoiceMasterSpec(segment: "expenses", audit: "expense", table: "invoice_expenses", fields: [
         .init(name: "expense_date", kind: .date, required: true), .init(name: "paid_on", kind: .date),
+        .init(name: "assigned_year", kind: .int(1...9999)),
         .init(name: "category", kind: .oneOf(InvoiceExpenseCategory.allCases.map(\.rawValue)), required: true),
         .init(name: "supplier", kind: .text(max: 200)), .init(name: "description", kind: .text(max: 2000)), .init(name: "reference", kind: .text(max: 200)),
         .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
@@ -21,7 +22,7 @@ enum InvoiceExpenses {
         .init(name: "useful_life_years", kind: .int(1...50))], order: "r.expense_date DESC, r.id")
 
     static let json = """
-        jsonb_build_object('id', upper(r.id::text), 'expense_date', r.expense_date::text, 'paid_on', r.paid_on::text, 'category', r.category,
+        jsonb_build_object('id', upper(r.id::text), 'expense_date', r.expense_date::text, 'paid_on', r.paid_on::text, 'assigned_year', r.assigned_year, 'category', r.category,
           'supplier', r.supplier, 'description', r.description, 'reference', r.reference, 'currency', r.currency,
           'gross_amount', round(r.gross_amount, 2)::text, 'tax_rate', r.tax_rate::text, 'tax_amount', round(r.tax_amount, 2)::text,
           'net_amount', round(CASE WHEN r.reverse_charge THEN r.gross_amount ELSE r.gross_amount - r.tax_amount END, 2)::text, 'reverse_charge', r.reverse_charge, 'useful_life_years', r.useful_life_years, 'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at)::text
@@ -56,6 +57,15 @@ enum InvoiceExpenses {
         if let life, life != .null, category == InvoiceExpenseCategory.vatPayment.rawValue { throw InvoiceError.invalid("useful_life_years") }
     }
 
+    private static func assignedYear(_ values: [String: InvoiceValue], current: [String: Any] = [:]) throws {
+        let year = values["assigned_year"].map { value -> Int? in
+            if case .int(let year) = value { return year }
+            return nil
+        } ?? (current["assigned_year"] as? Int)
+        let paidOn = values["paid_on"].map(\.string) ?? (current["paid_on"] as? String)
+        try InvoiceAssignedYear.validate(year, paidOn: paidOn)
+    }
+
     /// Audit-Werte einer Ausgabe: Beträge, Satz, Daten, Kategorie und Revision, damit ein früherer Berichtswert nachvollziehbar bleibt.
     /// Lieferant, Beschreibung und Belegnummer sind Freitext und bleiben draußen (AK-K1-8: Audit ohne Nutzdaten).
     private static func auditMeta(_ json: String, prefix: String = "") -> [String: AuditValue] {
@@ -65,21 +75,20 @@ enum InvoiceExpenses {
         m[prefix + "tax_rate"] = .safe((o["tax_rate"] as? String).flatMap(InvoiceDecimal.parse).map { "\($0)" } ?? "none")
         m[prefix + "reverse_charge"] = .safe((o["reverse_charge"] as? Bool ?? false) ? "true" : "false")
         m[prefix + "useful_life_years"] = .safe((o["useful_life_years"] as? Int).map { "\($0)" } ?? "none")
+        m[prefix + "assigned_year"] = (o["assigned_year"] as? Int).map { .number(Int64($0)) } ?? .safe("none")
         if let rev = o["rev"] as? Int { m[prefix + "rev"] = .number(Int64(rev)) }
         return m
     }
 
     static func list(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
-        var q: SQLQueryString = "SELECT \(unsafeRaw: json) AS j FROM invoice_expenses r WHERE r.tenant_id = \(bind: tenant)"
+        var q: SQLQueryString = "FROM invoice_expenses r WHERE r.tenant_id = \(bind: tenant)"
         for (param, op) in [("from", ">="), ("to", "<=")] {
             guard let raw: String = req.query[param] else { continue }
             guard InvoiceValidation.date(raw) else { throw InvoiceError.invalid(param) }
             q += " AND r.expense_date \(unsafeRaw: op) \(bind: raw)::text::date"
         }
-        q += " ORDER BY r.expense_date DESC, r.id LIMIT 1000"
-        let rows = try await sql(req.db).raw(q).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        return try await InvoiceListPage.fetch(q, projection: json, order: .expenseDate, request: req)
     }
 
     static func get(_ req: Request) async throws -> Response {
@@ -96,6 +105,7 @@ enum InvoiceExpenses {
             let a = try amounts(gross: gross, rate: rate, tax: try cents(v["tax_amount"], "tax_amount"), reverseCharge: v["reverse_charge"] == .bool(true), category: v["category"]?.string)
             try assetAllowed(life: v["useful_life_years"], category: v["category"]?.string)
             v["tax_amount"] = .decimal(InvoiceDecimal.string(a.tax, scale: 2))
+            try assignedYear(v)
             var columns: [String] = [], binds: [SQLQueryString] = []
             for f in spec.fields { if let x = v[f.name], x != .null { columns.append(f.name); binds.append(x.sql) } }
             var q: SQLQueryString = "INSERT INTO invoice_expenses (tenant_id"
@@ -131,6 +141,7 @@ enum InvoiceExpenses {
                 v["tax_amount"] = .decimal(InvoiceDecimal.string(a.tax, scale: 2))
             }
             try assetAllowed(life: v["useful_life_years"] ?? (current["useful_life_years"] as? Int).map { InvoiceValue.int($0) }, category: v["category"]?.string ?? current["category"] as? String)
+            try assignedYear(v, current: current)
             var q: SQLQueryString = "UPDATE invoice_expenses SET updated_at = now(), rev = rev + 1"
             for f in spec.fields { if let x = v[f.name] { q += ", \(unsafeRaw: f.name) = "; q += x.sql } }
             q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
@@ -148,6 +159,12 @@ enum InvoiceExpenses {
         let id = try InvoiceValidation.id(req)
         try await invoiceTransaction(req.db) { s in
             let before = try await fetch(id, tenant: tenant, on: s, lock: true)
+            if try await s.raw("""
+                SELECT 1 AS linked FROM links WHERE tenant_id = \(bind: tenant) AND removed_at IS NULL AND
+                  ((from_type = 'invoice.expense' AND from_id = \(bind: id)) OR (to_type = 'invoice.expense' AND to_id = \(bind: id)))
+                LIMIT 1
+                """).first() != nil { throw InvoiceError.inUse }
+
             try await s.raw("DELETE FROM invoice_expenses WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
             try await AuditLog.record(AuditEvent(action: "invoice.expense.deleted", actor: actor, tenant: tenant, subjectType: "invoice.expense", subjectID: id.uuidString,
                                                  meta: auditMeta(before, prefix: "old_"), requestID: requestID), on: s)
