@@ -54,15 +54,19 @@ struct InvoiceRenderer: Sendable {
         // WP-R6d: Logo unter festem Namen (geprüftes PNG/JPEG des Mandanten), nur wenn die Vorlage es verwendet
         if let logo = layout?.logo, let name = layout?.logoFileName, prepared.data.layout?.logo != nil { try logo.write(to: dir.appendingPathComponent(name)) }
 
+        try await compilePDF(in: dir, createdAt: prepared.createdAt)
+        guard let attachment else { return try Data(contentsOf: dir.appendingPathComponent("out.pdf")) }
+        return try await addFacturXMetadata(attachment.conformanceLevel, dir: dir)
+    }
+
+    func compilePDF(in dir: URL, createdAt: Int) async throws {
         // Paketverzeichnisse zeigen ins Leere: die Vorlage importiert nichts, und ein Paket würde auch nicht geladen
         let packages = dir.appendingPathComponent("packages").path
         try await run("typst", tools.typst, [
             "compile", "--root", dir.path, "--ignore-system-fonts", "--font-path", tools.fontDirectory,
             "--package-path", packages, "--package-cache-path", packages, "--pdf-standard", "a-3b",
-            "--creation-timestamp", String(prepared.createdAt), "--jobs", "1", "main.typ", "out.pdf"
+            "--creation-timestamp", String(createdAt), "--jobs", "1", "main.typ", "out.pdf"
         ], dir: dir)
-        guard let attachment else { return try Data(contentsOf: dir.appendingPathComponent("out.pdf")) }
-        return try await addFacturXMetadata(attachment.conformanceLevel, dir: dir)
     }
 
     /// `fx:`-Metadaten (ADR 0008 Punkt 3): XMP-Strom über `qpdf --update-from-json` ersetzen. `--newline-before-endstream` verlangt PDF/A.

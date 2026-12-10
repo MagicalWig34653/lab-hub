@@ -49,6 +49,8 @@ final class InvoiceReportCalculatorTests: XCTestCase {
             XCTAssertEqual(p?.from, v["from"] as? String, s)
             XCTAssertEqual(p?.to, v["to"] as? String, s)
         }
+        XCTAssertNil(InvoiceReportPeriod.parse("+026"))
+        XCTAssertNil(InvoiceReportPeriod.parse("2026-+1"))
         let q1 = try XCTUnwrap(InvoiceReportPeriod.parse("2026-Q1"))
         XCTAssertFalse(q1.contains("2025-12-31"))
         XCTAssertTrue(q1.contains("2026-01-01"))

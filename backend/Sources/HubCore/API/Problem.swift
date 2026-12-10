@@ -48,6 +48,7 @@ public enum ProblemCatalog {
         "conflict": "Die Anfrage steht im Konflikt mit dem aktuellen Stand.",
         "precondition_failed": "Das Objekt wurde zwischenzeitlich geändert.",
         "payload_too_large": "Die Anfrage ist zu groß.",
+        "export_too_large": "Der Export überschreitet die zulässige Größe.",
         "validation_failed": "Die Eingaben sind ungültig.",
         "invalid_cursor": "Der Seiten-Cursor ist ungültig.",
         "invalid_limit": "Der Wert für limit ist ungültig.",

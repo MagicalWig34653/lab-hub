@@ -2,7 +2,7 @@ import Foundation
 
 // WP-R7: Rechenkern für EÜR und USt (MODUL-RECHNUNG.md Abschnitt 7 und 20). Rein und deterministisch: keine Datenbank, keine Uhr, kein Gleitkomma.
 // Eingaben sind finale Belege mit ihren gespeicherten Steuersummen, aktive Zahlungszuordnungen und Ausgaben. Jede Summe nennt ihre Herkunftsposten.
-// Steuerfachliche Annahmen (keine Steuerberatung, offen auf Karte WP-R7): EÜR nach Zahlung (§ 11 EStG, ohne 10-Tage-Regel), USt Soll nach Leistungs-
+// Steuerfachliche Annahmen (keine Steuerberatung, offen auf Karte WP-R7): EÜR nach Zahlung (§ 11 EStG, mit manueller Jahreszuordnung), USt Soll nach Leistungs-
 // sonst Belegdatum, Ist nach Zahlung, Vorsteuer nach Rechnungsdatum, unter § 19 UStG kein Vorsteuerabzug, 0 % in der Regelbesteuerung ohne Fallzuordnung.
 
 /// Zeitraum mit Grenzen einschließlich (`JJJJ-MM-TT`). Eingabe `JJJJ`, `JJJJ-Qn` oder `JJJJ-MM`.
@@ -12,12 +12,13 @@ struct InvoiceReportPeriod: Sendable, Equatable {
 
     static func parse(_ s: String) -> InvoiceReportPeriod? {
         let p = s.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-        guard (1...2).contains(p.count), p[0].count == 4, let year = Int(p[0]), year >= 1 else { return nil }
+        func digits(_ value: String) -> Bool { value.utf8.allSatisfy { (48...57).contains($0) } }
+        guard (1...2).contains(p.count), p[0].count == 4, digits(p[0]), let year = Int(p[0]), year >= 1 else { return nil }
         let y = p[0]
         if p.count == 1 { return InvoiceReportPeriod(from: "\(y)-01-01", to: "\(y)-12-31") }
         let first: Int, last: Int
         if p[1].count == 2, p[1].hasPrefix("Q"), let q = Int(p[1].dropFirst()), (1...4).contains(q) { (first, last) = (q * 3 - 2, q * 3) }
-        else if p[1].count == 2, p[1].allSatisfy(\.isASCII), let m = Int(p[1]), (1...12).contains(m) { (first, last) = (m, m) }
+        else if p[1].count == 2, digits(p[1]), let m = Int(p[1]), (1...12).contains(m) { (first, last) = (m, m) }
         else { return nil }
         let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
         let days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][last - 1]
@@ -63,6 +64,9 @@ struct InvoiceReportDocument: Sendable {
     let regime: InvoiceTaxRegime
     let grossTotal: Decimal
     let taxTotals: [InvoiceReportTaxTotal]
+    var originalServiceDate: String? = nil
+
+    var serviceDate: String { deliveryDate ?? issueDate }
 }
 
 struct InvoiceReportAllocation: Sendable {
@@ -71,13 +75,18 @@ struct InvoiceReportAllocation: Sendable {
     var skonto: Decimal = 0
     /// WP-R7b: `out` ist eine Rückzahlung an den Kunden (zugeordnet zu einer Gutschrift).
     var direction: InvoicePaymentDirection = .in
+    var assignedYear: Int? = nil
 }
 
 /// WP-R7b: Zahlungsrichtung (`invoice_payments.direction`).
 enum InvoicePaymentDirection: String, Sendable { case `in`, out }
 
 /// WP-R7b: Erstattung durch das Finanzamt (Zahlung `kind = tax_refund`, ohne Zuordnung).
-struct InvoiceReportTaxRefund: Sendable { let id: String, paidOn: String; let amount: Decimal }
+struct InvoiceReportTaxRefund: Sendable {
+    let id: String, paidOn: String
+    let amount: Decimal
+    var assignedYear: Int? = nil
+}
 
 struct InvoiceReportExpense: Sendable {
     let id: String, expenseDate: String, paidOn: String?
@@ -90,6 +99,7 @@ struct InvoiceReportExpense: Sendable {
     var reverseCharge = false
     /// Anlagegut (WP-R7b): Nutzungsdauer in Jahren; `nil` = gewöhnliche Ausgabe.
     var usefulLifeYears: Int? = nil
+    var assignedYear: Int? = nil
 }
 
 struct InvoiceReportInput: Sendable {
@@ -97,6 +107,7 @@ struct InvoiceReportInput: Sendable {
     var allocations: [InvoiceReportAllocation] = []
     var expenses: [InvoiceReportExpense] = []
     var taxRefunds: [InvoiceReportTaxRefund] = []
+    var settings = InvoiceReportingSettings()
 }
 
 /// Ein Herkunftsposten: woher ein Betrag stammt und wie er in die Summe einging.
@@ -118,6 +129,7 @@ struct InvoiceReportSource: Sendable, Equatable {
     var rev: Int? = nil
     /// Kategorie einer Ausgabe (sonst `nil`), damit sich die Kategoriesummen aufklappen lassen.
     var category: InvoiceExpenseCategory? = nil
+    var assignedYear: Int? = nil
 }
 
 /// Ein Schritt des Rechenwegs. Entweder Summe eines Felds über die Herkunftsposten der genannten Töpfe (ggf. nur ein Satz oder eine Kategorie)
@@ -165,7 +177,13 @@ extension [InvoiceReportStep] {
 }
 
 struct InvoiceEuerReport: Sendable {
+    struct SmallAsset: Sendable {
+        let id: String, date: String, reference: String?
+        let cost: Decimal
+    }
+
     let period: InvoiceReportPeriod
+    var smallAssets: [SmallAsset] = []
     var sources: [InvoiceReportSource] = []
     var calculation: [InvoiceReportStep] = []
     var incomeNet: Decimal { calculation.value("income.net") }
@@ -182,7 +200,7 @@ struct InvoiceEuerReport: Sendable {
 }
 
 struct InvoiceVatReport: Sendable {
-    enum Basis: String, Sendable { case accrual, cash }
+    enum Basis: String, Codable, Sendable { case accrual, cash }
     struct Output: Sendable, Equatable { let rate: Decimal; var net: Decimal; var tax: Decimal }
     let period: InvoiceReportPeriod
     let basis: Basis
@@ -207,7 +225,7 @@ struct InvoiceVatReport: Sendable {
 enum InvoiceReportCalculator {
     static let notes = [
         "Keine Steuerberatung: Berechnung nach den Annahmen in MODUL-RECHNUNG.md Abschnitt 20, fachliche Freigabe offen.",
-        "EÜR nach Zahlungsdatum (Zufluss/Abfluss, § 11 EStG); die 10-Tage-Regel für regelmäßig wiederkehrende Zahlungen ist nicht abgebildet.",
+        "EÜR nach Zahlungsdatum (§ 11 EStG). Zuordnung zum Nachbarjahr nur für regelmäßig wiederkehrende Zahlungen, die vom 22.12. bis 10.01. gezahlt und fällig waren. USt-Vorauszahlungen mit Dauerfristverlängerung für Dezember fallen nicht darunter. Die Zuordnung wird von Hand gesetzt und verändert die Umsatzsteuer nicht.",
         "Einnahmen sind zugeordnete Zahlungen auf finale Rechnungen; nicht zugeordnete Zahlungen fehlen.",
         "Zahlungen werden im Verhältnis der Steuersummen des Belegs auf Steuersätze aufgeteilt (Bruttoanteil, dann Steuer je Satz, kaufmännisch auf Cent).",
         "Unter § 19 UStG keine Umsatzsteuer und kein Vorsteuerabzug; ausgewiesene Steuer einer Ausgabe ist dann Teil der Ausgabe.",
@@ -216,8 +234,8 @@ enum InvoiceReportCalculator {
         "Skonto mindert das Entgelt: Soll korrigiert Entgelt und Umsatzsteuer im Zeitraum der Zahlung (§ 17 UStG), je Steuersatz nach Bruttoanteil; Ist und EÜR zählen nur den gezahlten Betrag.",
         "Rückzahlungen an Kunden (Zahlung mit Richtung „aus“ zu einer Gutschrift) mindern Einnahmen und im Ist die Umsatzsteuer im Zeitraum der Rückzahlung, je Steuersatz nach Bruttoanteil der Gutschrift; im Soll hat schon die Gutschrift das Entgelt gemindert. Erstattungen des Finanzamts sind Betriebseinnahme in eigener Zeile und keine Umsatzsteuer.",
         "§ 13b UStG (Ausgabe mit reverse_charge): Steuer nach § 13b und Vorsteuer in gleicher Höhe im Zeitraum des Rechnungsdatums, unter § 19 UStG nur die Steuer; die EÜR zählt den gezahlten Nettobetrag, die Steuer geht über die Voranmeldung (Zahlung an das Finanzamt: Kategorie vat_payment).",
-        "Anlagegüter (Ausgabe mit useful_life_years): bis 800 EUR netto GWG (§ 6 Abs. 2 EStG; Anschaffung vor 2018: 410 EUR), voll im Anschaffungsjahr (Rechnungsdatum); darüber lineare AfA monatsgenau ab dem Anschaffungsmonat über die Nutzungsdauer, unabhängig von der Zahlung. Die Vorsteuer bleibt Ausgabe im Zahljahr; unter § 19 UStG gehört die Steuer zu den Anschaffungskosten.",
-        "Nicht enthalten: Sammelposten (§ 6 Abs. 2a EStG), degressive AfA und Sonderabschreibungen (§ 7g EStG) sowie der Restbuchwert beim Abgang eines Anlageguts. Diese Fälle außerhalb des Hubs berücksichtigen."
+        "Anlagegüter (Ausgabe mit useful_life_years): GWG (§ 6 Abs. 2 EStG) bis zur Mandantengrenze (höchstens 800 EUR netto, vor 2018 410 EUR) im Anschaffungsjahr. Bei gewähltem Sammelposten gilt die Wahl für das ganze Anschaffungsjahr; der Posten wird über fünf Jahre aufgelöst. Sonst lineare AfA monatsgenau ab Anschaffung, unabhängig von der Zahlung. Die Vorsteuer bleibt Ausgabe im Zahljahr; unter § 19 UStG gehört die Steuer zu den Anschaffungskosten.",
+        "Nicht enthalten: degressive AfA und Sonderabschreibungen (§ 7g EStG) sowie der Restbuchwert beim Abgang eines Anlageguts. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
     static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
@@ -244,9 +262,9 @@ enum InvoiceReportCalculator {
         }
     }
 
-    private static func expenseSource(_ e: InvoiceReportExpense, date: String, bucket: String, net: Decimal, tax: Decimal, method: String) -> InvoiceReportSource {
+    private static func expenseSource(_ e: InvoiceReportExpense, date: String, bucket: String, net: Decimal, tax: Decimal, method: String, assignedYear: Int? = nil) -> InvoiceReportSource {
         InvoiceReportSource(kind: .expense, id: e.id, documentID: nil, number: e.reference, date: date, bucket: bucket, rate: nil, net: net, tax: tax, amount: net + tax,
-                            method: method, supplier: e.supplier, rev: e.rev, category: e.category)
+                            method: method + InvoiceAssignedYear.annotation(assignedYear), supplier: e.supplier, rev: e.rev, category: e.category, assignedYear: assignedYear)
     }
 
     /// GWG-Grenze nach § 6 Abs. 2 EStG (Anschaffungskosten netto, ohne Vorsteuer, auch unter § 19 UStG; R 6.13 EStR) zum Anschaffungsdatum:
@@ -261,12 +279,28 @@ enum InvoiceReportCalculator {
 
     /// Anlagegut in der EÜR (WP-R7b): GWG voll im Anschaffungsjahr, sonst lineare AfA monatsgenau; kumuliert gerundet, damit die Summe über die
     /// Nutzungsdauer genau die Anschaffungskosten ergibt. Die Vorsteuer (Regelbesteuerung, ohne § 13b) bleibt Ausgabe im Zahljahr.
-    private static func asset(_ e: InvoiceReportExpense, years: Int, period: InvoiceReportPeriod, into r: inout InvoiceEuerReport) {
+    private static func asset(_ e: InvoiceReportExpense, years: Int, period: InvoiceReportPeriod, settings: InvoiceReportingSettings, into r: inout InvoiceEuerReport) {
         let net = e.reverseCharge ? e.gross : e.gross - e.tax
         let cost = e.regime == .standard || e.reverseCharge ? net : e.gross
-        let limit = gwgLimit(on: e.expenseDate)
-        if net <= limit {
+        let acquiredYear = Int(e.expenseDate.prefix(4)) ?? 0
+        let pooled = settings.pool_years.contains(acquiredYear)
+        let limit = pooled ? (e.expenseDate < "2018-01-01" ? Decimal(150) : Decimal(250)) : settings.smallAssetLimit(on: e.expenseDate)
+        if pooled, net > limit, net <= 1000 {
+            let fromYear = Int(period.from.prefix(4)) ?? 0
+            let age = fromYear - acquiredYear
+            let recognitionDate = age == 0 ? e.expenseDate : String(period.from.prefix(4)) + "-01-01"
+            if (0..<5).contains(age), period.contains(recognitionDate) {
+                let current = cents(cost * Decimal(age + 1) / 5)
+                let previous = cents(cost * Decimal(age) / 5)
+                r.sources.append(expenseSource(e, date: recognitionDate, bucket: "depreciation", net: current - previous, tax: 0,
+                                               method: "Sammelposten (§ 6 Abs. 2a EStG) \(acquiredYear): ein Fünftel von \(fmt(cost)), Jahr \(age + 1) von 5"))
+            }
+        } else if net <= limit {
             if period.contains(e.expenseDate) {
+                let registerLimit: Decimal = e.expenseDate < "2018-01-01" ? 150 : 250
+                if net > registerLimit {
+                    r.smallAssets.append(.init(id: e.id, date: e.expenseDate, reference: e.reference, cost: cost))
+                }
                 r.sources.append(expenseSource(e, date: e.expenseDate, bucket: "expense", net: cost, tax: 0,
                                                method: "GWG (§ 6 Abs. 2 EStG): \(fmt(net)) netto bis \(fmt(limit)), Anschaffungskosten \(fmt(cost)) voll im Anschaffungsjahr \(e.expenseDate.prefix(4))"))
             }
@@ -281,16 +315,17 @@ enum InvoiceReportCalculator {
                                                        + "\(fmt(cost)) × \(nUp) / \(months) = \(fmt(upTo)) minus \(fmt(cost)) × \(nBefore) / \(months) = \(fmt(before))"))
             }
         }
-        if e.regime == .standard, !e.reverseCharge, e.tax != 0, let paid = e.paidOn, period.contains(paid) {
+        if e.regime == .standard, !e.reverseCharge, e.tax != 0, let paid = e.paidOn,
+           period.contains(InvoiceAssignedYear.date(paidOn: paid, year: e.assignedYear)) {
             r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: 0, tax: e.tax,
-                                           method: "Anlagegut: Vorsteuer \(fmt(e.tax)) im Zahljahr; Anschaffungskosten über AfA/GWG"))
+                                           method: "Anlagegut: Vorsteuer \(fmt(e.tax)) im Zahljahr; Anschaffungskosten über AfA/GWG", assignedYear: e.assignedYear))
         }
     }
 
     static func euer(_ input: InvoiceReportInput, period: InvoiceReportPeriod) -> InvoiceEuerReport {
         var r = InvoiceEuerReport(period: period)
         let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for a in input.allocations where period.contains(a.paidOn) {
+        for a in input.allocations where period.contains(InvoiceAssignedYear.date(paidOn: a.paidOn, year: a.assignedYear)) {
             guard let d = docs[a.documentID] else { continue }
             // Rückzahlung an den Kunden (WP-R7b): dieselbe Aufteilung nach der Gutschrift, mit umgekehrtem Vorzeichen im Abflussjahr.
             let out = a.direction == .out, sign: Decimal = out ? -1 : 1
@@ -298,25 +333,25 @@ enum InvoiceReportCalculator {
                 let tax = sign * (d.regime == .smallBusiness ? 0 : share.tax), gross = sign * share.gross, net = gross - tax
                 r.sources.append(InvoiceReportSource(kind: .allocation, id: a.id, documentID: d.id, number: d.number, date: a.paidOn, bucket: out ? "refund" : "income", rate: share.rate,
                                                      net: net, tax: tax, amount: gross,
-                                                     method: (out ? "Rückzahlung an den Kunden \(a.paidOn) mindert die Einnahmen: " : "Zahlung \(a.paidOn): ") + share.method))
+                                                     method: (out ? "Rückzahlung an den Kunden \(a.paidOn) mindert die Einnahmen: " : "Zahlung \(a.paidOn): ") + share.method + InvoiceAssignedYear.annotation(a.assignedYear), assignedYear: a.assignedYear))
             }
         }
-        for t in input.taxRefunds where period.contains(t.paidOn) {
+        for t in input.taxRefunds where period.contains(InvoiceAssignedYear.date(paidOn: t.paidOn, year: t.assignedYear)) {
             r.sources.append(InvoiceReportSource(kind: .payment, id: t.id, documentID: nil, number: nil, date: t.paidOn, bucket: "tax_refund", rate: nil, net: t.amount, tax: 0,
-                                                 amount: t.amount, method: "Erstattung des Finanzamts \(t.paidOn): \(fmt(t.amount)) Betriebseinnahme, keine Umsatzsteuer"))
+                                                 amount: t.amount, method: "Erstattung des Finanzamts \(t.paidOn): \(fmt(t.amount)) Betriebseinnahme, keine Umsatzsteuer" + InvoiceAssignedYear.annotation(t.assignedYear), assignedYear: t.assignedYear))
         }
         for e in input.expenses {
-            if let years = e.usefulLifeYears, e.category != .vatPayment { asset(e, years: years, period: period, into: &r); continue }
-            guard let paid = e.paidOn, period.contains(paid) else { continue }
+            if let years = e.usefulLifeYears, e.category != .vatPayment { asset(e, years: years, period: period, settings: input.settings, into: &r); continue }
+            guard let paid = e.paidOn, period.contains(InvoiceAssignedYear.date(paidOn: paid, year: e.assignedYear)) else { continue }
             if e.category == .vatPayment {
-                r.sources.append(expenseSource(e, date: paid, bucket: "vat_payment", net: e.gross, tax: 0, method: "an das Finanzamt gezahlte Umsatzsteuer \(fmt(e.gross))"))
+                r.sources.append(expenseSource(e, date: paid, bucket: "vat_payment", net: e.gross, tax: 0, method: "an das Finanzamt gezahlte Umsatzsteuer \(fmt(e.gross))", assignedYear: e.assignedYear))
             } else if e.reverseCharge {
                 r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0,
-                                               method: "§ 13b UStG: \(fmt(e.gross)) netto an den Lieferanten gezahlt; die Steuer \(fmt(e.tax)) steht im USt-Bericht, keine Vorsteuer in der EÜR"))
+                                               method: "§ 13b UStG: \(fmt(e.gross)) netto an den Lieferanten gezahlt; die Steuer \(fmt(e.tax)) steht im USt-Bericht, keine Vorsteuer in der EÜR", assignedYear: e.assignedYear))
             } else if e.regime == .smallBusiness {
-                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0, method: "§ 19 UStG: kein Vorsteuerabzug, Ausgabe brutto \(fmt(e.gross))"))
+                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.gross, tax: 0, method: "§ 19 UStG: kein Vorsteuerabzug, Ausgabe brutto \(fmt(e.gross))", assignedYear: e.assignedYear))
             } else {
-                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.net, tax: e.tax, method: "netto \(fmt(e.net)) und Vorsteuer \(fmt(e.tax))"))
+                r.sources.append(expenseSource(e, date: paid, bucket: "expense", net: e.net, tax: e.tax, method: "netto \(fmt(e.net)) und Vorsteuer \(fmt(e.tax))", assignedYear: e.assignedYear))
             }
         }
         var c = InvoiceReportSteps(sources: r.sources)
@@ -339,7 +374,7 @@ enum InvoiceReportCalculator {
         return r
     }
 
-    static func vat(_ input: InvoiceReportInput, period: InvoiceReportPeriod, basis: InvoiceVatReport.Basis) -> InvoiceVatReport {
+    static func vat(_ input: InvoiceReportInput, period: InvoiceReportPeriod, basis: InvoiceVatReport.Basis, cashFrom: String? = nil) -> InvoiceVatReport {
         var r = InvoiceVatReport(period: period, basis: basis)
         func add(_ kind: InvoiceReportSource.Kind, id: String, doc: InvoiceReportDocument, date: String, rate: Decimal, net: Decimal, tax: Decimal, gross: Decimal, method: String) {
             let bucket: String
@@ -349,52 +384,53 @@ enum InvoiceReportCalculator {
             r.sources.append(InvoiceReportSource(kind: kind, id: id, documentID: doc.id, number: doc.number, date: date, bucket: bucket, rate: rate,
                                                  net: bucket == "small_business" ? gross : net, tax: bucket == "output" ? tax : 0, amount: gross, method: method))
         }
-        switch basis {
-        case .accrual:
-            let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            // Anzahlungen: vor der Leistung vereinnahmtes Entgelt wird im Zeitraum der Zahlung versteuert (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG)
-            // und mindert die Steuer bei der Leistung.
-            let early = input.allocations.filter { a in a.direction == .in && docs[a.documentID].map { a.paidOn < ($0.deliveryDate ?? $0.issueDate) } == true }
-            for d in input.documents {
-                let date = d.deliveryDate ?? d.issueDate
-                guard period.contains(date) else { continue }
-                for t in d.taxTotals {
-                    add(.document, id: d.id, doc: d, date: date, rate: t.rate, net: t.net, tax: t.tax, gross: t.gross,
-                        method: "Soll: \(d.deliveryDate == nil ? "Belegdatum" : "Leistungsdatum") \(date), Steuersumme \(rateText(t.rate)) % des Belegs")
-                }
-                for a in early where a.documentID == d.id {
-                    for s in split(a.amount, of: d) {
-                        add(.allocation, id: a.id, doc: d, date: date, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
-                            method: "Soll: Anzahlung vom \(a.paidOn) schon im Zeitraum der Zahlung versteuert, mindert die Steuer bei der Leistung \(date): " + s.method)
-                    }
-                }
+        let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A credit or a payment keeps the basis of the underlying service across the effective date.
+        func usesAccrual(_ doc: InvoiceReportDocument) -> Bool {
+            if let cashFrom { return (doc.originalServiceDate ?? doc.serviceDate) < cashFrom }
+            return basis == .accrual
+        }
+        // Anzahlungen: vor der Leistung vereinnahmtes Entgelt wird im Zeitraum der Zahlung versteuert (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG)
+        // und mindert die Steuer bei der Leistung.
+        let early = input.allocations.filter { a in a.direction == .in && docs[a.documentID].map { usesAccrual($0) && a.paidOn < $0.serviceDate } == true }
+        let earlyByDocument = Dictionary(grouping: early, by: \.documentID)
+        for d in input.documents where usesAccrual(d) {
+            let date = d.serviceDate
+            guard period.contains(date) else { continue }
+            for t in d.taxTotals {
+                add(.document, id: d.id, doc: d, date: date, rate: t.rate, net: t.net, tax: t.tax, gross: t.gross,
+                    method: "Soll: \(d.deliveryDate == nil ? "Belegdatum" : "Leistungsdatum") \(date), Steuersumme \(rateText(t.rate)) % des Belegs")
             }
-            for a in early where period.contains(a.paidOn) {
-                guard let d = docs[a.documentID] else { continue }
+            for a in earlyByDocument[d.id, default: []] {
                 for s in split(a.amount, of: d) {
-                    add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross,
-                        method: "Soll: Anzahlung \(a.paidOn) vor der Leistung \(d.deliveryDate ?? d.issueDate), Steuer im Zeitraum der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG): " + s.method)
+                    add(.allocation, id: a.id, doc: d, date: date, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
+                        method: "Soll: Anzahlung vom \(a.paidOn) schon im Zeitraum der Zahlung versteuert, mindert die Steuer bei der Leistung \(date): " + s.method)
                 }
             }
-            // Skonto mindert das Entgelt im Zeitraum der Zahlung (§ 17 UStG), anteilig je Satz wie eine Teilzahlung.
-            for a in input.allocations where a.skonto != 0 && period.contains(a.paidOn) {
-                guard let d = docs[a.documentID] else { continue }
-                for s in split(a.skonto, of: d) {
+        }
+        for a in early where period.contains(a.paidOn) {
+            guard let d = docs[a.documentID] else { continue }
+            for s in split(a.amount, of: d) {
+                add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross,
+                    method: "Soll: Anzahlung \(a.paidOn) vor der Leistung \(d.deliveryDate ?? d.issueDate), Steuer im Zeitraum der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 4 UStG): " + s.method)
+            }
+        }
+        // Skonto mindert das Entgelt im Zeitraum der Zahlung (§ 17 UStG), anteilig je Satz wie eine Teilzahlung.
+        for a in input.allocations where a.skonto != 0 && period.contains(a.paidOn) {
+            guard let d = docs[a.documentID], usesAccrual(d) else { continue }
+            for s in split(a.skonto, of: d) {
+                add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
+                    method: "Soll: Skonto \(fmt(a.skonto)) bei Zahlung \(a.paidOn) mindert Entgelt und Steuer (§ 17 UStG): " + s.method)
+            }
+        }
+        for a in input.allocations where period.contains(a.paidOn) {
+            guard let d = docs[a.documentID], !usesAccrual(d) else { continue }
+            for s in split(a.amount, of: d) {
+                if a.direction == .out {
                     add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
-                        method: "Soll: Skonto \(fmt(a.skonto)) bei Zahlung \(a.paidOn) mindert Entgelt und Steuer (§ 17 UStG): " + s.method)
-                }
-            }
-        case .cash:
-            let docs = Dictionary(input.documents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for a in input.allocations where period.contains(a.paidOn) {
-                guard let d = docs[a.documentID] else { continue }
-                for s in split(a.amount, of: d) {
-                    if a.direction == .out {
-                        add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: -s.net, tax: -s.tax, gross: -s.gross,
-                            method: "Ist: Rückzahlung an den Kunden \(a.paidOn) mindert Entgelt und Steuer: " + s.method)
-                    } else {
-                        add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross, method: "Ist: Zahlung \(a.paidOn): " + s.method)
-                    }
+                        method: "Ist: Rückzahlung an den Kunden \(a.paidOn) mindert Entgelt und Steuer: " + s.method)
+                } else {
+                    add(.allocation, id: a.id, doc: d, date: a.paidOn, rate: s.rate, net: s.net, tax: s.tax, gross: s.gross, method: "Ist: Zahlung \(a.paidOn): " + s.method)
                 }
             }
         }

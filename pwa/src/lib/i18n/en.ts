@@ -302,6 +302,7 @@ export const en: Record<MessageKey, string> = {
 	'error.not_found': 'Not found.',
 	'error.passkey_invalid': 'The passkey was not accepted.',
 	'error.payload_too_large': 'The request is too large.',
+	'error.export_too_large': 'The export exceeds the size limit.',
 	'error.precondition_failed': 'The record was changed in the meantime.',
 	'error.recovery_session_restricted': 'An emergency session can only be used to create a passkey.',
 	'error.service_unavailable': 'The service is temporarily unavailable.',

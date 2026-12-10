@@ -10,7 +10,7 @@ struct ModuleStatus: Sendable, Equatable {
     let effective: Bool   // installiert, an und alle `requires` wirksam
 }
 
-enum ModuleService {
+package enum ModuleService {
     private static func keys(_ rows: [any SQLRow]) throws -> Set<String> {
         Set(try rows.map { try $0.decode(column: "module_key", as: String.self) })
     }
@@ -21,6 +21,12 @@ enum ModuleService {
 
     static func tenantEnabled(_ tenant: UUID, on s: any SQLDatabase) async throws -> Set<String> {
         try keys(try await s.raw("SELECT module_key FROM tenant_modules WHERE tenant_id = \(bind: tenant) AND enabled").all())
+    }
+
+    package static func isActive(_ key: ModuleKey, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
+        let enabled = try await tenantEnabled(tenant, on: s)
+        let uninstalled = try await uninstalled(on: s)
+        return enabled.contains(key) && !uninstalled.contains(key)
     }
 
     /// Zustand aller registrierten Module, bei jedem Aufruf frisch aus der Datenbank (kein Cache, AK-K3-5).

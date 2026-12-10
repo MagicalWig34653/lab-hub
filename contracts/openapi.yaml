@@ -3079,6 +3079,44 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/settings/reporting:
+    get:
+      operationId: getInvoiceReportingSettings
+      summary: "Berichtseinstellungen des Mandanten (Berechtigung invoice.master.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Gespeicherter Stand oder Standardwerte.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceReportingSettings" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceInvoiceReportingSettings
+      summary: "Berichtseinstellungen ersetzen (Berechtigung invoice.master.manage)"
+      description: "Nicht angegebene GWG-Obergrenze und Sammelpostenjahre werden auf den Standard gesetzt. Ist gilt ab dem angegebenen 1. Januar, davor gilt Soll."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceReportingSettingsInput" }
+      responses:
+        "200":
+          description: Gespeicherter Stand.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceReportingSettings" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/tax-periods:
     get:
       operationId: listInvoiceTaxPeriods
@@ -4244,10 +4282,13 @@ paths:
     get:
       operationId: listInvoicePayments
       summary: "Zahlungen (Berechtigung invoice.payment.read)"
-      description: "Neueste zuerst, hoechstens 1000. unassigned=true: nicht stornierte Zahlungen mit nicht zugeordnetem Rest."
+      description: "Neueste zuerst. unassigned=true: nicht stornierte Zahlungen mit nicht zugeordnetem Rest."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Count" }
         - { name: unassigned, in: query, required: false, schema: { type: boolean } }
         - { name: contact_id, in: query, required: false, schema: { type: string, format: uuid } }
       responses:
@@ -4260,6 +4301,9 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/InvoicePayment" } }
+                  next_cursor: { type: string }
+                  total: { type: integer }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -4304,6 +4348,36 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/payments/{id}/assigned-year:
+    put:
+      operationId: setInvoicePaymentReportYear
+      summary: "EÜR-Jahreszuordnung einer Zahlung setzen (Berechtigung invoice.payment.write)"
+      description: "Ersetzt ausschließlich die Berichtszuordnung einer vorhandenen Zahlung. null entfernt sie. Beleg, Zahlbetrag, Zahldatum und Zuordnungen bleiben erhalten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assigned_year]
+              additionalProperties: false
+              properties:
+                assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999 }
+      responses:
+        "200":
+          description: Zahlung mit neuer Berichtszuordnung.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePayment" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/payments/{id}/suggestions:
     get:
       operationId: suggestInvoiceAllocations
@@ -4399,10 +4473,13 @@ paths:
     get:
       operationId: listInvoiceExpenses
       summary: "Ausgaben (Berechtigung invoice.expense.read)"
-      description: "WP-R7: neueste Rechnungsdaten zuerst, hoechstens 1000; optional from/to (Rechnungsdatum, einschliesslich)."
+      description: "Neueste Rechnungsdaten zuerst. from/to filtern das Rechnungsdatum einschließlich."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Count" }
         - { name: from, in: query, required: false, schema: { type: string, format: date } }
         - { name: to, in: query, required: false, schema: { type: string, format: date } }
       responses:
@@ -4415,6 +4492,9 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceExpense" } }
+                  next_cursor: { type: string }
+                  total: { type: integer }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -4494,22 +4574,26 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/reports/euer:
     get:
       operationId: getInvoiceEuerReport
       summary: "Einnahmen-Ueberschuss-Rechnung (Berechtigung invoice.report.read)"
-      description: "WP-R7: reine Berechnung nach Zahlungsdatum (Zufluss/Abfluss) in der Waehrung der Einstellungen. period (JJJJ, JJJJ-Qn, JJJJ-MM) oder year. Jede Summe nennt ihre Herkunftsposten (sources) mit Rechenweg (method); Annahmen in notes. Keine Steuerberatung."
+      description: "EÜR nach Zahlungsdatum bzw. manueller Zuordnung zum Nachbarjahr. Jede Summe nennt ihre Herkunftsposten, Rechenwege und Annahmen."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: period, in: query, required: false, schema: { type: string, pattern: "^[0-9]{4}(-(Q[1-4]|0[1-9]|1[0-2]))?$" } }
         - { name: year, in: query, required: false, schema: { type: string, pattern: "^[0-9]{4}$" } }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
       responses:
         "200":
           description: EUeR
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InvoiceEuerReport" }
+            text/csv:
+              schema: { type: string, format: binary }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -4518,21 +4602,106 @@ paths:
     get:
       operationId: getInvoiceVatReport
       summary: "Umsatzsteuer je Zeitraum (Berechtigung invoice.report.read)"
-      description: "WP-R7: basis accrual (Soll, Leistungs- sonst Belegdatum, Standard) oder cash (Ist, Zahlungseingang); Vorsteuer nach Rechnungsdatum der Ausgabe, unter Paragraf 19 UStG keine. Umsaetze nach Paragraf 19 und zu 0 Prozent in der Regelbesteuerung stehen gesondert. Keine Steuerberatung."
+      description: "Die Mandanteneinstellung bestimmt Soll oder Ist für den Zeitraum. basis setzt für diesen Abruf eine Vergleichsberechnung. Eine manuelle EÜR-Jahreszuordnung wirkt sich hier nicht aus."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}(-(Q[1-4]|0[1-9]|1[0-2]))?$" } }
-        - { name: basis, in: query, required: false, schema: { type: string, enum: [accrual, cash], default: accrual } }
+        - { name: basis, in: query, required: false, schema: { type: string, enum: [accrual, cash] } }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
       responses:
         "200":
           description: USt
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InvoiceVatReport" }
+            text/csv:
+              schema: { type: string, format: binary }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/reports/euer/pdf:
+    post:
+      operationId: createInvoiceEuerReportPdf
+      summary: "EÜR als PDF anfordern (Berechtigung invoice.report.read)"
+      description: "Friert den berechneten Bericht ein und reiht den PDF-Auftrag ein."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: period, in: query, schema: { type: string, pattern: "^[0-9]{4}(-(Q[1-4]|0[1-9]|1[0-2]))?$" } }
+        - { name: year, in: query, schema: { type: string, pattern: "^[0-9]{4}$" } }
+      responses:
+        "202":
+          description: PDF-Auftrag eingereiht.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceReportPdfTicket" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/reports/vat/pdf:
+    post:
+      operationId: createInvoiceVatReportPdf
+      summary: "Umsatzsteuerbericht als PDF anfordern (Berechtigung invoice.report.read)"
+      description: "Friert den berechneten Bericht ein und reiht den PDF-Auftrag ein."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}(-(Q[1-4]|0[1-9]|1[0-2]))?$" } }
+        - { name: basis, in: query, schema: { type: string, enum: [accrual, cash] } }
+      responses:
+        "202":
+          description: PDF-Auftrag eingereiht.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceReportPdfTicket" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/reports/pdf/{id}:
+    get:
+      operationId: downloadInvoiceReportPdf
+      summary: "Berichts-PDF herunterladen (Berechtigung invoice.report.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Fertiges PDF innerhalb der Gültigkeitsdauer.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/reports/euer/advisor-export:
+    post:
+      operationId: createInvoiceAdvisorExport
+      summary: "Steuerberater-Export für ein Jahr (Berechtigungen invoice.report.read und dms.export.run)"
+      description: "Reiht einen DMS-ZIP-Export mit EÜR, GWG-Verzeichnis, Verknüpfungsindex und den verknüpften DMS-Belegen ein. Status und Download unter dms/exports/{export}."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: year, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}$" } }
+      responses:
+        "202":
+          description: ZIP-Auftrag eingereiht.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsExport" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/foreign-orders:
     get:
@@ -5067,6 +5236,7 @@ components:
             - number_conflict
             - passkey_invalid
             - payload_too_large
+            - export_too_large
             - payment_allocated
             - payment_voided
             - precondition_failed
@@ -5537,7 +5707,7 @@ components:
     DmsExportParams:
       type: object
       properties:
-        document_ids: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 20000 }
+        document_ids: { type: array, items: { type: string, format: uuid }, maxItems: 20000, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
         date_from: { type: string, format: date }
         date_to: { type: string, format: date }
         document_type_id: { type: string, format: uuid }
@@ -5547,7 +5717,12 @@ components:
       properties:
         id: { type: string, format: uuid }
         state: { type: string, enum: [queued, running, done, failed, expired], description: "expired: die ZIP-Datei wurde nach der Aufbewahrungsfrist entfernt (WP-PA7)" }
-        params: { $ref: "#/components/schemas/DmsExportParams" }
+        params:
+          allOf:
+            - $ref: "#/components/schemas/DmsExportParams"
+            - type: object
+              properties:
+                advisor_year: { type: integer, description: "Steuerberater-Export für dieses EÜR-Jahr." }
         created_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
         document_count: { type: [integer, "null"] }
@@ -6587,11 +6762,12 @@ components:
             cancelled: { type: integer }
     InvoicePayment:
       type: object
-      required: [id, contact_id, paid_on, amount, currency, method, direction, kind, reference, note, created_at, created_by, voided_at, voided_by, void_reason, allocated, unallocated, allocations]
+      required: [id, contact_id, paid_on, assigned_year, amount, currency, method, direction, kind, reference, note, created_at, created_by, voided_at, voided_by, void_reason, allocated, unallocated, allocations]
       properties:
         id: { type: string, format: uuid }
         contact_id: { type: [string, "null"], format: uuid }
         paid_on: { type: string, format: date }
+        assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999, description: "Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig." }
         amount: { type: string }
         currency: { type: string }
         method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
@@ -6630,6 +6806,7 @@ components:
       properties:
         amount: { type: string, pattern: "^[0-9]{1,14}(\\.[0-9]{1,2})?$", description: "groesser 0" }
         paid_on: { type: string, format: date }
+        assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999, description: "Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig." }
         currency: { type: string, pattern: "^[A-Z]{3}$", description: "Standard: Waehrung der Einstellungen, sonst EUR" }
         method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other], default: bank_transfer }
         reference: { type: [string, "null"], maxLength: 500 }
@@ -6655,11 +6832,12 @@ components:
         reason: { type: string, minLength: 1, maxLength: 500 }
     InvoiceExpense:
       type: object
-      required: [id, expense_date, paid_on, category, supplier, description, reference, currency, gross_amount, tax_rate, tax_amount, net_amount, reverse_charge, useful_life_years, rev, created_at, updated_at]
+      required: [id, expense_date, paid_on, assigned_year, category, supplier, description, reference, currency, gross_amount, tax_rate, tax_amount, net_amount, reverse_charge, useful_life_years, rev, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         expense_date: { type: string, format: date, description: "Rechnungsdatum (Vorsteuer)" }
         paid_on: { type: [string, "null"], format: date, description: "Zahlungsdatum (EUeR); null = unbezahlt" }
+        assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999, description: "Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig." }
         category: { $ref: "#/components/schemas/InvoiceExpenseCategory" }
         supplier: { type: [string, "null"] }
         description: { type: [string, "null"] }
@@ -6685,6 +6863,7 @@ components:
       properties:
         expense_date: { type: string, format: date }
         paid_on: { type: [string, "null"], format: date }
+        assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999, description: "Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig." }
         category: { $ref: "#/components/schemas/InvoiceExpenseCategory" }
         supplier: { type: [string, "null"], maxLength: 200 }
         description: { type: [string, "null"], maxLength: 2000 }
@@ -6701,6 +6880,7 @@ components:
       properties:
         expense_date: { type: string, format: date }
         paid_on: { type: [string, "null"], format: date }
+        assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999, description: "Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig." }
         category: { $ref: "#/components/schemas/InvoiceExpenseCategory" }
         supplier: { type: [string, "null"], maxLength: 200 }
         description: { type: [string, "null"], maxLength: 2000 }
@@ -6711,6 +6891,26 @@ components:
         tax_amount: { type: [string, "null"], pattern: "^[0-9]{1,14}(\\.[0-9]{1,2})?$" }
         reverse_charge: { type: boolean }
         useful_life_years: { type: [integer, "null"], minimum: 1, maximum: 50 }
+    InvoiceReportingSettingsInput:
+      type: object
+      required: [vat_basis]
+      properties:
+        vat_basis: { type: string, enum: [accrual, cash] }
+        vat_valid_from: { type: [string, "null"], format: date, description: "Für Ist erforderlich: 1. Januar des ersten Ist-Jahrs." }
+        gwg_limit: { type: string, default: "800.00", description: "Dezimalbetrag von 0 bis 800 EUR netto. Für ältere Anschaffungen gilt höchstens die damalige gesetzliche Grenze." }
+        pool_years: { type: array, items: { type: integer, minimum: 1, maximum: 9999 }, default: [], description: "Anschaffungsjahre, für die § 6 Abs. 2a EStG gewählt wurde." }
+    InvoiceReportingSettings:
+      allOf:
+        - $ref: "#/components/schemas/InvoiceReportingSettingsInput"
+        - type: object
+          required: [gwg_limit, pool_years]
+    InvoiceReportPdfTicket:
+      type: object
+      required: [id, status, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, const: pending }
+        expires_at: { type: string, format: date-time }
     InvoiceReportPeriod:
       type: object
       required: [from, to]
@@ -6719,7 +6919,7 @@ components:
         to: { type: string, format: date }
     InvoiceReportSource:
       type: object
-      required: [kind, id, document_id, number, supplier, rev, date, bucket, rate, category, net, tax, amount, method]
+      required: [kind, id, document_id, number, supplier, rev, date, assigned_year, bucket, rate, category, net, tax, amount, method]
       description: "Herkunftsposten: Zuordnung einer Zahlung (auch Skonto-Korrektur im Soll), finaler Beleg oder Ausgabe, mit Rechenweg"
       properties:
         kind: { type: string, enum: [allocation, document, expense, payment], description: "payment = Erstattung des Finanzamts (WP-R7b)" }
@@ -6729,6 +6929,7 @@ components:
         supplier: { type: [string, "null"], description: "Lieferant einer Ausgabe, sonst null" }
         rev: { type: [integer, "null"], description: "Revision der Ausgabe zum Zeitpunkt des Berichts (Audit invoice.expense.* haelt die Werte je Revision), sonst null" }
         date: { type: string, format: date }
+        assigned_year: { type: [integer, "null"], minimum: 1, maximum: 9999, description: "Manuelle Zuordnung zum Nachbarjahr für die EÜR, sofern am 22.12.–10.01. gezahlt und fällig." }
         bucket: { type: string, enum: [income, refund, tax_refund, expense, vat_payment, output, reverse_charge, input, depreciation, small_business, zero_rate_undecided] }
         rate: { type: [string, "null"] }
         category: { type: [string, "null"], description: "Kategorie einer Ausgabe, sonst null" }

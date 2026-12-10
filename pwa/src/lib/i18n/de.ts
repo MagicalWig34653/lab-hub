@@ -300,6 +300,7 @@ export const de = {
 	'error.not_found': 'Nicht gefunden.',
 	'error.passkey_invalid': 'Der Passkey wurde nicht akzeptiert.',
 	'error.payload_too_large': 'Die Anfrage ist zu groß.',
+	'error.export_too_large': 'Der Export überschreitet die zulässige Größe.',
 	'error.precondition_failed': 'Der Datensatz wurde zwischenzeitlich geändert.',
 	'error.recovery_session_restricted': 'In der Notfall-Sitzung ist nur das Anlegen eines Passkeys möglich.',
 	'error.service_unavailable': 'Der Dienst ist vorübergehend nicht verfügbar.',

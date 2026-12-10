@@ -18,6 +18,7 @@ struct DMSExportParams: Content, Sendable {
     var date_from: String?
     var date_to: String?
     var document_type_id: UUID?
+    var advisor_year: Int?
 }
 
 struct DMSExportOut: Content, Sendable {
@@ -38,23 +39,37 @@ struct DMSExportOut: Content, Sendable {
 
 enum DMSExport {
     static let kind = "dms.export"
+    static let advisorKind = "dms.advisor_export"
     static let maxAttempts = 3
     static let maxDocuments = 20_000
     static let format = "labhub-dms-export/1"
+
+    private struct Supplement: Decodable { let report_files: [String: Data]? }
 
     private struct Payload: Codable { let export_id: UUID; let tenant_id: UUID }
 
     // MARK: Einreihen und Lesen
 
-    static func enqueue(_ params: DMSExportParams, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSExportOut {
+    static func enqueue(_ params: DMSExportParams, tenant: UUID, actor: UUID, requestID: String, on db: any Database, reportYear: Int? = nil, reportFiles: [String: Data] = [:]) async throws -> DMSExportOut {
         var p = params
+        p.advisor_year = reportYear
         if let ids = p.document_ids {
-            guard !ids.isEmpty, ids.count <= maxDocuments else { throw DMSError.invalid("document_ids") }
+            guard (!ids.isEmpty || reportYear != nil), ids.count <= maxDocuments else { throw DMSError.invalid("document_ids") }
             p.document_ids = Array(Set(ids)).sorted { $0.uuidString < $1.uuidString }
         }
         if let d = p.date_from { p.date_from = try DMSError.date(d, "date_from") }
         if let d = p.date_to { p.date_to = try DMSError.date(d, "date_to") }
-        let json = String(decoding: try { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; return try e.encode(p) }(), as: UTF8.self)
+        let encoded = try JSONEncoder().encode(p)
+        let json: String
+        if reportYear != nil {
+            guard reportFiles.values.reduce(0, { $0 + $1.count }) <= 20 * 1024 * 1024 else { throw HubError(.payloadTooLarge, "export_too_large") }
+            guard var object = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else { throw Abort(.internalServerError) }
+            object["report_files"] = reportFiles.mapValues { $0.base64EncodedString() }
+            json = String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
+        } else {
+            json = String(decoding: encoded, as: UTF8.self)
+        }
+        let jobKind = reportYear == nil ? kind : advisorKind
         let final = p
         return try await dmsTransaction(db) { _, s in
             if let t = final.document_type_id { try await DMSDocuments.requireRef("dms_document_types", t, tenant: tenant, field: "document_type_id", on: s) }
@@ -62,7 +77,7 @@ enum DMSExport {
             else { throw Abort(.internalServerError) }
             let id = try row.decode(column: "id", as: UUID.self)
             let payload = String(decoding: try JSONEncoder().encode(Payload(export_id: id, tenant_id: tenant)), as: UTF8.self)
-            let job = try await JobService(s).enqueue(kind: kind, payload: payload, priority: DMSOCR.priorityBulk)
+            let job = try await JobService(s).enqueue(kind: jobKind, payload: payload, priority: DMSOCR.priorityBulk)
             try await s.raw("UPDATE dms_exports SET job_id = \(bind: job) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
             try await AuditLog.record(AuditEvent(action: "dms.export.requested", actor: actor, tenant: tenant, subjectType: "dms.export", subjectID: id.uuidString, requestID: requestID), on: s)
             guard let out = try await load(id, tenant: tenant, on: s) else { throw Abort(.internalServerError) }
@@ -91,10 +106,10 @@ enum DMSExport {
     }
 
     /// Hash des ZIP, wenn der Export fertig ist (für den Download).
-    static func result(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> (sha256: String, size: Int64)? {
-        guard let r = try await s.raw("SELECT sha256, size_bytes FROM dms_exports WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND state = 'done'").first(),
+    static func result(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> (sha256: String, size: Int64, isAdvisor: Bool)? {
+        guard let r = try await s.raw("SELECT sha256, size_bytes, params->>'advisor_year' IS NOT NULL AS advisor FROM dms_exports WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND state = 'done'").first(),
               let sha = try r.decode(column: "sha256", as: String?.self), let size = try r.decode(column: "size_bytes", as: Int64?.self) else { return nil }
-        return (sha, size)
+        return (sha, size, try r.decode(column: "advisor", as: Bool.self))
     }
 
     // MARK: Handler
@@ -122,7 +137,12 @@ enum DMSExport {
             UPDATE dms_exports SET state = 'running' WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND state IN ('queued', 'running')
             RETURNING params::text AS params, created_at
             """).first() else { return }   // abgeschlossen oder unbekannt
-        let params = (try? JSONDecoder().decode(DMSExportParams.self, from: Data(try row.decode(column: "params", as: String.self).utf8))) ?? DMSExportParams()
+        let storedParams = Data(try row.decode(column: "params", as: String.self).utf8)
+        let params = try JSONDecoder().decode(DMSExportParams.self, from: storedParams)
+        let reportFiles = try JSONDecoder().decode(Supplement.self, from: storedParams).report_files ?? [:]
+        if job.kind == advisorKind {
+            guard params.document_ids != nil, params.advisor_year != nil, !reportFiles.isEmpty else { throw PermanentJobError(code: "payload_invalid") }
+        }
         let createdAt = try row.decode(column: "created_at", as: Date.self)
 
         let docs = try await s.raw("""
@@ -177,10 +197,17 @@ enum DMSExport {
                     written.append(FileRow(doc: doc, role: role, sha256: sha, size: size, mime: mime, path: path))
                 }
             }
-            let index = Data(indexCSV(written).utf8)
+            let index = indexCSV(written)
             let idx = try await zip.add(name: "index.csv", data: index)
             let chain = try await DMSAuditChain.verify(tenant: tenant, on: s)
-            let manifest = try manifestJSON(tenant: tenant, createdAt: createdAt, files: written, index: idx, chain: chain)
+            var supplements: [(path: String, sha256: String, size: Int64)] = []
+            for name in reportFiles.keys.sorted() {
+                guard name != "index.csv", name.range(of: "^[a-z0-9_-]+\\.csv$", options: .regularExpression) != nil,
+                      let data = reportFiles[name] else { throw PermanentJobError(code: "payload_invalid") }
+                let entry = try await zip.add(name: name, data: data)
+                supplements.append((name, entry.sha256, entry.size))
+            }
+            let manifest = try manifestJSON(tenant: tenant, createdAt: createdAt, files: written, index: idx, supplements: supplements, chain: chain)
             manifestSHA = hex(manifest)
             try await zip.add(name: "manifest.json", data: manifest)
             try zip.finish()
@@ -233,23 +260,16 @@ enum DMSExport {
         return mapped.isEmpty ? "dokument" : String(mapped.prefix(80))
     }
 
-    /// CSV nach RFC 4180 (UTF-8); Zellen, die mit `= + - @` beginnen, werden mit `'` entschärft (Tabellenkalkulations-Injektion).
-    static func csv(_ cell: String?) -> String {
-        guard var c = cell else { return "" }
-        if let f = c.first, "=+-@\t\r".contains(f) { c = "'" + c }
-        return c.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + c.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : c
-    }
-
-    private static func indexCSV(_ files: [FileRow]) -> String {
-        var lines = ["document_id,asn,title,doc_date,document_type,role,path,sha256,size_bytes,mime"]
-        for f in files {
-            lines.append([f.doc.id.uuidString.lowercased(), f.doc.asn.map(String.init), f.doc.title, f.doc.docDate, f.doc.typeName, f.role, f.path, f.sha256, String(f.size), f.mime]
-                .map { csv($0) }.joined(separator: ","))
+    private static func indexCSV(_ files: [FileRow]) -> Data {
+        let header = ["document_id", "asn", "title", "doc_date", "document_type", "role", "path", "sha256", "size_bytes", "mime"]
+        let rows = files.map { f in
+            [f.doc.id.uuidString.lowercased(), f.doc.asn.map(String.init) ?? "", HubCSV.text(f.doc.title), f.doc.docDate ?? "",
+             HubCSV.text(f.doc.typeName), f.role, HubCSV.text(f.path), f.sha256, String(f.size), f.mime]
         }
-        return lines.joined(separator: "\r\n") + "\r\n"
+        return HubCSV.data([header] + rows)
     }
 
-    private static func manifestJSON(tenant: UUID, createdAt: Date, files: [FileRow], index: (sha256: String, size: Int64), chain: DMSChainReport) throws -> Data {
+    private static func manifestJSON(tenant: UUID, createdAt: Date, files: [FileRow], index: (sha256: String, size: Int64), supplements: [(path: String, sha256: String, size: Int64)], chain: DMSChainReport) throws -> Data {
         struct Entry: Encodable { let path: String; let sha256: String; let size_bytes: Int64; let role: String; let document_id: String? }
         struct Chain: Encodable { let entries: Int64; let ok: Bool; let head: String }
         struct Manifest: Encodable {
@@ -257,6 +277,7 @@ enum DMSExport {
         }
         var entries = files.map { Entry(path: $0.path, sha256: $0.sha256, size_bytes: $0.size, role: $0.role, document_id: $0.doc.id.uuidString.lowercased()) }
         entries.append(Entry(path: "index.csv", sha256: index.sha256, size_bytes: index.size, role: "index", document_id: nil))
+        entries += supplements.map { Entry(path: $0.path, sha256: $0.sha256, size_bytes: $0.size, role: "report", document_id: nil) }
         let m = Manifest(format: format, tenant_id: tenant.uuidString.lowercased(), created_at: iso(createdAt), hash_algorithm: "SHA-256",
                          note: "Prüfzugriff auf den Dokumentenbestand. Keine Aussage zur Konformität mit steuerrechtlichen Vorgaben (GoBD-orientiert).",
                          audit_chain: .init(entries: chain.entries, ok: chain.ok, head: chain.head), files: entries)

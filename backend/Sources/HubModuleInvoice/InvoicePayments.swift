@@ -10,6 +10,7 @@ import HubCore
 enum InvoicePayments {
     static let spec = InvoiceMasterSpec(segment: "payments", audit: "payment", table: "invoice_payments", fields: [
         .init(name: "amount", kind: .decimal(intDigits: 14, min: Decimal(string: "0.01"), max: nil), required: true), .init(name: "paid_on", kind: .date, required: true),
+        .init(name: "assigned_year", kind: .int(1...9999)),
         .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "method", kind: .oneOf(["bank_transfer", "cash", "card", "direct_debit", "other"]), defaultValue: .text("bank_transfer")),
         .init(name: "reference", kind: .text(max: 500)), .init(name: "note", kind: .text(max: 5000)), .init(name: "contact_id", kind: .ref(table: "contacts")),
@@ -37,7 +38,7 @@ enum InvoicePayments {
     // MARK: Antwort-JSON
 
     static let paymentJSON = """
-        jsonb_build_object('id', upper(r.id::text), 'contact_id', upper(r.contact_id::text), 'paid_on', r.paid_on::text, 'amount', round(r.amount, 2)::text, 'currency', r.currency,
+        jsonb_build_object('id', upper(r.id::text), 'contact_id', upper(r.contact_id::text), 'paid_on', r.paid_on::text, 'assigned_year', y.assigned_year, 'amount', round(r.amount, 2)::text, 'currency', r.currency,
           'method', r.method, 'direction', r.direction, 'kind', r.kind, 'reference', r.reference, 'note', r.note, 'created_at', r.created_at, 'created_by', upper(r.created_by::text),
           'voided_at', r.voided_at, 'voided_by', upper(r.voided_by::text), 'void_reason', r.void_reason,
           'allocated', round(x.allocated, 2)::text, 'unallocated', round(CASE WHEN r.voided_at IS NULL THEN r.amount - x.allocated ELSE 0 END, 2)::text,
@@ -47,7 +48,8 @@ enum InvoicePayments {
               ORDER BY a.confirmed_at, a.id) FROM invoice_payment_allocations a JOIN invoice_documents d ON d.id = a.document_id WHERE a.payment_id = r.id), '[]'::jsonb))::text
         """
     static let paymentFrom = """
-        invoice_payments r CROSS JOIN LATERAL (SELECT coalesce(sum(amount), 0) AS allocated FROM invoice_payment_allocations WHERE payment_id = r.id AND revoked_at IS NULL) x
+        invoice_payments r LEFT JOIN invoice_payment_report_years y ON y.tenant_id = r.tenant_id AND y.payment_id = r.id
+        CROSS JOIN LATERAL (SELECT coalesce(sum(amount), 0) AS allocated FROM invoice_payment_allocations WHERE payment_id = r.id AND revoked_at IS NULL) x
         """
 
     private static func fetch(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
@@ -82,7 +84,7 @@ enum InvoicePayments {
 
     static func list(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
-        var q: SQLQueryString = "SELECT \(unsafeRaw: paymentJSON) AS j FROM \(unsafeRaw: paymentFrom) WHERE r.tenant_id = \(bind: tenant)"
+        var q: SQLQueryString = "FROM \(unsafeRaw: paymentFrom) WHERE r.tenant_id = \(bind: tenant)"
         if let raw: String = req.query["unassigned"] {
             guard raw == "true" || raw == "false" else { throw InvoiceError.invalid("unassigned") }
             // Erstattungen des Finanzamts werden nie zugeordnet und sind deshalb nie „offen“.
@@ -93,9 +95,7 @@ enum InvoicePayments {
             guard let id = UUID(uuidString: contact) else { throw InvoiceError.invalid("contact_id") }
             q += " AND r.contact_id = \(bind: id)"
         }
-        q += " ORDER BY r.created_at DESC, r.id LIMIT 1000"
-        let rows = try await sql(req.db).raw(q).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        return try await InvoiceListPage.fetch(q, projection: paymentJSON, order: .paymentCreatedAt, request: req)
     }
 
     static func get(_ req: Request) async throws -> Response {
@@ -109,6 +109,9 @@ enum InvoicePayments {
         return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
             let v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
             _ = try money(body, "amount", min: 0)
+            let year: Int?
+            if case .int(let value)? = v["assigned_year"] { year = value } else { year = nil }
+            try InvoiceAssignedYear.validate(year, paidOn: v["paid_on"]?.string)
             if v["kind"]?.string == "tax_refund", v["direction"]?.string == "out" { throw InvoiceError.invalid("kind") }
             if case .uuid(let contact)? = v["contact_id"] {
                 guard try await s.raw("SELECT 1 AS x FROM contacts WHERE tenant_id = \(bind: tenant) AND id = \(bind: contact) AND deleted_at IS NULL AND merged_into IS NULL").first() != nil
@@ -117,15 +120,65 @@ enum InvoicePayments {
             var columns = ["tenant_id", "created_by", "currency"]
             var values: [SQLQueryString] = ["\(bind: tenant)", "\(bind: actor)",
                 v["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')"]
-            for f in spec.fields where f.name != "currency" { if let value = v[f.name], value != .null { columns.append(f.name); values.append(value.sql) } }
+            for f in spec.fields where f.name != "currency" && f.name != "assigned_year" { if let value = v[f.name], value != .null { columns.append(f.name); values.append(value.sql) } }
             var q: SQLQueryString = "INSERT INTO invoice_payments (\(unsafeRaw: columns.joined(separator: ", "))) VALUES ("
             for (i, value) in values.enumerated() { if i > 0 { q += ", " }; q += value }
             q += ") RETURNING id"
             guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
             let id = try row.decode(column: "id", as: UUID.self)
-            try await AuditLog.record(AuditEvent(action: "invoice.payment.created", actor: actor, tenant: tenant, subjectType: "invoice.payment", subjectID: id.uuidString, requestID: requestID), on: s)
+            if let year { try await storeReportYear(year, payment: id, tenant: tenant, on: s) }
+            try await AuditLog.record(AuditEvent(action: "invoice.payment.created", actor: actor, tenant: tenant, subjectType: "invoice.payment", subjectID: id.uuidString,
+                                                 meta: ["assigned_year": year.map { .number(Int64($0)) } ?? .safe("none")], requestID: requestID), on: s)
             return try await fetch(id, tenant: tenant, on: s)
         }
+    }
+
+    private static func storeReportYear(_ year: Int?, payment: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
+        if let year {
+            try await s.raw("""
+                INSERT INTO invoice_payment_report_years (tenant_id, payment_id, assigned_year)
+                VALUES (\(bind: tenant), \(bind: payment), \(bind: year))
+                ON CONFLICT (tenant_id, payment_id) DO UPDATE SET assigned_year = EXCLUDED.assigned_year
+                """).run()
+        } else {
+            try await s.raw("DELETE FROM invoice_payment_report_years WHERE tenant_id = \(bind: tenant) AND payment_id = \(bind: payment)").run()
+        }
+    }
+
+    /// The report classification can change independently of the immutable payment and allocations.
+    static func assignReportYear(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+        let payment = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
+        try onlyKeys(body, ["assigned_year"])
+        let year: Int?
+        switch body["assigned_year"] {
+        case .int(let value)?: year = value
+        case .null?: year = nil
+        case nil: throw InvoiceError.invalid("assigned_year", "required")
+        default: throw InvoiceError.invalid("assigned_year")
+        }
+
+        let out: String = try await invoiceTransaction(req.db) { s in
+            guard let row = try await s.raw("""
+                SELECT paid_on::text AS paid_on, voided_at IS NOT NULL AS voided
+                FROM invoice_payments WHERE tenant_id = \(bind: tenant) AND id = \(bind: payment) FOR UPDATE
+                """).first() else { throw InvoiceError.notFound }
+            guard try !row.decode(column: "voided", as: Bool.self) else { throw HubError(.conflict, "payment_voided") }
+            try InvoiceAssignedYear.validate(year, paidOn: row.decode(column: "paid_on", as: String.self))
+            let previous = try await s.raw("""
+                SELECT assigned_year FROM invoice_payment_report_years WHERE tenant_id = \(bind: tenant) AND payment_id = \(bind: payment)
+                """).first()?.decode(column: "assigned_year", as: Int.self)
+            if previous != year {
+                try await storeReportYear(year, payment: payment, tenant: tenant, on: s)
+                try await AuditLog.record(AuditEvent(action: "invoice.payment.report_year_changed", actor: actor, tenant: tenant,
+                                                     subjectType: "invoice.payment", subjectID: payment.uuidString,
+                                                     meta: ["old_assigned_year": previous.map { .number(Int64($0)) } ?? .safe("none"),
+                                                            "assigned_year": year.map { .number(Int64($0)) } ?? .safe("none")],
+                                                     requestID: requestID), on: s)
+            }
+            return try await fetch(payment, tenant: tenant, on: s)
+        }
+        return invoiceJSONResponse(out, status: .ok)
     }
 
     /// Vorschläge zur Zuordnung: nur Lesen, jeder mit Begründung. Ohne Begründung kein Vorschlag.
