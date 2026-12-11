@@ -189,6 +189,7 @@ mkdir -p "$T/bin2"
 cat > "$T/bin2/docker" <<'DOCKER'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
+[ ! -e "$FAKE/nodocker" ] || { echo "permission denied" >&2; exit 1; }
 svc=""; for a in "$@"; do case "$a" in labhub_backend|labhub_worker) svc="$a" ;; esac; done
 d="$FAKE/svc/$svc"
 case "$1 $2" in
@@ -248,6 +249,10 @@ for broken in backend worker; do
   has "$out" "labhub_worker läuft wieder mit $REPO_IMG:abc1234-worker" "$broken kaputt: Meldung nennt den Stand je Dienst"
   has "$out" "docker service ps labhub_$broken" "$broken kaputt: Meldung nennt den nächsten Schritt"
 done
+installed; : > "$T/fake/nodocker"; update --tag gut1234
+if [ "$rc" != 0 ]; then ok "kein Zugriff auf Docker: update.sh meldet Fehler"; else bad "kein Zugriff auf Docker: Exit 0"; fi
+has "$out" "darf dieser Benutzer" "kein Zugriff auf Docker: update.sh nennt Ursache und Ausweg"
+if grep -q 'setup.sh' <<< "$out"; then bad "kein Zugriff auf Docker: rät zu setup.sh"; else ok "kein Zugriff auf Docker: kein falscher Rat"; fi
 installed; update --tag gibtsnicht
 if [ "$rc" = 1 ]; then ok "Version fehlt: update.sh meldet Fehler"; else bad "Version fehlt: Exit $rc"; fi
 runs backend "$REPO_IMG:abc1234" "Version fehlt: Backend unverändert"

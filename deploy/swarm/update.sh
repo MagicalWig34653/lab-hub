@@ -71,6 +71,8 @@ die() { echo "[$(elapsed)] error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
 need curl
 [ "$DRY" = 1 ] || need docker
+# Abweichung von Todolino: ohne Zugriff sähe es sonst aus, als fehlten die Secrets.
+[ "$DRY" = 1 ] || docker info >/dev/null 2>&1 || die "Docker antwortet nicht. Läuft Docker, und darf dieser Benutzer es benutzen (sonst mit sudo starten)? Nichts geändert."
 if [ -n "$IMAGE_ARG" ]; then
   [ -z "$TAG" ] || die "--image und --tag nicht zusammen angeben"
   [[ "${IMAGE_ARG##*/}" == *:* ]] || die "--image braucht die Form repository:tag"
