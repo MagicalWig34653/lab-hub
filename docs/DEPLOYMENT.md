@@ -10,88 +10,103 @@ GitHub Container Registry. Dieselbe Kette wie bei Timetrack: Workflows `docker`,
 | --- | --- | --- |
 | Images | `ghcr.io/magicalwig34653/lab-hub:<tag>` und `…:<tag>-worker` | Multi-Arch (linux/amd64, linux/arm64), Workflow `docker` |
 | Tags | main: `:<kurzer sha>`, `:latest`; Tag `v1.2.3`: `:1.2.3`, `:1.2`, `:<kurzer sha>`, `:latest` | Vorabversionen (`v1.2.3-rc.1`) ohne `:1.2`/`:latest` |
-| Branch `deploy` | `scripts/sync-deploy-branch.sh`, Workflow `deploy-branch` | bei jeder Änderung an `deploy/**` oder dieser Doku auf main neu geschrieben |
+| Branch `deploy` | `scripts/sync-deploy-branch.sh`, Workflow `deploy-branch` | bei jeder Änderung an `deploy/**`, `scripts/swarm-deploy.sh` oder dieser Doku auf main neu geschrieben |
 | Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenzhinweisen, Deploy-Paket, SHA256SUMS |
-| Einrichtung | `deploy/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `deploy/.env`, startet (Migration vor dem Rollout) |
-| Einstellungen | `deploy/settings.sh` | ansehen, prüfen, ändern, anwenden; Secrets nur prüfen, nie ausgeben |
-| Update | `deploy/update.sh` | Migration mit neuem Image, dann rollierend Backend und Worker |
-| Vorlage | `deploy/.env.example` | alle Einstellungen mit Erklärung |
+| Einrichtung | `deploy/swarm/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `deploy/swarm/stack.env`, startet (Migration vor dem Rollout) |
+| Einstellungen | `deploy/swarm/settings.sh` | ansehen, prüfen, ändern (Menü oder Kommandozeile), Secrets austauschen; zeigt nie einen Wert |
+| Update | `deploy/swarm/update.sh` | sucht den neuesten Tag, zeigt was neu ist, Migration, dann rollierend Backend und Worker |
+| Vorlage | `deploy/swarm/stack.env.example` | alle Einstellungen mit Erklärung (Compose: `deploy/.env.example`) |
 
-Jedes Image läuft vor dem Push auf seiner Architektur durch `scripts/deploy-smoke.sh` (Swarm und Compose): Einrichtung in einem
-frischen Verzeichnis mit dem Inhalt des Branches `deploy`, Migration, `/health`, `/ready`, PWA, Repliken, Overlay-Netz,
-Objekt-Volume für UID 10001 schreibbar, keine Secrets in `.env`, `settings.sh` (Prüfung, Ablehnungen, Änderung mit `--apply`),
-Update auf ein zweites Image mit Verfügbarkeitsmessung während des Rollouts. Pull Requests bauen und prüfen nur.
+Aufbau, Befehle und Optionen sind dieselben wie bei Todolino; Abweichungen stehen begründet im Kopf der jeweiligen Datei.
+
+Jedes Image läuft vor dem Push auf seiner Architektur durch `scripts/deploy-smoke.sh`: Ersteinrichtung in einem frischen Verzeichnis
+mit dem Inhalt des Branches `deploy`, Einstellungen, unterbrechungsfreies Update, ein Update mit fehlerhaftem Image (Swarm rollt
+zurück), Übernahme einer Installation der früheren Skripte (Daten und Secrets bleiben) und Compose. Pull Requests bauen und prüfen nur.
 
 ## 2. Swarm einrichten (Hauptweg)
 
-Voraussetzungen: Docker mit aktivem Swarm (`docker swarm init` auf dem ersten Manager), `openssl`, `curl`, ein Reverse Proxy mit TLS.
+Voraussetzungen: Docker (das Skript bietet `docker swarm init` an), `openssl`, `curl`, Bash 4.4 oder neuer, ein Reverse Proxy mit TLS.
 
 ```
 git clone --branch deploy --single-branch --depth 1 https://github.com/MagicalWig34653/lab-hub.git lab-hub-deploy
 cd lab-hub-deploy
-deploy/setup.sh --save-generated ~/labhub-secrets
+deploy/swarm/setup.sh --save-generated ~/labhub-secrets
 ```
 
-`setup.sh` fragt Betriebsart (1 = Postgres im Stack, 2 = externe Postgres, 3 = Compose), Image, Domain, Repliken, Port und
-Objektspeicher ab und erledigt dann:
+Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, `--stack`, `--tag`, `--swarm-init`, `--skip-checks`,
+`--no-deploy`, `--dry-run`, `--yes` (siehe `--help`). Alle Antworten haben Standardwerte (Domain `localhost`, Port 8080,
+2 Backend-Repliken, 1 Worker, PostgreSQL im Stack, Dateien im Volume).
 
-- **Secrets:** `lh_db_password` (40 Zeichen) und `lh_secret_key` (32 Byte, AES-256-GCM für Mail-Passwörter und Import-Tokens)
-  werden erzeugt und über stdin als Docker-Secrets angelegt; die Dienste lesen sie über `DB_PASSWORD_FILE`/`SECRET_KEY_FILE`.
+- **Secrets:** nur Passwörter und Schlüssel: `<stack>_db_password`, `<stack>_secret_key` (AES-256-GCM für Mail-Passwörter und
+  Import-Tokens) und `<stack>_setup_token`. Alles andere steht lesbar in `stack.env` (Modus 600).
   `--save-generated` legt eine Kopie (0600) ab: in den Passwortmanager übernehmen, dann löschen. Docker zeigt Secrets nie wieder an,
-  und **ohne `lh_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
-- **Datenbank-Knoten:** Betriebsart 1 setzt auf Wunsch das Label `labhub-db=true` am aktuellen Knoten; dort liegt das Volume der Datenbank.
-- **Erst-Deploy:** Stack mit 0 Backend- und Worker-Repliken, Migrationsjob abwarten (er wiederholt sich, solange die Datenbank startet),
-  dann hochskalieren und `/ready` abwarten.
-- **Netz:** eigenes Overlay-Netz `<stack>_labhub` für migrate, backend, worker und db. Das Backend veröffentlicht `BACKEND_PORT` über
-  das Routing-Mesh auf jedem Knoten; den Port per Firewall nur für den Reverse Proxy öffnen und `TRUSTED_PROXIES` auf das Subnetz des
-  Ingress-Netzes setzen (`docker network inspect ingress --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'`), sonst teilen sich alle
-  Clients einen Zähler im Rate-Limit.
+  und **ohne den Schlüssel `<stack>_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
+- **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack auf dem Knoten mit Label `labhub-db=true` (setzt das Skript
+  auf Wunsch). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
+- **Netz:** eigenes Overlay-Netz `<stack>_labhub`. Das Backend veröffentlicht `BACKEND_PORT` über das Routing-Mesh auf jedem Knoten;
+  den Port per Firewall nur für den Reverse Proxy öffnen und `TRUSTED_PROXIES` auf das Subnetz des Ingress-Netzes setzen
+  (`docker network inspect ingress --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'`), sonst teilen sich alle Clients einen
+  Zähler im Rate-Limit.
 - **Healthchecks:** Backend `GET /ready` (503, bis das Schema passt); Swarm nimmt eine neue Replik erst bei grünem Healthcheck in Betrieb.
 
-Erster Owner: `deploy/settings.sh --setup-token new --apply`, Token in der PWA eingeben, danach `deploy/settings.sh --setup-token off --apply`.
+Erster Owner: Die Einrichtung zeigt das Einrichtungs-Token einmal an; in der PWA eingeben. Ein neues setzt man mit
+`openssl rand -hex 24 | deploy/swarm/settings.sh --secret SETUP_TOKEN`, danach `deploy/swarm/update.sh --force`.
 
 ## 3. Einstellungen ändern
 
 ```
-deploy/settings.sh                     # am Terminal: häufige Einstellungen abfragen
-deploy/settings.sh --show              # alle Werte, Zustand der Secrets (nie deren Inhalt)
-deploy/settings.sh --check             # Pflichtwerte, Format, Secrets vorhanden, Schlüssellänge (Compose)
-deploy/settings.sh --set TRUSTED_PROXIES=10.0.0.0/24 --set DMS_MAIL_HOST_ALLOWLIST=imap.example.org --apply
-deploy/settings.sh --unset DMS_MAIL_HOST_ALLOWLIST --dry-run
+deploy/swarm/settings.sh                     # Menü (whiptail oder dialog)
+deploy/swarm/settings.sh --list              # alle Variablen mit Wert, Default und Quelle
+deploy/swarm/settings.sh --info TRUSTED_PROXIES
+deploy/swarm/settings.sh --set TRUSTED_PROXIES=10.0.0.0/24 --set DMS_MAIL_HOST_ALLOWLIST=imap.example.org
+deploy/swarm/settings.sh --check
+deploy/swarm/update.sh --force               # Änderungen ausrollen (--set rollt nie selbst aus)
 ```
 
-- Erlaubt sind genau die Variablen, die `swarm/stack.yaml`, `swarm/stack.db.yaml` und `compose/compose.yaml` lesen; Werte werden geprüft
-  (Zahl, true/false, URL, nur unkritische Zeichen, weil `.env` von der Shell gelesen wird).
-- Abgelehnt: alles mit `PASSWORD`, `SECRET`, `PRIVATE_KEY` im Namen (gehört in Docker-Secrets), `LABHUB_IMAGE` (→ `update.sh`),
-  `LABHUB_MODE`/`LABHUB_STACK` (→ neue Einrichtung), `WEBAUTHN_RP_ID` nur mit `--allow-rp-id-change` (entwertet alle Passkeys).
-- Vor dem Schreiben entsteht `deploy/.env.bak`; `.env` bleibt 0600. `--apply` führt im Swarm `docker stack deploy` aus (rollierend,
-  start-first), bei Compose `docker compose up -d` mit Warten auf `/ready`.
-- Mail-Abruf (IMAP): Quellen und ihre Passwörter legt man in der Anwendung an; sie liegen mit `lh_secret_key` verschlüsselt in der Datenbank.
-  Über `settings.sh` laufen nur die Betriebsgrenzen (`DMS_MAIL_HOST_ALLOWLIST`, `DMS_MAIL_PORT_ALLOWLIST`, `DMS_MAIL_TLS_VERIFY`,
-  `DMS_MAIL_CA_PATH`, `DMS_ALLOW_INTERNAL_TARGETS`).
-
-Secret austauschen (z. B. neues Datenbank-Passwort): Docker-Secrets sind unveränderlich. Rolle in Postgres ändern, neues Secret unter neuem
-Namen anlegen und im Stack auf den neuen Namen zeigen. Dafür gibt es noch keinen Skriptweg (offener Punkt, siehe unten).
+- Passwörter und Schlüssel kommen nie in die Datei, sondern per `--secret NAME` (Wert über die Tastatur oder stdin) in ein Docker-Secret.
+  Ein vorhandenes Secret wird durch eines mit neuem Namen (`…_v2`) ersetzt; das alte entfernt `update.sh` nach geglücktem Rollout.
+  Beim Datenbank-Passwort vorher die Rolle in PostgreSQL ändern. `SECRET_KEY` wird nie ersetzt, sonst wären gespeicherte
+  Zugangsdaten unlesbar.
+- Vor jeder Änderung entsteht eine Sicherung `stack.env.bak.<Zeitstempel>`.
+- Mail-Abruf (IMAP): Quellen und ihre Passwörter legt man in der Anwendung an; über `settings.sh` laufen nur die Betriebsgrenzen
+  (`DMS_MAIL_HOST_ALLOWLIST`, `DMS_MAIL_PORT_ALLOWLIST`, `DMS_MAIL_TLS_VERIFY`, `DMS_MAIL_CA_PATH`, `DMS_ALLOW_INTERNAL_TARGETS`).
 
 ## 4. Update und Rollback
 
 ```
-deploy/update.sh --image ghcr.io/magicalwig34653/lab-hub:1.2.0   # Worker-Image: …:1.2.0-worker
+deploy/swarm/update.sh                 # neueste Version (Tag zu :latest), zeigt vorher was neu ist
+deploy/swarm/update.sh --dry-run       # nur ansehen
+deploy/swarm/update.sh --force         # auch ohne neue Version neu ausrollen
+deploy/swarm/update.sh --tag abc1234   # bestimmte Version, auch als Rückweg
 ```
 
-Ablauf: Sicherungsfrage, Migrationsjob mit dem neuen Image (nur die Aufgaben dieses Laufs zählen), dann Backend rollierend (start-first,
-Rollback bei Fehler), dann Worker. Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig laufen können (ADR 0003).
-Rückweg: `update.sh --image <vorherige Version>` (Schema bleibt erweitert) oder `docker service rollback <stack>_backend`.
+Ablauf: neuesten Tag suchen, was ist neu, Sicherungsfrage (`--yes` überspringt sie), Sperre gegen gleichzeitige Deploys, Migration
+mit dem neuen Image, dann Backend rollierend (start-first) und Worker. Startet die neue Version nicht, rollt Swarm von selbst
+zurück und das Skript meldet es; `update.sh --tag <vorherige Version>` bringt auch die Env-Datei wieder auf den alten Stand.
+Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig laufen können (ADR 0003).
+
+### Installation mit den früheren Befehlen übernehmen (einmalig)
+
+```
+cd lab-hub-deploy && git pull --ff-only
+deploy/backup.sh                       # vorher sichern (Abschnitt 5)
+deploy/swarm/update.sh                 # --dry-run zeigt vorher nur, was passieren würde
+```
+
+`update.sh` erkennt `deploy/.env`, schreibt daraus `deploy/swarm/stack.env`, benutzt die vorhandenen Secrets `lh_db_password` und
+`lh_secret_key` weiter und legt für das Einrichtungs-Token ein Secret an. `deploy/.env` bleibt unverändert liegen. Die Datenbank
+startet dabei einmal neu (wenige Sekunden nicht erreichbar). Die alten Befehle `deploy/update.sh`, `deploy/settings.sh` und
+`deploy/setup.sh` rufen mit einem Hinweis die neuen auf.
 
 ## 5. Objektspeicher und Volumes
 
 | Volume | Dienste | Inhalt |
 | --- | --- | --- |
 | `labhub-objects` | backend, worker | Dateien bei `OBJECT_STORE=fs` (`/var/lib/lab-hub/objects`, UID 10001) |
-| `labhub-db` | db (nur Betriebsart 1/3) | PostgreSQL-Daten, Knoten mit Label `labhub-db=true` |
+| `labhub-db` | db (nur mit PostgreSQL im Stack oder Compose) | PostgreSQL-Daten, Knoten mit Label `labhub-db=true` |
 | `labhub-consume`, `labhub-import` | worker | Konsumordner, Paperless-Export (nur lesend) |
 
-Neue Installationen nutzen `OBJECT_STORE=fs` auf dem Volume `labhub-objects` (setup.sh schreibt es in `.env`). Ohne Eintrag gilt
+Neue Installationen nutzen `OBJECT_STORE=fs` auf dem Volume `labhub-objects` (setup.sh schreibt es in `stack.env` bzw. `.env`). Ohne Eintrag gilt
 weiter `db` (Dateien in PostgreSQL), damit ältere Installationen unverändert bleiben; ein Wechsel verschiebt keine Dateien.
 `OBJECT_STORE_SOURCE` ersetzt das benannte Volume durch einen Host-Pfad (z. B. NFS-Mount).
 
@@ -109,8 +124,9 @@ Backup des Volumes: `deploy/backup.sh --objects <Pfad>`; bei einem benannten Vol
 
 ## 6. Compose (ein Host)
 
-Betriebsart 3 in `setup.sh`: gleiche Images und Einstellungen, Secrets als Dateien in `deploy/compose/secrets/` (0644 in einem 0700-Verzeichnis,
-weil die Container als UID 10001 laufen). Updates mit `update.sh` erstellen das Backend neu (kurze Unterbrechung).
+Betriebsart 3 in `deploy/setup.sh`: gleiche Images und Einstellungen in `deploy/.env`, Secrets als Dateien in `deploy/compose/secrets/`
+(0644 in einem 0700-Verzeichnis, weil die Container als UID 10001 laufen). `deploy/settings.sh` (`--show`, `--check`, `--set … --apply`,
+`--setup-token new|off`) und `deploy/update.sh` (`--image repo:tag`; das Backend wird neu erstellt, kurze Unterbrechung).
 
 ## 7. Nach dem ersten Merge (einmalig, Repository-Besitzer)
 
@@ -125,6 +141,4 @@ weil die Container als UID 10001 laufen). Updates mit `update.sh` erstellen das 
 ## 8. Offene Punkte
 
 - F-ST8-1 Objektspeicher für mehrere Knoten (siehe Abschnitt 5).
-- Skriptweg zum Austausch von Secrets (neuer Name + Stack-Verweis, wie `create-secrets.sh --name-suffix` bei Timetrack).
-- Die Docker-Secret-Namen sind global (`lh_db_password`, `lh_secret_key`): eine zweite Installation im selben Swarm braucht andere Namen.
 - Worker ohne Healthcheck (kein Port); Ausfälle zeigt `docker service ps <stack>_worker`.

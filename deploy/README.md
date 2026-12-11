@@ -1,24 +1,27 @@
 # Betrieb
 
-Alle Wege starten mit `deploy/setup.sh` (stellt Fragen, erzeugt Passwörter/Schlüssel, schreibt `deploy/.env` ohne Passwörter) und werden mit `deploy/update.sh` aktualisiert. Hintergrund: `docs/decisions/0003-stateless-und-swarm.md`.
+Docker Swarm ist der Hauptweg, mit denselben Befehlen und Optionen wie bei Todolino. Ein einzelner Docker-Host läuft mit Compose. Hintergrund: `docs/decisions/0003-stateless-und-swarm.md`, ausführlich: `docs/DEPLOYMENT.md`.
 
-| Betriebsart | Dateien |
-| --- | --- |
-| 1 Swarm, Postgres im Stack | `swarm/stack.yaml` + `swarm/stack.db.yaml` (Knoten-Label `labhub-db=true`) |
-| 2 Swarm, externe Postgres | `swarm/stack.yaml` |
-| 3 Einzelner Docker-Host | `compose/compose.yaml` |
+| Betrieb | Einrichten, aktualisieren, einstellen | Dateien |
+| --- | --- | --- |
+| Swarm, Postgres im Stack (Standard) | `deploy/swarm/setup.sh`, `update.sh`, `settings.sh` | `swarm/stack.yaml` + `swarm/stack.db.yaml`, Werte in `swarm/stack.env` |
+| Swarm, externe Postgres (`DB_IN_STACK=false`) | wie oben | `swarm/stack.yaml` |
+| Einzelner Docker-Host (Compose) | `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh` | `compose/compose.yaml`, Werte in `deploy/.env` |
 
 ```
-deploy/setup.sh --dry-run            # nur Plan ansehen
-deploy/setup.sh --save-generated ~/labhub-secrets   # erzeugte Geheimnisse zusätzlich sichern
-deploy/update.sh --image ghcr.io/ORG/lab-hub:1.2.0
+deploy/swarm/setup.sh --dry-run                          # nur Plan ansehen
+deploy/swarm/setup.sh --save-generated ~/labhub-secrets  # erzeugte Geheimnisse zusätzlich sichern
+deploy/swarm/update.sh                                   # neueste Version
+deploy/swarm/settings.sh                                 # Einstellungen
 ```
+
+Installationen der früheren Befehle übernimmt `deploy/swarm/update.sh` beim ersten Lauf selbst; die alten Befehle rufen mit einem Hinweis die neuen auf.
 
 **Anleitung für einen neuen Rechner (Docker installieren, bauen, einrichten, erste Anmeldung, Sicherung, Platzbedarf): `docs/ANLEITUNG-ZIELRECHNER.md`.** Unter Linux sind die Secret-Dateien in `deploy/compose/secrets/` `0644` in einem `0700`-Verzeichnis (die Container laufen als UID 10001), bei `localhost` steht der Port in `PUBLIC_URL`.
 
 Backend ist stateless: mehrere Repliken, rollierendes Update (start-first), Migration nur im Migrationsjob, `/ready` = 503 bis das Schema passt. Vor jedem Update die Datenbank sichern.
 
-**Status:** Betriebsart 3 (Compose) am 2026-10-30 real mit Docker (colima) getestet: setup.sh non-interaktiv, Stack-Start (db, migrate, backend), `/health` und `/ready` 200, `update.sh` mit Image-Wechsel (Migration, Neuerstellung, `/ready`). Gefunden und behoben: lokales Image ohne Registry ließ `update.sh` am Pull scheitern (jetzt Rückfall auf lokales Image); Port/Adresse des Backends sind per `LH_BACKEND_PORT`/`LH_BACKEND_BIND` setzbar und stehen in `.env`. Swarm (Betriebsarten 1 und 2) ist weiterhin ungetestet (`docker swarm init` auf dem gemeinsam genutzten colima bewusst nicht ausgeführt). Skripte sind mit `shellcheck` geprüft. Das Image baut (`swift:6.2`), und `migrate` (Advisory Lock, Exit-Code 0/1), `DB_*`/`_FILE`, `/ready` sind lokal gegen Postgres 17 getestet (Docker, read-only Root, Secret-Datei). Variablen: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD(_FILE), DB_TLS (disable|require), SECRET_KEY(_FILE), AUTO_MIGRATE, PUBLIC_URL, WEBAUTHN_RP_ID.
+**Status:** Betriebsart 3 (Compose) am 2026-10-30 real mit Docker (colima) getestet: setup.sh non-interaktiv, Stack-Start (db, migrate, backend), `/health` und `/ready` 200, `update.sh` mit Image-Wechsel (Migration, Neuerstellung, `/ready`). Gefunden und behoben: lokales Image ohne Registry ließ `update.sh` am Pull scheitern (jetzt Rückfall auf lokales Image); Port/Adresse des Backends sind per `LH_BACKEND_PORT`/`LH_BACKEND_BIND` setzbar und stehen in `.env`. Swarm läuft in jedem Image-Bau durch `scripts/deploy-smoke.sh` (Einrichtung, Update, Rollback, Übernahme). Skripte sind mit `shellcheck` geprüft. Das Image baut (`swift:6.2`), und `migrate` (Advisory Lock, Exit-Code 0/1), `DB_*`/`_FILE`, `/ready` sind lokal gegen Postgres 17 getestet (Docker, read-only Root, Secret-Datei). Variablen: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD(_FILE), DB_TLS (disable|require), SECRET_KEY(_FILE), AUTO_MIGRATE, PUBLIC_URL, WEBAUTHN_RP_ID.
 
 ## Backup und Restore (WP-H2)
 
@@ -50,7 +53,7 @@ docker build -f Dockerfile.worker -t ghcr.io/ORG/lab-hub:1.2.0-worker .        #
 
 Einstellungen (alle optional, als Umgebung des Dienstes): `OCR_TIMEOUT_SECONDS` (Gesamtzeit je Dokument, 600), `OCR_MEMORY_MB` (Adressraumlimit je Werkzeugprozess, 4096; Container-Limit zusätzlich `OCR_WORKER_MEMORY`, 6g), `OCR_MAX_PAGES` (300), `OCR_LANGUAGES` (`deu+eng`), `OCR_JOBS` (2), `OCR_DEHYPHENATE` (`false` schaltet die Silbentrennungs-Bereinigung ab), `DMS_OCR_ENABLED=false` am Backend (Uploads reihen dann keinen OCR-Job ein). Der Worker prüft beim Start Werkzeuge und Sprachpakete und beendet sich mit Fehlermeldung, wenn etwas fehlt. Objektspeicher: wie das Backend (`OBJECT_STORE*`); bei `OBJECT_STORE=fs` muss das Volume auch am Worker hängen (Compose-Datei nicht vorbereitet), sonst `db` oder später S3.
 
-Stand: Compose-Datei real getestet (siehe `docs/handoff/WP-O2.md`); `swarm/stack.yaml` (Dienst `worker`, `WORKER_REPLICAS`) und die Swarm-Zweige in `setup.sh`/`update.sh` sind **nicht unter Swarm getestet** (nur Syntaxprüfung der Datei).
+Stand: Compose-Datei real getestet (siehe `docs/handoff/WP-O2.md`); den Swarm-Dienst `worker` prüft `scripts/deploy-smoke.sh`.
 
 ### Render-Werkzeuge im Worker-Image (WP-R6b)
 

@@ -54,7 +54,7 @@ jobs:
           Images aus genau diesem Stand (Workflow Docker, linux/amd64 und linux/arm64):
           \`ghcr.io/${owner}/lab-hub:${TAG#v}\` und \`ghcr.io/${owner}/lab-hub:${TAG#v}-worker\`.
           Betrieb: \`lab-hub-deploy-${TAG}.tar.gz\` (Stack, setup.sh, settings.sh, update.sh, Doku) oder Branch \`deploy\`;
-          Update einer Installation: \`deploy/update.sh --image ghcr.io/${owner}/lab-hub:${TAG#v}\`.
+          Update einer Installation: \`deploy/swarm/update.sh --tag ${TAG#v}\` (Compose: \`deploy/update.sh --image ghcr.io/${owner}/lab-hub:${TAG#v}\`).
           API-Vertrag: \`openapi-${TAG}.yaml\`. Lizenztexte der Abhängigkeiten: \`THIRD-PARTY-NOTICES-${TAG}.md\`.
 
           NOTES

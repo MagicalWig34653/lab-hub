@@ -151,7 +151,7 @@ export_deploy() { LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$1"
 
 # ---------------------------------------------------------------- Swarm: neue Installation, Update, Rollback
 smoke_swarm() {
-  local envf="$D/deploy/swarm/stack.env" f states image2 broken setup_env=() setup_args
+  local envf="$D/deploy/swarm/stack.env" f image2 broken setup_env=() setup_args
   export_deploy "$D"
   [ -x "$D/deploy/swarm/setup.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
 
@@ -165,8 +165,7 @@ smoke_swarm() {
     || { show "$W/setup.log"; diag; die "setup.sh fehlgeschlagen oder Zeitlimit überschritten"; }
   ok "deploy/swarm/setup.sh ${setup_args[*]}"
   check_stack "$IMAGE"
-  states="$(docker service ps "${STACK}_migrate" --format '{{.CurrentState}}')"
-  grep -q '^Complete' <<< "$states" && ok "Migration Complete" || fail "Migration: $states"
+  grep -q 'Migration complete' "$W/setup.log" && ok "Migration vor dem Start durchgelaufen" || fail "Migration"
   [[ "$(ls -l "$envf")" == -rw-------* ]] && ok "stack.env hat Modus 600" || fail "Modus von stack.env"
   for f in "$W"/saved/*; do
     if grep -qF -- "$(cat "$f")" "$envf"; then fail "$(basename "$f") steht in stack.env"; else ok "$(basename "$f") nicht in stack.env"; fi
