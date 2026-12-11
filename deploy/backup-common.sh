@@ -42,7 +42,9 @@ lh_install_detect() {
     [ -n "$DB_HOST" ] || lh_die "DB_HOST fehlt in $env"
     local backend; backend="$(lh_container backend)"
     [ -n "$backend" ] || lh_die "Auf diesem Rechner läuft kein Replikat von ${LH_STACK}_backend (von dort liest das Skript das Datenbank-Passwort). Prüfen: docker service ps ${LH_STACK}_backend"
-    DB_PASSWORD="$(docker exec "$backend" cat /run/secrets/db_password)" || lh_die "Datenbank-Passwort aus ${LH_STACK}_backend nicht lesbar"
+    # Über die Variable des Containers: im Bestand heißt die Secret-Datei anders als im neuen Aufbau.
+    # shellcheck disable=SC2016
+    DB_PASSWORD="$(docker exec "$backend" sh -c 'cat "$DB_PASSWORD_FILE"')" || lh_die "Datenbank-Passwort aus ${LH_STACK}_backend nicht lesbar"
     LH_PG_IMAGE=postgres:17
     if [ "$(lh_env_value "$env" DB_TLS)" = disable ]; then PGSSLMODE=disable; else PGSSLMODE=require; fi
     export PGSSLMODE

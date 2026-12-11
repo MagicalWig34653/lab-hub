@@ -43,7 +43,7 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   `--save-generated` legt eine Kopie (0600) ab: in den Passwortmanager übernehmen, dann löschen. Docker zeigt Secrets nie wieder an,
   und **ohne den Schlüssel `<stack>_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
   Ohne `--save-generated` eingerichtet? Solange der Stack läuft, zeigt dieser Befehl den Schlüssel (Stack-Name `labhub`):
-  `docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) cat /run/secrets/secret_key; echo`
+  `docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) sh -c 'cat "$SECRET_KEY_FILE"'; echo`
 - **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack auf dem Knoten mit Label `labhub-db=true` (setzt das Skript
   auf Wunsch). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
 - **Netz:** eigenes Overlay-Netz `<stack>_labhub`. Das Backend veröffentlicht `BACKEND_PORT` über das Routing-Mesh auf jedem Knoten;

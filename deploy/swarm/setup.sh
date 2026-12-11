@@ -490,7 +490,7 @@ if [ -n "$SAVE_DIR" ]; then
   say "Erzeugte Geheimnisse liegen auch in $SAVE_DIR (Modus 0600)."
 fi
 # Der Schlüssel lässt sich später nur noch aus einem laufenden Backend lesen.
-KEY_COMMAND="docker exec \$(docker ps -qf label=com.docker.swarm.service.name=${LABHUB_STACK}_backend | head -n 1) cat /run/secrets/secret_key; echo"
+KEY_COMMAND="docker exec \$(docker ps -qf label=com.docker.swarm.service.name=${LABHUB_STACK}_backend | head -n 1) sh -c 'cat \"\$SECRET_KEY_FILE\"'; echo"
 KEY_UNSAVED=0
 if [ -z "$SAVE_DIR" ] && [[ " $GENERATED_KEYS " == *" SECRET_KEY "* ]]; then KEY_UNSAVED=1; fi
 if [ "$GENERATED_TOKEN" = 1 ]; then

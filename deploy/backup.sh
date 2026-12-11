@@ -99,5 +99,5 @@ lh_info "Manifest-Hash (getrennt vom Archiv notieren, schützt vor Austausch des
 echo "$MANIFEST_HASH"
 lh_info "WICHTIG: SECRET_KEY / Master-Key (SecretBox) ist NICHT in der Sicherung und gehört nie hinein. Ohne ihn sind"
 lh_info "verschlüsselte Werte (Mail-Passwörter, Tokens) nach einem Restore unlesbar. Getrennt an einem anderen Ort sichern."
-[ -z "${LH_STACK:-}" ] || lh_info "Anzeigen: docker exec \$(docker ps -qf label=com.docker.swarm.service.name=${LH_STACK}_backend | head -n 1) cat /run/secrets/secret_key; echo"
+[ -z "${LH_STACK:-}" ] || lh_info "Anzeigen: docker exec \$(docker ps -qf label=com.docker.swarm.service.name=${LH_STACK}_backend | head -n 1) sh -c 'cat \"\$SECRET_KEY_FILE\"'; echo"
 lh_info "Regelmäßig prüfen: deploy/restore.sh $OUT --verify-only"

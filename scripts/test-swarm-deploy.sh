@@ -175,7 +175,7 @@ if [ ! -e "$T/fake/secrets/lh_secret_key_v2" ]; then ok "SECRET_KEY wird nicht r
 # ---- Ersteinrichtung: Prüfung ohne Warnung, Weg zum Schlüssel ----
 fresh; fake_reset
 out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 || true)"
-has "$out" "cat /run/secrets/secret_key" "ohne --save-generated: Befehl zum Sichern des Schlüssels"
+has "$out" 'cat "$SECRET_KEY_FILE"' "ohne --save-generated: Befehl zum Sichern des Schlüssels"
 if grep -qF -- "$(cat "$T/fake/secrets/labhub_secret_key")" <<< "$out"; then bad "Schlüssel steht in der Ausgabe"; else ok "Schlüssel steht nicht in der Ausgabe"; fi
 chk="$(run "$T/w/deploy/swarm/settings.sh" --check || true)"
 has "$chk" "0 Fehler, 0 Warnungen" "settings.sh --check nach der Ersteinrichtung ohne Warnung"
@@ -262,7 +262,8 @@ echo "$*" >> "$FAKE/calls"
 [ ! -e "$FAKE/down" ] || { [ "$1" != ps ] || exit 0; exit 1; }
 case "$1" in
   ps) case "$*" in *_db*) echo dbcid ;; *_backend*) echo becid ;; esac ;;
-  exec) case "$*" in *pg_dump*) echo PGDUMP ;; *db_password*) printf 'geheim-extern' ;; esac ;;
+  # Im Bestand heißen die Secret-Dateien anders (lh_*): feste Pfade scheitern, nur die Variablen des Containers passen immer.
+  exec) case "$*" in *pg_dump*) echo PGDUMP ;; *DB_PASSWORD_FILE*) printf 'geheim-extern' ;; *SECRET_KEY_FILE*) echo der-schluessel ;; */run/secrets/*) exit 1 ;; esac ;;
   run) echo PGDUMP ;;
   cp) mkdir -p "$3/ab"; echo objekt > "$3/ab/datei" ;;
 esac
@@ -275,6 +276,8 @@ if ls "$T"/home/labhub-backups/*/objects/ab/datei >/dev/null 2>&1; then ok "Sich
 has "$out" "labhub-backups/" "Ausgabe nennt den Ordner der Sicherung"
 fresh; fake_reset; legacy 1; backup; saved "Bestand vor der Umstellung (deploy/.env): deploy/backup.sh ohne Angaben"
 has "$(cat "$T/fake/calls")" "service.name=hubalt_db" "Bestand: richtiger Stack"
+shown="$(sed -n 's/^Anzeigen: //p' <<< "$out")"
+has "$(FAKE="$T/fake" PATH="$T/bin3:$PATH" bash -c "$shown" 2>&1 || true)" "der-schluessel" "Bestand: der genannte Befehl zeigt den Schlüssel"
 fresh; fake_reset; legacy 2; backup; saved "externe Datenbank: deploy/backup.sh ohne Angaben"
 has "$(cat "$T/fake/calls")" "-h pg.example.org" "externe Datenbank: richtiger Host"
 if grep -q 'geheim-extern' "$T/fake/calls"; then bad "Passwort als Argument"; else ok "externe Datenbank: Passwort nicht als Argument"; fi
