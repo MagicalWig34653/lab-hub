@@ -4,7 +4,7 @@
 # Abweichung von Todolino (dort gzip-Liste, direkt aus der Registry gelesen): lab-hubs vorhandenes „Was ist neu“ (5480d12)
 # bleibt, update.sh beider Betriebsarten ruft dieses Skript auf.
 CUR="${1:-}"; NEW="${2:-}"
-label() { docker image inspect -f "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null | head -n 1 | sed 's/^<no value>$//'; }
+label() { docker image inspect -f "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null | sed -n '1{s/^<no value>$//;p;}'; }
 command -v docker >/dev/null 2>&1 || { echo "Keine Änderungsliste (docker fehlt)."; exit 0; }
 list="$(label "$NEW" de.labhub.changes)"
 if [ -z "$list" ] && ! docker image inspect "$NEW" >/dev/null 2>&1; then
