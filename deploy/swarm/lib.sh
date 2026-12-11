@@ -6,7 +6,7 @@
 
 # Default image repository from stack.yaml: ghcr.io/magicalwig34653/lab-hub.
 stack_image_base() {
-  sed -n 's/^ *image: *\${LABHUB_IMAGE_REPO:-\([^}]*\)}.*/\1/p' "$SCRIPT_DIR/stack.yaml" | head -n 1
+  sed -n 's/^ *image: *\${LABHUB_IMAGE_REPO:-\([^}]*\)}.*/\1/p' "$SCRIPT_DIR/stack.yaml" | sed -n 1p # nicht head: SIGPIPE beendet unter pipefail den Aufrufer
 }
 
 ACCEPT='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
@@ -80,7 +80,7 @@ wait_for_rollout() {
   local BACKEND="$1" limit="${2:-600}" waited=0 last="" ustate replicas now
   while :; do
     ustate="$(docker service inspect "$BACKEND" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' 2>/dev/null || true)"
-    replicas="$(docker service ls --filter "name=${BACKEND}" --format '{{.Name}} {{.Replicas}}' | awk -v n="$BACKEND" '$1 == n {print $2; exit}')"
+    replicas="$(docker service ls --filter "name=${BACKEND}" --format '{{.Name}} {{.Replicas}}' | awk -v n="$BACKEND" '$1 == n {print $2}')"
     now="update=${ustate:-none} replicas=${replicas}"
     if [ "$now" != "$last" ]; then say "$now"; last="$now"; fi
     case "$ustate" in

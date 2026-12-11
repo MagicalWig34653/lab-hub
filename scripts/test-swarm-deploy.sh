@@ -32,6 +32,15 @@ for b in x-database x-backend x-backend-deploy; do
   if [ -n "$a" ] && [ "$a" = "$c" ]; then ok "stack.pinned.yaml: $b wie in stack.yaml"; else bad "stack.pinned.yaml: $b weicht von stack.yaml ab"; fi
 done
 
+# `… | head -n 1` bricht unter pipefail ab, wenn mehr als eine Zeile kommt (SIGPIPE): update.sh endete so stumm.
+# Mit sehr vielen Treffern passiert es sicher statt nur manchmal.
+mkdir -p "$T/big"
+# shellcheck disable=SC2016 # die Zeile steht wörtlich so in stack.yaml
+for _ in $(seq 20000); do echo '    image: ${LABHUB_IMAGE_REPO:-registry.example.org/hub}:x'; done > "$T/big/stack.yaml"
+# shellcheck disable=SC2016
+got="$(bash -c 'set -euo pipefail; SCRIPT_DIR="$1"; . "$2/deploy/swarm/lib.sh"; b="$(stack_image_base)"; echo "$b"' _ "$T/big" "$ROOT" || true)"
+if [ "$got" = registry.example.org/hub ]; then ok "Image-Name lesen übersteht viele Treffer"; else bad "Image-Name lesen bricht bei vielen Treffern ab"; fi
+
 # ---- Arbeitskopie wie auf dem Server (Deploy-Branch) ----
 fresh() { rm -rf "$T/w"; mkdir -p "$T/w"; cp -R "$ROOT/deploy" "$ROOT/scripts" "$T/w/"; rm -rf "$T/w/deploy/.env" "$T/w/deploy/swarm/stack.env" "$T/w/deploy/compose/secrets"; }
 

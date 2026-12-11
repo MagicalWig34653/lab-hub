@@ -44,6 +44,8 @@ ok() { say "ok   $*"; }
 fail() { say "FAIL $*" >&2; fails=$((fails + 1)); }
 die() { say "ABBRUCH: $*" >&2; exit 1; }
 show() { sed 's/^/     /' "$1" >&2; }
+# Wie `grep -q`, liest aber erst alles: grep beendet sich beim ersten Treffer, unter pipefail wird daraus manchmal ein Fehler.
+match() { local all; all="$(cat)"; grep -q "$@" <<< "$all"; }
 # Zeitlimit je Schritt, damit ein hängender Docker-Aufruf den Lauf nicht bis zum Job-Timeout blockiert
 TO=(); command -v timeout >/dev/null && TO=(timeout "${LH_SMOKE_STEP_TIMEOUT:-900}")
 compose() { docker compose --env-file "$D/deploy/.env" -f "$D/deploy/compose/compose.yaml" "$@"; }
@@ -109,14 +111,14 @@ svc_secrets() { docker service inspect "${STACK}_$1" --format '{{range .Spec.Tas
 svc_image() { local i; i="$(docker service inspect "${STACK}_$1" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"; printf '%s' "${i%%@*}"; }
 ctr() {
   if [ "$MODE" = 3 ]; then compose ps -q "$1"
-  else docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_$1" | head -n1; fi
+  else docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_$1" | sed -n 1p; fi
 }
 replicas() { docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}={{.Replicas}}' | sort | tr '\n' ' '; }
 check_stack() { # erwartetes Backend-Image
   local r s
   wait_ready && ok "/ready 200" || fail "/ready"
   curl -fsS --max-time 3 "$BASE/health" >/dev/null && ok "/health 200" || fail "/health"
-  curl -fsS --max-time 3 "$BASE/" | grep -qi '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
+  curl -fsS --max-time 3 "$BASE/" | match -i '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
   for _ in $(seq 1 45); do r="$(replicas)"; [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && break; sleep 2; done
   [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && ok "Repliken: $r" || fail "Repliken: $r"
   [ "$(svc_image backend)" = "$1" ] && ok "backend läuft mit $1" || fail "backend läuft mit $(svc_image backend), erwartet $1"
@@ -171,7 +173,7 @@ smoke_swarm() {
     if grep -qF -- "$(cat "$f")" "$envf"; then fail "$(basename "$f") steht in stack.env"; else ok "$(basename "$f") nicht in stack.env"; fi
   done
   grep -q '^OBJECT_STORE=fs$' "$envf" && ok "OBJECT_STORE=fs für neue Installation" || fail "OBJECT_STORE=fs fehlt"
-  svc_env backend | grep -q '^SECRET_KEY=' && fail "SECRET_KEY als Klartext in der Dienst-Umgebung" || ok "SECRET_KEY nur als Secret-Datei"
+  svc_env backend | match '^SECRET_KEY=' && fail "SECRET_KEY als Klartext in der Dienst-Umgebung" || ok "SECRET_KEY nur als Secret-Datei"
 
   say "== Einstellungen"
   run "settings.sh --check" "$D/deploy/swarm/settings.sh" --check
@@ -184,9 +186,9 @@ smoke_swarm() {
     && ok "settings.sh --secret SETUP_TOKEN" || { fail "settings.sh --secret"; show "$W/last.log"; }
   run "update.sh --force rollt die Änderung aus" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
   wait_ready && ok "/ready nach den Einstellungen" || fail "/ready nach den Einstellungen"
-  svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
-  svc_env worker | grep -qx 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
-  svc_secrets backend | grep -qx "${STACK}_setup_token_v2" && ok "neues Einrichtungs-Token eingehängt" || fail "setup_token_v2 fehlt: $(svc_secrets backend | tr '\n' ' ')"
+  svc_env backend | match -x 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
+  svc_env worker | match -x 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
+  svc_secrets backend | match -x "${STACK}_setup_token_v2" && ok "neues Einrichtungs-Token eingehängt" || fail "setup_token_v2 fehlt: $(svc_secrets backend | tr '\n' ' ')"
   docker secret inspect "${STACK}_setup_token" >/dev/null 2>&1 && fail "altes Einrichtungs-Token noch da" || ok "altes Einrichtungs-Token entfernt"
 
   say "== Alter Befehl"
@@ -261,7 +263,7 @@ smoke_takeover() {
   [ -f "$D/deploy/swarm/stack.env" ] && ok "deploy/swarm/stack.env angelegt" || fail "stack.env fehlt"
   cmp -s "$D/deploy/.env" "$W/env.before" && ok "deploy/.env unverändert" || fail "deploy/.env geändert"
   check_stack "$target"
-  svc_secrets backend | grep -qx lh_db_password && svc_secrets backend | grep -qx lh_secret_key \
+  svc_secrets backend | match -x lh_db_password && svc_secrets backend | match -x lh_secret_key \
     && ok "vorhandene Secrets lh_db_password und lh_secret_key weiter benutzt" || fail "Secrets: $(svc_secrets backend | tr '\n' ' ')"
   [ "$(psql_cmd 'select v from smoke_marker')" = "bestand bleibt" ] && ok "Daten sind noch da" || fail "Daten fehlen"
   run "settings.sh --check nach der Übernahme" "$D/deploy/swarm/settings.sh" --check
@@ -285,7 +287,7 @@ smoke_compose() {
   ok "setup.sh"
   wait_ready && ok "/ready 200" || fail "/ready"
   curl -fsS --max-time 3 "$BASE/health" >/dev/null && ok "/health 200" || fail "/health"
-  curl -fsS --max-time 3 "$BASE/" | grep -qi '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
+  curl -fsS --max-time 3 "$BASE/" | match -i '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
   for s in lh_db_password lh_secret_key; do
     [ -s "$W/saved/$s" ] || { fail "$s nicht gesichert"; continue; }
     if grep -qF -- "$(cat "$W/saved/$s")" "$D/deploy/.env"; then fail "$s steht in .env"; else ok "$s nicht in .env"; fi
@@ -303,10 +305,10 @@ smoke_compose() {
   refused "settings.sh schützt die Passkey-Domain" "$D/deploy/settings.sh" --set WEBAUTHN_RP_ID=other.example
   run "settings.sh --set … --apply" "$D/deploy/settings.sh" --set DMS_OCR_ENABLED=false --set DMS_MAIL_HOST_ALLOWLIST=imap.example.org --setup-token new --apply
   wait_ready && ok "/ready nach settings --apply" || fail "/ready nach settings --apply"
-  for _ in $(seq 1 30); do svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && break; sleep 2; done
-  svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
-  svc_env worker | grep -qx 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
-  svc_env backend | grep -q '^SETUP_TOKEN=.\{48\}$' && ok "Einrichtungs-Token gesetzt" || fail "Einrichtungs-Token"
+  for _ in $(seq 1 30); do svc_env backend | match -x 'DMS_OCR_ENABLED=false' && break; sleep 2; done
+  svc_env backend | match -x 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
+  svc_env worker | match -x 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
+  svc_env backend | match '^SETUP_TOKEN=.\{48\}$' && ok "Einrichtungs-Token gesetzt" || fail "Einrichtungs-Token"
   "$D/deploy/settings.sh" --setup-token off > /dev/null 2>&1 && ! grep -q '^SETUP_TOKEN=' "$D/deploy/.env" && ok "Einrichtungs-Token entfernt" || fail "--setup-token off"
 
   image2="lab-hub-smoke:rollout$$"

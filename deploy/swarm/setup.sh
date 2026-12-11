@@ -551,7 +551,7 @@ for base in "$PUBLIC_URL" "$LOCAL_URL"; do
 done
 if [ "$HEALTH_OK" = 0 ]; then
   # Last resort (e.g. VM-based Docker hosts without port forwarding): ask a local replica from the inside.
-  cid="$(docker ps -q --filter "label=com.docker.swarm.service.name=${LABHUB_STACK}_backend" | head -n 1)"
+  cid="$(docker ps -q --filter "label=com.docker.swarm.service.name=${LABHUB_STACK}_backend" | sed -n 1p)"
   if [ -n "$cid" ] && docker exec "$cid" /bin/bash /healthcheck.sh >/dev/null 2>&1; then
     HEALTH_OK=1
     warn "nur von innen geprüft (Replikat $cid ist bereit); Domain und Ingress-Port von außen selbst prüfen."
