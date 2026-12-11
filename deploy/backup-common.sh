@@ -28,6 +28,7 @@ lh_install_detect() {
     return 1
   fi
   command -v docker > /dev/null 2>&1 || lh_die "docker nicht gefunden"
+  docker info > /dev/null 2>&1 || lh_die "Docker antwortet nicht. Läuft Docker, und darf dieser Benutzer es benutzen (sonst mit sudo starten)?"
   LH_STACK="$(lh_env_value "$env" LABHUB_STACK)"; LH_STACK="${LH_STACK:-labhub}"
   # shellcheck disable=SC2034 # liest backup.sh
   LH_OBJECT_STORE="$(lh_env_value "$env" OBJECT_STORE)"
