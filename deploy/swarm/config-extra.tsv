@@ -16,6 +16,7 @@ DB_PORT	Datenbank	int	5432		1	65535		envOnly	0	Port der PostgreSQL.
 DB_NAME	Datenbank	text:dbident	labhub			64		envOnly	0	Name der Datenbank.
 DB_USER	Datenbank	text:dbuser	labhub			64		envOnly	0	Datenbank-Benutzer. Das Passwort liegt im Swarm-Secret, nie in dieser Datei.
 DB_TLS	Datenbank	choice	disable				require|disable	envOnly	0	Verschlüsselte Verbindung zur Datenbank (im Stack: disable, extern: require).
+PUBLIC_DOMAIN	Anwendung	text:host?				253		envOnly	0	Domain aus der Einrichtung; setup.sh schlägt daraus Adresse und Passkey-Domain vor. Die Anwendung liest PUBLIC_URL.
 PUBLIC_URL	Anwendung	text:httpurl	http://localhost:8080			255		envOnly	0	Adresse, unter der Browser die Anwendung aufrufen. Pflicht.
 WEBAUTHN_RP_ID	Anwendung	text:host	localhost			253		envOnly	0	Passkey-Domain (Host aus PUBLIC_URL). Eine Änderung macht vorhandene Passkeys unbrauchbar.
 TRUSTED_PROXIES	Anwendung	text:netlist?				500		envOnly	0	Vertraute Reverse-Proxys für X-Forwarded-For (kommagetrennt, auch CIDR).

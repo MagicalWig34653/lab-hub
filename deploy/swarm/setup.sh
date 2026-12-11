@@ -409,6 +409,11 @@ for key in $SECRET_KEYS; do
 done
 echo "Danach: Migration (scripts/swarm-deploy.sh), Rolling Update, Bereitschaftsprüfung."
 echo "Sichern Sie vor einem Update einer bestehenden Installation die Datenbank (deploy/backup.sh)."
+if [ "$SS_SECRET_KEY" != exists ] && [ -z "$SAVE_DIR" ] && [[ " $GENERATED_KEYS " == *" SECRET_KEY "* ]]; then
+  echo
+  echo "Wichtig: Den neuen Schlüssel (SECRET_KEY) braucht jede Wiederherstellung einer Sicherung. Er wird nicht angezeigt."
+  echo "Am Ende steht der Befehl, mit dem Sie ihn sichern. Alternativ jetzt abbrechen und mit --save-generated VERZEICHNIS starten."
+fi
 if [ "$DRY" = 0 ] && [ "$YES" = 0 ] && [ "$NONINTERACTIVE" = 0 ]; then
   confirm "Mit diesen Einstellungen fortfahren?" n || die "abgebrochen; es wurde nichts geändert"
 fi
@@ -483,9 +488,11 @@ for key in $SECRET_KEYS; do
 done
 if [ -n "$SAVE_DIR" ]; then
   say "Erzeugte Geheimnisse liegen auch in $SAVE_DIR (Modus 0600)."
-elif [[ " $GENERATED_KEYS " == *" SECRET_KEY "* ]]; then
-  warn "Docker gibt Secrets nicht mehr heraus. Zum Wiederherstellen eines Backups braucht man den Schlüssel: bei der Ersteinrichtung --save-generated DIR verwenden."
 fi
+# Der Schlüssel lässt sich später nur noch aus einem laufenden Backend lesen.
+KEY_COMMAND="docker exec \$(docker ps -qf label=com.docker.swarm.service.name=${LABHUB_STACK}_backend | head -n 1) sh -c 'cat \"\$SECRET_KEY_FILE\"'; echo"
+KEY_UNSAVED=0
+if [ -z "$SAVE_DIR" ] && [[ " $GENERATED_KEYS " == *" SECRET_KEY "* ]]; then KEY_UNSAVED=1; fi
 if [ "$GENERATED_TOKEN" = 1 ]; then
   cat <<EOF
 
@@ -502,6 +509,7 @@ for key in $SECRET_KEYS; do printf -v "SV_$key" '%s' ''; done
 
 if [ "$NO_DEPLOY" = 1 ]; then
   say "--no-deploy: Env-Datei und Secrets sind bereit. Deploy später mit: set -a; . $ENV_FILE; set +a; STACK=$LABHUB_STACK $REPO_ROOT/scripts/swarm-deploy.sh"
+  [ "$KEY_UNSAVED" = 0 ] || printf 'Sobald lab-hub läuft, den Schlüssel im Passwortmanager sichern:\n  %s\n' "$KEY_COMMAND"
   exit 0
 fi
 
@@ -534,29 +542,7 @@ docker service ps "${LABHUB_STACK}_backend" --filter desired-state=running --for
 # ---------------------------------------------------------------- Step 12: verify
 step "Prüfung: Bereitschaft"
 HEALTH_OK=0
-ready() { [ "$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "$1/ready" 2>/dev/null || echo 000)" = 200 ]; }
-LOCAL_URL="http://127.0.0.1:${BACKEND_PORT}"
-for base in "$PUBLIC_URL" "$LOCAL_URL"; do
-  tries=6; [ "$base" != "$PUBLIC_URL" ] || tries=3
-  for ((n = 0; n < tries; n++)); do
-    if ready "$base"; then HEALTH_OK=1; break; fi
-    sleep 5
-  done
-  if [ "$HEALTH_OK" = 1 ]; then
-    say "GET $base/ready -> 200"
-    [ "$base" = "$PUBLIC_URL" ] || warn "über die öffentliche Domain nicht erreichbar, nur über den Ingress-Port des Knotens: DNS, TLS und Reverse Proxy prüfen."
-    break
-  fi
-  warn "GET $base/ready nicht erfolgreich"
-done
-if [ "$HEALTH_OK" = 0 ]; then
-  # Last resort (e.g. VM-based Docker hosts without port forwarding): ask a local replica from the inside.
-  cid="$(docker ps -q --filter "label=com.docker.swarm.service.name=${LABHUB_STACK}_backend" | sed -n 1p)"
-  if [ -n "$cid" ] && docker exec "$cid" /bin/bash /healthcheck.sh >/dev/null 2>&1; then
-    HEALTH_OK=1
-    warn "nur von innen geprüft (Replikat $cid ist bereit); Domain und Ingress-Port von außen selbst prüfen."
-  fi
-fi
+if check_ready "$PUBLIC_URL" "$BACKEND_PORT" "$LABHUB_STACK"; then HEALTH_OK=1; fi
 
 echo
 echo "Nächste Schritte"
@@ -565,8 +551,12 @@ echo "  2. Erstes Konto (Owner) mit Passkey registrieren und das Einrichtungs-To
 echo "     (Secret '$SETUP_TOKEN_SECRET'). Danach ist das Token wirkungslos; das Secret wird vom Stack noch"
 echo "     referenziert und bleibt bestehen."
 echo "  3. Reverse Proxy mit TLS auf Port $BACKEND_PORT der Swarm-Knoten zeigen lassen."
-echo "  4. Backups einrichten: deploy/backup.sh (docs/DEPLOYMENT.md)."
+echo "  4. Sicherung: deploy/backup.sh (docs/DEPLOYMENT.md)."
 echo "  5. Updates: deploy/swarm/update.sh    Einstellungen: deploy/swarm/settings.sh"
+if [ "$KEY_UNSAVED" = 1 ]; then
+  echo "  6. Jetzt den Schlüssel im Passwortmanager sichern (ohne ihn ist eine Sicherung unbrauchbar):"
+  echo "       $KEY_COMMAND"
+fi
 [ "$SWARM_CREATED" = 0 ] || echo "  Hinweis: Dieses Skript hat den Swarm initialisiert ('docker swarm leave --force' macht das rückgängig)."
 if [ "$HEALTH_OK" = 0 ]; then
   echo "Bereitschaftsprüfung nicht erfolgreich: docker service ps ${LABHUB_STACK}_backend; docker service logs ${LABHUB_STACK}_backend" >&2
