@@ -225,6 +225,8 @@ installed() { # frische Installation auf abc1234, beide Dienste laufen
   echo "$REPO_IMG:abc1234-worker" > "$T/fake/svc/labhub_worker/image"
   cat > "$T/w/scripts/swarm-deploy.sh" <<'STUB'
 #!/usr/bin/env bash
+# gibtsnicht: Image nicht ladbar, die Migration scheitert, kein Dienst wird angefasst.
+[ "$LABHUB_IMAGE_TAG" != gibtsnicht ] || { echo "Migration failed: x" >&2; exit 1; }
 for s in backend worker; do
   d="$FAKE/svc/labhub_$s"; suffix=""; [ "$s" = backend ] || suffix=-worker
   cp "$d/image" "$d/prev"; echo "ghcr.io/magicalwig34653/lab-hub:$LABHUB_IMAGE_TAG$suffix" > "$d/image"; echo completed > "$d/state"
@@ -246,6 +248,13 @@ for broken in backend worker; do
   has "$out" "labhub_worker läuft wieder mit $REPO_IMG:abc1234-worker" "$broken kaputt: Meldung nennt den Stand je Dienst"
   has "$out" "docker service ps labhub_$broken" "$broken kaputt: Meldung nennt den nächsten Schritt"
 done
+installed; update --tag gibtsnicht
+if [ "$rc" = 1 ]; then ok "Version fehlt: update.sh meldet Fehler"; else bad "Version fehlt: Exit $rc"; fi
+runs backend "$REPO_IMG:abc1234" "Version fehlt: Backend unverändert"
+line "$T/w/deploy/swarm/stack.env" LABHUB_IMAGE_TAG=abc1234 "Version fehlt: stack.env auf dem alten Tag"
+has "$out" "labhub_worker läuft unverändert mit $REPO_IMG:abc1234-worker" "Version fehlt: Meldung nennt den Stand je Dienst"
+has "$out" "lab-hub läuft mit dem Stand von vorher" "Version fehlt: Meldung in einem Satz"
+has "$out" "docker service ps labhub_migrate" "Version fehlt: Meldung nennt den nächsten Schritt"
 installed; update --tag gut1234
 if [ "$rc" = 0 ]; then ok "gutes Update: Exit 0"; else bad "gutes Update: Exit $rc"; fi
 has "$out" "/ready -> 200" "gutes Update zeigt das Ergebnis der Bereitschaftsprüfung"

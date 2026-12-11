@@ -138,13 +138,15 @@ replicas_up() {
 # der selbst gescheitert ist; die anderen liefen sonst mit dem neuen Image weiter. Setzt FAILED_SERVICE.
 # Rückgabe 1, wenn ein Dienst nicht zurückkam (mit dem Befehl zum Nachholen).
 restore_services() {
-  local s name state image rc=0
+  local s name state image verb rc=0
   FAILED_SERVICE=""
   for s in $APP_SERVICES; do
     name="$1_$s"
     [ -n "${OLD_IMAGE[$s]:-}" ] || continue
     wait_for_rollback "$name"
     state="$(service_update_state "$name")"
+    verb="läuft wieder mit"
+    if [ "$state" != rollback_completed ] && [ "$(service_template "$name")" = "${OLD_TEMPLATE[$s]}" ]; then verb="läuft unverändert mit"; fi
     case "$state" in
       rollback_completed) FAILED_SERVICE="${FAILED_SERVICE:-$name}" ;; # schon zurück; ein zweites Rollback holte das Neue wieder
       *)
@@ -159,7 +161,7 @@ restore_services() {
     fi
     image="$(service_image "$name")"
     if [ "$image" = "${OLD_IMAGE[$s]}" ] && replicas_up "$name"; then
-      say "${name} läuft wieder mit ${image%%@*}"
+      say "${name} ${verb} ${image%%@*}"
     else
       say "${name} ist NICHT zurück. Von Hand: docker service update --image ${OLD_IMAGE[$s]%%@*} ${name}"
       rc=1

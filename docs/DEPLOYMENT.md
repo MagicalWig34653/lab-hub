@@ -86,7 +86,7 @@ deploy/swarm/update.sh --tag abc1234   # bestimmte Version, auch als Rückweg
 Ablauf: neuesten Tag suchen, was ist neu, Sicherungsfrage (`--yes` überspringt sie), Sperre gegen gleichzeitige Deploys, Migration
 mit dem neuen Image, dann Backend rollierend (start-first) und Worker, zum Schluss die Abfrage von `/ready`.
 
-- **Neue Version startet nicht** (Backend oder Worker): Das Skript stellt beide Dienste und `stack.env` auf den Stand von vorher und
+- **Neue Version startet nicht** (Version nicht ladbar, Migration fehlgeschlagen, Backend oder Worker bricht ab): Das Skript stellt beide Dienste und `stack.env` auf den Stand von vorher und
   endet mit Fehler (Exit 1). Änderungen der Datenbank-Migration bleiben; der alte Stand läuft damit weiter. Klappt das Zurückstellen
   nicht, nennt das Skript den Befehl für den betroffenen Dienst.
 - **Ausgerollt, aber `/ready` meldet nicht bereit** (Exit 2): Es wird nichts zurückgestellt; die Meldung nennt den Befehl für die

@@ -267,7 +267,25 @@ export LABHUB_IMAGE_TAG="$TAG" STACK LABHUB_DEPLOY_LOCK_TOKEN="$LOCK_TOKEN"
 remember_services "$STACK"
 # swarm-deploy.sh takes the lock over (same token) and releases it, or keeps it while a migration state is uncertain.
 LOCK_HANDED=1
-"$SCRIPT_DIR/../../scripts/swarm-deploy.sh" || die "scripts/swarm-deploy.sh failed (exit $?)."
+# Nach einem gescheiterten Update: alle Dienste und die Env-Datei auf den Stand von vorher, dann in Klartext sagen, was
+# läuft und wo die Ursache steht. $1: Dienst für die Ursache (leer: der gescheiterte).
+give_up() {
+  local restored=0
+  restore_services "$STACK" || restored=1
+  cat "${ENV_FILE}.bak" > "$ENV_FILE"
+  TAG_WRITTEN=0
+  say "${ENV_FILE} steht wieder auf LABHUB_IMAGE_TAG=$(env_tag)."
+  echo
+  if [ "$restored" = 0 ]; then echo "Das Update wurde nicht übernommen. lab-hub läuft mit dem Stand von vorher."
+  else echo "Nicht alle Dienste sind zurück, siehe die Befehle oben."; fi
+  echo "Ursache ansehen:  docker service ps ${1:-$FAILED_SERVICE} --no-trunc"
+}
+if ! "$SCRIPT_DIR/../../scripts/swarm-deploy.sh"; then
+  echo
+  say "Das Update auf ${TAG} ist schon vor dem Rollout gescheitert (Version nicht ladbar oder Migration fehlgeschlagen, Meldung oben)."
+  give_up "${STACK}_migrate"
+  exit 1
+fi
 DEPLOYED=1
 
 step "Watch the rollout and check the result"
@@ -277,13 +295,7 @@ if ! (wait_for_rollout "$BACKEND" "$WAIT_SECONDS" && wait_for_pinned_rollout "${
       wait_for_pinned_rollout "${STACK}_worker" "$WAIT_SECONDS"); then
   echo
   say "Das Update auf ${TAG} ist gescheitert. Ich stelle den Stand von vorher wieder her."
-  restored=0; restore_services "$STACK" || restored=1
-  cat "${ENV_FILE}.bak" > "$ENV_FILE"
-  say "${ENV_FILE} steht wieder auf LABHUB_IMAGE_TAG=$(env_tag)."
-  echo
-  if [ "$restored" = 0 ]; then echo "Das Update wurde nicht übernommen. lab-hub läuft mit dem Stand von vorher."
-  else echo "Nicht alle Dienste sind zurück, siehe die Befehle oben."; fi
-  echo "Ursache ansehen:  docker service ps ${FAILED_SERVICE} --no-trunc"
+  give_up ""
   echo "Änderungen der Datenbank-Migration bleiben bestehen; der alte Stand läuft damit weiter."
   exit 1
 fi
