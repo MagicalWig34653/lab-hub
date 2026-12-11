@@ -27,6 +27,8 @@ Backend ist stateless: mehrere Repliken, rollierendes Update (start-first), Migr
 
 `deploy/backup.sh` schreibt ein konsistentes Paar in ein neues Verzeichnis: `db.dump` (`pg_dump -Fc`, ein Snapshot), `objects/` (Kopie des Dateisystem-Objektspeichers, ohne `.staging`), `manifest.sha256` (SHA-256 je Datei) und `manifest.hash` (SHA-256 des Manifests, zusätzlich auf der Standardausgabe; getrennt vom Archiv notieren). Erst die Datenbank, dann die Objekte: Objekte sind unveränderlich und liegen vor ihrer Datenbankzeile, die Sicherung enthält also alles, was der Dump referenziert. Bei `OBJECT_STORE=db` stecken die Objekte im Dump, `--objects` entfällt. `s3` ist noch nicht implementiert.
 
+Auf einem Swarm-Server genügt `deploy/backup.sh` ohne Argumente: Stack und Datenbank kommen aus `deploy/swarm/stack.env` bzw. `deploy/.env`, Datenbank und Dateien landen in `~/labhub-backups/<Datum_Uhrzeit>/`, der Test-Restore ist `deploy/restore.sh <Verzeichnis> --verify-only`. Für alle anderen Fälle (Compose, eigene Ziele) gelten die Angaben über die Umgebung:
+
 ```
 DB_HOST=… DB_NAME=labhub DB_USER=labhub DB_PASSWORD_FILE=/pfad/zur/datei \
   deploy/backup.sh --out /srv/backup/labhub-2026-11-17 --objects "$OBJECT_STORE_FS_PATH"
@@ -34,7 +36,7 @@ deploy/restore.sh /srv/backup/labhub-2026-11-17 --verify-only        # Test-Rest
 deploy/restore.sh /srv/backup/labhub-2026-11-17 --db labhub_neu --objects /srv/labhub/objects-neu --expect-manifest-hash <Hash>
 ```
 
-- Konfiguration nur über Umgebung (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD(_FILE)`); das Passwort geht nur als `PGPASSWORD` an die Werkzeuge, nie in Argumente oder Ausgaben. `LH_PG_CONTAINER=<Container>` führt `pg_dump`/`pg_restore`/`psql` per `docker exec` im Postgres-Container aus (wenn auf dem Host kein Client installiert ist).
+- Ohne erkannte Swarm-Installation kommt die Konfiguration nur aus der Umgebung (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD(_FILE)`); das Passwort geht nur als `PGPASSWORD` an die Werkzeuge, nie in Argumente oder Ausgaben. `LH_PG_CONTAINER=<Container>` führt `pg_dump`/`pg_restore`/`psql` per `docker exec` im Postgres-Container aus (wenn auf dem Host kein Client installiert ist).
 - `restore.sh` prüft **vor jedem Schreiben** Manifest-Hash, SHA-256 jeder Datei sowie fehlende und zusätzliche Dateien; jede Abweichung bricht ab. Ziel-Datenbank (muss existieren) und Ziel-Verzeichnis müssen leer sein, es wird nie überschrieben. Danach `pg_restore` in einer Transaktion, Kopie der Objekte und erneuter Hash-Vergleich im Ziel.
 - `--verify-only` stellt in eine Wegwerf-Datenbank (`--scratch-db`, braucht CREATE DATABASE) und ein temporäres Verzeichnis her, vergleicht und räumt auf. Das ist der Test-Restore; regelmäßig (z. B. wöchentlich) per Cron/Timer ausführen und den Exit-Code überwachen.
 - **Schlüssel getrennt sichern.** `SECRET_KEY` / Master-Key (SecretBox) ist bewusst nicht Teil der Sicherung und darf nie ins Archiv. Ohne ihn sind verschlüsselte Werte (Mail-Passwörter, Import-Tokens) nach dem Restore unlesbar. Eigene, zugriffsbeschränkte Ablage (z. B. `setup.sh --save-generated`), mit Hinweis, welcher Sicherungsstand dazugehört.

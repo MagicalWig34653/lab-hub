@@ -20,8 +20,9 @@ GitHub Container Registry. Dieselbe Kette wie bei Timetrack: Workflows `docker`,
 Aufbau, Befehle und Optionen sind dieselben wie bei Todolino; Abweichungen stehen begründet im Kopf der jeweiligen Datei.
 
 Jedes Image läuft vor dem Push auf seiner Architektur durch `scripts/deploy-smoke.sh`: Ersteinrichtung in einem frischen Verzeichnis
-mit dem Inhalt des Branches `deploy`, Einstellungen, unterbrechungsfreies Update, ein Update mit fehlerhaftem Image (Swarm rollt
-zurück), Übernahme einer Installation der früheren Skripte (Daten und Secrets bleiben) und Compose. Pull Requests bauen und prüfen nur.
+mit dem Inhalt des Branches `deploy`, Einstellungen, Sicherung samt Test-Wiederherstellung, unterbrechungsfreies Update, Updates mit
+fehlerhaftem Backend und mit fehlerhaftem Worker (beide Dienste und `stack.env` stehen danach wieder auf dem alten Stand), Übernahme
+einer Installation der früheren Skripte (Daten und Secrets bleiben) und Compose. Pull Requests bauen und prüfen nur.
 
 ## 2. Swarm einrichten (Hauptweg)
 
@@ -41,6 +42,8 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   Import-Tokens) und `<stack>_setup_token`. Alles andere steht lesbar in `stack.env` (Modus 600).
   `--save-generated` legt eine Kopie (0600) ab: in den Passwortmanager übernehmen, dann löschen. Docker zeigt Secrets nie wieder an,
   und **ohne den Schlüssel `<stack>_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
+  Ohne `--save-generated` eingerichtet? Solange der Stack läuft, zeigt dieser Befehl den Schlüssel (Stack-Name `labhub`):
+  `docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) cat /run/secrets/secret_key; echo`
 - **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack auf dem Knoten mit Label `labhub-db=true` (setzt das Skript
   auf Wunsch). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
 - **Netz:** eigenes Overlay-Netz `<stack>_labhub`. Das Backend veröffentlicht `BACKEND_PORT` über das Routing-Mesh auf jedem Knoten;
@@ -81,15 +84,32 @@ deploy/swarm/update.sh --tag abc1234   # bestimmte Version, auch als Rückweg
 ```
 
 Ablauf: neuesten Tag suchen, was ist neu, Sicherungsfrage (`--yes` überspringt sie), Sperre gegen gleichzeitige Deploys, Migration
-mit dem neuen Image, dann Backend rollierend (start-first) und Worker. Startet die neue Version nicht, rollt Swarm von selbst
-zurück und das Skript meldet es; `update.sh --tag <vorherige Version>` bringt auch die Env-Datei wieder auf den alten Stand.
+mit dem neuen Image, dann Backend rollierend (start-first) und Worker, zum Schluss die Abfrage von `/ready`.
+
+- **Neue Version startet nicht** (Backend oder Worker): Das Skript stellt beide Dienste und `stack.env` auf den Stand von vorher und
+  endet mit Fehler (Exit 1). Änderungen der Datenbank-Migration bleiben; der alte Stand läuft damit weiter. Klappt das Zurückstellen
+  nicht, nennt das Skript den Befehl für den betroffenen Dienst.
+- **Ausgerollt, aber `/ready` meldet nicht bereit** (Exit 2): Es wird nichts zurückgestellt; die Meldung nennt den Befehl für die
+  Logs und für den Rückweg.
+
 Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig laufen können (ADR 0003).
+
+### Sicherung
+
+```
+deploy/backup.sh                                        # Datenbank und Dateien nach ~/labhub-backups/<Datum_Uhrzeit>/
+deploy/restore.sh ~/labhub-backups/<Datum_Uhrzeit> --verify-only    # Test-Wiederherstellung, ändert nichts Bestehendes
+```
+
+Beides liest Stack und Datenbank selbst aus `deploy/swarm/stack.env` bzw. (vor der Übernahme) `deploy/.env` und läuft auf dem Knoten,
+auf dem die Datenbank liegt. Der Schlüssel `SECRET_KEY` ist bewusst nicht dabei; `backup.sh` nennt am Ende den Befehl, der ihn anzeigt.
+Wiederherstellen in eine neue Datenbank und alle Optionen: `deploy/README.md`.
 
 ### Installation mit den früheren Befehlen übernehmen (einmalig)
 
 ```
 cd lab-hub-deploy && git pull --ff-only
-deploy/backup.sh                       # vorher sichern (Abschnitt 5)
+deploy/backup.sh                       # vorher sichern (siehe oben)
 deploy/swarm/update.sh                 # --dry-run zeigt vorher nur, was passieren würde
 ```
 
@@ -119,8 +139,7 @@ oder als Volume mit NFS-Treiber) oder S3. Auf einem einzelnen Knoten ist `fs` oh
 2. S3 mit Garage oder MinIO – sauberste Lösung für mehrere Knoten; `OBJECT_STORE=s3` ist im Backend noch nicht umgesetzt (WP-D1 offen).
 3. `db` – Dateien in PostgreSQL; ohne geteiltes Volume, belastet aber Datenbank und Sicherung.
 
-Backup des Volumes: `deploy/backup.sh --objects <Pfad>`; bei einem benannten Volume den Pfad aus
-`docker volume inspect <stack>_labhub-objects --format '{{.Mountpoint}}'` nehmen (auf dem Knoten, auf dem es liegt).
+`deploy/backup.sh` sichert die Dateien mit (Abschnitt 4, „Sicherung“); bei `OBJECT_STORE=db` stecken sie im Datenbank-Dump.
 
 ## 6. Compose (ein Host)
 
