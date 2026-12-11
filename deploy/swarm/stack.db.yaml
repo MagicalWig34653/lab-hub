@@ -1,15 +1,16 @@
-# Overlay: PostgreSQL im Stack (ein Knoten, lokales Volume). Zusammen mit stack.yaml deployen:
-#   docker stack deploy -c swarm/stack.yaml -c swarm/stack.db.yaml <stack>
-# Das Volume liegt auf dem Knoten, auf dem der Dienst zuerst läuft; die Platzierungsbedingung hält ihn dort.
-# Für Hochverfügbarkeit eine externe, replizierte Datenbank nutzen (stack.yaml allein).
+version: '3.8'
+# Overlay: PostgreSQL im Stack (ein Knoten, lokales Volume). scripts/swarm-deploy.sh bindet es ein, wenn DB_IN_STACK=true.
+# Abweichung von Todolino (dort ist die Datenbank immer extern): bisheriger Hauptweg von lab-hub, bestehende
+# Installationen haben ihre Daten im Volume <stack>_labhub-db. PostgreSQL bleibt (Entscheidung F2).
+# Das Volume liegt auf dem Knoten mit dem Label labhub-db=true (setup.sh setzt es auf Wunsch).
 services:
   db:
     image: postgres:17
     environment:
       POSTGRES_DB: ${DB_NAME:-labhub}
       POSTGRES_USER: ${DB_USER:-labhub}
-      POSTGRES_PASSWORD_FILE: /run/secrets/lh_db_password
-    secrets: [lh_db_password]
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
     volumes:
       - labhub-db:/var/lib/postgresql/data
     networks: [labhub]
@@ -25,8 +26,5 @@ services:
       restart_policy: { condition: on-failure }
       resources:
         limits: { cpus: "2.0", memory: 1G }
-networks:
-  labhub:
-    driver: overlay
 volumes:
   labhub-db:

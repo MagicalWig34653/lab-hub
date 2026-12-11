@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # „Was ist neu“: zeigt die Änderungen zwischen laufendem und neuem Image (Label de.labhub.changes, von docker.yml aus
-# scripts/image-changes.sh geschrieben). Aufruf: deploy/changes.sh LAUFENDES_IMAGE NEUES_IMAGE. Gibt nie einen Fehler zurück.
+# scripts/image-changes.sh geschrieben). Aufruf: deploy/swarm/changes.sh LAUFENDES_IMAGE NEUES_IMAGE. Gibt nie einen Fehler zurück.
+# Abweichung von Todolino (dort gzip-Liste, direkt aus der Registry gelesen): lab-hubs vorhandenes „Was ist neu“ (5480d12)
+# bleibt, update.sh beider Betriebsarten ruft dieses Skript auf.
 CUR="${1:-}"; NEW="${2:-}"
 label() { docker image inspect -f "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null | head -n 1 | sed 's/^<no value>$//'; }
 command -v docker >/dev/null 2>&1 || { echo "Keine Änderungsliste (docker fehlt)."; exit 0; }

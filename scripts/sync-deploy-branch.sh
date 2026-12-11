@@ -21,7 +21,8 @@ esac
 SRC="$(git rev-parse --verify "${LH_DEPLOY_SRC:-main}^{commit}")"
 FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
-  deploy/.env.example deploy/README.md deploy/swarm/stack.yaml deploy/swarm/stack.db.yaml deploy/compose/compose.yaml
+  deploy/.env.example deploy/README.md deploy/compose/compose.yaml
+  deploy/swarm scripts/swarm-deploy.sh
   docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )
 
@@ -34,6 +35,8 @@ deploy/.env
 deploy/.env.*
 !deploy/.env.example
 deploy/compose/secrets/
+deploy/swarm/stack.env*
+!deploy/swarm/stack.env.example
 EOF
 cat > "$TMP/README.md" <<'MD'
 # LAB hub – Deploy
@@ -42,18 +45,23 @@ Dieser Branch enthält nur Stack-Dateien, Skripte und Betriebsdokumentation, kei
 erzeugt (`scripts/sync-deploy-branch.sh`, Workflow „Deploy branch“); Änderungen bitte dort vornehmen.
 Die Images kommen fertig aus der GitHub Container Registry (`ghcr.io/<owner>/lab-hub:<version>` und `…:<version>-worker`).
 
-Hauptweg ist Docker Swarm:
+Hauptweg ist Docker Swarm (dieselben Befehle und Optionen wie bei Todolino):
 
 ```
 git clone --branch deploy --single-branch --depth 1 https://github.com/<owner>/lab-hub.git lab-hub-deploy
 cd lab-hub-deploy
-deploy/setup.sh --save-generated ~/labhub-secrets   # fragt alles ab, erzeugt Secrets, startet den Stack
-deploy/settings.sh                                   # Einstellungen ansehen und ändern, --check prüft, --apply wendet an
-deploy/update.sh --image ghcr.io/<owner>/lab-hub:1.2.0
+deploy/swarm/setup.sh --save-generated ~/labhub-secrets   # fragt alles ab, erzeugt Secrets, startet den Stack
+deploy/swarm/update.sh                                     # neueste Version; --force rollt auch ohne neue Version neu aus
+deploy/swarm/settings.sh                                   # Einstellungen ansehen und ändern, --check prüft
 ```
 
+Schon mit den früheren Befehlen eingerichtet? `git pull --ff-only`, dann `deploy/swarm/update.sh`: es übernimmt `deploy/.env`
+und die vorhandenen Secrets selbst. `deploy/update.sh`, `deploy/settings.sh` und `deploy/setup.sh` laufen mit einem Hinweis weiter.
+
+Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh`.
+
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
-- Vorlage aller Einstellungen: `deploy/.env.example` (setup.sh schreibt `deploy/.env`; Passwörter und Schlüssel stehen nie darin)
+- Vorlage aller Einstellungen: `deploy/swarm/stack.env.example` (Compose: `deploy/.env.example`); Passwörter und Schlüssel stehen nie darin
 - Neueste Fassung der Skripte: `git pull --ff-only` in diesem Klon
 MD
 

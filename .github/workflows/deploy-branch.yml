@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "deploy/**"
+      - "scripts/swarm-deploy.sh"
       - "docs/DEPLOYMENT.md"
       - "docs/ANLEITUNG-ZIELRECHNER.md"
       - "LICENSE"

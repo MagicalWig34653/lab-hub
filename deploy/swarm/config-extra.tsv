@@ -1,0 +1,52 @@
+# Handgepflegt: alle Variablen von stack.env (Typ, Grenzen, Erklärung) für settings.sh.
+# Abweichung von Todolino: kein config-registry.tsv, lab-hub hat kein Einstellungs-Register im Server.
+# Typen: int, number, bool, choice, secret, text:<Regel> (Regel mit ? am Ende = leer erlaubt). Default einer in stack.env.example aktiven Zeile: der Wert der Vorlage.
+#key	group	type	default	unit	min	max	choices	apply	secret	summary
+LABHUB_IMAGE_TAG	Image und Replikate	text:imagetag	latest			128		envOnly	0	Tag des Images (der Worker bekommt denselben mit Endung -worker). Besser ein fester Tag als latest; update.sh setzt ihn.
+LABHUB_IMAGE_REPO	Image und Replikate	text:free?				200		envOnly	0	Nur für ein eigenes Image-Repository (Standard ghcr.io/magicalwig34653/lab-hub).
+LABHUB_STACK	Image und Replikate	text:stackname	labhub			31		envOnly	0	Name des Swarm-Stacks (Dienste <name>_backend, <name>_worker, <name>_migrate); setup.sh trägt ihn ein, update.sh liest ihn.
+BACKEND_REPLICAS	Image und Replikate	int	2		1	50		envOnly	0	Anzahl der Backend-Replikate.
+WORKER_REPLICAS	Image und Replikate	int	1		0	50		envOnly	0	Anzahl der Worker (OCR, Mail-Abruf, Import).
+BACKEND_PORT	Image und Replikate	int	8080		1	65535		envOnly	0	Veröffentlichter Port der Anwendung (davor gehört ein TLS-Reverse-Proxy).
+BACKEND_CPU_LIMIT	Image und Replikate	number	1.0	CPUs	0	256		envOnly	0	CPU-Limit je Backend-Replikat (0 = unbegrenzt).
+BACKEND_MEMORY_LIMIT	Image und Replikate	text:memlimit	512M			16		envOnly	0	Speicher-Limit je Backend-Replikat, z. B. 512M (0 = unbegrenzt).
+DB_IN_STACK	Datenbank	bool	true					envOnly	0	true: PostgreSQL läuft im Stack auf dem Knoten mit Label labhub-db=true. false: externe PostgreSQL.
+DB_HOST	Datenbank	text:dbhost	db			253		envOnly	0	Host der PostgreSQL (im Stack: db). Pflicht.
+DB_PORT	Datenbank	int	5432		1	65535		envOnly	0	Port der PostgreSQL.
+DB_NAME	Datenbank	text:dbident	labhub			64		envOnly	0	Name der Datenbank.
+DB_USER	Datenbank	text:dbuser	labhub			64		envOnly	0	Datenbank-Benutzer. Das Passwort liegt im Swarm-Secret, nie in dieser Datei.
+DB_TLS	Datenbank	choice	disable				require|disable	envOnly	0	Verschlüsselte Verbindung zur Datenbank (im Stack: disable, extern: require).
+PUBLIC_URL	Anwendung	text:httpurl	http://localhost:8080			255		envOnly	0	Adresse, unter der Browser die Anwendung aufrufen. Pflicht.
+WEBAUTHN_RP_ID	Anwendung	text:host	localhost			253		envOnly	0	Passkey-Domain (Host aus PUBLIC_URL). Eine Änderung macht vorhandene Passkeys unbrauchbar.
+TRUSTED_PROXIES	Anwendung	text:netlist?				500		envOnly	0	Vertraute Reverse-Proxys für X-Forwarded-For (kommagetrennt, auch CIDR).
+PWA_ENABLED	Anwendung	bool	true					envOnly	0	Weboberfläche ausliefern.
+PWA_HSTS_MAX_AGE	Anwendung	int			0	63072000		envOnly	0	Sekunden für Strict-Transport-Security; nur hinter einem TLS-Proxy setzen.
+OBJECT_STORE	Objektspeicher	choice	db				fs|db	envOnly	0	Dateien auf dem Volume labhub-objects (fs) oder in PostgreSQL (db). Ein Wechsel verschiebt keine Dateien.
+OBJECT_STORE_SOURCE	Objektspeicher	text:free?				500		envOnly	0	Quelle des Volumes bei fs: Volume-Name oder absoluter Host-Pfad (für UID 10001 schreibbar).
+DMS_OCR_ENABLED	Dokumente	bool	true					envOnly	0	Texterkennung im Worker.
+DMS_MAIL_TLS_VERIFY	Dokumente	bool	true					envOnly	0	Zertifikat des Mail-Servers prüfen.
+DMS_MAIL_CA_PATH	Dokumente	text:free?				500		envOnly	0	Eigene CA für den Mail-Abruf (Pfad im Container).
+DMS_MAIL_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Mail-Server (kommagetrennt).
+DMS_MAIL_PORT_ALLOWLIST	Dokumente	text:free?				200		envOnly	0	Erlaubte Mail-Ports (kommagetrennt).
+DMS_ALLOW_INTERNAL_TARGETS	Dokumente	bool	false					envOnly	0	Mail-Abruf und Import auch gegen interne Adressen erlauben.
+DMS_FOLDER_SOURCE	Dokumente	text:free?	labhub-consume			500		envOnly	0	Konsumordner: Volume-Name oder absoluter Host-Pfad.
+DMS_IMPORT_SOURCE	Dokumente	text:free?	labhub-import			500		envOnly	0	Ordner für den Import: Volume-Name oder absoluter Host-Pfad.
+DMS_IMPORT_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Quellen für den Import über das Netz (kommagetrennt).
+DMS_TENANT_QUOTA_BYTES	Dokumente	int			0	999999999999999		envOnly	0	Speicher-Grenze je Mandant in Bytes (leer = Standard).
+DMS_MAX_UPLOAD_BYTES	Dokumente	int			0	999999999999999		envOnly	0	Größte einzelne Datei in Bytes (leer = Standard).
+DMS_DEFAULT_RETENTION_YEARS	Dokumente	int			0	100		envOnly	0	Aufbewahrung in Jahren (leer = Standard).
+DMS_VERIFY_INTERVAL_HOURS	Dokumente	int			0	100000		envOnly	0	Abstand der Integritätsprüfung in Stunden (leer = Standard).
+DMS_EXPORT_RETENTION_DAYS	Dokumente	int			0	100000		envOnly	0	Wie lange Exporte liegen bleiben (leer = Standard).
+OCR_TIMEOUT_SECONDS	Worker-Grenzen	int	600		1	86400		envOnly	0	Zeitgrenze der Texterkennung je Dokument.
+OCR_MEMORY_MB	Worker-Grenzen	int	4096		128	1048576		envOnly	0	Speicher-Grenze der Texterkennung.
+OCR_MAX_PAGES	Worker-Grenzen	int	300		1	100000		envOnly	0	Höchste Seitenzahl für die Texterkennung.
+RENDER_TIMEOUT_SECONDS	Worker-Grenzen	int	60		1	86400		envOnly	0	Zeitgrenze für das Erzeugen von Dokumenten.
+DB_PASSWORD_SECRET	Secret-Namen	text:secretname	labhub_db_password			64		envOnly	0	Name des Swarm-Secrets mit dem Datenbank-Passwort.
+SECRET_KEY_SECRET	Secret-Namen	text:secretname	labhub_secret_key			64		envOnly	0	Name des Swarm-Secrets mit dem Schlüssel für verschlüsselte Daten.
+SETUP_TOKEN_SECRET	Secret-Namen	text:secretname	labhub_setup_token			64		envOnly	0	Name des Swarm-Secrets mit dem Einrichtungs-Token für den ersten Owner.
+PLACEMENT_CONSTRAINTS	Platzierung	text:free?				500		envOnly	0	Platzierungsbedingungen der Backend-Replikate (docs/DEPLOYMENT.md).
+PLACEMENT_PREFERENCES	Platzierung	text:free?				500		envOnly	0	Verteilung der Replikate über Knoten-Labels.
+EXCLUDE_LABEL	Platzierung	text:free?				64		envOnly	0	Knoten mit diesem Label bekommen kein Backend.
+PINNED_NODE	Platzierung	text:free?				253		envOnly	0	Knoten, auf dem zusätzlich feste Replikate laufen.
+PINNED_REPLICAS	Platzierung	int			0	50		envOnly	0	Anzahl der festen Replikate.
+BACKEND_PINNED_PORT	Platzierung	int			1	65535		envOnly	0	Eigener Port der festen Replikate.

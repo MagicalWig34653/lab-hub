@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Einstellungen einer bestehenden LAB-hub-Installation ansehen, prüfen und ändern (nach deploy/setup.sh).
+# Einstellungen einer Compose-Installation ansehen, prüfen und ändern (nach deploy/setup.sh).
+# Docker Swarm: das macht jetzt deploy/swarm/settings.sh; dieser Befehl reicht mit einem Hinweis dorthin weiter.
 #
 # Aufruf: deploy/settings.sh [Optionen]
 #   (ohne Option)          am Terminal: häufige Einstellungen abfragen; sonst wie --show
@@ -9,7 +10,7 @@
 #   --unset NAME           Einstellung entfernen (Standardwert aus Compose/Stack gilt wieder)
 #   --setup-token new|off  Einrichtungs-Token für den ersten Owner erzeugen (einmal angezeigt) bzw. entfernen
 #   --allow-rp-id-change   nötig, um WEBAUTHN_RP_ID zu ändern (entwertet alle Passkeys)
-#   --apply                Änderungen anwenden (Compose: up -d; Swarm: stack deploy)
+#   --apply                Änderungen anwenden (docker compose up -d)
 #   --dry-run              nur zeigen, was sich ändern würde; nichts schreiben, keine Docker-Aufrufe
 #   --env-file DATEI       Konfiguration (Standard: deploy/.env)
 #
@@ -19,6 +20,9 @@ set -euo pipefail
 umask 077
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=swarm/forward.sh
+. "$HERE/swarm/forward.sh"
+if is_swarm_install "$HERE" "$@"; then forward_settings "$HERE" "$@"; exit $?; fi
 ENV_FILE="$HERE/.env"; DRY=0; APPLY=0; SHOW=0; CHECK=0; RP_CHANGE=0; TOKEN=""
 SETS=(); UNSETS=()
 while [ $# -gt 0 ]; do
@@ -32,7 +36,7 @@ while [ $# -gt 0 ]; do
     --apply) APPLY=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --env-file) ENV_FILE="${2:?Wert für --env-file fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
@@ -46,7 +50,7 @@ get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d "\"'"; }
 MODE="$(get LABHUB_MODE)"; STACK="$(get LABHUB_STACK)"
 
 # Erlaubte Namen: alles, was Compose-Datei und Stack aus der Umgebung lesen (bleibt so automatisch aktuell)
-ALLOWED="$(grep -ohE '\$\{[A-Z][A-Z0-9_]*' "$HERE/compose/compose.yaml" "$HERE"/swarm/*.yaml | cut -c3- | sort -u | tr '\n' ' ')"
+ALLOWED="$(grep -ohE '\$\{[A-Z][A-Z0-9_]*' "$HERE/compose/compose.yaml" | cut -c3- | sort -u | tr '\n' ' ')"
 # Nicht hier änderbar (mit Begründung)
 LOCKED=" LABHUB_MODE LABHUB_STACK LABHUB_IMAGE "
 SECRETISH='(PASSWORD|SECRET|PRIVATE_KEY)'
@@ -119,12 +123,8 @@ fi
 # ---- Anzeigen ----
 secret_state() { # secret_state NAME -> Zustand ohne Wert
   local f="$HERE/compose/secrets/$1"
-  if [ "$MODE" = 3 ]; then
-    [ -f "$f" ] || { echo "fehlt ($f)"; return; }
-    echo "vorhanden ($(wc -c < "$f" | tr -d ' ') Byte)"
-  elif [ "$DRY" = 1 ] || ! command -v docker >/dev/null 2>&1; then echo "nicht geprüft (Docker-Secret)"
-  elif docker secret inspect "$1" >/dev/null 2>&1; then echo "vorhanden (Docker-Secret)"
-  else echo "fehlt (Docker-Secret)"; fi
+  [ -f "$f" ] || { echo "fehlt ($f)"; return; }
+  echo "vorhanden ($(wc -c < "$f" | tr -d ' ') Byte)"
 }
 show() {
   say "Konfiguration: $ENV_FILE   Betriebsart: ${MODE:-?}   Stack: ${STACK:-?}"
@@ -138,9 +138,8 @@ show() {
 
 check() {
   local bad=0 n v msg
-  case "$MODE" in 1|2|3) ;; *) echo "  LABHUB_MODE fehlt oder ungültig" >&2; bad=1 ;; esac
+  case "$MODE" in 3) ;; *) echo "  LABHUB_MODE fehlt oder ungültig" >&2; bad=1 ;; esac
   local req="LABHUB_STACK LABHUB_IMAGE PUBLIC_URL WEBAUTHN_RP_ID DB_NAME DB_USER"
-  [ "$MODE" = 3 ] || req="$req LABHUB_WORKER_IMAGE"   # Swarm kennt keinen verschachtelten Standardwert (<LABHUB_IMAGE>-worker)
   for n in $req; do [ -n "$(get "$n")" ] || { echo "  $n fehlt" >&2; bad=1; }; done
   while IFS='=' read -r n v; do
     v="$(printf '%s' "$v" | tr -d "\"'")"
@@ -149,13 +148,9 @@ check() {
   done < <(grep -E '^[A-Z][A-Z0-9_]*=' "$ENV_FILE")
   local host; host="$(get PUBLIC_URL | sed -E 's#^https?://##; s#:[0-9]+$##')"
   [ "$host" = "$(get WEBAUTHN_RP_ID)" ] || say "  Hinweis: WEBAUTHN_RP_ID ($(get WEBAUTHN_RP_ID)) ist nicht der Host von PUBLIC_URL ($host)"
-  if [ "$MODE" = 3 ]; then
-    for s in lh_db_password lh_secret_key; do [ -s "$HERE/compose/secrets/$s" ] || { echo "  Secret-Datei $s fehlt oder ist leer" >&2; bad=1; }; done
-    if [ -s "$HERE/compose/secrets/lh_secret_key" ] && [ "$(wc -c < "$HERE/compose/secrets/lh_secret_key" | tr -d ' ')" -lt 32 ]; then
-      echo "  lh_secret_key ist kürzer als 32 Byte (Backend startet nicht)" >&2; bad=1
-    fi
-  elif [ "$DRY" = 0 ] && command -v docker >/dev/null 2>&1; then
-    for s in lh_db_password lh_secret_key; do docker secret inspect "$s" >/dev/null 2>&1 || { echo "  Docker-Secret $s fehlt" >&2; bad=1; }; done
+  for s in lh_db_password lh_secret_key; do [ -s "$HERE/compose/secrets/$s" ] || { echo "  Secret-Datei $s fehlt oder ist leer" >&2; bad=1; }; done
+  if [ -s "$HERE/compose/secrets/lh_secret_key" ] && [ "$(wc -c < "$HERE/compose/secrets/lh_secret_key" | tr -d ' ')" -lt 32 ]; then
+    echo "  lh_secret_key ist kürzer als 32 Byte (Backend startet nicht)" >&2; bad=1
   fi
   [ -z "$(get SETUP_TOKEN)" ] || say "  Hinweis: SETUP_TOKEN ist gesetzt; nach der Einrichtung des ersten Owners entfernen (--setup-token off)"
   if [ "$bad" = 0 ]; then say "Prüfung: ok"; else say "Prüfung: Fehler (siehe oben)"; fi
@@ -205,18 +200,9 @@ set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
-case "$MODE" in
-  3)
-    # Compose erstellt nur Dienste mit geänderter Konfiguration neu; migrate läuft dabei erneut (idempotent, Advisory Lock)
-    docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" up -d
-    url="http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}/ready"
-    for _ in $(seq 1 60); do curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { say "Angewendet, /ready antwortet."; exit 0; }; sleep 2; done
-    die "Backend meldet nicht /ready: docker compose -f $HERE/compose/compose.yaml logs backend" ;;
-  1|2)
-    FILES=(-c "$HERE/swarm/stack.yaml"); [ "$MODE" = 1 ] && FILES+=(-c "$HERE/swarm/stack.db.yaml")
-    # Nicht auf Konvergenz warten (neuere Docker-Versionen tun das sonst, ohne Zeitlimit); Swarm rollt im Hintergrund aus
-    DETACH=(); docker stack deploy --help 2>/dev/null | grep -q -- '--detach' && DETACH=(--detach=true)
-    docker stack deploy ${DETACH[@]+"${DETACH[@]}"} --with-registry-auth "${FILES[@]}" "$STACK"
-    say "Angewendet (rollierend). Status: docker service ps ${STACK}_backend" ;;
-  *) die "LABHUB_MODE in $ENV_FILE ungültig" ;;
-esac
+[ "$MODE" = 3 ] || die "LABHUB_MODE in $ENV_FILE ungültig"
+# Compose erstellt nur Dienste mit geänderter Konfiguration neu; migrate läuft dabei erneut (idempotent, Advisory Lock)
+docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" up -d
+url="http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}/ready"
+for _ in $(seq 1 60); do curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { say "Angewendet, /ready antwortet."; exit 0; }; sleep 2; done
+die "Backend meldet nicht /ready: docker compose -f $HERE/compose/compose.yaml logs backend"

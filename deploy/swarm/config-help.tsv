@@ -1,0 +1,7 @@
+# Handgepflegt: ausführliche Erklärungen für settings.sh (--info KEY und Eingabedialog im Menü). Spalten: key<TAB>Text; \n = Zeilenumbruch.
+# Ohne Eintrag zeigt settings.sh nur die Kurzbeschreibung aus config-extra.tsv.
+PUBLIC_URL	Die Adresse, unter der Browser die Anwendung aufrufen (z. B. https://hub.example.org).\nSie muss zur Adresse im Browser passen, sonst scheitert die Anmeldung mit Passkey.
+WEBAUTHN_RP_ID	Die Domain, an die die Passkeys gebunden sind (Host aus PUBLIC_URL, ohne Schema und Port).\nEine Änderung macht alle vorhandenen Passkeys unbrauchbar.
+DB_IN_STACK	true: PostgreSQL läuft als Dienst im Stack, die Daten liegen im Volume <stack>_labhub-db auf dem Knoten mit Label labhub-db=true.\nfalse: DB_HOST zeigt auf eine externe PostgreSQL 17. Ein Wechsel zieht keine Daten um.
+LABHUB_IMAGE_TAG	update.sh trägt hier den ausgerollten Stand ein. Zurück auf einen älteren Stand: deploy/swarm/update.sh --tag <Tag>.\nDie Datenbank wird dabei nicht zurückgebaut.
+OBJECT_STORE	fs legt Dateien auf das Volume labhub-objects; bei mehreren Knoten muss es überall dieselben Dateien zeigen (NFS).\ndb speichert in PostgreSQL. Ein Wechsel verschiebt keine vorhandenen Dateien.

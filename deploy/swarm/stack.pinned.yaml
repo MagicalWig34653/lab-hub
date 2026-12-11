@@ -1,0 +1,88 @@
+version: '3.8'
+# Optional overlay: the extra API service backend-pinned on exactly one node (PINNED_NODE, see deploy/swarm/placement.sh).
+# scripts/swarm-deploy.sh adds this file only when PINNED_NODE is set. Without it the stack has no backend-pinned service,
+# and an empty one left from an earlier version is removed by the deploy script (placement_pinned_cleanup).
+# The x-database, x-backend and x-backend-deploy blocks repeat stack.yaml (anchors do not cross files);
+# scripts/test-swarm-deploy.sh fails when they drift apart.
+# It publishes no port of its own (BACKEND_PINNED_PORT adds one); the ingress port belongs to backend.
+# EXCLUDE_LABEL deliberately does not apply here: PINNED_NODE is an explicit placement wish.
+# Abweichung von Todolino: Image, Umgebung und Datei-Volume von lab-hub.
+# Database access, shared by migrate, backend and worker. migrate gets nothing else.
+x-database: &database
+  DB_HOST: ${DB_HOST:?Einrichtung unvollständig, DB_HOST fehlt. Zuerst deploy/swarm/setup.sh ausführen}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_NAME: ${DB_NAME:-labhub}
+  DB_USER: ${DB_USER:-labhub}
+  DB_PASSWORD_FILE: /run/secrets/db_password
+  DB_TLS: ${DB_TLS:-require}
+  AUTO_MIGRATE: "false"
+x-backend: &backend
+  image: ${LABHUB_IMAGE_REPO:-ghcr.io/magicalwig34653/lab-hub}:${LABHUB_IMAGE_TAG:-latest}
+  networks: [labhub]
+  environment: &environment
+    <<: *database
+    PUBLIC_URL: ${PUBLIC_URL:?Einrichtung unvollständig, PUBLIC_URL fehlt. Zuerst deploy/swarm/setup.sh ausführen}
+    WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?Einrichtung unvollständig, WEBAUTHN_RP_ID fehlt. Zuerst deploy/swarm/setup.sh ausführen}
+    TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    SETUP_TOKEN_FILE: /run/secrets/setup_token
+    SECRET_KEY_FILE: /run/secrets/secret_key
+    PWA_ENABLED: ${PWA_ENABLED:-true}
+    PWA_HSTS_MAX_AGE: ${PWA_HSTS_MAX_AGE:-}
+    OBJECT_STORE: ${OBJECT_STORE:-db}
+    OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
+    HUB_REPLICAS: ${BACKEND_REPLICAS:-2}
+    DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
+    DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
+    DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
+    DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
+    DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
+    DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
+    DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
+    DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
+  secrets: [db_password, secret_key, setup_token]
+  read_only: true
+  tmpfs: [/tmp]
+# Shared deploy settings (backend-pinned in stack.pinned.yaml repeats them).
+x-backend-deploy: &backend-deploy
+  resources:
+    limits:
+      cpus: '${BACKEND_CPU_LIMIT:-1.0}'
+      memory: ${BACKEND_MEMORY_LIMIT:-512M}
+  update_config:
+    parallelism: 1
+    delay: 5s
+    order: start-first
+    monitor: 60s
+    failure_action: rollback
+  rollback_config:
+    parallelism: 1
+    order: stop-first
+  restart_policy:
+    condition: on-failure
+    delay: 5s
+services:
+  backend-pinned:
+    <<: *backend
+    command: [serve, --env, production, --hostname, 0.0.0.0, --port, '8080']
+    volumes:
+      - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+    configs:
+      - source: healthcheck
+        target: /healthcheck.sh
+    healthcheck:
+      test: [CMD, /bin/bash, /healthcheck.sh]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    deploy:
+      <<: *backend-deploy
+      replicas: ${BACKEND_PINNED_EFFECTIVE_REPLICAS:-1}
+      placement:
+        constraints:
+          - ${BACKEND_PINNED_CONSTRAINT:?PINNED_NODE ist nicht gesetzt. PINNED_NODE in der Env-Datei eintragen}
+volumes:
+  labhub-objects:
+configs:
+  healthcheck:
+    file: ./healthcheck.sh
