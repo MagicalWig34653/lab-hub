@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Gemeinsame Helfer für Geheimnisse und die Vollständigkeitsprüfung (setup.sh, settings.sh, update.sh). Mit `.` einbinden.
+# Vorlage für alle Projekte mit Deploy-Branch (Karte 7F49288E): Geheimnisse werden direkt eingegeben (verdeckt oder per stdin),
+# das Skript legt das Swarm-Secret selbst an; eine Änderung legt ein neues Secret mit versioniertem Namen an (name_v2, name_v3 ...),
+# das alte wird erst nach erfolgreichem Rollout entfernt (sec_retire_run). Werte stehen nie in Argumenten, Dateien oder Ausgaben.
+# Abweichung von Todolino: nur die geprüften Pflichtwerte und Secret-Namen (DB-Passwort, Schlüssel, Einrichtungs-Token).
+
+_sec_say() { if declare -F say >/dev/null 2>&1; then say "$*"; else printf '%s\n' "$*"; fi; }
+
+# Nächster freier versionierter Name: labhub_db_password -> labhub_db_password_v2 -> labhub_db_password_v3.
+sec_next_name() {
+  local n="$1" base ver
+  if [[ $n =~ ^(.*)_v([0-9]+)$ ]]; then base="${BASH_REMATCH[1]}"; ver=$((BASH_REMATCH[2] + 1)); else base="$n"; ver=2; fi
+  while docker secret inspect "${base}_v${ver}" >/dev/null 2>&1; do ver=$((ver + 1)); done
+  printf '%s_v%s' "$base" "$ver"
+}
+
+# Zufallswerte für Schlüssel, nach denen niemand gefragt wird.
+sec_random_hex() { openssl rand -hex 32; }
+sec_random_b64() { openssl rand -base64 32 | tr -d '\n'; }
+
+# Liste der Secrets, die nach einem erfolgreichen Rollout entfernt werden (nur Namen, nie Werte), neben der Env-Datei.
+sec_retire_add() { # ENV_FILE NAME
+  local list="$1.retire"
+  if [ -f "$list" ] && grep -qxF -- "$2" "$list"; then return 0; fi
+  ( umask 077; printf '%s\n' "$2" >> "$list" )
+}
+# True, solange ein laufender Task eines Dienstes des Stacks das Secret noch eingebunden hat (alte Replikate während des
+# Rolling Updates, Rollback-Ziel): dann darf es nicht entfernt werden.
+sec_in_use_by_tasks() { # STACK NAME
+  local svc t
+  for svc in $(docker service ls --filter "name=${1}_" --format '{{.Name}}' 2>/dev/null); do
+    for t in $(docker service ps "$svc" --filter desired-state=running -q 2>/dev/null); do
+      if docker inspect --format '{{range .Spec.ContainerSpec.Secrets}}{{.SecretName}} {{end}}' "$t" 2>/dev/null | grep -qw -- "$2"; then return 0; fi
+    done
+  done
+  return 1
+}
+# Entfernt die vorgemerkten Secrets, die keine Variable der Env-Datei mehr nennt und die kein laufender Task mehr trägt (mit STACK:
+# wartet bis SEC_RETIRE_WAIT Sekunden, Standard 180, auf das Ende des Rolling Updates). Ein Secret, das noch benutzt wird, bleibt
+# vorgemerkt; ein Fehler ist kein Abbruch.
+sec_retire_run() { # ENV_FILE [STACK]
+  local env="$1" stack="${2:-}" list="$1.retire" name keep="" kept=0 waited limit="${SEC_RETIRE_WAIT:-180}"
+  [ -s "$list" ] || return 0
+  while IFS= read -r name || [ -n "$name" ]; do
+    [ -n "$name" ] || continue
+    if grep -qE "^[A-Z0-9_]*_SECRET=[\"']?${name}[\"']?\$" "$env" 2>/dev/null; then
+      continue # wird noch genutzt (z. B. nach einem zurückgespielten Update): nicht entfernen, nicht mehr vormerken
+    fi
+    if ! docker secret inspect "$name" >/dev/null 2>&1; then continue; fi
+    waited=0
+    while [ -n "$stack" ] && sec_in_use_by_tasks "$stack" "$name" && [ "$waited" -lt "$limit" ]; do sleep 3; waited=$((waited + 3)); done
+    if { [ -z "$stack" ] || ! sec_in_use_by_tasks "$stack" "$name"; } && docker secret rm "$name" >/dev/null 2>&1; then
+      _sec_say "Altes Secret '$name' entfernt."
+    else
+      _sec_say "Altes Secret '$name' ist noch in Benutzung und bleibt vorerst bestehen (wird beim nächsten Update erneut versucht)."
+      keep+="$name"$'\n'; kept=1
+    fi
+  done < "$list"
+  if [ "$kept" = 1 ]; then printf '%s' "$keep" > "$list"; else : > "$list"; fi
+  return 0
+}
+
+# Wert einer Variable aus der Env-Datei (ohne Anführungszeichen; leer, wenn fehlt oder auskommentiert).
+env_file_value() { # DATEI KEY
+  sed -n "s/^$2=//p" "$1" | tail -n 1 | tr -d "\"'\r"
+}
+
+# Vollständigkeit der Env-Datei: meldet auf Deutsch, was fehlt und was zu tun ist. Rückgabe 1 bei Lücken, sonst 0 ohne Ausgabe.
+env_incomplete_report() { # DATEI
+  local f="$1" missing="" k verb
+  [ -f "$f" ] || { printf 'Einrichtung unvollständig (Env-Datei %s fehlt): zuerst deploy/swarm/setup.sh ausführen.\n' "$f" >&2; return 1; }
+  for k in DB_HOST DB_NAME DB_USER PUBLIC_URL WEBAUTHN_RP_ID; do [ -n "$(env_file_value "$f" "$k")" ] || missing+="${missing:+, }$k"; done
+  [ -z "$missing" ] && return 0
+  verb=fehlt; case "$missing" in *,*) verb=fehlen ;; esac
+  printf 'Einrichtung unvollständig (%s %s in %s): zuerst deploy/swarm/setup.sh ausführen, es übernimmt die vorhandenen Werte und ergänzt die fehlenden.\n' "$missing" "$verb" "$f" >&2
+  return 1
+}
+
+# Fehlende Swarm-Secrets, die die Env-Datei benennt (oder die Standardnamen). Braucht docker auf einem Manager.
+env_missing_secrets_report() { # DATEI
+  local f="$1" pair var def name missing="" stack
+  stack="$(env_file_value "$f" LABHUB_STACK)"; stack="${stack:-labhub}"
+  for pair in DB_PASSWORD_SECRET:db_password SECRET_KEY_SECRET:secret_key SETUP_TOKEN_SECRET:setup_token; do
+    var="${pair%%:*}"; def="${stack}_${pair#*:}"; name="$(env_file_value "$f" "$var")"; name="${name:-$def}"
+    docker secret inspect "$name" >/dev/null 2>&1 || missing+="${missing:+, }$name"
+  done
+  [ -z "$missing" ] && return 0
+  printf 'Einrichtung unvollständig (Swarm-Secret %s fehlt): zuerst deploy/swarm/setup.sh ausführen, es legt fehlende Secrets an (Werte werden verdeckt abgefragt, Zufallsschlüssel entstehen selbst).\n' "$missing" >&2
+  return 1
+}
+
+# Wert nach "--option" prüfen: ohne Wert eine deutsche Meldung statt "parameter null or not set".
+need_value() { # OPTION [WERT...]  (Aufruf: need_value "$@" im case-Zweig)
+  if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+    printf 'Fehler: %s braucht einen Wert (siehe --help).\n' "$1" >&2
+    exit 64
+  fi
+}

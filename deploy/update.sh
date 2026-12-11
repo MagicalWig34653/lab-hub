@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Update von LAB hub auf ein neues Image: Migration mit dem neuen Image, dann rollierend die Backend-Repliken.
+# Update von LAB hub auf ein neues Image (Compose, ein Host): Migration mit dem neuen Image, dann das Backend neu erstellen.
+# Docker Swarm aktualisiert jetzt deploy/swarm/update.sh; für eine Swarm-Installation reicht dieser Befehl mit einem Hinweis
+# dorthin weiter (das neue Skript übernimmt deploy/.env selbst).
 #
 # Aufruf: deploy/update.sh [Optionen]
 #   --env-file DATEI   Konfiguration (Standard: deploy/.env, von setup.sh erzeugt)
@@ -9,14 +11,20 @@
 #   --yes              keine Rückfrage
 #   --skip-backup-check  Rückfrage zur Datenbanksicherung überspringen (nicht empfohlen)
 #
-# Ablauf: 1) Voraussetzungen prüfen  2) Sicherungshinweis  3) Image ziehen  4) Migrationsjob mit neuem Image
-#         5) Backend rollierend aktualisieren (Swarm: start-first, Rollback bei Fehler; Compose: neu erstellen)
-#         6) Prüfen, dass /ready antwortet. Migrationen müssen zur vorherigen Version rückwärtskompatibel sein
-#         (Expand/Contract), weil während des Rollouts alte und neue Repliken gleichzeitig laufen (ADR 0003).
+# Ablauf: 1) Voraussetzungen prüfen  2) Sicherungshinweis  3) Image ziehen  4) Migration mit neuem Image
+#         5) Backend neu erstellen  6) Prüfen, dass /ready antwortet.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ENV_FILE="$HERE/.env"; NEW_IMAGE=""; DRY=0; YES=0; BACKUP_CHECK=1; WAIT=300
+# shellcheck source=swarm/forward.sh
+. "$HERE/swarm/forward.sh"
+if is_swarm_install "$HERE" "$@"; then
+  echo "Hinweis: deploy/update.sh heißt jetzt deploy/swarm/update.sh (Docker Swarm). Ich rufe es jetzt auf."
+  args=()
+  for a in "$@"; do [ "$a" = --skip-backup-check ] || args+=("$a"); done
+  exec "$HERE/swarm/update.sh" ${args[@]+"${args[@]}"}
+fi
+ENV_FILE="$HERE/.env"; NEW_IMAGE=""; DRY=0; YES=0; BACKUP_CHECK=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --env-file) ENV_FILE="${2:?Wert für --env-file fehlt}"; shift 2 ;;
@@ -25,7 +33,7 @@ while [ $# -gt 0 ]; do
     --force) shift ;; # akzeptiert; Update läuft immer, die Option bleibt für Skripte kompatibel
     --yes|-y) YES=1; shift ;;
     --skip-backup-check) BACKUP_CHECK=0; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
@@ -39,8 +47,7 @@ die() { echo "[$(elapsed)] Fehler: $*" >&2; exit 1; }
 
 get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d "\"'"; }
 MODE="$(get LABHUB_MODE)"; STACK="$(get LABHUB_STACK)"; CURRENT="$(get LABHUB_IMAGE)"
-BASE="$(get PUBLIC_URL)"
-case "$MODE" in 1|2|3) ;; *) die "LABHUB_MODE in $ENV_FILE ungültig" ;; esac
+case "$MODE" in 3) ;; *) die "LABHUB_MODE in $ENV_FILE ungültig" ;; esac
 [ -n "$STACK" ] && [ -n "$CURRENT" ] || die "LABHUB_STACK/LABHUB_IMAGE fehlen in $ENV_FILE"
 TARGET="${NEW_IMAGE:-$CURRENT}"
 
@@ -48,7 +55,7 @@ say "Stack: $STACK (Betriebsart $MODE)"
 say "Aktuelles Image: $CURRENT"
 say "Ziel-Image:      $TARGET"
 if [ "$TARGET" = "$CURRENT" ] && [ -z "$NEW_IMAGE" ]; then say "Hinweis: gleiches Image-Tag; es wird neu gezogen (z. B. bei :latest)."; fi
-"$HERE/changes.sh" "$CURRENT" "$TARGET" || true   # „Was ist neu“ vor der Bestätigung
+"$HERE/swarm/changes.sh" "$CURRENT" "$TARGET" || true   # „Was ist neu“ vor der Bestätigung
 [ "$DRY" = 1 ] && { say "Trockenlauf: keine Änderung."; exit 0; }
 
 if [ "$BACKUP_CHECK" = 1 ] && [ "$YES" = 0 ]; then
@@ -88,44 +95,16 @@ wait_ready() {
   return 1
 }
 
-case "$MODE" in
-  3)
-    COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml")
-    say "Image ziehen …"
-    if ! "${COMPOSE[@]}" pull migrate backend; then
-      docker image inspect "$TARGET" >/dev/null 2>&1 || die "Image $TARGET weder ladbar noch lokal vorhanden (.env ggf. aus $ENV_FILE.bak zurückholen)"
-      say "Hinweis: Pull nicht möglich, lokales Image $TARGET wird verwendet."
-    fi
-    say "Migration …"; "${COMPOSE[@]}" run --rm migrate || die "Migration fehlgeschlagen; Backend wurde nicht angefasst. Alte Version läuft weiter."
-    say "Backend neu erstellen …"; "${COMPOSE[@]}" up -d --no-deps backend
-    wait_ready "http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}" || die "Backend meldet nicht /ready: ${COMPOSE[*]} logs backend"
-    # WP-O2: OCR-Worker (eigenes Image <Image>-worker, Dockerfile.worker). Ein Fehler hier stoppt das Backend-Update nicht, OCR-Aufträge warten dann in der Warteschlange.
-    say "OCR-Worker aktualisieren …"
-    { "${COMPOSE[@]}" pull worker && "${COMPOSE[@]}" up -d --no-deps worker; } || say "Hinweis: Worker-Image nicht ladbar oder Start fehlgeschlagen (docker build -f Dockerfile.worker -t ${TARGET}-worker .); OCR-Aufträge bleiben in der Warteschlange."
-    ;;
-  1|2)
-    FILES=(-c "$HERE/swarm/stack.yaml"); [ "$MODE" = 1 ] && FILES+=(-c "$HERE/swarm/stack.db.yaml")
-    say "Migration mit dem neuen Image …"
-    # Der Migrationsjob läuft erneut, wenn der Dienst aktualisiert wird; Backend bleibt dabei auf der alten Version.
-    # Nur Aufgaben dieses Laufs zählen (die alte, abgeschlossene Aufgabe bleibt in der Liste); Fehlversuche wiederholt der Job selbst.
-    OLD_TASKS="$(docker service ps -q --no-trunc "${STACK}_migrate" 2>/dev/null || true)"
-    docker service update --detach --with-registry-auth --force --image "$TARGET" "${STACK}_migrate" >/dev/null
-    ok=0
-    for _ in $(seq 1 $((WAIT / 5))); do
-      states="$(docker service ps --no-trunc --format '{{.ID}} {{.CurrentState}}' "${STACK}_migrate" 2>/dev/null | grep -vF "${OLD_TASKS:-none}" || true)"
-      if grep -q ' Complete' <<< "$states"; then ok=1; break; fi
-      [ "$(grep -cE ' (Failed|Rejected)' <<< "$states" || true)" -lt 11 ] || break
-      sleep 5
-    done
-    [ "$ok" = 1 ] || die "Migration nicht abgeschlossen (Backend unverändert): docker service logs ${STACK}_migrate"
-    say "Migration abgeschlossen"
-    say "Backend rollierend aktualisieren (start-first, Rollback bei Fehler) …"
-    docker service update --with-registry-auth --image "$TARGET" "${STACK}_backend" || die "Update fehlgeschlagen; Swarm hat ggf. zurückgerollt: docker service ps ${STACK}_backend"
-    # WP-O2 (ungetestet unter Swarm): OCR-Worker mit dem Worker-Image nachziehen; Fehler stoppt das Update nicht
-    say "OCR-Worker aktualisieren …"
-    WORKER_IMAGE="$(get LABHUB_WORKER_IMAGE)"; WORKER_IMAGE="${WORKER_IMAGE:-${TARGET}-worker}"
-    docker service update --with-registry-auth --image "$WORKER_IMAGE" "${STACK}_worker" || say "Hinweis: Worker-Update fehlgeschlagen: docker service ps ${STACK}_worker"
-    wait_ready "$BASE" || say "Hinweis: $BASE/ready nicht erreichbar (Reverse Proxy/DNS prüfen); Dienststatus: docker service ps ${STACK}_backend"
-    ;;
-esac
+COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml")
+say "Image ziehen …"
+if ! "${COMPOSE[@]}" pull migrate backend; then
+  docker image inspect "$TARGET" >/dev/null 2>&1 || die "Image $TARGET weder ladbar noch lokal vorhanden (.env ggf. aus $ENV_FILE.bak zurückholen)"
+  say "Hinweis: Pull nicht möglich, lokales Image $TARGET wird verwendet."
+fi
+say "Migration …"; "${COMPOSE[@]}" run --rm migrate || die "Migration fehlgeschlagen; Backend wurde nicht angefasst. Alte Version läuft weiter."
+say "Backend neu erstellen …"; "${COMPOSE[@]}" up -d --no-deps backend
+wait_ready "http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}" || die "Backend meldet nicht /ready: ${COMPOSE[*]} logs backend"
+# WP-O2: OCR-Worker (eigenes Image <Image>-worker, Dockerfile.worker). Ein Fehler hier stoppt das Backend-Update nicht, OCR-Aufträge warten dann in der Warteschlange.
+say "OCR-Worker aktualisieren …"
+{ "${COMPOSE[@]}" pull worker && "${COMPOSE[@]}" up -d --no-deps worker; } || say "Hinweis: Worker-Image nicht ladbar oder Start fehlgeschlagen (docker build -f Dockerfile.worker -t ${TARGET}-worker .); OCR-Aufträge bleiben in der Warteschlange."
 say "Fertig."

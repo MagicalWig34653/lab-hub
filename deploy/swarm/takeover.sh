@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Bestand übernehmen (Karte 612327B0): aus der deploy/.env der alten Skripte wird deploy/swarm/stack.env. Mit `.` einbinden;
+# update.sh ruft das selbst auf. Nicht in Todolino: dort gab es keinen Bestand in anderem Format.
+#  - Passwort und Schlüssel bleiben in den vorhandenen Secrets lh_db_password und lh_secret_key (nur die Namen stehen in stack.env).
+#  - Das Einrichtungs-Token stand im Klartext in .env und wird zum Secret <stack>_setup_token (ohne Token: Zufallswert).
+#  - Stackname, Volumes, Netz und Knoten-Label bleiben, damit die Daten weiter benutzt werden.
+#  - Die alte deploy/.env bleibt unverändert liegen.
+# Braucht secrets.sh (env_file_value) oder bindet es selbst ein.
+declare -F env_file_value >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/secrets.sh"
+
+TAKEOVER_DEFAULT_REPO=ghcr.io/magicalwig34653/lab-hub
+
+# True, wenn die Datei im alten Format ist.
+is_legacy_env() { [ -f "$1" ] && grep -q '^LABHUB_MODE=' "$1"; }
+
+# takeover_env ALT NEU: schreibt NEU (Modus 0600). TAKEOVER_DRY=1: legt kein Secret an. Rückgabe 1 mit Meldung, ohne etwas zu schreiben.
+takeover_env() {
+  local old="$1" new="$2" mode stack image repo tag worker token_secret token line key tmp s in_stack
+  _to_err() { printf 'Bestand nicht übernommen: %s\n' "$*" >&2; return 1; }
+  is_legacy_env "$old" || { _to_err "$old ist keine deploy/.env der alten Skripte."; return 1; }
+  mode="$(env_file_value "$old" LABHUB_MODE)"
+  case "$mode" in
+    1) in_stack=true ;;
+    2) in_stack=false ;;
+    3) _to_err "Betriebsart 3 (Compose) bleibt bei deploy/update.sh."; return 1 ;;
+    *) _to_err "LABHUB_MODE=$mode in $old ist unbekannt."; return 1 ;;
+  esac
+  stack="$(env_file_value "$old" LABHUB_STACK)"
+  [[ "$stack" =~ ^[a-z][a-z0-9-]*$ ]] || { _to_err "Stackname '$stack' (LABHUB_STACK): nur Kleinbuchstaben, Ziffern und '-'."; return 1; }
+  image="$(env_file_value "$old" LABHUB_IMAGE)"
+  [ -n "$image" ] || { _to_err "LABHUB_IMAGE fehlt in $old."; return 1; }
+  case "$image" in *@*) _to_err "LABHUB_IMAGE mit Digest (@sha256) wird nicht übernommen; einen Tag eintragen."; return 1 ;; esac
+  if [[ "${image##*/}" == *:* ]]; then repo="${image%:*}"; tag="${image##*:}"; else repo="$image"; tag=latest; fi
+  worker="$(env_file_value "$old" LABHUB_WORKER_IMAGE)"
+  if [ -n "$worker" ] && [ "$worker" != "${image}-worker" ] && [ "$worker" != "${repo}:${tag}-worker" ]; then
+    _to_err "eigenes Worker-Image '$worker': es muss ${repo}:${tag}-worker heißen."; return 1
+  fi
+  for s in lh_db_password lh_secret_key; do
+    docker secret inspect "$s" >/dev/null 2>&1 || { [ "${TAKEOVER_DRY:-0}" = 1 ] || { _to_err "Docker-Secret $s fehlt (auf dem Swarm-Manager ausführen)."; return 1; }; }
+  done
+  token_secret="${stack}_setup_token"
+  if [ "${TAKEOVER_DRY:-0}" != 1 ] && ! docker secret inspect "$token_secret" >/dev/null 2>&1; then
+    token="$(env_file_value "$old" SETUP_TOKEN)"; [ -n "$token" ] || token="$(sec_random_hex)"
+    printf '%s' "$token" | docker secret create "$token_secret" - >/dev/null || { _to_err "Secret $token_secret konnte nicht angelegt werden."; return 1; }
+    token=""
+  fi
+  tmp="$(umask 077; mktemp "${new}.XXXXXX")"
+  {
+    echo "# Übernommen aus der alten deploy/.env. Keine Geheimnisse in dieser Datei."
+    echo "LABHUB_STACK=$stack"
+    [ "$repo" = "$TAKEOVER_DEFAULT_REPO" ] || echo "LABHUB_IMAGE_REPO=$repo"
+    echo "LABHUB_IMAGE_TAG=$tag"
+    echo "DB_IN_STACK=$in_stack"
+    echo "DB_PASSWORD_SECRET=lh_db_password"
+    echo "SECRET_KEY_SECRET=lh_secret_key"
+    echo "SETUP_TOKEN_SECRET=$token_secret"
+    [ -n "$(env_file_value "$old" BACKEND_PORT)" ] || echo "BACKEND_PORT=8080"
+    if [ "$in_stack" = true ] && [ -z "$(env_file_value "$old" DB_HOST)" ]; then echo "DB_HOST=db"; fi
+    # Was die alten Skripte als Standard ließen, ausdrücklich festhalten (die Vorlage hat andere Vorschläge).
+    [ -n "$(env_file_value "$old" OBJECT_STORE)" ] || echo "OBJECT_STORE=db"
+    if [ "$in_stack" = true ] && [ -z "$(env_file_value "$old" DB_TLS)" ]; then echo "DB_TLS=disable"; fi
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=(.+)$ ]] || continue
+      key="${BASH_REMATCH[1]}"
+      case "$key" in
+        LABHUB_MODE|LABHUB_STACK|LABHUB_IMAGE|LABHUB_WORKER_IMAGE|SETUP_TOKEN) continue ;;
+        BACKEND_BIND|OCR_WORKER_CPUS|OCR_WORKER_MEMORY) continue ;; # nur Compose
+        DB_PASSWORD|SECRET_KEY) echo "Warnung: $key stand im Klartext in $old und wird nicht übernommen." >&2; continue ;;
+      esac
+      printf '%s\n' "$line"
+    done < "$old"
+  } > "$tmp"
+  chmod 600 "$tmp"; mv "$tmp" "$new"
+}

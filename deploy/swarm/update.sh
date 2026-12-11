@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Update a running Swarm stack to the newest published backend image: find the newest `<sha>` tag on GHCR,
+# show what is new since the running image (change list in the image, see changes.sh), take the cross-host deployment
+# lock (lock.sh), write the tag into the env file (LABHUB_IMAGE_TAG), run the migration job with the new image
+# (scripts/swarm-deploy.sh, which takes the lock over), then watch the rolling update and the readiness check.
+# Deployment lock: checked before the confirmation (who holds it, since when, what to do; an orphaned lock can be released
+# after typing "freigeben", never with --yes) and taken after it; after the wait the script checks again whether the env
+# file changed, the tag is live already or (after UPDATE_RECHECK_AFTER seconds, default 60) a newer tag exists.
+# If swarm-deploy.sh fails, the env file is restored from its .bak copy.
+# An installation of the old scripts (deploy/.env) is taken over on the first run (takeover.sh), nothing to do by hand.
+#
+# Usage: deploy/swarm/update.sh [options]
+#   --env-file FILE   stack variables (default: stack.env next to this script, else ./.env, else the old deploy/.env)
+#   --tag TAG         use this tag (e.g. 6c074f7 or 0.1.0) instead of looking up the newest <sha> tag
+#   --image REF       like --tag, with the repository (repo:tag), for own registries; kept from the old update.sh
+#   --stack NAME      stack name (default: labhub)
+#   --dry-run         only show what would happen and what is new (no file change, no deploy)
+#   --force           also redeploy when the tag did not change (e.g. after settings.sh)
+#   --yes             do not ask for confirmation
+#
+# How the newest tag is found: the Docker workflow pushes `latest` together with `<7 chars of the commit>` on every push to
+# main (and semver tags for v* tags). The sha tag whose digest equals `latest` is the newest build. It is found in constant
+# time via the image label org.opencontainers.image.revision (verified against the digest of `latest`); comparing all tags is
+# only a fallback. Needs curl and docker. Back up the database first (deploy/backup.sh, docs/DEPLOYMENT.md).
+#
+# Abweichungen von Todolino (Karte 612327B0): Namen und Tag-Schema, Übernahme des Bestands, --image (alter Befehl),
+# „Was ist neu“ aus lab-hubs eigenem changes.sh, zusätzlich wird auf den Dienst worker gewartet, Bereitschaft unter /ready.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+STACK=labhub
+STACK_SET=0
+ENV_FILE=""
+TAG=""
+IMAGE_ARG=""
+DRY=0
+FORCE=0
+YES=0
+# shellcheck disable=SC2034 # liest lib.sh
+FOLLOW_TAG=latest
+WAIT_SECONDS=600
+RECHECK_AFTER="${UPDATE_RECHECK_AFTER:-60}"
+
+# shellcheck source=secrets.sh
+. "$SCRIPT_DIR/secrets.sh"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env-file) need_value "$@"; ENV_FILE="$2"; shift 2 ;;
+    --tag) need_value "$@"; TAG="$2"; shift 2 ;;
+    --image) need_value "$@"; IMAGE_ARG="$2"; shift 2 ;;
+    --stack) need_value "$@"; STACK="$2"; STACK_SET=1; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    --force) FORCE=1; shift ;;
+    --yes|-y) YES=1; shift ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
+  esac
+done
+[[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "invalid stack name: $STACK" >&2; exit 64; }
+
+START_TIME=$(date +%s)
+elapsed() { local t=$(( $(date +%s) - START_TIME )); printf '%02d:%02d' $((t / 60)) $((t % 60)); }
+say() { printf '[%s] %s\n' "$(elapsed)" "$*"; }
+STEP=0; STEPS=6
+step() { STEP=$((STEP + 1)); printf '\n[%s] == Step %d/%d: %s\n' "$(elapsed)" "$STEP" "$STEPS" "$*"; }
+die() { echo "[$(elapsed)] error: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
+need curl
+[ "$DRY" = 1 ] || need docker
+if [ -n "$IMAGE_ARG" ]; then
+  [ -z "$TAG" ] || die "--image und --tag nicht zusammen angeben"
+  [[ "${IMAGE_ARG##*/}" == *:* ]] || die "--image braucht die Form repository:tag"
+  TAG="${IMAGE_ARG##*:}"
+fi
+
+# shellcheck source=takeover.sh
+. "$SCRIPT_DIR/takeover.sh"
+if [ -z "$ENV_FILE" ]; then
+  if [ -f "$SCRIPT_DIR/stack.env" ]; then ENV_FILE="$SCRIPT_DIR/stack.env"
+  elif is_legacy_env "$SCRIPT_DIR/../.env"; then ENV_FILE="$SCRIPT_DIR/../.env"
+  elif [ -f ./.env ]; then ENV_FILE=./.env
+  else die "no stack.env or .env found; run deploy/swarm/setup.sh first or pass --env-file"; fi
+fi
+[ -f "$ENV_FILE" ] || die "env file not found: $ENV_FILE"
+TAKEN_OVER=0
+if is_legacy_env "$ENV_FILE"; then
+  if [ -f "$SCRIPT_DIR/stack.env" ]; then
+    say "Bestand ist schon übernommen: ${SCRIPT_DIR}/stack.env gilt, ${ENV_FILE} wird nicht mehr gelesen."
+    ENV_FILE="$SCRIPT_DIR/stack.env"
+  else
+    OLD_ENV="$ENV_FILE"
+    if [ "$DRY" = 1 ]; then
+      ENV_FILE="$(mktemp -d)/stack.env"
+      TAKEOVER_DRY=1 takeover_env "$OLD_ENV" "$ENV_FILE" || exit 1
+      say "Bestand erkannt (${OLD_ENV}): würde nach ${SCRIPT_DIR}/stack.env übernommen."
+    else
+      ENV_FILE="$SCRIPT_DIR/stack.env"
+      takeover_env "$OLD_ENV" "$ENV_FILE" || exit 1
+      say "Bestand übernommen: ${OLD_ENV} -> ${ENV_FILE} (die alte Datei bleibt liegen)."
+    fi
+    TAKEN_OVER=1
+    FORCE=1 # der Stack muss einmal auf den neuen Aufbau, auch bei gleichem Tag
+  fi
+fi
+# Halb fertige Einrichtung vor dem ersten Fehler melden (deutscher Klartext, ohne Bash-Meldung "parameter null or not set").
+env_incomplete_report "$ENV_FILE" || exit 1
+[ "$DRY" = 1 ] || env_missing_secrets_report "$ENV_FILE" || exit 1
+
+# setup.sh records the stack name as LABHUB_STACK; --stack wins.
+if [ "$STACK_SET" = 0 ]; then
+  env_stack="$(sed -n 's/^LABHUB_STACK=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")"
+  if [ -n "$env_stack" ]; then STACK="$env_stack"; fi
+  [[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || die "invalid stack name: $STACK"
+fi
+
+# Image repository: LABHUB_IMAGE_REPO from the env file or --image, else the default in stack.yaml.
+# shellcheck source=lib.sh
+. "$SCRIPT_DIR/lib.sh"
+# shellcheck source=lock.sh
+. "$SCRIPT_DIR/lock.sh"
+DEFAULT_BASE="$(stack_image_base)"
+[ -n "$DEFAULT_BASE" ] || die "cannot read the image name from stack.yaml"
+IMAGE_BASE="$(env_file_value "$ENV_FILE" LABHUB_IMAGE_REPO)"; IMAGE_BASE="${IMAGE_BASE:-$DEFAULT_BASE}"
+CURRENT_BASE="$IMAGE_BASE"
+[ -z "$IMAGE_ARG" ] || IMAGE_BASE="${IMAGE_ARG%:*}"
+# shellcheck disable=SC2034 # liest lib.sh
+REPO="${IMAGE_BASE#ghcr.io/}"
+env_tag() { local t; t="$(sed -n 's/^LABHUB_IMAGE_TAG=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")"; printf '%s' "${t:-latest}"; }
+CURRENT_TAG="$(env_tag)"
+CURRENT_IMAGE="${CURRENT_BASE}:${CURRENT_TAG}"
+
+step "Find the newest image tag"
+TAG_FROM_LOOKUP=0
+if [ -z "$TAG" ]; then
+  [[ "$IMAGE_BASE" == ghcr.io/* ]] || die "Den neuesten Tag gibt es nur für ghcr.io; für ${IMAGE_BASE} --tag angeben."
+  find_newest_sha_tag; TAG_FROM_LOOKUP=1
+else
+  say "Using the tag from --tag: ${TAG}"
+fi
+
+NEW_IMAGE="${IMAGE_BASE}:${TAG}"
+echo "Stack:     ${STACK}"
+echo "Env file:  ${ENV_FILE}"
+echo "Current:   ${CURRENT_IMAGE}"
+echo "New:       ${NEW_IMAGE}"
+
+# Tag the backend runs now (empty in a dry run or without the service).
+LIVE_TAG=""
+if [ "$DRY" = 0 ]; then LIVE_TAG="$(running_backend_tag "${STACK}_backend")"; fi
+[ -z "$LIVE_TAG" ] || echo "Live:      ${STACK}_backend runs ${LIVE_TAG}"
+[ "$IMAGE_BASE" = "$CURRENT_BASE" ] || FORCE=1
+if [ "$TAG" = "$CURRENT_TAG" ] && [ "$FORCE" = 0 ]; then
+  if [ -n "$LIVE_TAG" ] && [ "$LIVE_TAG" != "$TAG" ]; then
+    echo "Die Env-Datei nennt schon ${TAG}, ${STACK}_backend läuft aber mit ${LIVE_TAG} (z. B. nach einem abgebrochenen Update). Das Update wird ausgeführt."
+  else
+    echo "Already on the newest tag. Nothing to do (use --force to redeploy anyway)."
+    exit 0
+  fi
+elif [ "$LIVE_TAG" = "$TAG" ] && [ "$FORCE" = 0 ]; then
+  echo "${STACK}_backend läuft bereits mit ${TAG}; nichts zu tun. Die Env-Datei nennt noch ${CURRENT_TAG}."
+  echo "Zum Angleichen (mit erneuter Migration und Rollout): update.sh --tag ${TAG} --force"
+  exit 0
+fi
+
+# Deployment lock: an existing one is explained; an orphaned one can be released after typing "freigeben" (never with
+# --yes). Returns only when the lock was released, otherwise the run ends here, before anything is changed.
+handle_existing_lock() {
+  local answer
+  lock_report update
+  if [ "$LOCK_STATE" = orphan ]; then
+    if [ "$YES" = 1 ]; then
+      echo "Mit --yes wird keine Sperre freigegeben. Nach Prüfung: docker config rm ${LOCK_ID} (oder update.sh ohne --yes starten)."
+    else
+      printf 'Verwaiste Sperre %s jetzt freigeben? Zum Freigeben „freigeben“ eintippen, alles andere bricht ab: ' "$LOCK_ID"
+      read -r answer || answer=""
+      if [ "$answer" = freigeben ]; then
+        # Removed by id: if the lock was replaced meanwhile, the new one stays.
+        docker config rm "$LOCK_ID" >/dev/null || die "Freigabe fehlgeschlagen; die Sperre wurde inzwischen ersetzt oder entfernt. update.sh neu starten."
+        say "Sperre ${LOCK_ID} freigegeben."
+        return 0
+      fi
+    fi
+  fi
+  echo "Aborted."
+  exit 1
+}
+LOCK_HELD=0; LOCK_HANDED=0; TAG_WRITTEN=0; DEPLOYED=0
+on_exit() {
+  if [ "$TAG_WRITTEN" = 1 ] && [ "$DEPLOYED" = 0 ] && [ -f "${ENV_FILE}.bak" ]; then
+    cat "${ENV_FILE}.bak" > "$ENV_FILE"
+    echo "[$(elapsed)] Env-Datei aus ${ENV_FILE}.bak zurückgespielt (LABHUB_IMAGE_TAG=$(env_tag)); es wurde nichts ausgerollt oder das Deploy ist gescheitert." >&2
+  fi
+  if [ "$LOCK_HELD" = 1 ] && [ "$LOCK_HANDED" = 0 ]; then lock_release_own || true; fi
+}
+if [ "$DRY" = 0 ]; then
+  trap on_exit EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if lock_read; then handle_existing_lock; fi
+fi
+# What is new: the change list the CI put into the new image (label de.labhub.changes), from the running image on.
+# changes.sh pulls the new image when needed and never fails.
+echo
+"$SCRIPT_DIR/changes.sh" "${CURRENT_BASE}:${LIVE_TAG:-$CURRENT_TAG}" "$NEW_IMAGE" || true
+echo
+
+if [ "$DRY" = 1 ]; then
+  echo "Dry run: would set LABHUB_IMAGE_TAG=${TAG}, run the migration job, then roll ${STACK}_backend and ${STACK}_worker."
+  exit 0
+fi
+
+step "Confirm"
+ASKED_AT=$(date +%s)
+if [ "$YES" = 0 ]; then
+  printf 'Database backed up? Continue with the update? [y/N] '
+  read -r answer
+  case "$answer" in y|Y|yes|j|J|ja) ;; *) echo "Aborted."; exit 1 ;; esac
+else
+  say "Confirmation skipped (--yes)."
+fi
+
+step "Take the deployment lock and check again"
+if ! lock_acquire update.sh "$TAG"; then
+  lock_read || die "could not create the deployment lock $(lock_name): ${LOCK_ERR}"
+  handle_existing_lock
+  lock_acquire update.sh "$TAG" || die "could not create the deployment lock $(lock_name) after the release: ${LOCK_ERR}"
+fi
+LOCK_HELD=1
+say "Deploy-Sperre $(lock_name) gehalten."
+# Things may have changed while the confirmation waited.
+[ "$(env_tag)" = "$CURRENT_TAG" ] || die "Die Env-Datei wurde während der Bestätigung geändert: LABHUB_IMAGE_TAG ist jetzt $(env_tag) (vorher ${CURRENT_TAG}). Nichts geändert; update.sh neu starten."
+LIVE_NOW="$(running_backend_tag "${STACK}_backend")"
+if [ "$LIVE_NOW" = "$TAG" ] && [ "$LIVE_NOW" != "$LIVE_TAG" ] && [ "$FORCE" = 0 ]; then
+  say "${STACK}_backend läuft inzwischen bereits mit ${TAG} (ein anderer Deploy war schneller). Nichts geändert."
+  exit 0
+fi
+if [ "$TAG_FROM_LOOKUP" = 1 ] && [ $(( $(date +%s) - ASKED_AT )) -ge "$RECHECK_AFTER" ]; then
+  NEWEST="$(find_newest_sha_tag >/dev/null 2>&1 && printf '%s' "$TAG")" || NEWEST=""
+  if [ -z "$NEWEST" ]; then say "Neuester Tag nach der Wartezeit nicht prüfbar (Registry); es bleibt bei ${TAG}."
+  elif [ "$NEWEST" != "$TAG" ]; then die "Während der Bestätigung kam ein neuerer Tag: ${NEWEST} (bestätigt war ${TAG}). Nichts geändert; update.sh neu starten."
+  else say "Nach der Wartezeit geprüft: ${TAG} ist weiter der neueste Tag."; fi
+fi
+
+step "Write the new tag into ${ENV_FILE}"
+cp "$ENV_FILE" "${ENV_FILE}.bak"
+TAG_WRITTEN=1
+TMP="$(mktemp "${ENV_FILE}.XXXXXX")"
+awk -v tag="$TAG" 'BEGIN{done=0} /^LABHUB_IMAGE_TAG=/ {print "LABHUB_IMAGE_TAG=" tag; done=1; next} {print} END{if(!done) print "LABHUB_IMAGE_TAG=" tag}' "$ENV_FILE" > "$TMP"
+if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
+  { grep -v '^LABHUB_IMAGE_REPO=' "$TMP" || true; echo "LABHUB_IMAGE_REPO=$IMAGE_BASE"; } > "$TMP.repo"; mv "$TMP.repo" "$TMP"
+fi
+cat "$TMP" > "$ENV_FILE"; rm -f "$TMP"
+say "Wrote LABHUB_IMAGE_TAG=${TAG} (backup: ${ENV_FILE}.bak)."
+
+step "Migrate and start the rolling update (scripts/swarm-deploy.sh)"
+# Only the env file counts for the public URL; a PUBLIC_BASE_URL exported in the caller's shell (e.g. for another app) must not leak in.
+unset PUBLIC_BASE_URL
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+set +a
+export LABHUB_IMAGE_TAG="$TAG" STACK LABHUB_DEPLOY_LOCK_TOKEN="$LOCK_TOKEN"
+# swarm-deploy.sh takes the lock over (same token) and releases it, or keeps it while a migration state is uncertain.
+LOCK_HANDED=1
+"$SCRIPT_DIR/../../scripts/swarm-deploy.sh" || die "scripts/swarm-deploy.sh failed (exit $?)."
+DEPLOYED=1
+
+step "Watch the rollout and check the result"
+BACKEND="${STACK}_backend"
+wait_for_rollout "$BACKEND" "$WAIT_SECONDS"
+wait_for_pinned_rollout "${BACKEND}-pinned" "$WAIT_SECONDS"
+wait_for_pinned_rollout "${STACK}_worker" "$WAIT_SECONDS"
+# Rotierte Secrets: die alten erst jetzt entfernen, nachdem das Rollout geklappt hat (settings.sh hat sie vorgemerkt).
+sec_retire_run "$ENV_FILE" "$STACK"
+docker service ps "$BACKEND" --filter desired-state=running --format 'table {{.Name}}\t{{.Node}}\t{{.Image}}\t{{.CurrentState}}'
+
+BASE_URL="${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}"
+if [ -n "$BASE_URL" ]; then
+  say "GET ${BASE_URL%/}/ready -> $(curl -fsS -m 10 "${BASE_URL%/}/ready" 2>&1 || echo 'not ready yet')"
+else
+  say "Neither PUBLIC_BASE_URL nor PUBLIC_URL is set in the env file; skipping the readiness check."
+fi
+[ "$TAKEN_OVER" = 0 ] || say "Ab jetzt gelten deploy/swarm/update.sh und deploy/swarm/settings.sh mit ${ENV_FILE}."
+say "Done in $(elapsed)."
