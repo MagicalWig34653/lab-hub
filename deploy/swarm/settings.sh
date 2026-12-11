@@ -54,7 +54,7 @@ die() { echo "Fehler: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- Tabellen und Vorlage
 declare -a KEYS=()
-declare -A T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_APPLY=() T_SECRET=() T_SUM=() T_ORIGIN=()
+declare -A T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_SECRET=() T_SUM=() T_ORIGIN=()
 declare -A TPL_VAL=() T_HELP=()
 
 load_help() { # optionale Datei key<TAB>Text; "\n" im Text = Zeilenumbruch
@@ -68,14 +68,14 @@ load_help() { # optionale Datei key<TAB>Text; "\n" im Text = Zeilenumbruch
 }
 
 load_table() { # Datei Herkunft(registry|extra)
-  local f="$1" origin="$2" k g ty d u mn mx ch ap se sm
+  local f="$1" origin="$2" k g ty d u mn mx ch se sm
   [ -r "$f" ] || die "Tabelle fehlt: $f"
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
-  while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
+  while IFS=$'\x1f' read -r k g ty d u mn mx ch _ se sm; do
     [ -n "$k" ] || continue
     if [ -n "${T_GROUP[$k]+x}" ]; then continue; fi
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
-    T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_ORIGIN[$k]="$origin"
+    T_CHOICES[$k]="$ch"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_ORIGIN[$k]="$origin"
     KEYS+=("$k")
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$f")
   return 0

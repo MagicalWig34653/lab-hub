@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Karte 612327B0: Deploy wie Todolino. Prüft ohne Docker (falsches `docker`): Aufbau deploy/swarm/, nur Passwörter und
 # Schlüssel als Secret, alte Befehle laufen mit Hinweis weiter, update.sh übernimmt den Bestand aus deploy/.env.
-# Der echte Lauf im Wegwerf-Swarm steht in scripts/swarm-smoke.sh.   Aufruf: scripts/test-swarm-deploy.sh
+# Der echte Lauf im Wegwerf-Swarm steht in scripts/deploy-smoke.sh.   Aufruf: scripts/test-swarm-deploy.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -23,6 +23,13 @@ for o in --env-file --tag --stack --dry-run --force --yes; do
 done
 for o in --env-file --answers-file --non-interactive --reconfigure --stack --tag --swarm-init --skip-checks --no-deploy --dry-run --yes; do
   if grep -qF -- "$o)" "$ROOT/deploy/swarm/setup.sh" 2>/dev/null; then ok "setup.sh kennt $o"; else bad "setup.sh ohne $o"; fi
+done
+
+# stack.pinned.yaml wiederholt drei Blöcke aus stack.yaml (Anker reichen nicht über Dateigrenzen).
+block() { awk -v k="$2:" '$1==k && /^x-/ {on=1; print; next} on && /^[^ ]/ {on=0} on && !/^[[:space:]]*#/' "$1"; }
+for b in x-database x-backend x-backend-deploy; do
+  a="$(block "$ROOT/deploy/swarm/stack.yaml" "$b")"; c="$(block "$ROOT/deploy/swarm/stack.pinned.yaml" "$b")"
+  if [ -n "$a" ] && [ "$a" = "$c" ]; then ok "stack.pinned.yaml: $b wie in stack.yaml"; else bad "stack.pinned.yaml: $b weicht von stack.yaml ab"; fi
 done
 
 # ---- Arbeitskopie wie auf dem Server (Deploy-Branch) ----

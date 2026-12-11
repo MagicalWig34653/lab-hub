@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # WP-ST8: Smoke-Test der Deploy-Kette gegen gebaute Images, in einem frischen Verzeichnis mit dem Inhalt des Branches `deploy`.
-# Ablauf: setup.sh (nicht interaktiv) -> Migration, /health, /ready, PWA, Repliken, Objekt-Volume, keine Secrets in .env
-#         -> settings.sh (--check, Ablehnungen, --set/--setup-token, --apply) -> update.sh auf ein zweites Image (Rollout) -> Aufräumen.
 #
-#   scripts/deploy-smoke.sh IMAGE [--mode 1|3]
-#     IMAGE       Backend-Image; das Worker-Image heißt IMAGE-worker (beide lokal vorhanden oder ladbar)
-#     --mode 1    Swarm mit PostgreSQL im Stack (Standard, Hauptweg); 3 = Compose
-#   LH_SMOKE_PORT (Standard 18480), LH_SMOKE_SWARM_INIT=1 initialisiert Swarm, falls inaktiv (CI), LH_SMOKE_KEEP=1 räumt nicht auf,
-#   LH_SMOKE_STEP_TIMEOUT Zeitlimit in Sekunden für setup.sh, settings.sh --apply und update.sh (Standard 900; braucht `timeout`).
-# Braucht: docker, curl, openssl. Legt globale Docker-Secrets lh_db_password/lh_secret_key an: nicht auf einem Rechner mit
-# echter LAB-hub-Installation im selben Swarm ausführen (bricht dann ab, statt etwas zu überschreiben).
+#   scripts/deploy-smoke.sh IMAGE [--mode 1|takeover|3]
+#     IMAGE            Backend-Image (repo:tag); das Worker-Image heißt IMAGE-worker (beide lokal vorhanden oder ladbar)
+#     --mode 1         Swarm, Hauptweg (Standard): deploy/swarm/setup.sh, settings.sh, update.sh, fehlerhaftes Update mit
+#                      Rollback, Rückweg auf das erste Image
+#     --mode takeover  Bestand: Einrichtung mit den alten Skripten (Stand LH_SMOKE_LEGACY_REF), Daten anlegen, dann
+#                      der alte Befehl deploy/update.sh aus dem neuen Stand; Daten und Secrets müssen bleiben
+#     --mode 3         Compose
+#   LH_SMOKE_PORT (18480), LH_SMOKE_STACK (lhsmoke<PID>); 8080 und labhub sind die Standardwerte der Skripte.
+#   LH_SMOKE_SWARM_INIT=1 initialisiert Swarm, falls inaktiv (CI). LH_SMOKE_KEEP=1 räumt nicht auf.
+#   LH_SMOKE_OLD_IMAGE   Image der Bestandsinstallation (takeover; Standard IMAGE)
+#   LH_SMOKE_NEWEST=1    takeover aktualisiert ohne --image, also auf den neuesten Tag der Registry (IMAGE muss dieser sein)
+#   LH_SMOKE_STEP_TIMEOUT  Zeitlimit in Sekunden je Skriptaufruf (900; braucht `timeout`).
+# Braucht: docker, curl, openssl, git. Bricht ab, wenn es den Stack oder seine Secrets schon gibt, statt etwas zu überschreiben.
 # shellcheck disable=SC2015  # ok/fail geben immer 0 zurück, A && ok || fail ist hier eindeutig
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE="${1:?Aufruf: $0 IMAGE [--mode 1|3]}"; shift
+IMAGE="${1:?Aufruf: $0 IMAGE [--mode 1|takeover|3]}"; shift
 MODE=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -22,24 +26,33 @@ while [ $# -gt 0 ]; do
     *) echo "Unbekannte Option: $1" >&2; exit 64 ;;
   esac
 done
-case "$MODE" in 1|3) ;; *) echo "--mode 1 oder 3" >&2; exit 64 ;; esac
+case "$MODE" in 1|takeover|3) ;; *) echo "--mode 1, takeover oder 3" >&2; exit 64 ;; esac
 PORT="${LH_SMOKE_PORT:-18480}"
-STACK="lhsmoke$$"
+STACK="${LH_SMOKE_STACK:-lhsmoke$$}"
+OLD_IMAGE="${LH_SMOKE_OLD_IMAGE:-$IMAGE}"
+# Letzter Stand von main mit den alten Skripten (deploy/.env, lh_*-Secrets).
+LEGACY_REF="${LH_SMOKE_LEGACY_REF:-46c389c151e8619e93c833e8c71182acb5e4c404}"
+DEFAULT_REPO=ghcr.io/magicalwig34653/lab-hub
 W="$(mktemp -d)"
+D="$W/d" # wie der Klon des Branches deploy auf dem Server
 LABELED=0
-IMAGE2=""
+OWN=0 # erst nach den Prüfungen darf aufgeräumt werden
+EXTRA_IMAGES=()
 fails=0
 say() { printf '[smoke] %s\n' "$*"; }
 ok() { say "ok   $*"; }
 fail() { say "FAIL $*" >&2; fails=$((fails + 1)); }
 die() { say "ABBRUCH: $*" >&2; exit 1; }
+show() { sed 's/^/     /' "$1" >&2; }
 # Zeitlimit je Schritt, damit ein hängender Docker-Aufruf den Lauf nicht bis zum Job-Timeout blockiert
 TO=(); command -v timeout >/dev/null && TO=(timeout "${LH_SMOKE_STEP_TIMEOUT:-900}")
+compose() { docker compose --env-file "$D/deploy/.env" -f "$D/deploy/compose/compose.yaml" "$@"; }
+
 # Diagnose bei Fehlern: Dienststatus und letzte Logzeilen (nur erfundene Smoke-Daten, Secrets stehen nie in Logs)
 diag() {
   if [ "$MODE" = 3 ]; then
-    docker compose --env-file "$W/deploy/.env" -f "$W/deploy/compose/compose.yaml" ps -a >&2 2>/dev/null || true
-    docker compose --env-file "$W/deploy/.env" -f "$W/deploy/compose/compose.yaml" logs --tail 30 >&2 2>/dev/null || true
+    compose ps -a >&2 2>/dev/null || true
+    compose logs --tail 30 >&2 2>/dev/null || true
     return 0
   fi
   docker service ls --filter "label=com.docker.stack.namespace=$STACK" >&2 2>/dev/null || true
@@ -49,118 +62,266 @@ diag() {
   done
 }
 
+own_secrets() { docker secret ls --format '{{.Name}}' | grep -E "^(${STACK}_(db_password|secret_key|setup_token)(_v[0-9]+)?|lh_db_password|lh_secret_key)$" || true; }
+
 cleanup() {
   [ "${LH_SMOKE_KEEP:-0}" = 1 ] && { say "LH_SMOKE_KEEP=1: $W und Stack $STACK bleiben stehen"; return; }
-  if [ "$MODE" = 3 ]; then
-    docker compose --env-file "$W/deploy/.env" -f "$W/deploy/compose/compose.yaml" down -v >/dev/null 2>&1 || true
-  else
-    docker stack rm "$STACK" >/dev/null 2>&1 || true
-    for _ in $(seq 1 30); do [ -z "$(docker ps -aq --filter "label=com.docker.stack.namespace=$STACK")" ] && break; sleep 2; done
-    for v in $(docker volume ls -q --filter "label=com.docker.stack.namespace=$STACK"); do docker volume rm "$v" >/dev/null 2>&1 || true; done
-    docker secret rm lh_db_password lh_secret_key >/dev/null 2>&1 || true
-    [ "$LABELED" = 0 ] || docker node update --label-rm labhub-db "$(docker info --format '{{.Swarm.NodeID}}')" >/dev/null 2>&1 || true
+  if [ "$OWN" = 1 ]; then
+    if [ "$MODE" = 3 ]; then
+      compose down -v >/dev/null 2>&1 || true
+    else
+      docker stack rm "$STACK" >/dev/null 2>&1 || true
+      for _ in $(seq 1 30); do [ -z "$(docker ps -aq --filter "label=com.docker.stack.namespace=$STACK")" ] && break; sleep 2; done
+      for v in $(docker volume ls -q --filter "label=com.docker.stack.namespace=$STACK"); do docker volume rm "$v" >/dev/null 2>&1 || true; done
+      for s in $(own_secrets); do docker secret rm "$s" >/dev/null 2>&1 || true; done
+      [ "$LABELED" = 0 ] || docker node update --label-rm labhub-db "$(docker info --format '{{.Swarm.NodeID}}')" >/dev/null 2>&1 || true
+    fi
   fi
-  [ -z "$IMAGE2" ] || docker image rm "$IMAGE2" "$IMAGE2-worker" >/dev/null 2>&1 || true
+  for i in ${EXTRA_IMAGES[@]+"${EXTRA_IMAGES[@]}"}; do docker image rm "$i" >/dev/null 2>&1 || true; done
   rm -rf "$W"
 }
 trap cleanup EXIT
 
 command -v curl >/dev/null || die "curl fehlt"
-for i in "$IMAGE" "$IMAGE-worker"; do docker image inspect "$i" >/dev/null 2>&1 || docker pull -q "$i" >/dev/null || die "Image $i fehlt"; done
-if [ "$MODE" = 1 ]; then
-  if [ "$(docker info --format '{{.Swarm.LocalNodeState}}')" != active ]; then
+for i in "$IMAGE" "$IMAGE-worker" "$OLD_IMAGE" "$OLD_IMAGE-worker"; do
+  docker image inspect "$i" >/dev/null 2>&1 || docker pull -q "$i" >/dev/null || die "Image $i fehlt"
+done
+if [ "$MODE" != 3 ]; then
+  if [ "$(docker info --format '{{.Swarm.LocalNodeState}}')" = active ]; then
+    [ -z "$(docker service ls -q --filter "label=com.docker.stack.namespace=$STACK")" ] || die "Stack $STACK läuft schon"
+    [ -z "$(own_secrets)" ] || die "Docker-Secrets für $STACK gibt es schon (fremde Installation?)"
+    [ -n "$(docker node ls --filter node.label=labhub-db=true -q)" ] || LABELED=1
+  else
     [ "${LH_SMOKE_SWARM_INIT:-0}" = 1 ] || die "Swarm inaktiv (docker swarm init oder LH_SMOKE_SWARM_INIT=1)"
-    docker swarm init >/dev/null
+    LABELED=1
+    [ "$MODE" = 1 ] || docker swarm init >/dev/null # in Betriebsart 1 macht das setup.sh --swarm-init selbst
   fi
-  for s in lh_db_password lh_secret_key; do ! docker secret inspect "$s" >/dev/null 2>&1 || die "Docker-Secret $s existiert schon (fremde Installation?)"; done
-  [ -n "$(docker node ls --filter node.label=labhub-db=true -q)" ] || LABELED=1
 fi
+OWN=1
 
-# 1) Frisches Verzeichnis mit dem Inhalt des Deploy-Branches (aus dem aktuellen Stand)
-LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$W" >/dev/null
-[ -x "$W/deploy/setup.sh" ] && [ -x "$W/deploy/settings.sh" ] && [ ! -e "$W/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
-
-# 2) Einrichtung
-say "setup.sh (Betriebsart $MODE, Stack $STACK, Port $PORT) …"
-env LH_MODE="$MODE" LH_STACK="$STACK" LH_IMAGE="$IMAGE" LH_DOMAIN=localhost LH_HTTPS=no LH_BACKEND_PORT="$PORT" \
-  LH_REPLICAS=2 LH_WORKER_REPLICAS=1 LH_LABEL_DB_NODE=yes LH_START=yes LH_PROCEED=y \
-  ${TO[@]+"${TO[@]}"} "$W/deploy/setup.sh" --non-interactive --save-generated "$W/saved" > "$W/setup.log" 2>&1 \
-  || { sed 's/^/     /' "$W/setup.log" >&2; diag; die "setup.sh fehlgeschlagen oder Zeitlimit überschritten"; }
-ok "setup.sh"
 BASE="http://127.0.0.1:$PORT"
 wait_ready() { for _ in $(seq 1 90); do curl -fsS --max-time 3 "$BASE/ready" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
-wait_ready && ok "/ready 200" || fail "/ready"
-curl -fsS --max-time 3 "$BASE/health" >/dev/null && ok "/health 200" || fail "/health"
-curl -fsS --max-time 3 "$BASE/" | grep -qi '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
-
-# Geheimnisse: erzeugt, gesichert, aber nie in .env
-for s in lh_db_password lh_secret_key; do
-  [ -s "$W/saved/$s" ] || { fail "$s nicht gesichert"; continue; }
-  if grep -qF -- "$(cat "$W/saved/$s")" "$W/deploy/.env"; then fail "$s steht in .env"; else ok "$s nicht in .env"; fi
-done
-grep -q '^OBJECT_STORE=fs$' "$W/deploy/.env" && ok "OBJECT_STORE=fs für neue Installation" || fail "OBJECT_STORE=fs fehlt in .env"
-
-if [ "$MODE" = 1 ]; then
-  svc_env() { docker service inspect "${STACK}_$1" --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}'; }
-  states="$(docker service ps "${STACK}_migrate" --format '{{.CurrentState}}')"
-  grep -q '^Complete' <<< "$states" && ok "Migrationsjob Complete" || fail "Migrationsjob: $states"
-  for _ in $(seq 1 30); do
-    [ "$(docker service ls --filter "name=${STACK}_backend" --format '{{.Replicas}}')" = "2/2" ] && \
-    [ "$(docker service ls --filter "name=${STACK}_worker" --format '{{.Replicas}}')" = "1/1" ] && break; sleep 2
-  done
-  r="$(docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}={{.Replicas}}' | sort | tr '\n' ' ')"
+svc_env() {
+  if [ "$MODE" = 3 ]; then docker inspect "$(compose ps -q "$1")" --format '{{range .Config.Env}}{{println .}}{{end}}'
+  else docker service inspect "${STACK}_$1" --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}'; fi
+}
+svc_secrets() { docker service inspect "${STACK}_$1" --format '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{println .SecretName}}{{end}}'; }
+svc_image() { local i; i="$(docker service inspect "${STACK}_$1" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"; printf '%s' "${i%%@*}"; }
+ctr() {
+  if [ "$MODE" = 3 ]; then compose ps -q "$1"
+  else docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_$1" | head -n1; fi
+}
+replicas() { docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}={{.Replicas}}' | sort | tr '\n' ' '; }
+check_stack() { # erwartetes Backend-Image
+  local r s
+  wait_ready && ok "/ready 200" || fail "/ready"
+  curl -fsS --max-time 3 "$BASE/health" >/dev/null && ok "/health 200" || fail "/health"
+  curl -fsS --max-time 3 "$BASE/" | grep -qi '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
+  for _ in $(seq 1 45); do r="$(replicas)"; [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && break; sleep 2; done
   [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && ok "Repliken: $r" || fail "Repliken: $r"
-  docker network inspect "${STACK}_labhub" --format '{{.Driver}}' 2>/dev/null | grep -qx overlay && ok "Overlay-Netz ${STACK}_labhub" || fail "Overlay-Netz"
-  for s in backend worker; do svc_env "$s" | grep -qx 'OBJECT_STORE=fs' && ok "$s: OBJECT_STORE=fs" || fail "$s: OBJECT_STORE"; done
-  svc_env backend | grep -q '^SECRET_KEY=' && fail "SECRET_KEY als Klartext in der Dienst-Umgebung" || ok "SECRET_KEY nur als Secret-Datei"
-  ctr() { docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_$1" | head -n1; }
-else
-  svc_env() { docker inspect "$(docker compose --env-file "$W/deploy/.env" -f "$W/deploy/compose/compose.yaml" ps -q "$1")" --format '{{range .Config.Env}}{{println .}}{{end}}'; }
-  code="$(docker inspect "$(docker compose --env-file "$W/deploy/.env" -f "$W/deploy/compose/compose.yaml" ps -aq migrate)" --format '{{.State.ExitCode}}')"
-  [ "$code" = 0 ] && ok "Migration Exit 0" || fail "Migration Exit $code"
-  ctr() { docker compose --env-file "$W/deploy/.env" -f "$W/deploy/compose/compose.yaml" ps -q "$1"; }
-fi
-for s in backend worker; do
-  c="$(ctr "$s")"
-  if [ -n "$c" ] && docker exec "$c" sh -c 'f=/var/lib/lab-hub/objects/.smoke-$$; touch "$f" && rm "$f"'; then ok "$s: Objekt-Volume für UID 10001 schreibbar"; else fail "$s: Objekt-Volume nicht schreibbar"; fi
-done
+  [ "$(svc_image backend)" = "$1" ] && ok "backend läuft mit $1" || fail "backend läuft mit $(svc_image backend), erwartet $1"
+  [ "$(svc_image worker)" = "$1-worker" ] && ok "worker läuft mit $1-worker" || fail "worker läuft mit $(svc_image worker)"
+  for s in backend worker; do volume_writable "$s"; done
+}
+volume_writable() {
+  local c; c="$(ctr "$1")"
+  if [ -n "$c" ] && docker exec "$c" sh -c 'f=/var/lib/lab-hub/objects/.smoke-$$; touch "$f" && rm "$f"'; then ok "$1: Objekt-Volume für UID 10001 schreibbar"; else fail "$1: Objekt-Volume nicht schreibbar"; fi
+}
+run() { # Beschreibung Befehl... ; Ausgabe in $W/last.log
+  local what="$1"; shift
+  if ${TO[@]+"${TO[@]}"} "$@" > "$W/last.log" 2>&1 < /dev/null; then ok "$what"; else fail "$what"; show "$W/last.log"; diag; fi
+}
+refused() { local what="$1"; shift; if "$@" > "$W/last.log" 2>&1 < /dev/null; then fail "$what"; show "$W/last.log"; else ok "$what"; fi; }
+probe_start() {
+  rm -f "$W/stop"
+  ( n=0; e=0; while [ ! -e "$W/stop" ]; do n=$((n + 1)); curl -fsS --max-time 2 "$BASE/ready" >/dev/null 2>&1 || e=$((e + 1)); sleep 0.5; done; echo "$n $e" > "$W/probe" ) &
+  PROBE=$!
+}
+probe_stop() { # setzt PROBE_ERRS
+  touch "$W/stop"; wait "$PROBE" || true
+  local n=0
+  read -r n PROBE_ERRS < "$W/probe" || PROBE_ERRS=0
+  say "     Verfügbarkeit dabei: $PROBE_ERRS von $n Abfragen ohne 200"
+}
+copy_image() { # Quelle Ziel : gleiches Programm, anderer Digest
+  printf 'FROM %s\nLABEL dev.labhub.smoke=%s\n' "$1" "$$" | docker build -q -t "$2" - >/dev/null
+  EXTRA_IMAGES+=("$2")
+}
+export_deploy() { LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$1" >/dev/null; }
 
-# 3) Einstellungen
-"$W/deploy/settings.sh" --check > "$W/s.log" 2>&1 && ok "settings.sh --check" || { fail "settings.sh --check"; sed 's/^/     /' "$W/s.log" >&2; }
-"$W/deploy/settings.sh" --show > "$W/s.log" 2>&1 && grep -q 'lh_secret_key .*vorhanden' "$W/s.log" && ok "settings.sh --show nennt Secrets ohne Wert" || fail "settings.sh --show"
-if grep -qF -- "$(cat "$W/saved/lh_secret_key")" "$W/s.log"; then fail "settings.sh --show zeigt den Schlüssel"; fi
-! "$W/deploy/settings.sh" --set DB_PASSWORD=x >/dev/null 2>&1 && ok "settings.sh lehnt Passwort in .env ab" || fail "settings.sh nahm ein Passwort an"
-! "$W/deploy/settings.sh" --set WEBAUTHN_RP_ID=other.example >/dev/null 2>&1 && ok "settings.sh schützt die Passkey-Domain" || fail "Passkey-Domain geändert"
-${TO[@]+"${TO[@]}"} "$W/deploy/settings.sh" --set DMS_OCR_ENABLED=false --set DMS_MAIL_HOST_ALLOWLIST=imap.example.org --setup-token new --apply > "$W/s.log" 2>&1 \
-  && ok "settings.sh --set … --apply" || { fail "settings.sh --apply"; sed 's/^/     /' "$W/s.log" >&2; diag; }
-wait_ready && ok "/ready nach settings --apply" || fail "/ready nach settings --apply"
-for _ in $(seq 1 30); do svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && break; sleep 2; done
-svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
-svc_env worker | grep -qx 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
-svc_env backend | grep -q '^SETUP_TOKEN=.\{48\}$' && ok "Einrichtungs-Token gesetzt" || fail "Einrichtungs-Token"
-"$W/deploy/settings.sh" --setup-token off > /dev/null 2>&1 && ! grep -q '^SETUP_TOKEN=' "$W/deploy/.env" && ok "Einrichtungs-Token entfernt" || fail "--setup-token off"
+# ---------------------------------------------------------------- Swarm: neue Installation, Update, Rollback
+smoke_swarm() {
+  local envf="$D/deploy/swarm/stack.env" f states image2 broken setup_env=() setup_args
+  export_deploy "$D"
+  [ -x "$D/deploy/swarm/setup.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
 
-# 4) Update auf ein zweites Image (anderer Digest), Rollout mit Verfügbarkeitsmessung
-IMAGE2="lab-hub-smoke:rollout$$"
-printf 'FROM %s\nLABEL dev.labhub.smoke=%s\n' "$IMAGE" "$$" | docker build -q -t "$IMAGE2" - >/dev/null
-printf 'FROM %s\nLABEL dev.labhub.smoke=%s\n' "$IMAGE-worker" "$$" | docker build -q -t "$IMAGE2-worker" - >/dev/null
-( n=0; e=0; while [ ! -e "$W/stop" ]; do n=$((n + 1)); curl -fsS --max-time 2 "$BASE/ready" >/dev/null 2>&1 || e=$((e + 1)); sleep 0.5; done; echo "$n $e" > "$W/probe" ) &
-PROBE=$!
-${TO[@]+"${TO[@]}"} "$W/deploy/update.sh" --image "$IMAGE2" --yes --skip-backup-check > "$W/u.log" 2>&1 && ok "update.sh auf neues Image" \
-  || { fail "update.sh"; sed 's/^/     /' "$W/u.log" >&2; diag; }
-touch "$W/stop"; wait "$PROBE" || true
-read -r probes errs < "$W/probe" || { probes=0; errs=0; }
-say "     Verfügbarkeit während des Rollouts: $errs von $probes Abfragen ohne 200"
-if [ "$MODE" = 1 ] && [ "$errs" -gt 0 ]; then fail "Rollout nicht unterbrechungsfrei ($errs Fehler)"; fi
-grep -q "^LABHUB_IMAGE=$IMAGE2$" "$W/deploy/.env" && ok "LABHUB_IMAGE nachgeführt" || fail "LABHUB_IMAGE"
-if [ "$MODE" = 1 ]; then
-  for s in backend worker; do
-    img="$(docker service inspect "${STACK}_$s" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"
-    [[ "$img" == "$IMAGE2"* ]] && ok "$s läuft mit dem neuen Image" || fail "$s Image: $img"
+  say "== Ersteinrichtung (Stack $STACK, Port $PORT)"
+  setup_args=(--non-interactive --tag "${IMAGE##*:}" --save-generated "$W/saved")
+  [ "$STACK" = labhub ] || setup_args+=(--stack "$STACK")
+  [ "${LH_SMOKE_SWARM_INIT:-0}" != 1 ] || setup_args+=(--swarm-init)
+  [ "${IMAGE%:*}" = "$DEFAULT_REPO" ] || setup_env+=("SETUP_LABHUB_IMAGE_REPO=${IMAGE%:*}")
+  [ "$PORT" = 8080 ] || setup_env+=("SETUP_BACKEND_PORT=$PORT")
+  env ${setup_env[@]+"${setup_env[@]}"} ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/setup.sh" "${setup_args[@]}" > "$W/setup.log" 2>&1 < /dev/null \
+    || { show "$W/setup.log"; diag; die "setup.sh fehlgeschlagen oder Zeitlimit überschritten"; }
+  ok "deploy/swarm/setup.sh ${setup_args[*]}"
+  check_stack "$IMAGE"
+  states="$(docker service ps "${STACK}_migrate" --format '{{.CurrentState}}')"
+  grep -q '^Complete' <<< "$states" && ok "Migration Complete" || fail "Migration: $states"
+  [[ "$(ls -l "$envf")" == -rw-------* ]] && ok "stack.env hat Modus 600" || fail "Modus von stack.env"
+  for f in "$W"/saved/*; do
+    if grep -qF -- "$(cat "$f")" "$envf"; then fail "$(basename "$f") steht in stack.env"; else ok "$(basename "$f") nicht in stack.env"; fi
   done
-  grep -q 'Migration abgeschlossen' "$W/u.log" && ok "Migration vor dem Rollout" || fail "Migration vor dem Rollout"
-fi
-wait_ready && ok "/ready nach dem Update" || fail "/ready nach dem Update"
+  grep -q '^OBJECT_STORE=fs$' "$envf" && ok "OBJECT_STORE=fs für neue Installation" || fail "OBJECT_STORE=fs fehlt"
+  svc_env backend | grep -q '^SECRET_KEY=' && fail "SECRET_KEY als Klartext in der Dienst-Umgebung" || ok "SECRET_KEY nur als Secret-Datei"
+
+  say "== Einstellungen"
+  run "settings.sh --check" "$D/deploy/swarm/settings.sh" --check
+  run "settings.sh --list" "$D/deploy/swarm/settings.sh" --list
+  if grep -qF -- "$(cat "$W/saved/${STACK}_secret_key")" "$W/last.log"; then fail "settings.sh --list zeigt den Schlüssel"; else ok "settings.sh --list zeigt keine Geheimnisse"; fi
+  refused "settings.sh lehnt Passwort in der Datei ab" "$D/deploy/swarm/settings.sh" --set DB_PASSWORD=x
+  refused "settings.sh schützt die Passkey-Domain" "$D/deploy/swarm/settings.sh" --set WEBAUTHN_RP_ID=other.example
+  run "settings.sh --set" "$D/deploy/swarm/settings.sh" --set DMS_OCR_ENABLED=false --set DMS_MAIL_HOST_ALLOWLIST=imap.example.org
+  openssl rand -hex 24 | "$D/deploy/swarm/settings.sh" --secret SETUP_TOKEN > "$W/last.log" 2>&1 \
+    && ok "settings.sh --secret SETUP_TOKEN" || { fail "settings.sh --secret"; show "$W/last.log"; }
+  run "update.sh --force rollt die Änderung aus" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  wait_ready && ok "/ready nach den Einstellungen" || fail "/ready nach den Einstellungen"
+  svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
+  svc_env worker | grep -qx 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
+  svc_secrets backend | grep -qx "${STACK}_setup_token_v2" && ok "neues Einrichtungs-Token eingehängt" || fail "setup_token_v2 fehlt: $(svc_secrets backend | tr '\n' ' ')"
+  docker secret inspect "${STACK}_setup_token" >/dev/null 2>&1 && fail "altes Einrichtungs-Token noch da" || ok "altes Einrichtungs-Token entfernt"
+
+  say "== Alter Befehl"
+  run "deploy/settings.sh --show läuft weiter" "$D/deploy/settings.sh" --show
+  grep -q 'deploy/swarm/settings.sh' "$W/last.log" && ok "mit Hinweis auf den neuen Befehl" || fail "Hinweis fehlt"
+
+  say "== Update auf ein zweites Image"
+  image2="lab-hub-smoke:rollout$$"
+  copy_image "$IMAGE" "$image2"; copy_image "$IMAGE-worker" "$image2-worker"
+  probe_start
+  run "update.sh auf neues Image" "$D/deploy/swarm/update.sh" --image "$image2" --yes
+  grep -q 'Migration complete' "$W/last.log" && ok "Migration vor dem Rollout" || fail "Migration vor dem Rollout"
+  probe_stop
+  [ "$PROBE_ERRS" = 0 ] && ok "Update unterbrechungsfrei" || fail "Update mit $PROBE_ERRS Fehlern"
+  check_stack "$image2"
+
+  say "== Rollback: Image, dessen Server nicht startet (Migration läuft durch)"
+  broken="lab-hub-smoke:kaputt$$"
+  printf 'FROM %s\nENTRYPOINT ["/bin/sh","-c","[ \\"$1\\" = migrate ] && exec /usr/local/bin/docker-entrypoint.sh \\"$@\\"; echo smoke: Server startet nicht >&2; exit 1","--"]\n' "$IMAGE" \
+    | docker build -q -t "$broken" - >/dev/null
+  EXTRA_IMAGES+=("$broken")
+  copy_image "$IMAGE-worker" "$broken-worker"
+  probe_start
+  refused "update.sh meldet das gescheiterte Rollout" ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/update.sh" --image "$broken" --yes
+  grep -qi 'roll' "$W/last.log" && ok "Meldung nennt das Rollback" || { fail "Meldung ohne Rollback"; show "$W/last.log"; }
+  for _ in $(seq 1 60); do
+    [ "$(docker service inspect "${STACK}_backend" --format '{{.UpdateStatus.State}}')" = rollback_completed ] && break; sleep 3
+  done
+  probe_stop
+  [ "$PROBE_ERRS" = 0 ] && ok "Dienst blieb während des Rollbacks erreichbar" || fail "Ausfall beim Rollback ($PROBE_ERRS Fehler)"
+  [ "$(svc_image backend)" = "$image2" ] && ok "Swarm ist auf $image2 zurückgerollt" || fail "backend läuft mit $(svc_image backend)"
+  wait_ready && ok "/ready nach dem Rollback" || fail "/ready nach dem Rollback"
+
+  say "== Rückweg auf das erste Image von Hand"
+  run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
+  check_stack "$IMAGE"
+}
+
+# ---------------------------------------------------------------- Swarm: Bestand der alten Skripte übernehmen
+smoke_takeover() {
+  local target="$IMAGE" update_args
+  git cat-file -e "$LEGACY_REF^{commit}" 2>/dev/null || die "Stand $LEGACY_REF fehlt (git fetch --depth=1 origin $LEGACY_REF)"
+  mkdir -p "$D"; git archive "$LEGACY_REF" deploy | tar -x -C "$D"
+
+  say "== Bestand: Einrichtung mit den alten Skripten ($OLD_IMAGE)"
+  env LH_MODE=1 LH_STACK="$STACK" LH_IMAGE="$OLD_IMAGE" LH_DOMAIN=localhost LH_HTTPS=no LH_BACKEND_PORT="$PORT" \
+    LH_REPLICAS=2 LH_WORKER_REPLICAS=1 LH_LABEL_DB_NODE=yes LH_START=yes LH_PROCEED=y \
+    ${TO[@]+"${TO[@]}"} "$D/deploy/setup.sh" --non-interactive --save-generated "$W/saved" > "$W/setup.log" 2>&1 < /dev/null \
+    || { show "$W/setup.log"; diag; die "alte Einrichtung fehlgeschlagen"; }
+  wait_ready && ok "Bestand läuft" || { diag; die "Bestand wird nicht bereit"; }
+  psql_cmd() { docker exec "$(ctr db)" psql -U labhub -d labhub -Atc "$1"; }
+  psql_cmd "create table smoke_marker(v text); insert into smoke_marker values ('bestand bleibt')" >/dev/null \
+    && ok "Testdaten in der Datenbank angelegt" || die "Testdaten nicht angelegt"
+  cp "$D/deploy/.env" "$W/env.before"
+
+  say "== git pull: neue Skripte, deploy/.env bleibt"
+  export_deploy "$W/new"; cp -R "$W/new"/. "$D"/
+  if [ "$target" = "$OLD_IMAGE" ] && [ "${LH_SMOKE_NEWEST:-0}" != 1 ]; then
+    target="lab-hub-smoke:takeover$$"
+    copy_image "$IMAGE" "$target"; copy_image "$IMAGE-worker" "$target-worker"
+  fi
+  if [ "${LH_SMOKE_NEWEST:-0}" = 1 ]; then update_args=(--yes); else update_args=(--image "$target" --yes); fi
+  run "update.sh --dry-run erkennt den Bestand" "$D/deploy/swarm/update.sh" --dry-run "${update_args[@]}"
+  grep -q 'Bestand erkannt' "$W/last.log" && [ ! -e "$D/deploy/swarm/stack.env" ] && ok "Probelauf ändert nichts" || { fail "Probelauf"; show "$W/last.log"; }
+
+  say "== Alter Befehl: deploy/update.sh ${update_args[*]}"
+  probe_start
+  run "deploy/update.sh ${update_args[*]}" "$D/deploy/update.sh" "${update_args[@]}" --skip-backup-check
+  probe_stop # die Datenbank startet dabei einmal neu (neuer Aufbau), eine kurze Lücke ist erwartet
+  grep -q 'Hinweis: deploy/update.sh heißt jetzt deploy/swarm/update.sh' "$W/last.log" && ok "mit Hinweis auf den neuen Befehl" || fail "Hinweis fehlt"
+  grep -q 'Bestand übernommen' "$W/last.log" && ok "Bestand übernommen" || fail "Übernahme nicht gemeldet"
+  [ -f "$D/deploy/swarm/stack.env" ] && ok "deploy/swarm/stack.env angelegt" || fail "stack.env fehlt"
+  cmp -s "$D/deploy/.env" "$W/env.before" && ok "deploy/.env unverändert" || fail "deploy/.env geändert"
+  check_stack "$target"
+  svc_secrets backend | grep -qx lh_db_password && svc_secrets backend | grep -qx lh_secret_key \
+    && ok "vorhandene Secrets lh_db_password und lh_secret_key weiter benutzt" || fail "Secrets: $(svc_secrets backend | tr '\n' ' ')"
+  [ "$(psql_cmd 'select v from smoke_marker')" = "bestand bleibt" ] && ok "Daten sind noch da" || fail "Daten fehlen"
+  run "settings.sh --check nach der Übernahme" "$D/deploy/swarm/settings.sh" --check
+
+  say "== Zweiter Lauf: nichts mehr zu übernehmen"
+  run "update.sh --force" "$D/deploy/swarm/update.sh" --tag "${target##*:}" --force --yes
+  grep -q 'Bestand übernommen' "$W/last.log" && fail "zweite Übernahme" || ok "keine zweite Übernahme"
+  wait_ready && ok "/ready danach" || fail "/ready danach"
+}
+
+# ---------------------------------------------------------------- Compose
+smoke_compose() {
+  local image2 s code
+  export_deploy "$D"
+  [ -x "$D/deploy/setup.sh" ] && [ -x "$D/deploy/settings.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
+  say "setup.sh (Compose, Port $PORT) …"
+  env LH_MODE=3 LH_STACK="$STACK" LH_IMAGE="$IMAGE" LH_DOMAIN=localhost LH_HTTPS=no LH_BACKEND_PORT="$PORT" \
+    LH_REPLICAS=2 LH_WORKER_REPLICAS=1 LH_START=yes LH_PROCEED=y \
+    ${TO[@]+"${TO[@]}"} "$D/deploy/setup.sh" --non-interactive --save-generated "$W/saved" > "$W/setup.log" 2>&1 \
+    || { show "$W/setup.log"; diag; die "setup.sh fehlgeschlagen oder Zeitlimit überschritten"; }
+  ok "setup.sh"
+  wait_ready && ok "/ready 200" || fail "/ready"
+  curl -fsS --max-time 3 "$BASE/health" >/dev/null && ok "/health 200" || fail "/health"
+  curl -fsS --max-time 3 "$BASE/" | grep -qi '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
+  for s in lh_db_password lh_secret_key; do
+    [ -s "$W/saved/$s" ] || { fail "$s nicht gesichert"; continue; }
+    if grep -qF -- "$(cat "$W/saved/$s")" "$D/deploy/.env"; then fail "$s steht in .env"; else ok "$s nicht in .env"; fi
+  done
+  grep -q '^OBJECT_STORE=fs$' "$D/deploy/.env" && ok "OBJECT_STORE=fs für neue Installation" || fail "OBJECT_STORE=fs fehlt in .env"
+  code="$(docker inspect "$(compose ps -aq migrate)" --format '{{.State.ExitCode}}')"
+  [ "$code" = 0 ] && ok "Migration Exit 0" || fail "Migration Exit $code"
+  for s in backend worker; do volume_writable "$s"; done
+
+  run "settings.sh --check" "$D/deploy/settings.sh" --check
+  run "settings.sh --show" "$D/deploy/settings.sh" --show
+  grep -q 'lh_secret_key .*vorhanden' "$W/last.log" && ok "settings.sh --show nennt Secrets ohne Wert" || fail "settings.sh --show"
+  if grep -qF -- "$(cat "$W/saved/lh_secret_key")" "$W/last.log"; then fail "settings.sh --show zeigt den Schlüssel"; fi
+  refused "settings.sh lehnt Passwort in .env ab" "$D/deploy/settings.sh" --set DB_PASSWORD=x
+  refused "settings.sh schützt die Passkey-Domain" "$D/deploy/settings.sh" --set WEBAUTHN_RP_ID=other.example
+  run "settings.sh --set … --apply" "$D/deploy/settings.sh" --set DMS_OCR_ENABLED=false --set DMS_MAIL_HOST_ALLOWLIST=imap.example.org --setup-token new --apply
+  wait_ready && ok "/ready nach settings --apply" || fail "/ready nach settings --apply"
+  for _ in $(seq 1 30); do svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && break; sleep 2; done
+  svc_env backend | grep -qx 'DMS_OCR_ENABLED=false' && ok "Einstellung im Backend wirksam" || fail "DMS_OCR_ENABLED nicht übernommen"
+  svc_env worker | grep -qx 'DMS_MAIL_HOST_ALLOWLIST=imap.example.org' && ok "IMAP-Positivliste am Worker" || fail "IMAP-Positivliste am Worker"
+  svc_env backend | grep -q '^SETUP_TOKEN=.\{48\}$' && ok "Einrichtungs-Token gesetzt" || fail "Einrichtungs-Token"
+  "$D/deploy/settings.sh" --setup-token off > /dev/null 2>&1 && ! grep -q '^SETUP_TOKEN=' "$D/deploy/.env" && ok "Einrichtungs-Token entfernt" || fail "--setup-token off"
+
+  image2="lab-hub-smoke:rollout$$"
+  copy_image "$IMAGE" "$image2"; copy_image "$IMAGE-worker" "$image2-worker"
+  run "update.sh auf neues Image" "$D/deploy/update.sh" --image "$image2" --yes --skip-backup-check
+  grep -q "^LABHUB_IMAGE=$image2$" "$D/deploy/.env" && ok "LABHUB_IMAGE nachgeführt" || fail "LABHUB_IMAGE"
+  wait_ready && ok "/ready nach dem Update" || fail "/ready nach dem Update"
+}
+
+case "$MODE" in
+  1) smoke_swarm ;;
+  takeover) smoke_takeover ;;
+  3) smoke_compose ;;
+esac
 
 if [ "$fails" != 0 ]; then diag; say "$fails Fehler"; exit 1; fi
 say "alles grün (Betriebsart $MODE, $IMAGE)"

@@ -17,6 +17,7 @@ lock_acquire() {
   local host user
   host="$(lock_host)"; user="$(id -un 2>/dev/null || echo unknown)"
   LOCK_TOKEN="$(date +%s)-$$-${RANDOM}${RANDOM}"
+  # shellcheck disable=SC2034 # LOCK_ERR lesen die Aufrufer
   LOCK_ERR="$(printf 'deployment in progress: %s on %s by %s (pid %s, tag %s)\n' "$1" "$host" "$user" "$$" "${2:-}" \
     | docker config create --label "labhub.lock.tool=$1" --label "labhub.lock.host=$host" --label "labhub.lock.user=$user" \
       --label "labhub.lock.pid=$$" --label "labhub.lock.tag=${2:-}" --label "labhub.lock.token=$LOCK_TOKEN" "$(lock_name)" - 2>&1 >/dev/null)"
@@ -63,7 +64,7 @@ lock_assess() {
     new|allocated|pending|assigned|accepted|preparing|ready|starting|running)
       LOCK_STATE=busy; LOCK_REASON="Die Migration läuft (Task ${id}, Zustand ${state})."; return ;;
     failed|rejected|orphaned)
-      LOCK_STATE=migration_failed; LOCK_REASON="Die letzte Migration endete mit „${state}“ (Task ${id}); das Schema kann teilweise geändert sein."; return ;;
+      LOCK_STATE=migration_failed; LOCK_REASON="Die letzte Migration endete mit Zustand ${state} (Task ${id}); das Schema kann teilweise geändert sein."; return ;;
   esac
   ustate="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_backend" 2>/dev/null || true)"
   case "$ustate" in

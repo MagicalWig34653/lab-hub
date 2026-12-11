@@ -75,7 +75,7 @@ if [ "$MODE" != 3 ]; then
   pass LH_BACKEND_PORT BACKEND_PORT; pass LH_OBJECT_STORE OBJECT_STORE; pass LH_DB_HOST DB_HOST; pass LH_DB_PORT DB_PORT
   pass LH_DB_NAME DB_NAME; pass LH_DB_USER DB_USER; pass LH_DB_TLS DB_TLS; pass LH_DB_PASSWORD_FILE DB_PASSWORD_FILE
   pass LH_LABEL_DB_NODE LABEL_DB_NODE
-  export SETUP_DB_IN_STACK="$([ "$MODE" = 1 ] && echo true || echo false)"
+  if [ "$MODE" = 1 ]; then export SETUP_DB_IN_STACK=true; else export SETUP_DB_IN_STACK=false; fi
   if [ -n "${LH_IMAGE:-}" ]; then
     img="$LH_IMAGE"
     if [[ "${img##*/}" == *:* ]]; then export SETUP_LABHUB_IMAGE_TAG="${img##*:}"; img="${img%:*}"; else export SETUP_LABHUB_IMAGE_TAG=latest; fi

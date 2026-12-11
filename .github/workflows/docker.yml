@@ -25,6 +25,7 @@ on:
       - "legal/**"
       - "deploy/**"
       - "scripts/deploy-smoke.sh"
+      - "scripts/swarm-deploy.sh"
       - "scripts/image-changes.sh"
       - "scripts/test-update.sh"
       - "scripts/e2e-invoice-stack.sh"
@@ -67,7 +68,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 60
-      - name: Änderungsliste fürs Image-Label (deploy/changes.sh zeigt sie vor dem Update)
+      - name: Änderungsliste fürs Image-Label (deploy/swarm/changes.sh zeigt sie vor dem Update)
         run: echo "CHANGES=$(scripts/image-changes.sh HEAD 40)" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Backend bauen (lokal laden für den Smoke-Test)
@@ -99,6 +100,13 @@ jobs:
         env:
           LH_SMOKE_SWARM_INIT: "1"
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 1
+      - name: Smoke-Test Übernahme eines Bestands (alte Skripte, dann deploy/update.sh)
+        timeout-minutes: 20
+        env:
+          LH_SMOKE_SWARM_INIT: "1"
+        run: |
+          git fetch -q --depth=1 origin 46c389c151e8619e93c833e8c71182acb5e4c404
+          scripts/deploy-smoke.sh labhub-ci:smoke --mode takeover
       - name: Smoke-Test Compose
         timeout-minutes: 20
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 3

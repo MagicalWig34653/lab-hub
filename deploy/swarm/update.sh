@@ -36,6 +36,7 @@ IMAGE_ARG=""
 DRY=0
 FORCE=0
 YES=0
+# shellcheck disable=SC2034 # liest lib.sh
 FOLLOW_TAG=latest
 WAIT_SECONDS=600
 RECHECK_AFTER="${UPDATE_RECHECK_AFTER:-60}"
@@ -123,6 +124,7 @@ DEFAULT_BASE="$(stack_image_base)"
 IMAGE_BASE="$(env_file_value "$ENV_FILE" LABHUB_IMAGE_REPO)"; IMAGE_BASE="${IMAGE_BASE:-$DEFAULT_BASE}"
 CURRENT_BASE="$IMAGE_BASE"
 [ -z "$IMAGE_ARG" ] || IMAGE_BASE="${IMAGE_ARG%:*}"
+# shellcheck disable=SC2034 # liest lib.sh
 REPO="${IMAGE_BASE#ghcr.io/}"
 env_tag() { local t; t="$(sed -n 's/^LABHUB_IMAGE_TAG=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")"; printf '%s' "${t:-latest}"; }
 CURRENT_TAG="$(env_tag)"
