@@ -203,7 +203,7 @@ for f in ci.yml docker.yml bridge.yml; do
   jobs=$(awk '/^jobs:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:/' <<< "$code" | wc -l)
   guarded=$(grep -Ec "^    if: .*(pull_request\.draft|github\.event_name != 'pull_request')" <<< "$code" || true)
   if [ "$jobs" -gt 0 ] && [ "$jobs" -eq "$guarded" ]; then ok "19549773 $f: jeder Job überspringt Entwurfs-PRs"; else fail "19549773 $f: $guarded von $((jobs)) Jobs mit Entwurfs-Bedingung"; fi
-  if awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code" | grep -qx '    branches: \[main\]'; then ok "3ADDF454 $f: push nur auf main"; else fail "3ADDF454 $f: push nicht auf main begrenzt"; fi
+  if awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code" | grep -x '    branches: \[main\]' >/dev/null; then ok "3ADDF454 $f: push nur auf main"; else fail "3ADDF454 $f: push nicht auf main begrenzt"; fi
   if grep -q '^  pull_request:' <<< "$code" && grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 $f: PR-Läufe mit concurrency"; else fail "3ADDF454 $f: pull_request oder concurrency fehlt"; fi
 done
 # Karte 19549773: keine Zeitpläne, keine macOS-Runner (Actions-Budget)
