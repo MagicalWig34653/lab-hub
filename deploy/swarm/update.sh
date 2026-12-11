@@ -7,6 +7,8 @@
 # after typing "freigeben", never with --yes) and taken after it; after the wait the script checks again whether the env
 # file changed, the tag is live already or (after UPDATE_RECHECK_AFTER seconds, default 60) a newer tag exists.
 # If swarm-deploy.sh fails, the env file is restored from its .bak copy.
+# If the rollout fails, backend and worker are both put back on the previous image and the env file is restored.
+# Exit code: 0 done and ready, 1 failed (previous state restored), 2 rolled out but /ready does not answer with 200.
 # An installation of the old scripts (deploy/.env) is taken over on the first run (takeover.sh), nothing to do by hand.
 #
 # Usage: deploy/swarm/update.sh [options]
@@ -24,7 +26,8 @@
 # only a fallback. Needs curl and docker. Back up the database first (deploy/backup.sh, docs/DEPLOYMENT.md).
 #
 # Abweichungen von Todolino (Karte 612327B0): Namen und Tag-Schema, Übernahme des Bestands, --image (alter Befehl),
-# „Was ist neu“ aus lab-hubs eigenem changes.sh, zusätzlich wird auf den Dienst worker gewartet, Bereitschaft unter /ready.
+# „Was ist neu“ aus lab-hubs eigenem changes.sh, zusätzlich wird auf den Dienst worker gewartet und bei einem Fehler auch
+# er zurückgesetzt (samt Env-Datei), Bereitschaft unter /ready nach Statuscode.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -53,7 +56,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
     --yes|-y) YES=1; shift ;;
-    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
 done
@@ -213,7 +216,7 @@ fi
 step "Confirm"
 ASKED_AT=$(date +%s)
 if [ "$YES" = 0 ]; then
-  printf 'Database backed up? Continue with the update? [y/N] '
+  printf 'Database backed up (deploy/backup.sh)? Continue with the update? [y/N] '
   read -r answer
   case "$answer" in y|Y|yes|j|J|ja) ;; *) echo "Aborted."; exit 1 ;; esac
 else
@@ -261,6 +264,7 @@ set -a
 . "$ENV_FILE"
 set +a
 export LABHUB_IMAGE_TAG="$TAG" STACK LABHUB_DEPLOY_LOCK_TOKEN="$LOCK_TOKEN"
+remember_services "$STACK"
 # swarm-deploy.sh takes the lock over (same token) and releases it, or keeps it while a migration state is uncertain.
 LOCK_HANDED=1
 "$SCRIPT_DIR/../../scripts/swarm-deploy.sh" || die "scripts/swarm-deploy.sh failed (exit $?)."
@@ -268,18 +272,31 @@ DEPLOYED=1
 
 step "Watch the rollout and check the result"
 BACKEND="${STACK}_backend"
-wait_for_rollout "$BACKEND" "$WAIT_SECONDS"
-wait_for_pinned_rollout "${BACKEND}-pinned" "$WAIT_SECONDS"
-wait_for_pinned_rollout "${STACK}_worker" "$WAIT_SECONDS"
+# In einer Unter-Shell, damit ein gescheitertes Rollout hier aufgefangen wird.
+if ! (wait_for_rollout "$BACKEND" "$WAIT_SECONDS" && wait_for_pinned_rollout "${BACKEND}-pinned" "$WAIT_SECONDS" &&
+      wait_for_pinned_rollout "${STACK}_worker" "$WAIT_SECONDS"); then
+  echo
+  say "Das Update auf ${TAG} ist gescheitert. Ich stelle den Stand von vorher wieder her."
+  restored=0; restore_services "$STACK" || restored=1
+  cat "${ENV_FILE}.bak" > "$ENV_FILE"
+  say "${ENV_FILE} steht wieder auf LABHUB_IMAGE_TAG=$(env_tag)."
+  echo
+  if [ "$restored" = 0 ]; then echo "Das Update wurde nicht übernommen. lab-hub läuft mit dem Stand von vorher."
+  else echo "Nicht alle Dienste sind zurück, siehe die Befehle oben."; fi
+  echo "Ursache ansehen:  docker service ps ${FAILED_SERVICE} --no-trunc"
+  echo "Änderungen der Datenbank-Migration bleiben bestehen; der alte Stand läuft damit weiter."
+  exit 1
+fi
 # Rotierte Secrets: die alten erst jetzt entfernen, nachdem das Rollout geklappt hat (settings.sh hat sie vorgemerkt).
 sec_retire_run "$ENV_FILE" "$STACK"
 docker service ps "$BACKEND" --filter desired-state=running --format 'table {{.Name}}\t{{.Node}}\t{{.Image}}\t{{.CurrentState}}'
 
-BASE_URL="${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}"
-if [ -n "$BASE_URL" ]; then
-  say "GET ${BASE_URL%/}/ready -> $(curl -fsS -m 10 "${BASE_URL%/}/ready" 2>&1 || echo 'not ready yet')"
-else
-  say "Neither PUBLIC_BASE_URL nor PUBLIC_URL is set in the env file; skipping the readiness check."
+if ! check_ready "${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}" "${BACKEND_PORT:-8080}" "$STACK"; then
+  echo
+  echo "error: ${TAG} ist ausgerollt, aber lab-hub meldet sich nicht bereit." >&2
+  echo "Ursache ansehen:  docker service logs ${STACK}_backend --tail 50" >&2
+  [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --tag ${CURRENT_TAG}" >&2
+  exit 2
 fi
 [ "$TAKEN_OVER" = 0 ] || say "Ab jetzt gelten deploy/swarm/update.sh und deploy/swarm/settings.sh mit ${ENV_FILE}."
 say "Done in $(elapsed)."

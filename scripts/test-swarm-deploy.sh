@@ -172,6 +172,116 @@ has "$out" "0 Fehler" "settings.sh --check auf übernommenem Bestand"
 out="$(printf 'neu' | run "$T/w/deploy/swarm/settings.sh" --secret SECRET_KEY || true)"
 if [ ! -e "$T/fake/secrets/lh_secret_key_v2" ]; then ok "SECRET_KEY wird nicht rotiert"; else bad "SECRET_KEY rotiert (verschlüsselte Daten wären verloren)"; fi
 
+# ---- Ersteinrichtung: Prüfung ohne Warnung, Weg zum Schlüssel ----
+fresh; fake_reset
+out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 || true)"
+has "$out" "cat /run/secrets/secret_key" "ohne --save-generated: Befehl zum Sichern des Schlüssels"
+if grep -qF -- "$(cat "$T/fake/secrets/labhub_secret_key")" <<< "$out"; then bad "Schlüssel steht in der Ausgabe"; else ok "Schlüssel steht nicht in der Ausgabe"; fi
+chk="$(run "$T/w/deploy/swarm/settings.sh" --check || true)"
+has "$chk" "0 Fehler, 0 Warnungen" "settings.sh --check nach der Ersteinrichtung ohne Warnung"
+fresh; fake_reset
+out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --dry-run --skip-checks --tag abc1234 || true)"
+has "$out" "--save-generated" "schon die Zusammenfassung nennt, dass der Schlüssel gesichert werden muss"
+
+# ---- Update: gescheitertes Rollout und Bereitschaft ----
+# Falsches docker mit Zustand je Dienst (image, prev, state); swarm-deploy.sh ist durch einen Stub ersetzt.
+mkdir -p "$T/bin2"
+cat > "$T/bin2/docker" <<'DOCKER'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE/calls"
+svc=""; for a in "$@"; do case "$a" in labhub_backend|labhub_worker) svc="$a" ;; esac; done
+d="$FAKE/svc/$svc"
+case "$1 $2" in
+  "secret inspect") [ -f "$FAKE/secrets/$3" ] ;;
+  "config inspect") exit 1 ;;
+  "config create") cat >/dev/null ;;
+  "service inspect")
+    [ -n "$svc" ] && [ -d "$d" ] || exit 1
+    case "$*" in
+      *TaskTemplate*) cat "$d/image" ;;
+      *UpdateStatus.State*) cat "$d/state" ;;
+      *UpdateStatus.Message*) echo "update rolled back due to failure" ;;
+      *Replicated.Replicas*) echo 1 ;;
+    esac ;;
+  "service ls") for x in "$FAKE"/svc/*; do echo "$(basename "$x") 1/1"; done ;;
+  "service rollback") cp "$d/prev" "$d/image"; echo rollback_completed > "$d/state" ;;
+  "service update") image=""; while [ $# -gt 0 ]; do [ "$1" != --image ] || image="$2"; shift; done
+                    [ -z "$image" ] || echo "$image" > "$d/image" ;;
+  *) exit 0 ;;
+esac
+DOCKER
+cat > "$T/bin2/curl" <<'CURL'
+#!/usr/bin/env bash
+code="$(cat "$FAKE/ready" 2>/dev/null || echo 200)"
+case "$*" in *http_code*) printf '%s' "$code" ;; *) [ "$code" = 200 ] ;; esac
+CURL
+chmod +x "$T/bin2/docker" "$T/bin2/curl"
+REPO_IMG=ghcr.io/magicalwig34653/lab-hub
+installed() { # frische Installation auf abc1234, beide Dienste laufen
+  fresh; fake_reset
+  run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 >/dev/null || true
+  for s in backend worker; do mkdir -p "$T/fake/svc/labhub_$s"; echo completed > "$T/fake/svc/labhub_$s/state"; done
+  echo "$REPO_IMG:abc1234" > "$T/fake/svc/labhub_backend/image"
+  echo "$REPO_IMG:abc1234-worker" > "$T/fake/svc/labhub_worker/image"
+  cat > "$T/w/scripts/swarm-deploy.sh" <<'STUB'
+#!/usr/bin/env bash
+for s in backend worker; do
+  d="$FAKE/svc/labhub_$s"; suffix=""; [ "$s" = backend ] || suffix=-worker
+  cp "$d/image" "$d/prev"; echo "ghcr.io/magicalwig34653/lab-hub:$LABHUB_IMAGE_TAG$suffix" > "$d/image"; echo completed > "$d/state"
+done
+# kaputt-<dienst>: dieser Dienst startet nicht, Swarm rollt nur ihn zurück.
+case "$LABHUB_IMAGE_TAG" in
+  kaputt-*) d="$FAKE/svc/labhub_${LABHUB_IMAGE_TAG#kaputt-}"; cp "$d/prev" "$d/image"; echo rollback_completed > "$d/state" ;;
+esac
+STUB
+}
+update() { rc=0; out="$(FAKE="$T/fake" PATH="$T/bin2:$PATH" LH_READY_PAUSE=0 "$T/w/deploy/swarm/update.sh" --yes "$@" 2>&1)" || rc=$?; }
+runs() { if [ "$(cat "$T/fake/svc/labhub_$1/image")" = "$2" ]; then ok "$3"; else bad "$3 (läuft mit $(cat "$T/fake/svc/labhub_$1/image"))"; fi; }
+for broken in backend worker; do
+  installed; update --tag "kaputt-$broken"
+  if [ "$rc" != 0 ]; then ok "$broken kaputt: update.sh meldet Fehler"; else bad "$broken kaputt: Exit 0"; fi
+  runs backend "$REPO_IMG:abc1234" "$broken kaputt: Backend läuft wieder mit dem alten Stand"
+  runs worker "$REPO_IMG:abc1234-worker" "$broken kaputt: Worker läuft wieder mit dem alten Stand"
+  line "$T/w/deploy/swarm/stack.env" LABHUB_IMAGE_TAG=abc1234 "$broken kaputt: stack.env wieder auf dem alten Tag"
+  has "$out" "labhub_worker läuft wieder mit $REPO_IMG:abc1234-worker" "$broken kaputt: Meldung nennt den Stand je Dienst"
+  has "$out" "docker service ps labhub_$broken" "$broken kaputt: Meldung nennt den nächsten Schritt"
+done
+installed; update --tag gut1234
+if [ "$rc" = 0 ]; then ok "gutes Update: Exit 0"; else bad "gutes Update: Exit $rc"; fi
+has "$out" "/ready -> 200" "gutes Update zeigt das Ergebnis der Bereitschaftsprüfung"
+installed; echo 503 > "$T/fake/ready"; update --tag gut1234
+if [ "$rc" != 0 ]; then ok "nicht bereit: Exit ungleich 0"; else bad "nicht bereit: Exit 0"; fi
+has "$out" "/ready -> 503" "nicht bereit: Statuscode wird gezeigt"
+if grep -q 'Done in' <<< "$out"; then bad "nicht bereit: meldet trotzdem Done"; else ok "nicht bereit: kein Done"; fi
+
+# ---- Sicherung: genau `deploy/backup.sh`, ohne Angaben ----
+mkdir -p "$T/bin3"
+cat > "$T/bin3/docker" <<'DOCKER'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE/calls"
+[ ! -e "$FAKE/down" ] || { [ "$1" != ps ] || exit 0; exit 1; }
+case "$1" in
+  ps) case "$*" in *_db*) echo dbcid ;; *_backend*) echo becid ;; esac ;;
+  exec) case "$*" in *pg_dump*) echo PGDUMP ;; *db_password*) printf 'geheim-extern' ;; esac ;;
+  run) echo PGDUMP ;;
+  cp) mkdir -p "$3/ab"; echo objekt > "$3/ab/datei" ;;
+esac
+DOCKER
+chmod +x "$T/bin3/docker"
+backup() { rm -rf "${T:?}/home"; mkdir -p "$T/home"; rc=0; out="$(cd "$T/w" && env -u DB_NAME -u DB_HOST -u DB_USER -u LH_PG_CONTAINER HOME="$T/home" FAKE="$T/fake" PATH="$T/bin3:$PATH" deploy/backup.sh 2>&1)" || rc=$?; }
+saved() { if [ "$rc" = 0 ] && ls "$T"/home/labhub-backups/*/db.dump >/dev/null 2>&1; then ok "$1"; else bad "$1 (Exit $rc)"; sed 's/^/     /' <<< "$out" | tail -n 5; fi; }
+installed; backup; saved "neue Installation: deploy/backup.sh ohne Angaben"
+if ls "$T"/home/labhub-backups/*/objects/ab/datei >/dev/null 2>&1; then ok "Sicherung enthält die Dateien (OBJECT_STORE=fs)"; else bad "Sicherung ohne Dateien"; fi
+has "$out" "labhub-backups/" "Ausgabe nennt den Ordner der Sicherung"
+fresh; fake_reset; legacy 1; backup; saved "Bestand vor der Umstellung (deploy/.env): deploy/backup.sh ohne Angaben"
+has "$(cat "$T/fake/calls")" "service.name=hubalt_db" "Bestand: richtiger Stack"
+fresh; fake_reset; legacy 2; backup; saved "externe Datenbank: deploy/backup.sh ohne Angaben"
+has "$(cat "$T/fake/calls")" "-h pg.example.org" "externe Datenbank: richtiger Host"
+if grep -q 'geheim-extern' "$T/fake/calls"; then bad "Passwort als Argument"; else ok "externe Datenbank: Passwort nicht als Argument"; fi
+installed; : > "$T/fake/down"; backup
+if [ "$rc" != 0 ]; then ok "Datenbank läuft nicht: Fehler"; else bad "Datenbank läuft nicht: Exit 0"; fi
+has "$out" "labhub_db" "Datenbank läuft nicht: Meldung nennt den Dienst"
+
 # ---- Deploy-Branch ----
 D="$T/export"
 if (cd "$ROOT" && LH_DEPLOY_SRC="${LH_DEPLOY_SRC:-HEAD}" scripts/sync-deploy-branch.sh --export "$D" >/dev/null 2>&1); then ok "Deploy-Inhalt exportierbar"; else bad "Export fehlgeschlagen"; fi

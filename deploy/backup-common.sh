@@ -3,10 +3,51 @@
 # Konfiguration nur über Umgebung: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD oder DB_PASSWORD_FILE (wie das Backend);
 # LH_PG_CONTAINER (optional): Name eines Docker-Containers, in dem pg_dump/pg_restore/psql ausgeführt werden
 # (wenn auf dem Host kein PostgreSQL-Client installiert ist; dann entfallen -h/-p, der Container verbindet lokal).
+# Ohne diese Angaben erkennt lh_install_detect eine Swarm-Installation neben den Skripten und setzt sie selbst.
 # Das Passwort wird nur als Umgebungsvariable PGPASSWORD weitergereicht, nie als Argument, nie ausgegeben.
 
 lh_die() { echo "FEHLER: $*" >&2; exit 1; }
 lh_info() { echo "$*" >&2; }
+
+lh_env_value() { sed -n "s/^$2=//p" "$1" | tail -n 1 | tr -d "\"'\r"; }
+# Container eines Dienstes der erkannten Installation auf diesem Knoten (leer: läuft hier nicht).
+lh_container() { docker ps -q --filter "label=com.docker.swarm.service.name=${LH_STACK}_$1" | sed -n 1p; }
+
+# lh_install_detect DEPLOY_VERZEICHNIS: liest deploy/swarm/stack.env, vor der Umstellung die deploy/.env der alten Skripte,
+# und setzt DB_*, LH_STACK, LH_OBJECT_STORE sowie LH_PG_CONTAINER (PostgreSQL im Stack) oder LH_PG_IMAGE (extern).
+# Rückgabe 1: Angaben kommen aus der Umgebung oder es gibt hier keine Swarm-Installation.
+lh_install_detect() {
+  local env in_stack
+  [ -z "${DB_NAME:-}${DB_HOST:-}${LH_PG_CONTAINER:-}" ] || return 1
+  if [ -f "$1/swarm/stack.env" ]; then
+    env="$1/swarm/stack.env"; in_stack="$(lh_env_value "$env" DB_IN_STACK)"
+  elif [ -f "$1/.env" ]; then
+    env="$1/.env"
+    case "$(lh_env_value "$env" LABHUB_MODE)" in 1) in_stack=true ;; 2) in_stack=false ;; *) return 1 ;; esac
+  else
+    return 1
+  fi
+  command -v docker > /dev/null 2>&1 || lh_die "docker nicht gefunden"
+  LH_STACK="$(lh_env_value "$env" LABHUB_STACK)"; LH_STACK="${LH_STACK:-labhub}"
+  # shellcheck disable=SC2034 # liest backup.sh
+  LH_OBJECT_STORE="$(lh_env_value "$env" OBJECT_STORE)"
+  DB_NAME="$(lh_env_value "$env" DB_NAME)"; DB_NAME="${DB_NAME:-labhub}"
+  DB_USER="$(lh_env_value "$env" DB_USER)"; DB_USER="${DB_USER:-labhub}"
+  lh_info "Installation erkannt: Stack $LH_STACK ($env)"
+  if [ "${in_stack:-true}" = true ]; then
+    LH_PG_CONTAINER="$(lh_container db)"
+    [ -n "$LH_PG_CONTAINER" ] || lh_die "Die Datenbank (Dienst ${LH_STACK}_db) läuft auf diesem Rechner nicht. Prüfen: docker service ps ${LH_STACK}_db (bei mehreren Knoten dort ausführen, wo sie läuft)."
+  else
+    DB_HOST="$(lh_env_value "$env" DB_HOST)"; DB_PORT="$(lh_env_value "$env" DB_PORT)"
+    [ -n "$DB_HOST" ] || lh_die "DB_HOST fehlt in $env"
+    local backend; backend="$(lh_container backend)"
+    [ -n "$backend" ] || lh_die "Auf diesem Rechner läuft kein Replikat von ${LH_STACK}_backend (von dort liest das Skript das Datenbank-Passwort). Prüfen: docker service ps ${LH_STACK}_backend"
+    DB_PASSWORD="$(docker exec "$backend" cat /run/secrets/db_password)" || lh_die "Datenbank-Passwort aus ${LH_STACK}_backend nicht lesbar"
+    LH_PG_IMAGE=postgres:17
+    if [ "$(lh_env_value "$env" DB_TLS)" = disable ]; then PGSSLMODE=disable; else PGSSLMODE=require; fi
+    export PGSSLMODE
+  fi
+}
 
 lh_db_init() {
   PG_HOST="${DB_HOST:-127.0.0.1}"; PG_PORT="${DB_PORT:-5432}"; PG_USER="${DB_USER:-labhub}"
@@ -26,6 +67,8 @@ lh_pg() {
   local tool="$1"; shift
   if [ -n "${LH_PG_CONTAINER:-}" ]; then
     docker exec -i -e PGPASSWORD "$LH_PG_CONTAINER" "$tool" -U "$PG_USER" "$@"
+  elif [ -n "${LH_PG_IMAGE:-}" ]; then
+    docker run --rm -i --network host -e PGPASSWORD -e PGSSLMODE "$LH_PG_IMAGE" "$tool" -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$@"
   else
     command -v "$tool" > /dev/null 2>&1 || lh_die "$tool nicht gefunden (PostgreSQL-Client installieren oder LH_PG_CONTAINER setzen)"
     "$tool" -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$@"

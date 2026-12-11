@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Sicherung von LAB hub (WP-H2): konsistentes Paar aus PostgreSQL-Dump und Objektspeicher mit Hash-Manifest.
 #
-# Aufruf: deploy/backup.sh --out VERZEICHNIS [--objects PFAD]
+# Aufruf auf dem Server (Swarm, auch vor der Umstellung auf die neuen Befehle):   deploy/backup.sh
+#   Liest Stack und Datenbank aus deploy/swarm/stack.env bzw. deploy/.env, sichert Datenbank und Dateien nach
+#   ~/labhub-backups/<Datum_Uhrzeit>/.
+# Sonst: deploy/backup.sh --out VERZEICHNIS [--objects PFAD]
 #   --out DIR       Zielverzeichnis der Sicherung; muss neu sein oder leer (es wird nie etwas überschrieben)
 #   --objects PFAD  Dateisystem-Objektspeicher (Standard: OBJECT_STORE_FS_PATH). Ohne Pfad: reiner Datenbank-Dump
 #                   (OBJECT_STORE=db: die Objekte stecken im Dump)
-# Umgebung: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD oder DB_PASSWORD_FILE, optional LH_PG_CONTAINER (siehe deploy/README.md).
+# Umgebung (nur ohne erkannte Installation): DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD oder DB_PASSWORD_FILE,
+#   optional LH_PG_CONTAINER (siehe deploy/README.md).
 #
 # Ergebnis in DIR: db.dump (pg_dump -Fc, ein konsistenter Snapshot), objects/ (Kopie des Dateisystem-Speichers),
 # manifest.sha256 (SHA-256 je Datei) und manifest.hash (SHA-256 des Manifests; Wert zusätzlich auf der Standardausgabe).
@@ -22,10 +26,19 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="${2:?Wert für --out fehlt}"; shift 2 ;;
     --objects) OBJECTS="${2:?Wert für --objects fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
+FILES_FROM="" # Container, aus dem die Dateien der erkannten Installation kopiert werden
+if lh_install_detect "$HERE"; then
+  OUT="${OUT:-$HOME/labhub-backups/$(date +%Y-%m-%d_%H%M%S)}"
+  if [ -z "$OBJECTS" ] && [ "$LH_OBJECT_STORE" = fs ]; then
+    FILES_FROM="$(lh_container backend)"
+    [ -n "$FILES_FROM" ] || FILES_FROM="$(lh_container worker)"
+    [ -n "$FILES_FROM" ] || lh_die "Die Dateien liegen im Volume, aber auf diesem Rechner läuft weder ${LH_STACK}_backend noch ${LH_STACK}_worker."
+  fi
+fi
 [ -n "$OUT" ] || { echo "--out fehlt (siehe --help)" >&2; exit 64; }
 lh_check_ident "${DB_NAME:-}"
 lh_db_init
@@ -58,6 +71,12 @@ if [ -n "$OBJECTS" ]; then
     n=$((n + 1))
   done < <(find "$OBJECTS" -path "$OBJECTS/.staging" -prune -o -type f -print0)
   lh_info "    $n Objekte"
+elif [ -n "$FILES_FROM" ]; then
+  lh_info "2/3 Dateien aus dem Volume kopieren"
+  mkdir -p "$OUT/objects"
+  docker cp "$FILES_FROM:/var/lib/lab-hub/objects/." "$OUT/objects" || lh_die "Dateien konnten nicht kopiert werden"
+  rm -rf "$OUT/objects/.staging"
+  lh_info "    $(find "$OUT/objects" -type f | wc -l | tr -d ' ') Dateien"
 else
   lh_info "2/3 kein Dateisystem-Speicher (Objekte, falls OBJECT_STORE=db, stecken im Dump)"
 fi
@@ -80,4 +99,5 @@ lh_info "Manifest-Hash (getrennt vom Archiv notieren, schützt vor Austausch des
 echo "$MANIFEST_HASH"
 lh_info "WICHTIG: SECRET_KEY / Master-Key (SecretBox) ist NICHT in der Sicherung und gehört nie hinein. Ohne ihn sind"
 lh_info "verschlüsselte Werte (Mail-Passwörter, Tokens) nach einem Restore unlesbar. Getrennt an einem anderen Ort sichern."
+[ -z "${LH_STACK:-}" ] || lh_info "Anzeigen: docker exec \$(docker ps -qf label=com.docker.swarm.service.name=${LH_STACK}_backend | head -n 1) cat /run/secrets/secret_key; echo"
 lh_info "Regelmäßig prüfen: deploy/restore.sh $OUT --verify-only"

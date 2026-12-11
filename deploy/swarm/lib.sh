@@ -3,6 +3,7 @@
 # Expects the caller to define: SCRIPT_DIR, say (log line) and die (log error and exit).
 # Abweichung von Todolino: lab-hub veröffentlicht die Tags :<7 Zeichen sha> und :latest (statt sha-<commit> und edge),
 # der Worker liegt unter demselben Tag mit Endung -worker; das Image-Repository kann in der Env-Datei stehen (LABHUB_IMAGE_REPO).
+# Weil es den Worker als zweiten Dienst gibt, setzt restore_services nach einem gescheiterten Update alle Dienste zurück.
 
 # Default image repository from stack.yaml: ghcr.io/magicalwig34653/lab-hub.
 stack_image_base() {
@@ -88,7 +89,7 @@ wait_for_rollout() {
       paused|rollback_started|rollback_completed|rollback_paused)
         docker service inspect "$BACKEND" --format '{{.UpdateStatus.Message}}' >&2 || true
         docker service ps "$BACKEND" --no-trunc --format '{{.Name}} {{.CurrentState}} {{.Error}}' | head -n 6 >&2 || true
-        die "rollout did not succeed (${ustate}); Swarm rolls back automatically" ;;
+        die "rollout of ${BACKEND} did not succeed (${ustate})" ;;
     esac
     [ "$waited" -lt "$limit" ] || die "rollout did not finish within ${limit}s (see: docker service ps ${BACKEND})"
     sleep 3; waited=$((waited + 3))
@@ -100,4 +101,98 @@ wait_for_pinned_rollout() {
   local pinned="$1" limit="${2:-600}" desired
   desired="$(docker service inspect "$pinned" --format '{{.Spec.Mode.Replicated.Replicas}}' 2>/dev/null || echo 0)"
   if [ "${desired:-0}" -gt 0 ]; then say "Pinned service ${pinned} (${desired} replicas)"; wait_for_rollout "$pinned" "$limit"; fi
+}
+
+# ---- Gescheitertes Update: Stand von vorher ----
+# Die Dienste, die bei einem Update ein neues Image bekommen.
+APP_SERVICES="backend backend-pinned worker"
+declare -A OLD_IMAGE OLD_TEMPLATE
+service_image() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$1" 2>/dev/null || true; }
+service_template() { docker service inspect --format '{{json .Spec.TaskTemplate}}' "$1" 2>/dev/null || true; }
+service_update_state() { docker service inspect "$1" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' 2>/dev/null || true; }
+
+# Vor dem Deploy: je Dienst von STACK Image und Aufgaben-Vorlage merken.
+remember_services() {
+  local s
+  for s in $APP_SERVICES; do OLD_IMAGE[$s]="$(service_image "$1_$s")"; OLD_TEMPLATE[$s]="$(service_template "$1_$s")"; done
+}
+
+# Wartet, bis ein laufendes Rollback fertig ist (höchstens 5 Minuten).
+wait_for_rollback() {
+  local waited=0
+  while [ "$(service_update_state "$1")" = rollback_started ] && [ "$waited" -lt 300 ]; do sleep 3; waited=$((waited + 3)); done
+}
+
+# Wartet bis zu 2 Minuten, bis alle Replikate eines Dienstes laufen.
+replicas_up() {
+  local r waited=0
+  while :; do
+    r="$(docker service ls --filter "name=$1" --format '{{.Name}} {{.Replicas}}' | awk -v n="$1" '$1 == n {print $2}')"
+    case "$r" in */*) [ "${r%%/*}" != "${r##*/}" ] || return 0 ;; esac
+    [ "$waited" -lt 120 ] || return 1
+    sleep 3; waited=$((waited + 3))
+  done
+}
+
+# restore_services STACK: bringt jeden gemerkten Dienst auf den Stand von vorher. Swarm rollt nur den Dienst zurück,
+# der selbst gescheitert ist; die anderen liefen sonst mit dem neuen Image weiter. Setzt FAILED_SERVICE.
+# Rückgabe 1, wenn ein Dienst nicht zurückkam (mit dem Befehl zum Nachholen).
+restore_services() {
+  local s name state image rc=0
+  FAILED_SERVICE=""
+  for s in $APP_SERVICES; do
+    name="$1_$s"
+    [ -n "${OLD_IMAGE[$s]:-}" ] || continue
+    wait_for_rollback "$name"
+    state="$(service_update_state "$name")"
+    case "$state" in
+      rollback_completed) FAILED_SERVICE="${FAILED_SERVICE:-$name}" ;; # schon zurück; ein zweites Rollback holte das Neue wieder
+      *)
+        case "$state" in paused|rollback_paused) FAILED_SERVICE="${FAILED_SERVICE:-$name}" ;; esac
+        if [ "$(service_template "$name")" != "${OLD_TEMPLATE[$s]}" ]; then
+          docker service rollback --detach "$name" >/dev/null || true
+          wait_for_rollback "$name"
+        fi ;;
+    esac
+    if [ "$(service_image "$name")" != "${OLD_IMAGE[$s]}" ]; then
+      docker service update --detach --image "${OLD_IMAGE[$s]}" "$name" >/dev/null || true
+    fi
+    image="$(service_image "$name")"
+    if [ "$image" = "${OLD_IMAGE[$s]}" ] && replicas_up "$name"; then
+      say "${name} läuft wieder mit ${image%%@*}"
+    else
+      say "${name} ist NICHT zurück. Von Hand: docker service update --image ${OLD_IMAGE[$s]%%@*} ${name}"
+      rc=1
+    fi
+  done
+  FAILED_SERVICE="${FAILED_SERVICE:-$1_backend}"
+  return $rc
+}
+
+# ---- Bereitschaft ----
+# check_ready PUBLIC_URL PORT STACK: öffentliche Adresse, sonst der Port auf diesem Knoten, sonst ein Replikat von innen.
+# lab-hubs /ready antwortet ohne Text, darum zählt der Statuscode. Rückgabe 1: nirgends bereit.
+check_ready() {
+  local url="${1%/}" base tries n code cid
+  for base in "$url" "http://127.0.0.1:$2"; do
+    [ -n "$base" ] || continue
+    tries=6; [ "$base" != "$url" ] || tries=3
+    for ((n = 1; n <= tries; n++)); do
+      code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "$base/ready" 2>/dev/null)" || code=000
+      [ "$code" != 200 ] || break
+      [ "$n" = "$tries" ] || sleep "${LH_READY_PAUSE:-5}"
+    done
+    if [ "$code" = 200 ]; then
+      say "GET $base/ready -> 200 (bereit)"
+      [ "$base" = "$url" ] || say "WARNUNG: über ${url:-die öffentliche Adresse} nicht erreichbar, nur über den Port dieses Knotens: DNS, TLS und Reverse Proxy prüfen."
+      return 0
+    fi
+    if [ "$code" = 000 ]; then say "GET $base/ready -> keine Antwort"; else say "GET $base/ready -> $code (nicht bereit)"; fi
+  done
+  cid="$(docker ps -q --filter "label=com.docker.swarm.service.name=$3_backend" | sed -n 1p)"
+  if [ -n "$cid" ] && docker exec "$cid" /bin/bash /healthcheck.sh >/dev/null 2>&1; then
+    say "WARNUNG: nur von innen geprüft (Replikat $cid ist bereit); Domain und Port von außen selbst prüfen."
+    return 0
+  fi
+  return 1
 }

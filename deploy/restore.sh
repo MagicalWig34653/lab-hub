@@ -11,6 +11,7 @@
 #   --scratch-db NAME       Name der Wegwerf-Datenbank (Standard: <DB_NAME>_verify_<pid>); darf nicht existieren
 #   --expect-manifest-hash  erwarteter Manifest-Hash (Ausgabe von backup.sh), sonst nur Abgleich mit manifest.hash
 # Umgebung: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD oder DB_PASSWORD_FILE, optional LH_PG_CONTAINER, DB_NAME (nur Vorgabe für --scratch-db).
+# Ohne diese Angaben gilt die Swarm-Installation neben den Skripten (wie bei backup.sh).
 #
 # Ablauf: 1) Manifest und Hash jeder Datei prüfen, Abbruch bei jeder Abweichung (auch bei fehlenden oder zusätzlichen Dateien),
 # bevor irgendetwas geschrieben wird  2) Ziel auf Leere prüfen  3) pg_restore (eine Transaktion)  4) Objekte kopieren
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
     --verify-only) VERIFY=1; shift ;;
     --scratch-db) SCRATCH="${2:?Wert für --scratch-db fehlt}"; shift 2 ;;
     --expect-manifest-hash) EXPECT="${2:?Wert für --expect-manifest-hash fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
     *) [ -z "$BACKUP" ] || { echo "Nur ein Sicherungsverzeichnis angeben" >&2; exit 64; }; BACKUP="$1"; shift ;;
   esac
@@ -42,6 +43,7 @@ if [ "$VERIFY" -eq 1 ]; then
 else
   [ -n "$TARGET_DB" ] || { echo "--db fehlt (siehe --help)" >&2; exit 64; }
 fi
+lh_install_detect "$HERE" || true
 lh_db_init
 
 # ---- 1. Sicherung prüfen -------------------------------------------------

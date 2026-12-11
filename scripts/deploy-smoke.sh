@@ -151,6 +151,35 @@ copy_image() { # Quelle Ziel : gleiches Programm, anderer Digest
 }
 export_deploy() { LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$1" >/dev/null; }
 
+# Genau der Befehl aus der Anleitung (`deploy/backup.sh`, ohne Angaben), danach Test-Restore dieser Sicherung.
+backup_and_verify() {
+  local dir key shown c
+  c="$(ctr backend)"
+  docker exec "$c" sh -c 'mkdir -p /var/lib/lab-hub/objects/smoke && echo datei-bleibt > /var/lib/lab-hub/objects/smoke/marker' || fail "Testdatei im Volume"
+  rm -rf "${W:?}/home"; mkdir -p "$W/home"
+  (cd "$D" && HOME="$W/home" ${TO[@]+"${TO[@]}"} deploy/backup.sh) > "$W/backup.log" 2>&1 < /dev/null \
+    && ok "deploy/backup.sh ohne Angaben" || { fail "deploy/backup.sh"; show "$W/backup.log"; return 0; }
+  dir="$(echo "$W"/home/labhub-backups/*)"
+  [ -s "$dir/db.dump" ] && ok "Sicherung enthält die Datenbank ($(wc -c < "$dir/db.dump" | tr -d ' ') Bytes)" || fail "db.dump fehlt"
+  if grep -q '^OBJECT_STORE=fs$' "$D/deploy/swarm/stack.env" "$D/deploy/.env" 2>/dev/null; then
+    [ "$(cat "$dir/objects/smoke/marker" 2>/dev/null)" = datei-bleibt ] && ok "Sicherung enthält die Dateien" || fail "Dateien fehlen in der Sicherung"
+  fi
+  (cd "$D" && ${TO[@]+"${TO[@]}"} deploy/restore.sh "$dir" --verify-only) > "$W/restore.log" 2>&1 < /dev/null \
+    && ok "deploy/restore.sh --verify-only: Test-Restore bestanden" || { fail "Test-Restore"; show "$W/restore.log"; }
+  shown="$(sed -n 's/^Anzeigen: //p' "$W/backup.log")"
+  key="$(bash -c "$shown" 2>/dev/null || true)"
+  [ -n "$key" ] && [ "$key" = "$(cat "$W"/saved/*secret_key)" ] && ok "genannter Befehl zeigt den Schlüssel" || fail "Befehl zum Schlüssel: $shown"
+}
+# Nach einem gescheiterten Update: beide Dienste und die Env-Datei wieder auf dem Stand von vorher.
+check_restored() { # erwartetes Image
+  [ "$(svc_image backend)" = "$1" ] && ok "backend wieder $1" || fail "backend läuft mit $(svc_image backend), erwartet $1"
+  [ "$(svc_image worker)" = "$1-worker" ] && ok "worker wieder $1-worker" || fail "worker läuft mit $(svc_image worker), erwartet $1-worker"
+  grep -qx "LABHUB_IMAGE_TAG=${1##*:}" "$D/deploy/swarm/stack.env" && ok "stack.env: LABHUB_IMAGE_TAG=${1##*:}" \
+    || fail "stack.env: $(grep '^LABHUB_IMAGE_TAG=' "$D/deploy/swarm/stack.env")"
+  grep -q "${STACK}_worker läuft wieder mit $1-worker" "$W/last.log" && ok "Meldung nennt den Stand je Dienst" || { fail "Meldung ohne Stand je Dienst"; show "$W/last.log"; }
+  wait_ready && ok "/ready nach dem Rollback" || fail "/ready nach dem Rollback"
+}
+
 # ---------------------------------------------------------------- Swarm: neue Installation, Update, Rollback
 smoke_swarm() {
   local envf="$D/deploy/swarm/stack.env" f image2 broken setup_env=() setup_args
@@ -177,6 +206,10 @@ smoke_swarm() {
 
   say "== Einstellungen"
   run "settings.sh --check" "$D/deploy/swarm/settings.sh" --check
+  grep -q '0 Fehler, 0 Warnungen' "$W/last.log" && ok "frische Einrichtung: 0 Fehler, 0 Warnungen" || { fail "settings.sh --check warnt"; show "$W/last.log"; }
+  say "== Sicherung"
+  backup_and_verify
+  say "== Einstellungen ändern"
   run "settings.sh --list" "$D/deploy/swarm/settings.sh" --list
   if grep -qF -- "$(cat "$W/saved/${STACK}_secret_key")" "$W/last.log"; then fail "settings.sh --list zeigt den Schlüssel"; else ok "settings.sh --list zeigt keine Geheimnisse"; fi
   refused "settings.sh lehnt Passwort in der Datei ab" "$D/deploy/swarm/settings.sh" --set DB_PASSWORD=x
@@ -201,6 +234,7 @@ smoke_swarm() {
   probe_start
   run "update.sh auf neues Image" "$D/deploy/swarm/update.sh" --image "$image2" --yes
   grep -q 'Migration complete' "$W/last.log" && ok "Migration vor dem Rollout" || fail "Migration vor dem Rollout"
+  grep -q '/ready -> 200' "$W/last.log" && ok "update.sh zeigt: /ready -> 200" || { fail "Bereitschaftszeile"; show "$W/last.log"; }
   probe_stop
   [ "$PROBE_ERRS" = 0 ] && ok "Update unterbrechungsfrei" || fail "Update mit $PROBE_ERRS Fehlern"
   check_stack "$image2"
@@ -213,14 +247,17 @@ smoke_swarm() {
   copy_image "$IMAGE-worker" "$broken-worker"
   probe_start
   refused "update.sh meldet das gescheiterte Rollout" ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/update.sh" --image "$broken" --yes
-  grep -qi 'roll' "$W/last.log" && ok "Meldung nennt das Rollback" || { fail "Meldung ohne Rollback"; show "$W/last.log"; }
-  for _ in $(seq 1 60); do
-    [ "$(docker service inspect "${STACK}_backend" --format '{{.UpdateStatus.State}}')" = rollback_completed ] && break; sleep 3
-  done
   probe_stop
   [ "$PROBE_ERRS" = 0 ] && ok "Dienst blieb während des Rollbacks erreichbar" || fail "Ausfall beim Rollback ($PROBE_ERRS Fehler)"
-  [ "$(svc_image backend)" = "$image2" ] && ok "Swarm ist auf $image2 zurückgerollt" || fail "backend läuft mit $(svc_image backend)"
-  wait_ready && ok "/ready nach dem Rollback" || fail "/ready nach dem Rollback"
+  check_restored "$image2"
+
+  say "== Rollback: Image, dessen Worker nicht startet (Server läuft)"
+  broken="lab-hub-smoke:ohneworker$$"
+  copy_image "$image2" "$broken"
+  printf 'FROM %s\nENTRYPOINT ["/bin/false"]\n' "$image2-worker" | docker build -q -t "$broken-worker" - >/dev/null
+  EXTRA_IMAGES+=("$broken-worker")
+  refused "update.sh meldet den gescheiterten Worker" ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/update.sh" --image "$broken" --yes
+  check_restored "$image2"
 
   say "== Rückweg auf das erste Image von Hand"
   run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
@@ -246,6 +283,8 @@ smoke_takeover() {
 
   say "== git pull: neue Skripte, deploy/.env bleibt"
   export_deploy "$W/new"; cp -R "$W/new"/. "$D"/
+  say "== Sicherung vor der Umstellung"
+  backup_and_verify
   if [ "$target" = "$OLD_IMAGE" ] && [ "${LH_SMOKE_NEWEST:-0}" != 1 ]; then
     target="lab-hub-smoke:takeover$$"
     copy_image "$IMAGE" "$target"; copy_image "$IMAGE-worker" "$target-worker"
