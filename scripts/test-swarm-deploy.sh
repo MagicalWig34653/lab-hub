@@ -70,6 +70,17 @@ done
 if [ "$(ls "$T/fake/secrets" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]; then ok "nur Passwörter und Schlüssel sind Secrets"; else bad "Secrets: $(ls "$T/fake/secrets" | tr '\n' ' ')"; fi
 if grep -Eq '^[A-Z0-9_]*(PASSWORD|SECRET_KEY|SETUP_TOKEN)=' "$E" 2>/dev/null; then bad "Klartext-Geheimnis in stack.env"; else ok "kein Klartext-Geheimnis in stack.env"; fi
 
+# Eigenes Image-Verzeichnis (eigene Registry, CI-Bau) muss in der Env-Datei landen, sonst zieht der Stack das Standard-Image.
+fresh; fake_reset
+run env SETUP_LABHUB_IMAGE_REPO=registry.example.org/hub "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 >/dev/null || true
+line "$E" LABHUB_IMAGE_REPO=registry.example.org/hub "eigenes Image-Verzeichnis in der Env-Datei"
+run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks >/dev/null || true
+if [ "$(grep -c '^LABHUB_IMAGE_REPO=registry.example.org/hub$' "$E")" = 1 ]; then ok "zweiter Lauf behält es genau einmal"; else bad "zweiter Lauf: $(grep LABHUB_IMAGE_REPO "$E")"; fi
+fresh; fake_reset
+run env LH_MODE=1 LH_IMAGE=labhub-ci:smoke LH_START=no "$T/w/deploy/setup.sh" --non-interactive >/dev/null || true
+line "$E" LABHUB_IMAGE_REPO=labhub-ci "alter Befehl mit LH_IMAGE: Image-Verzeichnis übernommen"
+line "$E" LABHUB_IMAGE_TAG=smoke "alter Befehl mit LH_IMAGE: Tag übernommen"
+
 # ---- Bestand: update.sh übernimmt deploy/.env ----
 legacy() { # MODE
   cat > "$T/w/deploy/.env" <<ENV

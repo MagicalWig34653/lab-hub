@@ -428,6 +428,8 @@ write_env() {
              DB_PASSWORD_SECRET SECRET_KEY_SECRET SETUP_TOKEN_SECRET; do
       printf '%s=%s\n' "$k" "${!k}"
     done
+    # Eigenes Image-Verzeichnis (Antwort, SETUP_… oder vorhandene Datei); das Standard-Image steht in stack.yaml.
+    [ "$IMAGE_BASE" = "$DEFAULT_BASE" ] || printf 'LABHUB_IMAGE_REPO=%s\n' "$IMAGE_BASE"
     # Everything else already in the file (settings.sh: documents, placement, own image repository ...) is carried over.
     if [ -f "$ENV_FILE" ]; then
       while IFS= read -r line || [ -n "$line" ]; do
@@ -435,7 +437,7 @@ write_env() {
         case "${BASH_REMATCH[1]}" in
           LABHUB_STACK|LABHUB_IMAGE_TAG|PUBLIC_DOMAIN|PUBLIC_URL|WEBAUTHN_RP_ID|BACKEND_PORT|BACKEND_REPLICAS|WORKER_REPLICAS) ;;
           BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT|OBJECT_STORE|DB_IN_STACK|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_TLS) ;;
-          DB_PASSWORD_SECRET|SECRET_KEY_SECRET|SETUP_TOKEN_SECRET|DB_PASSWORD|SECRET_KEY|SETUP_TOKEN) ;;
+          DB_PASSWORD_SECRET|SECRET_KEY_SECRET|SETUP_TOKEN_SECRET|DB_PASSWORD|SECRET_KEY|SETUP_TOKEN|LABHUB_IMAGE_REPO) ;;
           *) printf '%s\n' "$line" ;;
         esac
       done < "$ENV_FILE"
