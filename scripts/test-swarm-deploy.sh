@@ -268,6 +268,8 @@ mkdir -p "$T/bin3"
 cat > "$T/bin3/docker" <<'DOCKER'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
+[ ! -e "$FAKE/nodocker" ] || { echo "permission denied" >&2; exit 1; }
+[ "$1" != info ] || exit 0
 [ ! -e "$FAKE/down" ] || { [ "$1" != ps ] || exit 0; exit 1; }
 case "$1" in
   ps) case "$*" in *_db*) echo dbcid ;; *_backend*) echo becid ;; esac ;;
@@ -293,6 +295,9 @@ if grep -q 'geheim-extern' "$T/fake/calls"; then bad "Passwort als Argument"; el
 installed; : > "$T/fake/down"; backup
 if [ "$rc" != 0 ]; then ok "Datenbank läuft nicht: Fehler"; else bad "Datenbank läuft nicht: Exit 0"; fi
 has "$out" "labhub_db" "Datenbank läuft nicht: Meldung nennt den Dienst"
+installed; : > "$T/fake/nodocker"; backup
+if [ "$rc" != 0 ]; then ok "kein Zugriff auf Docker: Fehler"; else bad "kein Zugriff auf Docker: Exit 0"; fi
+has "$out" "darf dieser Benutzer" "kein Zugriff auf Docker: Meldung nennt Ursache und Ausweg"
 fresh; fake_reset; backup
 if [ "$rc" != 0 ]; then ok "noch nichts eingerichtet: Fehler"; else bad "noch nichts eingerichtet: Exit 0"; fi
 has "$out" "deploy/swarm/setup.sh" "noch nichts eingerichtet: Meldung nennt den nächsten Schritt"
