@@ -284,6 +284,9 @@ if grep -q 'geheim-extern' "$T/fake/calls"; then bad "Passwort als Argument"; el
 installed; : > "$T/fake/down"; backup
 if [ "$rc" != 0 ]; then ok "Datenbank läuft nicht: Fehler"; else bad "Datenbank läuft nicht: Exit 0"; fi
 has "$out" "labhub_db" "Datenbank läuft nicht: Meldung nennt den Dienst"
+fresh; fake_reset; backup
+if [ "$rc" != 0 ]; then ok "noch nichts eingerichtet: Fehler"; else bad "noch nichts eingerichtet: Exit 0"; fi
+has "$out" "deploy/swarm/setup.sh" "noch nichts eingerichtet: Meldung nennt den nächsten Schritt"
 
 # ---- Deploy-Branch ----
 D="$T/export"

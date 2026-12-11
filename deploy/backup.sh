@@ -39,6 +39,11 @@ if lh_install_detect "$HERE"; then
     [ -n "$FILES_FROM" ] || lh_die "Die Dateien liegen im Volume, aber auf diesem Rechner läuft weder ${LH_STACK}_backend noch ${LH_STACK}_worker."
   fi
 fi
+if [ -z "${DB_NAME:-}" ]; then
+  echo "Hier ist noch kein lab-hub eingerichtet (weder deploy/swarm/stack.env noch deploy/.env)." >&2
+  echo "Erst einrichten (deploy/swarm/setup.sh) oder Ziel und Datenbank selbst angeben: siehe --help." >&2
+  exit 64
+fi
 [ -n "$OUT" ] || { echo "--out fehlt (siehe --help)" >&2; exit 64; }
 lh_check_ident "${DB_NAME:-}"
 lh_db_init
