@@ -231,7 +231,7 @@
 	<p class="text-muted-foreground mb-3 text-xs">{tx('dms.tokens.grants.lead')}</p>
 	<p class="mb-3 text-sm">
 		{tx('dms.tokens.grants.address')}
-		<code class="bg-muted rounded px-1.5 py-0.5 font-mono text-sm break-all select-all" data-testid="grants-mcp-url">{mcpUrl}</code>
+		<code class="bg-muted mt-1 block w-fit max-w-full rounded px-1.5 py-0.5 font-mono text-sm break-all select-all" data-testid="grants-mcp-url">{mcpUrl}</code>
 	</p>
 	{#if grants.length === 0}
 		<p class="panel text-muted-foreground text-center text-sm" data-testid="grants-empty">{tx('dms.tokens.grants.empty')}</p>

@@ -44,8 +44,9 @@ async function shot(page: Page, name: string, caption: string) {
 		const bar = document.createElement('div');
 		bar.id = 'shot-caption';
 		bar.textContent = text;
-		bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;padding:8px 12px;background:#111;color:#fff;font:600 13px system-ui';
-		document.body.appendChild(bar);
+		// in the page flow above the app, never on top of the thing to check
+		bar.style.cssText = 'padding:8px 12px;background:#111;color:#fff;font:600 13px system-ui';
+		document.body.prepend(bar);
 	}, `Hier prüfen: ${caption}`);
 	await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
 }
