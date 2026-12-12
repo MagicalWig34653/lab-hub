@@ -154,6 +154,16 @@ final class OAuthTests: DMSTestBase {
 
     // MARK: AK-OA-3 Ablehnungen
 
+    /// Echter SDK-Lauf (Karte 7D0C2DE4): der Client schreibt scope=dms.read+dms.suggest (Formularkodierung); "+" muss ein Leerzeichen sein.
+    func testAKOA3_plusInScopeIsASpace() async throws {
+        let client = try await register(), p = pkce()
+        let q = authorizeQuery(client, p, scope: "dms.read dms.suggest").replacingOccurrences(of: "dms.read%20dms.suggest", with: "dms.read+dms.suggest")
+        XCTAssertTrue(q.contains("dms.read+dms.suggest"))
+        let a = try await call(app1, .GET, q)
+        XCTAssertEqual(a.status, .found, "\(a.json)")
+        XCTAssertNotNil(params(a.headers.first(name: .location))["request"], "\(a.headers.first(name: .location) ?? "")")
+    }
+
     func testAKOA3_registrationAndAuthorizeRejects() async throws {
         for uris in [["http://client.example.org/cb"], ["https://client.example.org/*"], ["https://client.example.org/cb#frag"], [], ["https://u:p@client.example.org/cb"]] {
             let r = try await call(app1, .POST, "oauth/register", json: ["redirect_uris": uris])

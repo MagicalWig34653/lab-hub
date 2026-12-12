@@ -1,0 +1,136 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
+import { MOCK_SETUP_TOKEN } from '../mock/api';
+
+// Karte 7D0C2DE4 (Abnahme f-d23b8dbb): consent page for AI clients (OAuth) and the token page for MCP, against the mock backend. Synthetic data only.
+// E2E_SHOTS=<dir> additionally writes captioned pictures (phone and desktop, light and dark) for the acceptance report.
+
+const REQUEST = '3f2b8c1e-9d4a-4e6b-8a57-1c2d3e4f5a6b';
+
+test.beforeEach(async ({ request }) => {
+	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
+});
+
+async function bootstrap(page: Page, context: Parameters<typeof addVirtualAuthenticator>[0]) {
+	await addVirtualAuthenticator(context, page);
+	await page.goto('/setup');
+	await page.getByLabel('Setup-Token').fill(MOCK_SETUP_TOKEN);
+	await page.getByLabel('Kennung').fill('root');
+	await page.getByLabel('Anzeigename').fill('Root');
+	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toBeVisible();
+	// the client's callback address does not exist in the test; answer it so the browser has somewhere to land
+	await page.route('https://client.example.org/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>client</p>' }));
+}
+
+async function noSeriousA11y(page: Page) {
+	await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });
+	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+}
+
+/** Captioned picture for the acceptance report ("Hier prüfen: …"); only when E2E_SHOTS is set. */
+async function shot(page: Page, name: string, caption: string) {
+	const dir = process.env.E2E_SHOTS;
+	if (!dir) return;
+	mkdirSync(dir, { recursive: true });
+	await page.evaluate((text) => {
+		document.getElementById('shot-caption')?.remove();
+		const bar = document.createElement('div');
+		bar.id = 'shot-caption';
+		bar.textContent = text;
+		bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;padding:8px 12px;background:#111;color:#fff;font:600 13px system-ui';
+		document.body.appendChild(bar);
+	}, `Hier prüfen: ${caption}`);
+	await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+}
+
+test('AK-OA consent: tenant and access are chosen, only the chosen scopes go to the hub, the client gets the code', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const posted: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes('/decision')) posted.push(r.postData() ?? '');
+	});
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	await expect(page.getByTestId('oauth-lead')).toContainText('Claude Code');
+	await expect(page.getByTestId('oauth-lead')).toContainText('client.example.org');
+	await expect(page.getByTestId('oauth-scope-dms.read')).toBeChecked();
+	await expect(page.getByTestId('oauth-scope-dms.suggest')).toBeChecked();
+	await expect(page.getByTestId('oauth-consent')).toContainText('Klärstapel');
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		await noSeriousA11y(page);
+		await shot(page, `einwilligung-${mode}-1-vorgewaehlt`, 'Mandant, Zugriffe (lesen / Vorschläge schreiben) und der Hinweis, dass der Client ungeprüft ist');
+	}
+	await page.emulateMedia({ colorScheme: 'light' });
+
+	await page.getByTestId('oauth-scope-dms.suggest').uncheck();
+	await page.getByTestId('oauth-allow').click();
+	await expect(page).toHaveURL(/client\.example\.org\/callback\?code=synthetic-code&state=st-1/);
+	expect(posted).toHaveLength(1);
+	const body = JSON.parse(posted[0]);
+	expect(body.approve).toBe(true);
+	expect(body.scopes).toEqual(['dms.read']);
+	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/);
+
+	// the connection is listed on the token page and can be revoked there
+	await page.goto('/dms/tokens');
+	await expect(page.getByTestId('grant-row')).toHaveCount(1);
+	await expect(page.getByTestId('grant-row')).toContainText('Claude Code');
+	await expect(page.getByTestId('grant-row')).toContainText('Hauptmandant');
+	await shot(page, 'verbundene-clients-hell', 'unter „Verbundene KI-Clients“ steht der Client mit Mandant und Zugriffen; Widerrufen beendet ihn sofort');
+	await page.getByTestId('grant-revoke').click();
+	await page.getByTestId('grant-revoke-dialog').getByRole('button', { name: 'Widerrufen' }).click();
+	await expect(page.getByTestId('grants-empty')).toBeVisible();
+});
+
+test('AK-OA consent: cancel sends no scopes, a broken link shows no form', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const posted: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes('/decision')) posted.push(r.postData() ?? '');
+	});
+	await page.goto('/oauth-consent?request=kaputt');
+	await expect(page.getByTestId('oauth-gone')).toBeVisible();
+	await expect(page.getByTestId('oauth-allow')).toHaveCount(0);
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	await page.getByTestId('oauth-deny').click();
+	await expect(page).toHaveURL(/error=access_denied/);
+	expect(JSON.parse(posted[0])).toEqual({ approve: false });
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	await page.getByTestId('oauth-scope-dms.read').uncheck();
+	await page.getByTestId('oauth-scope-dms.suggest').uncheck();
+	await expect(page.getByTestId('oauth-allow')).toBeDisabled();
+});
+
+test('AK-OA token page: the MCP access is created for the active tenant and says so', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const posted: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().endsWith('/api/v1/auth/api-tokens') && r.method() === 'POST') posted.push(r.postData() ?? '');
+	});
+	await page.goto('/dms/tokens');
+	await expect(page.locator('body')).toContainText('ein KI-Client (MCP) kann damit Dokumente lesen');
+	await expect(page.getByTestId('token-hint')).toContainText('Hauptmandant');
+	await expect(page.getByTestId('token-hint')).not.toContainText('allen deinen Mandanten');
+	await page.getByTestId('token-name').fill('Claude Code');
+	await page.getByTestId('token-scope').selectOption('mcp');
+	await expect(page.getByTestId('token-mcp-hint')).toContainText('/mcp');
+	await expect(page.getByTestId('token-mcp-hint')).toContainText('OAuth');
+	await page.getByTestId('token-create').click();
+	await expect(page.getByTestId('token-fresh-tenant')).toContainText('Hauptmandant');
+	await expect(page.getByTestId('token-row').first().getByTestId('token-tenant')).toHaveText('Hauptmandant');
+	const body = JSON.parse(posted[0]);
+	expect(body.scopes).toEqual(['dms.read', 'dms.suggest']);
+	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/);
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		await noSeriousA11y(page);
+		await shot(page, `token-seite-${mode}`, 'Einleitung nennt den KI-Zugang, „Mandant“-Spalte und der Hinweis „gilt nur im Mandanten“; MCP-Hinweis mit Adresse /mcp');
+	}
+});

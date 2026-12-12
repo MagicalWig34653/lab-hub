@@ -241,8 +241,9 @@ paths:
       operationId: postMcp
       summary: MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
       description: >-
-        Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang nur mit persönlichem API-Token
-        (`Authorization: Bearer lhp_…`, Scopes `dms.read` und `dms.suggest`), das an einen Mandanten gebunden ist. Methoden `initialize`, `ping`,
+        Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken
+        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes `dms.read` und `dms.suggest`, an einen Mandanten gebunden.
+        Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`,
         `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert;
         ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
       security: []
@@ -2476,7 +2477,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
         - { $ref: "#/components/parameters/Count" }
         - { name: state, in: query, schema: { type: string, enum: [open, accepted, rejected, all], default: open } }
-        - { name: kind, in: query, schema: { type: string, enum: [correspondent, type, tag, date, title, path] } }
+        - { name: kind, in: query, schema: { type: string, enum: [correspondent, type, tag, date, title, path, amount, note] } }
         - { name: document_id, in: query, schema: { type: string, format: uuid } }
         - { name: rule_id, in: query, schema: { type: string, format: uuid } }
       responses:
@@ -6142,7 +6143,7 @@ components:
         id: { type: string, format: uuid }
         document_id: { type: string, format: uuid }
         document_title: { type: string }
-        kind: { type: string, enum: [correspondent, type, tag, date, title, path] }
+        kind: { type: string, enum: [correspondent, type, tag, date, title, path, amount, note] }
         value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}" }
         source: { type: string, enum: [rule, contact_match, extraction, ai] }
         rule_id: { type: [string, "null"], format: uuid }

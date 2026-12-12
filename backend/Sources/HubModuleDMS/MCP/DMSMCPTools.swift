@@ -2,6 +2,7 @@ import Vapor
 import Fluent
 import SQLKit
 import HubCore
+import Crypto
 
 // MCP-Werkzeuge des DMS (Karte 7D0C2DE4). Reine Adapter: Suche, Dokument, Vorschlagsliste und Vorschlag anlegen laufen über dieselben Dienste wie die Routen
 // (`DMSSearch`, `DMSDocuments`, `DMSSuggestions`). Gelesen wird mit `dms.read`, vorgeschlagen mit `dms.suggest`; es gibt weder Löschen noch Annehmen noch Rechte.
@@ -37,7 +38,7 @@ enum DMSMCP {
                 "limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string","description":"next_cursor of the previous page."}}}
                 """) { ctx, a in
             try a.only(["query", "document_type_id", "correspondent_id", "storage_path_id", "tag_ids", "date_from", "date_to", "limit", "cursor"])
-            let q = (try a.string("query", max: DMSSearch.maxQueryLength) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+            let q = (try a.string("query", max: DMSSearch.maxQueryLength, min: 0) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
             var p = DMSSearch.Params(tenant: ctx.tenant, q: q, page: try page(a))
             p.typeID = try a.uuid("document_type_id")
             p.correspondentID = try a.uuid("correspondent_id")
@@ -87,9 +88,9 @@ enum DMSMCP {
                                                quality: try row.decode(column: "quality", as: Double?.self)))
         },
         MCPTool(name: "dms_list_inbox", title: "List the clarification queue",
-                description: "The clarification queue (Klärstapel): open proposals for documents (tag, correspondent, type, date, title, path) with reason, confidence and source (rule, contact_match, extraction, ai).",
+                description: "The clarification queue (Klärstapel): open proposals for documents (tag, correspondent, type, date, title, path, amount, note) with reason, confidence and source (rule, contact_match, extraction, ai).",
                 scope: readScope, permission: "dms.suggestion.read", readOnly: true, inputSchema: """
-                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path"]},
+                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path","amount","note"]},
                 "document_id":{"type":"string","format":"uuid"},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string"}}}
                 """) { ctx, a in
             try a.only(["kind", "document_id", "limit", "cursor"])
@@ -103,12 +104,12 @@ enum DMSMCP {
         },
         MCPTool(name: "dms_suggest", title: "Propose a change for a document",
                 description: "Adds a proposal to the clarification queue (source \"ai\"). It changes nothing until a person confirms it in LAB hub. "
-                    + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, path {storage_path_id}, date {doc_date: YYYY-MM-DD}, title {title}. "
+                    + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, path {storage_path_id}, date {doc_date: YYYY-MM-DD}, title {title}, amount {field: code of a decimal custom field, amount: \"123.45\"}, note {body: text up to 2000 characters}. "
                     + "Use ids from the hub; proposing the same value twice returns the existing proposal.",
                 scope: suggestScope, permission: "dms.document.update", readOnly: false, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","kind","value","reason"],"properties":{
-                "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path"]},
-                "value":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":1},
+                "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path","amount","note"]},
+                "value":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":2},
                 "reason":{"type":"string","minLength":1,"maxLength":400,"description":"Why, in one or two sentences; shown to the person who decides."},
                 "confidence":{"type":"number","minimum":0,"maximum":1,"default":0.5}}}
                 """) { ctx, a in
@@ -123,6 +124,22 @@ enum DMSMCP {
 
 extension DMSModule {
     public var mcpTools: [MCPTool] { DMSMCP.tools }
+}
+
+/// Vorschlagsarten Betrag und Notiz (Abnahme f-d23b8dbb Befund 2): `kind`-Constraint erweitern.
+struct CreateDMSAISuggestionKinds: AsyncMigration {
+    let name = "dms_050_ai_suggestion_kinds"
+    func prepare(on db: any Database) async throws {
+        try await run(db, [
+            "ALTER TABLE dms_suggestions DROP CONSTRAINT IF EXISTS dms_suggestions_kind_check",
+            "ALTER TABLE dms_suggestions ADD CONSTRAINT dms_suggestions_kind_check CHECK (kind IN ('correspondent', 'type', 'tag', 'date', 'title', 'path', 'amount', 'note'))"])
+    }
+    func revert(on db: any Database) async throws {
+        try await run(db, [
+            "DELETE FROM dms_suggestions WHERE kind IN ('amount', 'note')",
+            "ALTER TABLE dms_suggestions DROP CONSTRAINT IF EXISTS dms_suggestions_kind_check",
+            "ALTER TABLE dms_suggestions ADD CONSTRAINT dms_suggestions_kind_check CHECK (kind IN ('correspondent', 'type', 'tag', 'date', 'title', 'path'))"])
+    }
 }
 
 /// Quelle `ai` (Vorschläge von MCP-Clients): Spalten-Constraint erweitern.
@@ -147,8 +164,10 @@ extension DMSSuggestions {
     static func createAI(document: UUID, kind: String, value: [String: String], reason: String, confidence: Double, tenant: UUID, actor: UUID, requestID: String,
                          on db: any Database) async throws -> DMSSuggestionOut {
         guard kinds.contains(kind) else { throw DMSError.invalid("kind") }
-        let keys = ["correspondent": "contact_id", "type": "document_type_id", "path": "storage_path_id", "tag": "tag_id", "date": "doc_date", "title": "title"]
-        guard let key = keys[kind], value.count == 1, let raw = value[key] else { throw DMSError.invalid("value") }
+        let keys = ["correspondent": "contact_id", "type": "document_type_id", "path": "storage_path_id", "tag": "tag_id", "date": "doc_date", "title": "title", "note": "body"]
+        let twoKeys = kind == "amount"
+        guard twoKeys ? (value.count == 2 && value["field"] != nil && value["amount"] != nil) : (keys[kind].map { value.count == 1 && value[$0] != nil } ?? false) else { throw DMSError.invalid("value") }
+        let key = twoKeys ? "amount" : (keys[kind] ?? "body"), raw = value[key] ?? ""
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...400).contains(reason.count) else { throw DMSError.invalid("reason") }
         let tables = ["type": "dms_document_types", "path": "dms_storage_paths", "tag": "dms_tags"]
@@ -157,6 +176,12 @@ extension DMSSuggestions {
             switch kind {
             case "date": stored[key] = try DMSError.date(raw, "value")
             case "title": stored[key] = try DMSError.title(raw, "value")
+            case "note":
+                guard noteBody(raw) else { throw DMSError.invalid("value", "invalid_note") }
+            case "amount":
+                guard amountPattern(raw) else { throw DMSError.invalid("value", "invalid_amount") }
+                guard let code = value["field"], try await s.raw("SELECT 1 AS x FROM dms_custom_fields WHERE tenant_id = \(bind: tenant) AND code = \(bind: code) AND data_type = 'decimal'").first() != nil
+                else { throw DMSError.invalid("value", "unknown_target") }
             default:
                 guard let target = UUID(uuidString: raw) else { throw DMSError.invalid("value") }
                 let found: Bool
@@ -168,7 +193,7 @@ extension DMSSuggestions {
             }
             guard let doc = try await s.raw("SELECT trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first() else { throw DMSError.notFound }
             if try doc.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
-            let valueKey = stored[key] ?? raw
+            let valueKey = kind == "amount" ? "\(value["field"] ?? ""):\(raw)" : kind == "note" ? "sha256:" + SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined() : (stored[key] ?? raw)
             let valueJSON = String(data: try JSONEncoder().encode(stored), encoding: .utf8) ?? "{}"
             let inserted = try await s.raw("""
                 INSERT INTO dms_suggestions (tenant_id, document_id, kind, value, value_key, source, confidence, reason, evidence)

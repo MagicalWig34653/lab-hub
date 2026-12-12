@@ -502,7 +502,9 @@ package func registerOAuthRoutes(_ app: Application) {
     app.get("oauth", "authorize") { req async throws -> Response in
         try await machine(req) {
             var query = [String: String]()
-            for item in URLComponents(string: "?" + (req.url.query ?? ""))?.queryItems ?? [] { if query[item.name] == nil, let v = item.value { query[item.name] = v } }
+            // Formularkodierung: "+" ist ein Leerzeichen (MCP-Clients senden scope=a+b); ein echtes Plus kommt als %2B.
+            let raw = (req.url.query ?? "").replacingOccurrences(of: "+", with: "%20")
+            for item in URLComponents(string: "?" + raw)?.queryItems ?? [] { if query[item.name] == nil, let v = item.value { query[item.name] = v } }
             let location = try await OAuth.authorize(query, issuer: try OAuth.issuer(req), scopes: scopes(req), ip: req.clientAddress, on: req.db)
             let response = Response(status: .found)
             response.headers.replaceOrAdd(name: .location, value: location)

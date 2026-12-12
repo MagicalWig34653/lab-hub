@@ -21,6 +21,208 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/.well-known/oauth-protected-resource": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metadaten der geschuetzten Ressource /mcp (RFC 9728) */
+        get: operations["getOauthProtectedResource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/oauth-protected-resource/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metadaten der geschuetzten Ressource /mcp, Pfadform (RFC 9728); die 401-Antwort von /mcp nennt diese Adresse als resource_metadata */
+        get: operations["getOauthProtectedResourceMcp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/oauth-authorization-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metadaten des Autorisierungsservers (RFC 8414) */
+        get: operations["getOauthAuthorizationServer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dynamische Registrierung eines oeffentlichen Clients (RFC 7591)
+         * @description redirect_uris (1 bis 5): https oder http auf Loopback, ohne Fragment, Zugangsdaten und Platzhalter. Nur token_endpoint_auth_method none. Je Adresse begrenzt (429). Fehler als OAuth-JSON (error, error_description).
+         */
+        post: operations["oauthRegister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Autorisierungsanfrage (Code-Ablauf mit PKCE S256); leitet auf die PWA-Seite /oauth-consent
+         * @description Parameter: response_type=code, client_id, redirect_uri (genau eine registrierte), code_challenge, code_challenge_method=S256, resource (= <Herkunft>/mcp), optional scope (dms.read, dms.suggest; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung an den Client (error, state, iss). Die Anfrage gilt 10 Minuten.
+         */
+        get: operations["oauthAuthorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Token-Endpunkt (authorization_code mit code_verifier, refresh_token mit Rotation)
+         * @description Formular (application/x-www-form-urlencoded). Zugriffstoken lho_ (1 Stunde), Refresh-Token lhr_ (30 Tage; jedes wird beim Tausch ersetzt, ein zweites Vorzeigen widerruft die ganze Freigabe). Der Code gilt 60 Sekunden und einmal; ein zweites Einlösen widerruft die Freigabe. Zugriffstoken gelten nur fuer /mcp.
+         */
+        post: operations["oauthToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Widerruf (RFC 7009); ein Refresh-Token beendet die ganze Freigabe, ein Zugriffstoken nur sich selbst */
+        post: operations["oauthRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oauth/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Einwilligungsanfrage fuer die PWA-Seite /oauth-consent (Client, Rueckleitungshost, anfragbare Scopes mit Werkzeugen)
+         * @description Nur mit Sitzung. Die Anfrage gehoert der ersten Person, die sie oeffnet; jede andere Sitzung und jede abgelaufene oder entschiedene Anfrage bekommt 404.
+         */
+        get: operations["getOauthRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oauth/requests/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
+         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+         */
+        post: operations["decideOauthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oauth/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verbundene KI-Clients der Person (aktive Freigaben) */
+        get: operations["listOauthGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oauth/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Freigabe widerrufen (alle Token des Clients enden sofort); idempotent */
+        delete: operations["revokeOauthGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp": {
         parameters: {
             query?: never;
@@ -36,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
-         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang nur mit persönlichem API-Token (`Authorization: Bearer lhp_…`, Scopes `dms.read` und `dms.suggest`), das an einen Mandanten gebunden ist. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes `dms.read` und `dms.suggest`, an einen Mandanten gebunden. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
          */
         post: operations["postMcp"];
         delete?: never;
@@ -3336,6 +3538,37 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description JSON-Objekt nach RFC 9728, RFC 8414, RFC 7591 oder RFC 6749 (je nach Endpunkt) */
+        OAuthMetadata: {
+            [key: string]: unknown;
+        };
+        OAuthConsent: {
+            /** Format: uuid */
+            id: string;
+            client_name: string;
+            redirect_host: string;
+            /** Format: date-time */
+            expires_at: string;
+            scopes: {
+                name: string;
+                selected: boolean;
+                writes: boolean;
+                tools: string[];
+            }[];
+        };
+        OAuthGrant: {
+            /** Format: uuid */
+            id: string;
+            client_name: string;
+            /** Format: uuid */
+            tenant_id: string;
+            tenant_name: string;
+            scopes: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
         InvoiceImportSHA256: string;
         InvoiceImportConfirmation: {
             manifest_sha256: components["schemas"]["InvoiceImportSHA256"];
@@ -4235,7 +4468,7 @@ export interface components {
             document_id: string;
             document_title: string;
             /** @enum {string} */
-            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path";
+            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "amount" | "note";
             /** @description z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id} */
             value: {
                 [key: string]: string;
@@ -5888,6 +6121,331 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    getOauthProtectedResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description resource, authorization_servers, scopes_supported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthMetadata"];
+                };
+            };
+        };
+    };
+    getOauthProtectedResourceMcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description wie /.well-known/oauth-protected-resource */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthMetadata"];
+                };
+            };
+        };
+    };
+    getOauthAuthorizationServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endpunkte, PKCE S256, oeffentliche Clients */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthMetadata"];
+                };
+            };
+        };
+    };
+    oauthRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_name?: string;
+                    redirect_uris: string[];
+                    /** @enum {string} */
+                    token_endpoint_auth_method?: "none";
+                    grant_types?: ("authorization_code" | "refresh_token")[];
+                    response_types?: "code"[];
+                };
+            };
+        };
+        responses: {
+            /** @description client_id und die uebernommenen Metadaten */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthMetadata"];
+                };
+            };
+            /** @description OAuth-Fehler (invalid_redirect_uri, invalid_client_metadata) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Zu viele Registrierungen von dieser Adresse */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    oauthAuthorize: {
+        parameters: {
+            query?: {
+                response_type?: string;
+                client_id?: string;
+                redirect_uri?: string;
+                code_challenge?: string;
+                code_challenge_method?: string;
+                resource?: string;
+                scope?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Weiterleitung auf /oauth-consent oder mit Fehler zum Client */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OAuth-Fehler ohne Weiterleitung (invalid_client, invalid_request) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Zu viele Anfragen von dieser Adresse */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    oauthToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    grant_type: "authorization_code" | "refresh_token";
+                    client_id: string;
+                    code?: string;
+                    redirect_uri?: string;
+                    code_verifier?: string;
+                    refresh_token?: string;
+                    resource?: string;
+                    scope?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description access_token, token_type, expires_in, refresh_token, scope */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthMetadata"];
+                };
+            };
+            /** @description OAuth-Fehler (invalid_grant, invalid_client, invalid_scope, unsupported_grant_type, invalid_target) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Zu viele Token-Anfragen */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    oauthRevoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                    client_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Immer leer (auch bei unbekanntem Token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOauthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Anfrage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsent"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    decideOauthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    approve: boolean;
+                    /** Format: uuid */
+                    tenant_id?: string;
+                    scopes?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Adresse, an die der Browser zum Client zurueckgeleitet wird (code oder access_denied, state, iss) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        redirect_to: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listOauthGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Freigaben, neueste zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OAuthGrant"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    revokeOauthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Widerrufen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     getMcp: {
@@ -9037,7 +9595,7 @@ export interface operations {
                 /** @description Gesamtzahl nur auf Anforderung (teuer). */
                 count?: components["parameters"]["Count"];
                 state?: "open" | "accepted" | "rejected" | "all";
-                kind?: "correspondent" | "type" | "tag" | "date" | "title" | "path";
+                kind?: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "amount" | "note";
                 document_id?: string;
                 rule_id?: string;
             };

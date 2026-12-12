@@ -73,6 +73,8 @@ export type DmsSourceInput = Schemas['DmsSourceInput'];
 export type ApiToken = Schemas['ApiToken'];
 export type Device = Schemas['Device'];
 export type DeviceCode = Schemas['DeviceCode'];
+export type OAuthConsent = Schemas['OAuthConsent'];
+export type OAuthGrant = Schemas['OAuthGrant'];
 export type DeviceCodeRequest = Ops['createDeviceCode']['requestBody']['content']['application/json'];
 type Ops = import('./types').operations;
 type JsonOf<T> = T extends { content: { 'application/json': infer B } } ? B : never;
@@ -154,6 +156,14 @@ export const deviceApi = {
 	list: () => request<{ items: Device[] }>('GET', '/auth/devices'),
 	revoke: (id: string) => request<void>('DELETE', `/auth/devices/${id}`),
 	createCode: (body: DeviceCodeRequest) => request<DeviceCode>('POST', '/auth/device-codes', body)
+};
+
+/** MCP/OAuth (Karte 7D0C2DE4): consent for AI clients and the person's connected clients. Only with a session. */
+export const oauthApi = {
+	request: (id: string) => request<OAuthConsent>('GET', `/auth/oauth/requests/${id}`),
+	decide: (id: string, body: { approve: boolean; tenant_id?: string; scopes?: string[] }) => request<{ redirect_to: string }>('POST', `/auth/oauth/requests/${id}/decision`, body),
+	grants: () => request<{ items: OAuthGrant[] }>('GET', '/auth/oauth/grants'),
+	revokeGrant: (id: string) => request<void>('DELETE', `/auth/oauth/grants/${id}`)
 };
 
 /** Own account (`/me/…`): passkeys and recovery codes. Adding a passkey lives in `authApi` (also allowed in an emergency session). */

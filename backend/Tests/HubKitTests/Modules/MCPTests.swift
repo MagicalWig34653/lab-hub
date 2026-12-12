@@ -216,6 +216,48 @@ final class MCPTests: DMSTestBase {
         XCTAssertEqual(n, "0")
     }
 
+    /// Abnahme f-d23b8dbb Befund 2: die Karte nennt auch Betrag und Notiz. Beide landen als Vorschlag im Klärstapel und ändern erst mit der Annahme etwas.
+    func testAKMCP2_amountAndNoteSuggestions() async throws {
+        let w = try await world()
+        let d = try await doc(w, "bn", title: "Rechnung Büromaterial")
+        let token = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
+        let amountField = try await call(app1, .POST, base(w.tenantA) + "/custom-fields", json: ["name": "Betrag", "code": "betrag", "data_type": "decimal"], token: w.alice.token)
+        XCTAssertEqual(amountField.status, .created, "\(amountField.json)")
+        let textField = try await call(app1, .POST, base(w.tenantA) + "/custom-fields", json: ["name": "Referenz", "code": "referenz", "data_type": "string"], token: w.alice.token)
+        XCTAssertEqual(textField.status, .created, "\(textField.json)")
+        // Eingaben: falsche Schreibweise, Feld ist kein Dezimalfeld, unbekanntes Feld, leere Notiz, zu lange Notiz
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["field": "betrag", "amount": "12,50 EUR"], "reason": "x"], "invalid_arguments")
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["field": "referenz", "amount": "12.50"], "reason": "x"], "invalid_arguments")
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["field": "gibtsnicht", "amount": "12.50"], "reason": "x"], "invalid_arguments")
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["amount": "12.50"], "reason": "x"], "invalid_arguments")
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "note", "value": ["body": "  "], "reason": "x"], "invalid_arguments")
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "note", "value": ["body": String(repeating: "a", count: 2001)], "reason": "x"], "invalid_arguments")
+        let none = try await scalar("SELECT count(*)::text AS v FROM dms_suggestions", as: String.self)
+        XCTAssertEqual(none, "0")
+
+        let amount = try await tool(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["field": "betrag", "amount": "119.00"], "reason": "Bruttosumme im Text", "confidence": 0.7])
+        XCTAssertFalse(amount.error, "\(amount.value)")
+        XCTAssertEqual(amount.value["kind"] as? String, "amount"); XCTAssertEqual(amount.value["source"] as? String, "ai")
+        let note = try await tool(token, "dms_suggest", ["document_id": d.id, "kind": "note", "value": ["body": "Skonto bis Monatsende möglich"], "reason": "Hinweis im Dokument"])
+        XCTAssertFalse(note.error, "\(note.value)")
+        let again = try await tool(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["field": "betrag", "amount": "119.00"], "reason": "noch einmal"])
+        XCTAssertEqual(again.value["id"] as? String, amount.value["id"] as? String)
+        let inbox = try await tool(token, "dms_list_inbox", ["kind": "amount"])
+        XCTAssertEqual((inbox.value["items"] as? [[String: Any]])?.count, 1)
+
+        // vor der Annahme ändert sich nichts
+        let fields = try await scalar("SELECT count(*)::text AS v FROM dms_document_fields", as: String.self), notes = try await scalar("SELECT count(*)::text AS v FROM dms_document_notes", as: String.self)
+        XCTAssertEqual(fields, "0"); XCTAssertEqual(notes, "0")
+        for id in [amount.value["id"], note.value["id"]] {
+            let r = try await call(app1, .POST, base(w.tenantA) + "/suggestions/\(id as! String)/accept", token: w.alice.token)
+            XCTAssertEqual(r.status, .ok, "\(r.json)")
+        }
+        let value = try await scalar("SELECT value_numeric::text AS v FROM dms_document_fields", as: String.self)
+        XCTAssertEqual(value, "119.00")
+        let body = try await scalar("SELECT body AS v FROM dms_document_notes", as: String.self)
+        XCTAssertEqual(body, "Skonto bis Monatsende möglich")
+    }
+
     func testAKMCP2_noDeleteAndNoRightsChange() async throws {
         let w = try await world()
         let d = try await doc(w, "x", title: "Bleibt")
