@@ -35,8 +35,10 @@ export function suggestionValueText(s: Pick<DmsSuggestion, 'kind' | 'value'>, ma
 			return formatDate(v.doc_date, locale) || (v.doc_date ?? '');
 		case 'title':
 			return v.title ?? '';
-		case 'amount':
-			return v.field ? `${v.amount ?? ''} (${v.field})` : (v.amount ?? '');
+		case 'amount': {
+			const name = masters.fields.find((f) => f.code === v.field)?.name;
+			return v.field ? `${v.amount ?? ''} (${name || v.field})` : (v.amount ?? '');
+		}
 		case 'note':
 			return v.body ?? '';
 	}

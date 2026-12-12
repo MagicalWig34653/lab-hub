@@ -24,7 +24,8 @@
 	let name = $state('');
 	let days = $state('365');
 	let scope = $state<'upload' | 'bridge' | 'mcp'>('upload');
-	const mcpHint = $derived(tx('dms.tokens.mcpHint', { url: `${window.location.origin}/mcp` }));
+	const mcpUrl = `${window.location.origin}/mcp`;
+	const mcpHint = $derived(tx('dms.tokens.mcpHint', { url: mcpUrl }));
 	let busy = $state(false);
 	let submitted = $state(false);
 	/** The one-time plain token. Cleared on dismiss and when the page is left; never stored anywhere else. */
@@ -228,6 +229,10 @@
 <section class="mt-8" aria-labelledby="grants-title" data-testid="grants">
 	<h2 id="grants-title" class="mb-1 text-base font-semibold">{tx('dms.tokens.grants.title')}</h2>
 	<p class="text-muted-foreground mb-3 text-xs">{tx('dms.tokens.grants.lead')}</p>
+	<p class="mb-3 text-sm">
+		{tx('dms.tokens.grants.address')}
+		<code class="bg-muted rounded px-1.5 py-0.5 font-mono text-sm break-all select-all" data-testid="grants-mcp-url">{mcpUrl}</code>
+	</p>
 	{#if grants.length === 0}
 		<p class="panel text-muted-foreground text-center text-sm" data-testid="grants-empty">{tx('dms.tokens.grants.empty')}</p>
 	{:else}

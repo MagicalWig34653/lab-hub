@@ -118,6 +118,8 @@ test('AK-OA token page: the MCP access is created for the active tenant and says
 	await expect(page.locator('body')).toContainText('ein KI-Client (MCP) kann damit Dokumente lesen');
 	await expect(page.getByTestId('token-hint')).toContainText('Hauptmandant');
 	await expect(page.getByTestId('token-hint')).not.toContainText('allen deinen Mandanten');
+	// the intro points "below" for the sign-in way: the address to enter must be there, without choosing a token scope
+	await expect(page.getByTestId('grants-mcp-url')).toHaveText(`${new URL(page.url()).origin}/mcp`);
 	await page.getByTestId('token-name').fill('Claude Code');
 	await page.getByTestId('token-scope').selectOption('mcp');
 	await expect(page.getByTestId('token-mcp-hint')).toContainText('/mcp');

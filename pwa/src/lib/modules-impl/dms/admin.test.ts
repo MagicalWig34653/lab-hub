@@ -29,6 +29,12 @@ describe('WP-F5 suggestion helpers', () => {
 		expect(suggestionValueText({ kind: 'tag', value: { tag_id: 'deadbeef-0000-4000-8000-000000000009' } }, masters, 'de')).toBe('deadbeef');
 	});
 
+	it('names the custom field of an amount, not its code', () => {
+		const m = { ...masters, fields: [{ id: 'f1', created_at: '2026-01-01T00:00:00Z', name: 'Betrag brutto', code: 'betrag' }] };
+		expect(suggestionValueText({ kind: 'amount', value: { field: 'betrag', amount: '119.00' } }, m, 'de')).toBe('119.00 (Betrag brutto)');
+		expect(suggestionValueText({ kind: 'amount', value: { field: 'weg', amount: '1.00' } }, m, 'de')).toBe('1.00 (weg)');
+	});
+
 	it('flags a missing master data target as stale, but not while the list is not loaded', () => {
 		expect(targetMissing({ kind: 'tag', value: { tag_id: 'deadbeef-0000-4000-8000-000000000009' } }, masters)).toBe(true);
 		expect(targetMissing({ kind: 'tag', value: { tag_id: 'AAAAAAAA-0000-4000-8000-000000000002' } }, masters)).toBe(false);
