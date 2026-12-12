@@ -4339,7 +4339,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -9267,7 +9267,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat

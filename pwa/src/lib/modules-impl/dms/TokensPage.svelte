@@ -9,7 +9,7 @@
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { BRIDGE_SCOPE, P, TOKEN_SCOPE } from './permissions';
+	import { BRIDGE_SCOPE, MCP_SCOPES, P, TOKEN_SCOPE } from './permissions';
 
 	/** Personal API tokens for the share/scan API (scope `dms.upload`). The plain token is shown exactly once, after creating. */
 	let tokens = $state<ApiToken[]>([]);
@@ -18,6 +18,7 @@
 	let name = $state('');
 	let days = $state('365');
 	let scope = $state<'upload' | 'bridge' | 'mcp'>('upload');
+	const mcpHint = $derived(tx('dms.tokens.mcpHint', { url: `${window.location.origin}/mcp` }));
 	let busy = $state(false);
 	let submitted = $state(false);
 	/** The one-time plain token. Cleared on dismiss and when the page is left; never stored anywhere else. */
@@ -61,7 +62,7 @@
 				...(scope === 'bridge'
 					? { scopes: [BRIDGE_SCOPE, TOKEN_SCOPE], tenant_id: workspace.activeId! }
 					: scope === 'mcp'
-						? { scopes: ['dms.read', 'dms.suggest'], tenant_id: workspace.activeId! }
+						? { scopes: [...MCP_SCOPES], tenant_id: workspace.activeId! }
 						: { scopes: [TOKEN_SCOPE] })
 			});
 			fresh = created.token ? { id: created.id, name: created.name, token: created.token } : null;
@@ -146,7 +147,7 @@
 {/if}
 <p class="text-muted-foreground mb-4 text-xs">{tx('dms.tokens.hint')}</p>
 {#if scope === 'mcp'}
-	<p class="text-muted-foreground mb-4 text-xs" data-testid="token-mcp-hint">{tx('dms.tokens.mcpHint', { url: `${window.location.origin}/mcp` })}</p>
+	<p class="text-muted-foreground mb-4 text-xs" data-testid="token-mcp-hint">{mcpHint}</p>
 {/if}
 
 {#if loading}
