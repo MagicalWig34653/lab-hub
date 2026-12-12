@@ -50,13 +50,13 @@ public struct MCPArguments: @unchecked Sendable {
     }
     public func int(_ key: String, in range: ClosedRange<Int>) throws -> Int? {
         guard let raw = values[key] else { return nil }
-        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), let value = Int(exactly: number.doubleValue), range.contains(value) else { throw HubError.invalid(key) }
+        guard let value = raw as? Int, range.contains(value) else { throw HubError.invalid(key) }   // native Werte aus `StrictJSON`: Bool ist nie Int
         return value
     }
     public func double(_ key: String, in range: ClosedRange<Double>) throws -> Double? {
         guard let raw = values[key] else { return nil }
-        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), range.contains(number.doubleValue) else { throw HubError.invalid(key) }
-        return number.doubleValue
+        guard let value = (raw as? Double) ?? (raw as? Int).map(Double.init), range.contains(value) else { throw HubError.invalid(key) }
+        return value
     }
     /// Liste von UUIDs (höchstens `maxCount`).
     public func uuidList(_ key: String, maxCount: Int = 10) throws -> [UUID]? {
@@ -197,7 +197,7 @@ package enum MCP {
             await audit(req, id: identity, method: "http", ok: false, code: "invalid_request", started: started)
             return rpcError(nil, -32700, "Parse error", status: .badRequest)
         }
-        guard let message = try? JSONSerialization.jsonObject(with: Data(buffer: body)) else {
+        guard let message = StrictJSON.object(Data(buffer: body)) else {
             await audit(req, id: identity, method: "http", ok: false, code: "invalid_request", started: started)
             return rpcError(nil, -32700, "Parse error", status: .badRequest)
         }
@@ -216,11 +216,7 @@ package enum MCP {
         json(["jsonrpc": "2.0", "id": id ?? NSNull(), "error": ["code": code, "message": message]], status: status)
     }
 
-    private static func dispatch(_ message: Any, req: Request, identity: TokenIdentity, tenant: UUID, role: Role, started: Date) async throws -> Response {
-        guard let object = message as? [String: Any] else {
-            await audit(req, id: identity, method: "invalid", ok: false, code: "invalid_request", started: started)
-            return rpcError(nil, -32600, "Invalid request", status: .badRequest)
-        }
+    private static func dispatch(_ object: [String: Any], req: Request, identity: TokenIdentity, tenant: UUID, role: Role, started: Date) async throws -> Response {
         // Antworten und Mitteilungen des Clients werden ohne Inhalt bestätigt
         guard let id = object["id"] else { return Response(status: .accepted) }
         guard id is String || id is Int, object["jsonrpc"] as? String == "2.0", let method = object["method"] as? String else {
