@@ -912,6 +912,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSAISuggestions().revert(on: app1.db(.psql)) // Karte 7D0C2DE4: Quelle `ai`
         try await CreateDMSSavedViews().revert(on: app1.db(.psql)) // WP-PA5: Ansichten
         try await CreateDMSThumbnails().revert(on: app1.db(.psql)) // WP-PA4: Miniatur-Zustand (verweist auf dms_documents)
         try await CreateDMSChangeFeed().revert(on: app1.db(.psql)) // WP-AB2: Log und Trigger auf DMS-Tabellen
@@ -946,6 +947,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSChangeFeed().prepare(on: app1.db(.psql))
         try await CreateDMSThumbnails().prepare(on: app1.db(.psql))
         try await CreateDMSSavedViews().prepare(on: app1.db(.psql))
+        try await CreateDMSAISuggestions().prepare(on: app1.db(.psql))
     }
 }
 

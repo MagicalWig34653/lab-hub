@@ -24,6 +24,52 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, enum: [ok] }
+  /mcp:
+    post:
+      operationId: postMcp
+      summary: MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
+      description: >-
+        Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang nur mit persönlichem API-Token
+        (`Authorization: Bearer lhp_…`, Scopes `dms.read` und `dms.suggest`), das an einen Mandanten gebunden ist. Methoden `initialize`, `ping`,
+        `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert;
+        ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc: { type: string, enum: ["2.0"] }
+                id: { oneOf: [{ type: string }, { type: integer }] }
+                method: { type: string }
+                params: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: JSON-RPC-Antwort
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "202":
+          description: Mitteilung oder Antwort des Clients angenommen
+        "400":
+          description: Kein gültiges JSON-RPC
+        "401":
+          description: Token fehlt, ist ungültig, widerrufen oder nicht an einen Mandanten gebunden
+        "403":
+          description: Origin nicht erlaubt
+        "429":
+          description: Zu viele ungültige Token von dieser Adresse
+    get:
+      operationId: getMcp
+      summary: Kein Server-Stream
+      description: Der MCP-Endpunkt bietet keinen SSE-Stream; GET antwortet 405 (Allow POST).
+      security: []
+      responses:
+        "405":
+          description: Nur POST
   /ready:
     get:
       operationId: getReady
@@ -5853,7 +5899,7 @@ components:
         document_title: { type: string }
         kind: { type: string, enum: [correspondent, type, tag, date, title, path] }
         value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}" }
-        source: { type: string, enum: [rule, contact_match, extraction] }
+        source: { type: string, enum: [rule, contact_match, extraction, ai] }
         rule_id: { type: [string, "null"], format: uuid }
         rule_version: { type: [integer, "null"] }
         confidence: { type: number, minimum: 0, maximum: 1 }

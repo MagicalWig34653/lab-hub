@@ -21,6 +21,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Kein Server-Stream
+         * @description Der MCP-Endpunkt bietet keinen SSE-Stream; GET antwortet 405 (Allow POST).
+         */
+        get: operations["getMcp"];
+        put?: never;
+        /**
+         * MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
+         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang nur mit persönlichem API-Token (`Authorization: Bearer lhp_…`, Scopes `dms.read` und `dms.suggest`), das an einen Mandanten gebunden ist. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+         */
+        post: operations["postMcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ready": {
         parameters: {
             query?: never;
@@ -4217,7 +4241,7 @@ export interface components {
                 [key: string]: string;
             };
             /** @enum {string} */
-            source: "rule" | "contact_match" | "extraction";
+            source: "rule" | "contact_match" | "extraction" | "ai";
             /** Format: uuid */
             rule_id?: string | null;
             rule_version?: number | null;
@@ -5863,6 +5887,93 @@ export interface operations {
                         status: "ok";
                     };
                 };
+            };
+        };
+    };
+    getMcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nur POST */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    postMcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    jsonrpc: "2.0";
+                    id?: string | number;
+                    method: string;
+                    params?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description JSON-RPC-Antwort */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Mitteilung oder Antwort des Clients angenommen */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Kein gültiges JSON-RPC */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Token fehlt, ist ungültig, widerrufen oder nicht an einen Mandanten gebunden */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin nicht erlaubt */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Zu viele ungültige Token von dieser Adresse */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

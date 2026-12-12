@@ -59,6 +59,15 @@ package enum StrictJSON: Decodable {
 
 package struct ApiTokenIDKey: StorageKey { package typealias Value = UUID }
 
+/// Ergebnis der Token-Prüfung: Identität, Token-ID, Mandantenbindung (`nil`: Token aus der Zeit vor der Bindung) und alle Scopes des Token.
+struct TokenIdentity: Sendable {
+    let context: AuthContext
+    let tokenID: UUID
+    let tenant: UUID?
+    let scopes: Set<String>
+    var user: AuthUser { context.user }
+}
+
 enum ApiTokens {
     static let prefix = "lhp_"
     static let defaultDays = 365, maxDays = 730
@@ -143,22 +152,22 @@ enum ApiTokens {
     }
 
     /// Prüft das Token gegen die Datenbank (jede Instanz, kein Cache: Widerruf wirkt sofort). `nil` bei unbekannt, widerrufen, abgelaufen,
-    /// ohne den Scope oder deaktiviertem Nutzer.
-    static func authenticate(_ bearer: String, scope: String, on db: any Database) async throws -> (AuthContext, UUID, UUID?)? {
+    /// ohne den Scope (`scope == nil`: jeder Scope genügt, z. B. für MCP) oder deaktiviertem Nutzer.
+    static func authenticate(_ bearer: String, scope: String?, on db: any Database) async throws -> TokenIdentity? {
         guard bearer.hasPrefix(prefix), bearer.utf8.count == prefix.utf8.count + 43 else { return nil }
         let s = try sql(db)
         guard let row = try await s.raw("""
-            SELECT t.id, t.tenant_id, t.expires_at, u.id AS user_id, u.handle, u.display_name, u.is_operator
+            SELECT t.id, t.tenant_id, t.scopes, t.expires_at, u.id AS user_id, u.handle, u.display_name, u.is_operator
             FROM api_tokens t JOIN users u ON u.id = t.user_id
             WHERE t.token_hash = \(bind: AuthSecrets.hash(bearer)) AND t.revoked_at IS NULL AND t.expires_at > now() AND u.disabled_at IS NULL
-              AND \(bind: scope) = ANY (t.scopes)
+              AND (\(bind: scope)::text IS NULL OR \(bind: scope)::text = ANY (t.scopes))
             """).first() else { return nil }
         let id = try row.decode(column: "id", as: UUID.self)
         try await s.raw("UPDATE api_tokens SET last_used_at = now() WHERE id = \(bind: id) AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')").run()
         let user = AuthUser(id: try row.decode(column: "user_id", as: UUID.self), handle: try row.decode(column: "handle", as: String.self),
                             displayName: try row.decode(column: "display_name", as: String.self), isOperator: false)   // nie Betreiberrechte über ein Token
-        return (AuthContext(sessionID: id, user: user, kind: .normal, expiresAt: try row.decode(column: "expires_at", as: Date.self), token: "", viaCookie: false), id,
-                try row.decode(column: "tenant_id", as: UUID?.self))
+        return TokenIdentity(context: AuthContext(sessionID: id, user: user, kind: .normal, expiresAt: try row.decode(column: "expires_at", as: Date.self), token: "", viaCookie: false),
+                             tokenID: id, tenant: try row.decode(column: "tenant_id", as: UUID?.self), scopes: Set(try row.decode(column: "scopes", as: [String].self)))
     }
 }
 
@@ -169,8 +178,9 @@ struct ApiTokenModuleGuard: AsyncMiddleware {
     let module: ModuleKey
     let permission: String
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
-        guard let bearer = request.headers.bearerAuthorization?.token, let (context, tokenID, boundTenant) = try await ApiTokens.authenticate(bearer, scope: scope, on: request.db)
+        guard let bearer = request.headers.bearerAuthorization?.token, let identity = try await ApiTokens.authenticate(bearer, scope: scope, on: request.db)
         else { throw HubError(.unauthorized, "unauthorized") }
+        let (context, tokenID, boundTenant) = (identity.context, identity.tokenID, identity.tenant)
         // WP-H10b: Mandantenbindung bei jeder Nutzung; Token aus der Zeit vor der Bindung ohne eindeutigen Mandanten bleiben gesperrt (Fail-closed).
         guard let boundTenant else { throw HubError(.unauthorized, "api_token_unbound") }
         guard let tenant = request.parameters.get("tenant", as: UUID.self), tenant == boundTenant, let role = try await TenancyService.role(of: context.user.id, in: tenant, on: request.db)
