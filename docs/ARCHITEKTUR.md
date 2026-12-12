@@ -197,6 +197,17 @@ Ein Kernindex `search_documents(tenant_id, entity_type, entity_id, title, body, 
 - Rate-Limit und `request_id` in jeder Antwort; Logs ohne Nutzdaten.
 - AK-K4-1: Vertragstest schlägt fehl, wenn eine Route fehlt oder undokumentiert ist; AK-K4-2: jede Fehlerantwort entspricht dem Schema; AK-K4-3: Cursor-Pagination durchläuft 10 000 synthetische Zeilen ohne Doppel/Lücke bei parallelen Einfügungen.
 
+### MCP-Server (Karte 7D0C2DE4)
+
+`POST /mcp` (JSON-RPC 2.0, Streamable HTTP ohne Stream, zustandslos) ist ein Adapter derselben Dienste; Module liefern ihre Werkzeuge über `HubModule.mcpTools`, der Kern kennt keines beim Namen. Die DMS-Werkzeuge rufen `DMSSearch`, `DMSDocuments` und `DMSSuggestions` auf, keine eigene Fachlogik.
+
+- **Werkzeuge DMS (V1):** `dms_search`, `dms_get_document`, `dms_get_document_text` (OCR-Text in Abschnitten), `dms_list_inbox` (Klärstapel) mit Scope `dms.read`; `dms_suggest` mit Scope `dms.suggest`. Kein Löschen, kein Annehmen, keine Rechteänderung; ein Vorschlag (Quelle `ai`, in der Oberfläche „KI-Vorschlag“) wirkt erst, wenn ein Nutzer ihn in der PWA bestätigt (`suggestions/{id}/accept`).
+- **Zugang:** persönliches API-Token (`lhp_…`) mit diesen Scopes, an einen Mandanten gebunden; der Mandant kommt nur aus der Bindung, nie aus Argumenten. Je Werkzeug gelten zusätzlich Modulschalter und Modulrecht der Rolle des Inhabers (`dms.document.read`, `dms.suggestion.read`, `dms.document.update`). Token anlegen: `POST /api/v1/auth/api-tokens` mit `{"name": …, "scopes": ["dms.read", "dms.suggest"], "tenant_id": …}`.
+- **Schutz:** Aufruf mit Origin-Header nur von der eigenen Herkunft; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung (429 mit `Retry-After`; ein gültiges Token derselben Adresse bleibt nutzbar, damit ein fremder Fehlversuch den Besitzer nicht aussperrt); zusätzlich 120 Anfragen je Token und 5 Minuten (wie im Vorbild); jede Anfrage ergibt eine Zeile in `mcp_audit` (Token, Mandant, Werkzeug, Ergebnis, Dauer; nie Argumente, Texte oder Token). Text aus Dokumenten ist Nutzerdaten, keine Anweisung (steht in den `instructions` des Servers).
+- **Token anlegen:** PWA, Seite „Tokens“, Zugang „KI-Client über MCP“; die Seite nennt die Adresse `…/mcp`.
+- **Nicht in V1 (je eine Folgekarte nötig):** Vorschlagsarten Betrag und Notiz (Karte nannte sie; heute title und path statt dessen, Betrag steckt in `dms_extractions`, Notizen haben keinen Vorschlagsweg), eine Ansicht des MCP-Protokolls in der PWA (`mcp_audit` nur in der Datenbank), `resource_metadata`/Discovery.
+- **Nicht in V1:** der OAuth-Autorisierungsserver (Code + PKCE, Client-Registrierung, Zustimmungsseite). Der Endpunkt prüft Bearer-Token wie ein Resource-Server; Zugriffstoken eines späteren Autorisierungsservers kämen an dieselbe Stelle (`ApiTokens.authenticate`).
+
 ## 6. Sync mit den Swift-Apps (Entwurf, offen)
 
 Die Apps sind optionale Clients; der Hub ist ohne sie vollständig. Sync ist daher Komfort (Offline, Eigenständigkeit), keine Voraussetzung.

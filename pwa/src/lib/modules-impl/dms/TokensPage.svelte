@@ -9,7 +9,7 @@
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { BRIDGE_SCOPE, P, TOKEN_SCOPE } from './permissions';
+	import { BRIDGE_SCOPE, MCP_SCOPES, P, TOKEN_SCOPE } from './permissions';
 
 	/** Personal API tokens for the share/scan API (scope `dms.upload`). The plain token is shown exactly once, after creating. */
 	let tokens = $state<ApiToken[]>([]);
@@ -17,7 +17,8 @@
 	let error = $state<string | null>(null);
 	let name = $state('');
 	let days = $state('365');
-	let scope = $state<'upload' | 'bridge'>('upload');
+	let scope = $state<'upload' | 'bridge' | 'mcp'>('upload');
+	const mcpHint = $derived(tx('dms.tokens.mcpHint', { url: `${window.location.origin}/mcp` }));
 	let busy = $state(false);
 	let submitted = $state(false);
 	/** The one-time plain token. Cleared on dismiss and when the page is left; never stored anywhere else. */
@@ -58,7 +59,11 @@
 				name: name.trim(),
 				expires_in_days: Number(days),
 				// a bridge also uploads what it scans, and works in exactly this tenant
-				...(scope === 'bridge' ? { scopes: [BRIDGE_SCOPE, TOKEN_SCOPE], tenant_id: workspace.activeId! } : { scopes: [TOKEN_SCOPE] })
+				...(scope === 'bridge'
+					? { scopes: [BRIDGE_SCOPE, TOKEN_SCOPE], tenant_id: workspace.activeId! }
+					: scope === 'mcp'
+						? { scopes: [...MCP_SCOPES], tenant_id: workspace.activeId! }
+						: { scopes: [TOKEN_SCOPE] })
 			});
 			fresh = created.token ? { id: created.id, name: created.name, token: created.token } : null;
 			copied = null;
@@ -128,6 +133,7 @@
 		<select class="border-input bg-background h-10 rounded-lg border px-2.5 text-sm" bind:value={scope} data-testid="token-scope">
 			<option value="upload">{tx('dms.tokens.scope.upload')}</option>
 			{#if workspace.can(P.sourceManage)}<option value="bridge">{tx('dms.tokens.scope.bridge')}</option>{/if}
+			<option value="mcp">{tx('dms.tokens.scope.mcp')}</option>
 		</select>
 	</label>
 	<label class="text-sm">
@@ -140,6 +146,9 @@
 	<p role="alert" class="text-destructive mb-3 text-sm" data-testid="token-problem">{tx(nameValid ? 'dms.tokens.daysInvalid' : 'dms.tokens.nameRequired')}</p>
 {/if}
 <p class="text-muted-foreground mb-4 text-xs">{tx('dms.tokens.hint')}</p>
+{#if scope === 'mcp'}
+	<p class="text-muted-foreground mb-4 text-xs" data-testid="token-mcp-hint">{mcpHint}</p>
+{/if}
 
 {#if loading}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>

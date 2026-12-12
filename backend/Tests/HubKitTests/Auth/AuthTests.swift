@@ -516,6 +516,7 @@ final class AuthTests: AuthTestCase {
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let authMigrations: [any Migration] = [CreateUsers(), CreatePasskeyCredentials(), CreateSessions(), CreateInvitations(), CreateRecoveryCodes(), CreateAuditLog(), CreateAuthSupport()]
         let database = app1.db(.psql)
+        try await CreateMcpAudit().revert(on: database)  // Karte 7D0C2DE4 (025)
         try await CreateDeviceLogins().revert(on: database)  // WP-AB1 (024) zuerst: verweist auf users/tenants
         try await CreateApiTokenTenant().revert(on: database)  // WP-H10b (dms_026) zuerst: Spalte an api_tokens
         try await CreateApiTokens().revert(on: database)  // WP-D4 (019) zuerst: verweist auf users
@@ -541,5 +542,6 @@ final class AuthTests: AuthTestCase {
         try await CreateApiTokens().prepare(on: database)
         try await CreateApiTokenTenant().prepare(on: database)
         try await CreateDeviceLogins().prepare(on: database)
+        try await CreateMcpAudit().prepare(on: database)
     }
 }
