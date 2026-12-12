@@ -138,12 +138,15 @@ export function createMockApi(): MockApi {
 	const apiTokens = createTokenStore();
 	// WP-AB1: one-time codes and device tokens (same rules as the backend: S256, one attempt per code, module and tenant binding).
 	let deviceCodes = new Map<string, { userId: string; tenantId: string; module: string; deviceName: string; challenge: string; redirect: string; used: boolean }>();
+	// Karte 7D0C2DE4: OAuth consent for AI clients (MCP) and the person's connected clients
+	let oauthGrants: { id: string; client_name: string; tenant_id: string; tenant_name: string; scopes: string[]; created_at: string; last_used_at: string | null }[] = [];
 	let devices: { id: string; token: string; userId: string; tenantId: string; module: string; deviceName: string; createdAt: string; revoked: boolean }[] = [];
 
 	function reset() {
 		apiTokens.reset();
 		deviceCodes = new Map();
 		devices = [];
+		oauthGrants = [];
 		users = [];
 		uninstalled.clear();
 		sessions = new Map();
@@ -542,6 +545,32 @@ export function createMockApi(): MockApi {
 			if (user.passkeys.length === 1) throw new ProblemError(409, 'last_passkey', 'Letzter Passkey');
 			user.passkeys.splice(index, 1);
 			return send(res, 204);
+		}
+
+		if (parts[0] === 'auth' && parts[1] === 'oauth') {
+			const { user } = auth();
+			if (method === 'GET' && parts[2] === 'requests' && parts.length === 4) {
+				return send(res, 200, {
+					id: parts[3], client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
+					scopes: [
+						{ name: 'dms.read', selected: true, writes: false, tools: ['Search documents', 'Read a document', 'Read the OCR text', 'List the clarification queue'] },
+						{ name: 'dms.suggest', selected: true, writes: true, tools: ['Propose a change for a document'] }
+					]
+				});
+			}
+			if (method === 'POST' && parts[2] === 'requests' && parts[4] === 'decision') {
+				const tenant = tenants.find((t) => t.id === body.tenant_id);
+				if (body.approve !== true) return send(res, 200, { redirect_to: 'https://client.example.org/callback?error=access_denied&state=st-1&iss=http%3A%2F%2Flocalhost' });
+				if (!tenant || !tenant.roles.has(user.id)) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+				oauthGrants.unshift({ id: randomUUID(), client_name: 'Claude Code', tenant_id: tenant.id, tenant_name: tenant.name, scopes: (body.scopes as string[]) ?? [], created_at: new Date().toISOString(), last_used_at: null });
+				return send(res, 200, { redirect_to: 'https://client.example.org/callback?code=synthetic-code&state=st-1&iss=http%3A%2F%2Flocalhost' });
+			}
+			if (method === 'GET' && parts[2] === 'grants') return send(res, 200, { items: oauthGrants });
+			if (method === 'DELETE' && parts[2] === 'grants') {
+				oauthGrants = oauthGrants.filter((g) => g.id !== parts[3]);
+				return send(res, 204);
+			}
+			throw new ProblemError(404, 'not_found', 'Nicht gefunden');
 		}
 
 		if (parts[0] === 'auth' && parts[1] === 'api-tokens') {

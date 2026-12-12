@@ -203,6 +203,7 @@ interface Token {
 	id: string;
 	name: string;
 	scopes: string[];
+	tenant_id: string | null;
 	expires_at: string;
 	created_at: string;
 	last_used_at: string | null;
@@ -224,13 +225,14 @@ export function createTokenStore() {
 				const days = body.expires_in_days === undefined ? 365 : body.expires_in_days;
 				const scopes = body.scopes;
 				const bad =
-					typeof body.name !== 'string' || !body.name.trim() || body.name.length > 80 || !Array.isArray(scopes) || scopes.length === 0 || scopes.some((s) => s !== 'dms.upload' && s !== 'dms.scan.bridge') || !Number.isInteger(days) || (days as number) < 1 || (days as number) > 730;
+					typeof body.name !== 'string' || !body.name.trim() || body.name.length > 80 || !Array.isArray(scopes) || scopes.length === 0 || scopes.some((s) => !['dms.upload', 'dms.scan.bridge', 'dms.read', 'dms.suggest'].includes(s as string)) || !Number.isInteger(days) || (days as number) < 1 || (days as number) > 730;
 				if (bad) return { status: 422, code: 'validation_failed', title: 'Eingabe ungueltig' };
 				const now = new Date();
 				const token: Token = {
 					id: randomUUID(),
 					name: (body.name as string).trim(),
 					scopes: scopes as string[],
+					tenant_id: typeof body.tenant_id === 'string' ? body.tenant_id : null,
 					expires_at: new Date(now.getTime() + (days as number) * 86400_000).toISOString(),
 					created_at: now.toISOString(),
 					last_used_at: null,

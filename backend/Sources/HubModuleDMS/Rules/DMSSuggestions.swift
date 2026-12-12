@@ -57,7 +57,7 @@ enum DMSSuggestions {
         var rule: UUID?
     }
 
-    static let kinds: Set<String> = ["correspondent", "type", "tag", "date", "title", "path"]
+    static let kinds: Set<String> = ["correspondent", "type", "tag", "date", "title", "path", "amount", "note"]
 
     /// Liste für den Mandanten oder ein Dokument. Papierkorb-Dokumente erscheinen nicht. Reihenfolge: Dokument-bezogene Anzeige zuerst nach Konfidenz wäre nicht cursorfähig,
     /// daher `(created_at, id)`; die Oberfläche sortiert die Seite nach `confidence`.
@@ -139,6 +139,9 @@ enum DMSSuggestions {
 
     // MARK: Anwenden
 
+    static func amountPattern(_ v: String) -> Bool { v.range(of: "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$", options: .regularExpression) != nil }
+    static func noteBody(_ v: String) -> Bool { (1...2000).contains(v.count) && v == v.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     /// `true`, wenn der Tag in einer exklusiven Gruppe liegt und das Dokument dort schon einen anderen Tag trägt.
     static func tagConflicts(_ tag: UUID, document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
         try await s.raw("""
@@ -189,6 +192,18 @@ enum DMSSuggestions {
                 INSERT INTO dms_document_tags (tenant_id, document_id, tag_id, source, assigned_by) VALUES (\(bind: tenant), \(bind: document), \(bind: id), \(bind: tagSource), \(bind: actor))
                 ON CONFLICT DO NOTHING
                 """).run()
+        case "amount":
+            // Betrag: Wert eines Dezimalfelds des Mandanten (`field` = Code des Felds), Schreibweise wie `PATCH` mit Feldwerten
+            guard let code = value["field"], let amount = value["amount"], amountPattern(amount),
+                  let def = try await s.raw("SELECT id FROM dms_custom_fields WHERE tenant_id = \(bind: tenant) AND code = \(bind: code) AND data_type = 'decimal'").first() else { throw stale }
+            try await s.raw("""
+                INSERT INTO dms_document_fields (tenant_id, document_id, field_id, value_numeric)
+                VALUES (\(bind: tenant), \(bind: document), \(bind: try def.decode(column: "id", as: UUID.self)), \(bind: amount)::text::numeric)
+                ON CONFLICT (document_id, field_id) DO UPDATE SET value_text = NULL, value_numeric = EXCLUDED.value_numeric, value_date = NULL, value_bool = NULL
+                """).run()
+        case "note":
+            guard let body = value["body"], noteBody(body) else { throw stale }
+            try await s.raw("INSERT INTO dms_document_notes (tenant_id, document_id, body, created_by) VALUES (\(bind: tenant), \(bind: document), \(bind: body), \(bind: actor))").run()
         default:
             throw stale
         }

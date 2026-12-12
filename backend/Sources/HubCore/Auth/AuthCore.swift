@@ -100,6 +100,14 @@ struct RateLimiter: Sendable {
     let max: Int
     let windowSeconds: Int
 
+    /// `true`, wenn der Schlüssel sein Limit schon erreicht hat (ohne zu zählen).
+    func isLimited(_ key: String, on db: any Database) async throws -> Bool {
+        let row = try await sql(db).raw("""
+            SELECT count(*)::bigint AS n FROM rate_limit_events WHERE key = \(bind: key) AND occurred_at >= now() - (\(bind: windowSeconds)::bigint * interval '1 second')
+            """).first()
+        return try (row?.decode(column: "n", as: Int64.self) ?? 0) >= Int64(max)
+    }
+
     /// `true`, wenn der Aufruf zählt und erlaubt ist; `false`, wenn das Limit erreicht ist.
     func hit(_ key: String, on db: any Database) async throws -> Bool {
         let max = self.max, window = self.windowSeconds

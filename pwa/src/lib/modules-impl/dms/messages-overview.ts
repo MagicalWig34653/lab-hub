@@ -43,6 +43,7 @@ export const overviewDe: Record<string, string> = {
 
 	'dms.preview.mailFrame': 'Mailtext von {title}',
 	'dms.suggestion.source.extraction': 'Erkennung',
+	'dms.suggestion.source.ai': 'KI-Vorschlag',
 
 	'dms.col.kind': 'Art',
 	'dms.col.title': 'Titel / Absender',
@@ -252,6 +253,7 @@ export const overviewEn: Record<string, string> = {
 
 	'dms.preview.mailFrame': 'Mail text of {title}',
 	'dms.suggestion.source.extraction': 'Recognition',
+	'dms.suggestion.source.ai': 'AI suggestion',
 
 	'dms.col.kind': 'Kind',
 	'dms.col.title': 'Title / sender',

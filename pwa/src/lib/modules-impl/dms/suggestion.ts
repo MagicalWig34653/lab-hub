@@ -14,7 +14,9 @@ export const KIND_TEXT = {
 	tag: 'dms.suggestion.kind.tag',
 	date: 'dms.suggestion.kind.date',
 	title: 'dms.suggestion.kind.title',
-	path: 'dms.suggestion.kind.path'
+	path: 'dms.suggestion.kind.path',
+	amount: 'dms.suggestion.kind.amount',
+	note: 'dms.suggestion.kind.note'
 } as const;
 
 /** The proposed value of a suggestion as readable text (names from the master data, never raw ids when a name is known). */
@@ -33,6 +35,12 @@ export function suggestionValueText(s: Pick<DmsSuggestion, 'kind' | 'value'>, ma
 			return formatDate(v.doc_date, locale) || (v.doc_date ?? '');
 		case 'title':
 			return v.title ?? '';
+		case 'amount': {
+			const name = masters.fields.find((f) => f.code === v.field)?.name;
+			return v.field ? `${v.amount ?? ''} (${name || v.field})` : (v.amount ?? '');
+		}
+		case 'note':
+			return v.body ?? '';
 	}
 }
 

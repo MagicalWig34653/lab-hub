@@ -50,6 +50,8 @@ public protocol HubModule: Sendable {
     var tokenScopes: [String] { get }
     /// CLI-Befehle des Moduls (`App <name>`), z. B. Nachläufe für den Bestand.
     var commands: [String: any AnyAsyncCommand] { get }
+    /// MCP-Werkzeuge des Moduls (Karte 7D0C2DE4): Adapter auf die Dienste des Moduls, Namen `<key>_<aktion>`, Scope und Modulrecht je Werkzeug.
+    var mcpTools: [MCPTool] { get }
     /// WP-ST2 (AK-ST2-3): Sichtbarkeit von Verknüpfungen mit Objekten des Moduls (Typen `<key>.…`) über die generische Route. `permissions` sind die
     /// Modulrechte der Rolle. `hidden`: solche Seiten fehlen in Listen, eine direkte Abfrage eines `<key>.…`-Typs wirft den mitgegebenen Fehler.
     func linkVisibility(tenant: UUID, permissions: Set<String>, on db: any SQLDatabase) async throws -> LinkVisibility
@@ -71,6 +73,7 @@ public extension HubModule {
     func workerPreflight(kinds: Set<String>, environment: [String: String]) async -> String? { nil }
     var tokenScopes: [String] { [] }
     var commands: [String: any AnyAsyncCommand] { [:] }
+    var mcpTools: [MCPTool] { [] }
     func linkVisibility(tenant: UUID, permissions: Set<String>, on db: any SQLDatabase) async throws -> LinkVisibility { .visible }
     func guardLinkEnds(_ ends: [LinkEnd], creating: Bool, permissions: Set<String>, tenant: UUID, on db: any SQLDatabase) async throws {}
 }
