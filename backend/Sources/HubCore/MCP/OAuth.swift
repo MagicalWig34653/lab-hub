@@ -455,6 +455,17 @@ private func machine(_ req: Request, _ body: () async throws -> Response) async 
     }
     response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
     response.headers.replaceOrAdd(name: .pragma, value: "no-cache")
+    // Vorbild timetrack-backend `OAuthRoutes.swift`: Browser-Clients (MCP Inspector) rufen diese Adressen aus dem Browser auf.
+    response.headers.replaceOrAdd(name: .accessControlAllowOrigin, value: "*")
+    return response
+}
+
+@Sendable private func preflight(_ req: Request) -> Response {
+    let response = Response(status: .noContent)
+    response.headers.replaceOrAdd(name: .accessControlAllowOrigin, value: "*")
+    response.headers.replaceOrAdd(name: .accessControlAllowMethods, value: "GET, POST, OPTIONS")
+    response.headers.replaceOrAdd(name: .accessControlAllowHeaders, value: "Content-Type, Authorization, MCP-Protocol-Version")
+    response.headers.replaceOrAdd(name: .accessControlMaxAge, value: "600")
     return response
 }
 
@@ -491,6 +502,10 @@ package func registerOAuthRoutes(_ app: Application) {
     }
     app.get(".well-known", "oauth-authorization-server") { req in
         try await machine(req) { try jsonResponse(OAuth.authorizationServerMetadata(issuer: try OAuth.issuer(req), scopes: scopes(req))) }
+    }
+    for path: [PathComponent] in [[".well-known", "oauth-protected-resource"], [".well-known", "oauth-protected-resource", "mcp"],
+                                  [".well-known", "oauth-authorization-server"], ["oauth", "register"], ["oauth", "token"], ["oauth", "revoke"]] {
+        app.on(.OPTIONS, path, use: preflight)
     }
     app.on(.POST, "oauth", "register", body: .collect(maxSize: "16kb")) { req in
         try await machine(req) {

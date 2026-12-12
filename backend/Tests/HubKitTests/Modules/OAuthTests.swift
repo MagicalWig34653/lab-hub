@@ -121,6 +121,30 @@ final class OAuthTests: DMSTestBase {
         }
     }
 
+    // Vorbild timetrack-backend `OAuthRoutes.swift`: Browser-Clients (MCP Inspector) holen Metadaten und Token aus dem Browser.
+    func testAKOA1_corsAndPreflight() async throws {
+        let paths = [".well-known/oauth-protected-resource", ".well-known/oauth-protected-resource/mcp", ".well-known/oauth-authorization-server",
+                     "oauth/register", "oauth/token", "oauth/revoke"]
+        for path in paths {
+            let r = try await call(app1, .OPTIONS, path)
+            eq(r.status, .noContent, path)
+            eq(r.headers.first(name: .accessControlAllowOrigin), "*", path)
+            eq(r.headers.first(name: .accessControlAllowMethods), "GET, POST, OPTIONS", path)
+            eq(r.headers.first(name: .accessControlAllowHeaders), "Content-Type, Authorization, MCP-Protocol-Version", path)
+            eq(r.headers.first(name: .accessControlMaxAge), "600", path)
+        }
+        for path in paths.prefix(3) {
+            eq(try await call(app1, .GET, path).headers.first(name: .accessControlAllowOrigin), "*", path)
+        }
+        eq(try await call(app1, .POST, "oauth/register", json: ["redirect_uris": [redirect]]).headers.first(name: .accessControlAllowOrigin), "*")
+        for path in ["oauth/token", "oauth/revoke"] {   // auch Fehlerantworten muss der Browser lesen können
+            eq(try await form(path, ["grant_type": "nope"]).headers.first(name: .accessControlAllowOrigin), "*", path)
+        }
+        // Die Sitzungs-Routen der Einwilligung bleiben ohne CORS.
+        let session = try await call(app1, .GET, "api/v1/auth/oauth/grants")
+        XCTAssertNil(session.headers.first(name: .accessControlAllowOrigin))
+    }
+
     // MARK: AK-OA-2 Ablauf
 
     func testAKOA2_fullFlowAndRefreshRotation() async throws {

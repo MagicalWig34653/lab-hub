@@ -63,7 +63,8 @@ enum OpenAPIContract {
 
     static func serverOperations(_ app: Application) -> Set<String> {
         var result = Set<String>()
-        for route in app.routes.all where route.method != .HEAD {
+        // OPTIONS sind nur CORS-Preflights (OAuthTests.testAKOA1_corsAndPreflight), keine API-Operationen.
+        for route in app.routes.all where route.method != .HEAD && route.method != .OPTIONS {
             let path = "/" + route.path.map { "\($0)" }.map { $0.hasPrefix(":") ? "{\($0.dropFirst())}" : $0 }.joined(separator: "/")
             result.insert("\(route.method.rawValue) \(path)")
         }
