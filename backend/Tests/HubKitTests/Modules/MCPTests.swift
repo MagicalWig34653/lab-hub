@@ -306,8 +306,9 @@ final class MCPTests: DMSTestBase {
         let blocked = try await rpc("lhp_" + String(repeating: "b", count: 43), "ping")
         XCTAssertEqual(blocked.status, .tooManyRequests)
         XCTAssertNotNil(blocked.headers.first(name: .retryAfter))
-        let blockedGood = try await rpc(good.token, "ping")
-        XCTAssertEqual(blockedGood.status, .tooManyRequests)
+        // das gültige Token des Besitzers bleibt trotzdem nutzbar (Adresse kann geteilt sein)
+        let stillGood = try await rpc(good.token, "ping")
+        XCTAssertEqual(stillGood.status, .ok, "\(stillGood.json)")
 
         // widerrufenes Token: 401
         app1.authSettings?.rateLimitMax = 10_000
@@ -321,6 +322,23 @@ final class MCPTests: DMSTestBase {
         XCTAssertTrue(rows.contains { !$0.ok && $0.code == "invalid_token" })
         let leaked = try await scalar("SELECT count(*)::text AS v FROM mcp_audit x WHERE x::text LIKE '%' || \(good.token.sqlLiteral) || '%'", as: String.self)
         XCTAssertEqual(leaked, "0")
+    }
+
+    func testAKMCP3_perTokenBudgetAndToolListFollowsRole() async throws {
+        let w = try await world()
+        let t = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"])
+        // Budget je Token: ab der 121. Anfrage in 5 Minuten 429, andere Token unberührt
+        let other = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"])
+        for _ in 0..<MCP.tokenBudget { let r = try await rpc(t.token, "ping"); XCTAssertEqual(r.status, .ok) }
+        let over = try await rpc(t.token, "ping")
+        XCTAssertEqual(over.status, .tooManyRequests)
+        XCTAssertNotNil(over.headers.first(name: .retryAfter))
+        let fine = try await rpc(other.token, "ping")
+        XCTAssertEqual(fine.status, .ok)
+        // ein Steuerberater sieht `dms_suggest` gar nicht erst (Recht fehlt), die Lesewerkzeuge schon
+        let advisor = try await addUser("tax_advisor", handle: "berta", tenant: w.tenantA, by: w.alice)
+        let advisorToken = try await makeToken(advisor, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
+        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search"])
     }
 
     func testAKMCP3_everyCallIsLoggedWithoutContent() async throws {
