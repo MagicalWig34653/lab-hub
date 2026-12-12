@@ -177,15 +177,20 @@ package enum MCP {
             await audit(req, id: nil, method: "http", ok: false, code: "too_many_requests", started: started)
             return plain(.tooManyRequests, "too_many_requests", headers: retry)
         }
+        // RFC 9728: die 401-Antwort nennt die Metadaten der geschützten Ressource, damit ein Client den Autorisierungsserver findet
+        let metadata = OAuth.resourceMetadataURL(service.settings.origin)
         func challenge(_ error: String?) -> [String: String] {
-            ["WWW-Authenticate": "Bearer" + (error.map { " error=\"\($0)\"" } ?? "")]
+            ["WWW-Authenticate": "Bearer" + (error.map { " error=\"\($0)\"," } ?? "") + " resource_metadata=\"\(metadata)\""]
         }
         guard let bearer = req.headers.bearerAuthorization?.token, !bearer.isEmpty else {
             if limited { return await tooMany() }
             await audit(req, id: nil, method: "http", ok: false, code: "unauthorized", started: started)
             return plain(.unauthorized, "unauthorized", headers: challenge(nil))
         }
-        guard let identity = try await ApiTokens.authenticate(bearer, scope: nil, on: req.db) else {
+        let personal = try await ApiTokens.authenticate(bearer, scope: nil, on: req.db)
+        let found: TokenIdentity?
+        if let personal { found = personal } else { found = try await OAuth.authenticate(bearer, registry: req.application.hubModules, on: req.db) }
+        guard let identity = found else {
             if limited { return await tooMany() }
             _ = try await limiter.hit(limitKey, on: req.db)
             await audit(req, id: nil, method: "http", ok: false, code: "invalid_token", started: started)
