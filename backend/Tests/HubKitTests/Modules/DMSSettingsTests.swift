@@ -88,6 +88,51 @@ final class DMSSettingsImportTests: DMSSettingsTestBase {
         XCTAssertEqual(counts.count, 1, "alle sehen denselben Übernahmezeitpunkt")
     }
 
+    /// Abnahme f-4fdf9c1a, Befund 1: Greift zuerst ein Prozess zu, dem eine Variable fehlt (der Worker bekam `DMS_MAX_UPLOAD_BYTES` nicht),
+    /// darf der Wert nicht verloren sein: der Prozess, der ihn kennt, übernimmt ihn später einmal nach. Ein in der Oberfläche gesetzter
+    /// oder zurückgesetzter Wert wird dabei nie überschrieben, und spätere Änderungen der Umgebung wirken nicht.
+    func testPartialEnvironmentFirstDoesNotLoseValue() async throws {
+        let w = try await world()
+        let sink = Sink()
+        let logger = Logger(label: "test") { _ in SinkHandler(sink: sink) }
+        var partial = env
+        partial["DMS_MAX_UPLOAD_BYTES"] = ""   // Worker ohne diese Variable
+        let worker = try await DMSSettings.importEnvironment(partial, logger: logger, on: try sql(app2.db))
+        XCTAssertEqual(worker?.sorted(), ["DMS_DEFAULT_RETENTION_YEARS", "DMS_OCR_ENABLED", "DMS_TENANT_QUOTA_BYTES"])
+        try await aEq(try await count("dms_operator_settings", where: "max_upload_bytes IS NULL"), 1, "der Wert fehlt noch (kein Aufruf der Seite, die diese Instanz mit vollständiger Umgebung bedient)")
+        // Das Backend kennt den Wert und holt ihn nach (über den normalen Weg: eine Anfrage), mit eigener Warnung.
+        let backend = try await DMSSettings.importEnvironment(env, logger: logger, on: try sql(app1.db))
+        XCTAssertEqual(backend, ["DMS_MAX_UPLOAD_BYTES"], "der fehlende Wert wird nachgeholt")
+        let r = try await get(operatorPath, w.alice)
+        XCTAssertEqual(r.json["max_upload_bytes"] as? Int, 5000, "\(r.json)")
+        XCTAssertEqual(r.json["default_quota_bytes"] as? Int, 20000)
+        let warnings = sink.all.filter { $0.0 == .warning }.map(\.1)
+        XCTAssertEqual(warnings.count, 2, "\(warnings)")
+        XCTAssertTrue(warnings.last?.contains("DMS_MAX_UPLOAD_BYTES=5000") == true, "\(warnings)")
+        // Danach nichts mehr: weder derselbe noch ein anderer Wert noch ein in der Oberfläche zurückgesetzter Wert kehrt zurück.
+        let reset = try await put(operatorPath, ["max_upload_bytes": NSNull()], w.alice)
+        XCTAssertEqual(reset.status, .ok, "\(reset.json)")
+        let again = try await DMSSettings.importEnvironment(env, logger: logger, on: try sql(app2.db))
+        XCTAssertNil(again)
+        let after = try await get(operatorPath, w.alice)
+        XCTAssertTrue(after.json["max_upload_bytes"] is NSNull, "zurückgesetzt bleibt zurückgesetzt: \(after.json)")
+        XCTAssertEqual(sink.all.filter { $0.0 == .warning }.count, 2)
+    }
+
+    /// Ein in der Oberfläche schon gesetzter Wert wird von einer später auftauchenden Variable nicht überschrieben.
+    func testLateVariableDoesNotOverwriteUiValue() async throws {
+        let w = try await world()
+        let logger = Logger(label: "test")
+        var partial = env
+        partial["DMS_MAX_UPLOAD_BYTES"] = ""
+        _ = try await DMSSettings.importEnvironment(partial, logger: logger, on: try sql(app1.db))
+        let set = try await put(operatorPath, ["max_upload_bytes": 7000], w.alice)
+        XCTAssertEqual(set.status, .ok, "\(set.json)")
+        _ = try await DMSSettings.importEnvironment(env, logger: logger, on: try sql(app2.db))
+        let r = try await get(operatorPath, w.alice)
+        XCTAssertEqual(r.json["max_upload_bytes"] as? Int, 7000, "\(r.json)")
+    }
+
     /// Ein Upload (kein Aufruf der Einstellungsseite) löst die Übernahme ebenfalls aus; die .env-Werte gelten danach über die Datenbank.
     func testUploadTriggersImportAndUsesImportedLimit() async throws {
         let w = try await world()

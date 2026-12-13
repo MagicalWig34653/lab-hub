@@ -22,6 +22,7 @@ struct CreateDMSSettings: AsyncMigration {
               default_quota_bytes bigint CHECK (default_quota_bytes > 0),
               default_retention_years integer CHECK (default_retention_years BETWEEN 0 AND 100),
               env_imported text[] NOT NULL DEFAULT '{}',
+              env_seen text[] NOT NULL DEFAULT '{}',
               env_imported_at timestamptz NOT NULL DEFAULT now(),
               updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid)
             """, """
@@ -58,41 +59,67 @@ enum DMSSettings {
 
     // MARK: Übernahme aus der Umgebung
 
-    /// Übernimmt gesetzte, gültige Werte einmalig in die Betreiberzeile. Rückgabe: Namen der übernommenen Variablen (auch leer) bei der Übernahme, `nil` wenn es die Zeile schon gab.
-    /// Genau ein Aufrufer gewinnt (`ON CONFLICT DO NOTHING`), nur er warnt. Texterkennung: nur „false“ weicht vom Standard ab.
+    /// Gültige, gesetzte Werte der Umgebung: (Name, Spalte, SQL-Typ). Texterkennung: nur „false“ weicht vom Standard ab.
+    private static func candidates(_ env: [String: String]) -> [(name: String, column: String, type: String, value: any Encodable & Sendable, shown: String)] {
+        var out: [(String, String, String, any Encodable & Sendable, String)] = []
+        if env["DMS_OCR_ENABLED"] == "false" { out.append(("DMS_OCR_ENABLED", "ocr_enabled", "boolean", false, "false")) }
+        if let v = env["DMS_MAX_UPLOAD_BYTES"].flatMap(Int64.init), v > 0 { out.append(("DMS_MAX_UPLOAD_BYTES", "max_upload_bytes", "bigint", v, "\(v)")) }
+        if let v = env["DMS_TENANT_QUOTA_BYTES"].flatMap(Int64.init), v > 0 { out.append(("DMS_TENANT_QUOTA_BYTES", "default_quota_bytes", "bigint", v, "\(v)")) }
+        if let v = env["DMS_DEFAULT_RETENTION_YEARS"].flatMap(Int.init), (0...100).contains(v) { out.append(("DMS_DEFAULT_RETENTION_YEARS", "default_retention_years", "integer", v, "\(v)")) }
+        return out.sorted { $0.0 < $1.0 }
+    }
+
+    /// Namen der Variablen in dieser Umgebung, die noch nicht verarbeitet wurden (Betreiberzeile fehlt oder kennt sie nicht).
+    static func pendingNames(_ env: [String: String], seen: [String]?) -> [String] {
+        candidates(env).map(\.name).filter { !(seen ?? []).contains($0) }
+    }
+
+    /// Übernimmt gesetzte, gültige Werte, jede Variable höchstens einmal (Abnahme f-4fdf9c1a: kein Wert geht verloren, auch wenn zuerst ein Prozess zugreift,
+    /// dem eine Variable fehlt, etwa der Worker). Je Variable entscheidet ein einzelnes `UPDATE ... WHERE NOT (Name = ANY(env_seen))`: genau ein Aufrufer gewinnt und warnt.
+    /// Ist das Feld in der Oberfläche schon gesetzt, bleibt es, die Variable gilt trotzdem als verarbeitet (sie kehrt nie zurück, auch nicht nach „zurücksetzen“).
+    /// Rückgabe: übernommene Namen (auch leer), wenn die Zeile angelegt oder eine Variable verarbeitet wurde; sonst `nil`.
     static func importEnvironment(_ env: [String: String], logger: Logger, on s: any SQLDatabase) async throws -> [String]? {
-        var names: [String] = []
-        var ocr: Bool?, maxUpload: Int64?, quota: Int64?, years: Int?
-        if env["DMS_OCR_ENABLED"] == "false" { ocr = false; names.append("DMS_OCR_ENABLED") }
-        if let v = env["DMS_MAX_UPLOAD_BYTES"].flatMap(Int64.init), v > 0 { maxUpload = v; names.append("DMS_MAX_UPLOAD_BYTES") }
-        if let v = env["DMS_TENANT_QUOTA_BYTES"].flatMap(Int64.init), v > 0 { quota = v; names.append("DMS_TENANT_QUOTA_BYTES") }
-        if let v = env["DMS_DEFAULT_RETENTION_YEARS"].flatMap(Int.init), (0...100).contains(v) { years = v; names.append("DMS_DEFAULT_RETENTION_YEARS") }
-        names.sort()
-        let inserted = try await s.raw("""
-            INSERT INTO dms_operator_settings (singleton, ocr_enabled, max_upload_bytes, default_quota_bytes, default_retention_years, env_imported)
-            VALUES (true, \(bind: ocr), \(bind: maxUpload), \(bind: quota), \(bind: years), \(bind: names)::text[])
-            ON CONFLICT (singleton) DO NOTHING RETURNING singleton
-            """).first() != nil
-        guard inserted else { return nil }
-        if !names.isEmpty {
-            let list = names.map { name -> String in
-                switch name {
-                case "DMS_OCR_ENABLED": "\(name)=false"
-                case "DMS_MAX_UPLOAD_BYTES": "\(name)=\(maxUpload ?? 0)"
-                case "DMS_TENANT_QUOTA_BYTES": "\(name)=\(quota ?? 0)"
-                default: "\(name)=\(years ?? 0)"
-                }
-            }.joined(separator: ", ")
-            logger.warning("Dokument-Einstellungen aus der Umgebung einmalig als Betreiberwerte übernommen (\(list)). Ab jetzt gelten die Werte in der Oberfläche (Einstellungen > Module); die Zeilen in der .env wirken nicht mehr und können entfernt werden.")
+        let created = try await s.raw("INSERT INTO dms_operator_settings (singleton) VALUES (true) ON CONFLICT (singleton) DO NOTHING RETURNING singleton").first() != nil
+        var taken: [String] = [], shown: [String] = [], ignored: [String] = [], touched = created
+        for c in candidates(env) {
+            let column = SQLRaw(c.column), type = SQLRaw(c.type)
+            guard let row = try await s.raw("""
+                UPDATE dms_operator_settings SET
+                  env_imported = CASE WHEN \(column) IS NULL THEN env_imported || ARRAY[\(literal: c.name)]::text[] ELSE env_imported END,
+                  env_imported_at = CASE WHEN \(column) IS NULL THEN now() ELSE env_imported_at END,
+                  \(column) = CASE WHEN \(column) IS NULL THEN CAST(\(bind: c.value) AS \(type)) ELSE \(column) END,
+                  env_seen = env_seen || ARRAY[\(literal: c.name)]::text[]
+                WHERE NOT (\(literal: c.name) = ANY(env_seen))
+                RETURNING (\(literal: c.name) = ANY(env_imported)) AS taken
+                """).first() else { continue }
+            touched = true
+            if try row.decode(column: "taken", as: Bool.self) { taken.append(c.name); shown.append("\(c.name)=\(c.shown)") } else { ignored.append(c.name) }
         }
-        return names
+        guard touched else { return nil }
+        if !shown.isEmpty {
+            logger.warning("Dokument-Einstellungen aus der Umgebung einmalig als Betreiberwerte übernommen (\(shown.joined(separator: ", "))). Ab jetzt gelten die Werte in der Oberfläche (Einstellungen > Module); die Zeilen in der .env wirken nicht mehr und können entfernt werden.")
+        }
+        if !ignored.isEmpty {
+            logger.warning("Dokument-Einstellungen: \(ignored.joined(separator: ", ")) aus der Umgebung nicht übernommen, der Wert ist in der Oberfläche schon gesetzt.")
+        }
+        return taken
+    }
+
+    /// Betreiberzeile lesen; fehlt sie oder kennt sie eine gesetzte Variable der Umgebung noch nicht, wird zuerst übernommen (nur wenn die Struktur eine Umgebung trägt).
+    private static func currentOperator(base: DMSSourceLimits, logger: Logger, on s: any SQLDatabase) async throws -> Operator? {
+        var op = try await readOperator(s)
+        if let env = base.environment, op == nil || !pendingNames(env, seen: op?.seen).isEmpty {
+            _ = try await importEnvironment(env, logger: logger, on: s)
+            op = try await readOperator(s)
+        }
+        return op
     }
 
     // MARK: Lesen
 
     struct Operator: Sendable {
         var ocrEnabled: Bool?, maxUploadBytes: Int64?, quotaBytes: Int64?, retentionYears: Int?
-        var imported: [String] = [], importedAt: String?
+        var imported: [String] = [], seen: [String] = [], importedAt: String?
     }
     struct Tenant: Sendable {
         var ocrEnabled: Bool?, maxUploadBytes: Int64?, quotaBytes: Int64?, retentionYears: Int?
@@ -116,11 +143,11 @@ enum DMSSettings {
 
     private static func readOperator(_ s: any SQLDatabase) async throws -> Operator? {
         guard let r = try await s.raw("""
-            SELECT ocr_enabled, max_upload_bytes, default_quota_bytes, default_retention_years, env_imported, env_imported_at::text AS at FROM dms_operator_settings
+            SELECT ocr_enabled, max_upload_bytes, default_quota_bytes, default_retention_years, env_imported, env_seen, env_imported_at::text AS at FROM dms_operator_settings
             """).first() else { return nil }
         return Operator(ocrEnabled: try r.decode(column: "ocr_enabled", as: Bool?.self), maxUploadBytes: try r.decode(column: "max_upload_bytes", as: Int64?.self),
                         quotaBytes: try r.decode(column: "default_quota_bytes", as: Int64?.self), retentionYears: try r.decode(column: "default_retention_years", as: Int?.self),
-                        imported: try r.decode(column: "env_imported", as: [String].self), importedAt: try r.decode(column: "at", as: String.self))
+                        imported: try r.decode(column: "env_imported", as: [String].self), seen: try r.decode(column: "env_seen", as: [String].self), importedAt: try r.decode(column: "at", as: String.self))
     }
 
     private static func readTenant(_ tenant: UUID, _ s: any SQLDatabase) async throws -> Tenant {
@@ -131,11 +158,7 @@ enum DMSSettings {
 
     /// Liest die Werte; gibt es die Betreiberzeile noch nicht, wird zuerst die Umgebung der Struktur übernommen (falls sie eine trägt).
     static func load(tenant: UUID, base: DMSSourceLimits, logger: Logger, on s: any SQLDatabase) async throws -> Snapshot {
-        var op = try await readOperator(s)
-        if op == nil, let env = base.environment {
-            _ = try await importEnvironment(env, logger: logger, on: s)
-            op = try await readOperator(s)
-        }
+        let op = try await currentOperator(base: base, logger: logger, on: s)
         return Snapshot(op: op ?? Operator(), tenant: try await readTenant(tenant, s), base: base)
     }
 
@@ -144,9 +167,7 @@ enum DMSSettings {
     private static func v<T>(_ x: T?) -> Any { x.map { $0 as Any } ?? NSNull() }
 
     static func operatorJSON(base: DMSSourceLimits, logger: Logger, on s: any SQLDatabase) async throws -> [String: Any] {
-        var op = try await readOperator(s)
-        if op == nil, let env = base.environment { _ = try await importEnvironment(env, logger: logger, on: s); op = try await readOperator(s) }
-        let o = op ?? Operator()
+        let o = try await currentOperator(base: base, logger: logger, on: s) ?? Operator()
         let rows = try await s.raw("""
             SELECT t.id, t.name, ts.quota_bytes, COALESCE((SELECT sum(f.size_bytes) FROM files f WHERE f.tenant_id = t.id), 0)::bigint AS used
             FROM tenants t LEFT JOIN dms_tenant_settings ts ON ts.tenant_id = t.id ORDER BY lower(t.name), t.id
@@ -232,7 +253,7 @@ enum DMSSettings {
         let actor = try req.requireAuth().user.id, requestID = req.requestId, logger = req.logger
         let db = req.db
         try await dmsTransaction(db) { _, s in
-            if try await readOperator(s) == nil, let env = base.environment { _ = try await importEnvironment(env, logger: logger, on: s) }
+            _ = try await currentOperator(base: base, logger: logger, on: s)
             _ = try await s.raw("INSERT INTO dms_operator_settings (singleton) VALUES (true) ON CONFLICT (singleton) DO NOTHING").run()
             let cur = try await s.raw("SELECT * FROM dms_operator_settings FOR UPDATE").first()!
             func pick<T: Decodable & Sendable>(_ f: Field<T>, _ column: String, as: T.Type) throws -> T? {

@@ -127,18 +127,96 @@ for (const mode of ['light', 'dark'] as const) {
 			await page.getByTestId('docset-max-upload').fill('20');
 			await page.getByTestId('docset-retention').fill('3');
 			await page.getByTestId('docset-save').click();
+			await expect(page.getByTestId('docset-shorter')).toBeVisible();
+			const tenantShorter = await capture(page, page.getByTestId('docset-shorter'));
+			await page.getByTestId('docset-shorter-confirm').click();
 			await expect(page.getByTestId('docset-saved')).toBeVisible();
 			const tenantSaved = await capture(page, page.getByTestId('docset-saved'));
 			await compose(
 				context,
 				`dokument-einstellungen-mandant-${suffix}-${mode}.png`,
 				`Mandant (Eigentümer): Einstellungen > Dokumente, ${viewport.width} px, ${modeWord}`,
-				'Bild 1: Der Speicherplatz (rot) ist nur Text, ohne Eingabefeld: die Grenze legt der Betreiber fest. Bild 2: 500 MiB liegen über der Obergrenze, die Meldung „Mehr als der Betreiber erlaubt.“ (rot) steht am Feld. Bild 3: 20 MiB und 3 Jahre sind gespeichert, „Gespeichert.“ (rot).',
+				'Bild 1: Der Speicherplatz (rot) ist nur Text, ohne Eingabefeld: die Grenze legt der Betreiber fest. Bild 2: 500 MiB liegen über der Obergrenze, die Meldung „Mehr als der Betreiber erlaubt.“ (rot) steht am Feld. Bild 3: Die Frist von 10 auf 3 Jahre zu kürzen wirkt sofort auch auf vorhandene Dokumente; die Rückfrage (rot) erklärt das, erst „Ja, Frist kürzen“ speichert. Bild 4: 20 MiB und 3 Jahre sind gespeichert, „Gespeichert.“ (rot).',
 				[
 					{ label: 'Vorher: Speicherplatz nur lesbar (rot), Betreiberwerte als Hinweise unter den Feldern', png: tenantStart },
 					{ label: '500 MiB eingegeben: Meldung am Feld (rot), nichts gespeichert', png: tenantRefused },
+					{ label: '3 Jahre eingegeben: Rückfrage zur kürzeren Frist (rot), noch nichts gespeichert', png: tenantShorter },
 					{ label: '20 MiB und 3 Jahre gespeichert: „Gespeichert.“ (rot)', png: tenantSaved }
 				],
+				width
+			);
+		});
+	}
+}
+
+
+// Acceptance f-4fdf9c1a: the states the first pictures did not show.
+for (const mode of ['light', 'dark'] as const) {
+	for (const [viewport, suffix, width] of [[PHONE, 'handy', 390], [DESKTOP, 'desktop', 1280]] as const) {
+		const modeWord = mode === 'light' ? 'hell' : 'dunkel';
+		test(`Beleg Zustände Dokument-Einstellungen, ${viewport.width} px, ${modeWord}`, async ({ page, context }) => {
+			test.setTimeout(120_000);
+			await page.emulateMedia({ colorScheme: mode });
+			await page.setViewportSize(viewport);
+			await bootstrap(page, context);
+			const s = (await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
+			const headers = { 'X-CSRF-Token': s.csrf_token };
+			// a taken-over value that is not a round number
+			expect((await context.request.put('/api/v1/operator/dms/settings', { headers, data: { max_upload_bytes: 50_000_000 } })).status()).toBe(200);
+
+			// 1. Operator: value stays exactly as stored; a limit of 0 for one tenant is refused at that tenant; load error with retry
+			await page.goto('/settings/modules');
+			await expect(page.getByTestId('docop-max-upload')).toHaveValue('47.68');
+			await page.getByTestId('docop-retention').fill('8');
+			await page.getByTestId('docop-save').click();
+			await expect(page.getByTestId('docop-saved')).toBeVisible();
+			const kept = await capture(page, page.getByTestId('docop-max-upload'));
+			const row = page.getByTestId('docop-tenants').locator('li').first();
+			await row.locator('input').fill('0');
+			await row.getByRole('button').click();
+			const rowError = row.locator('[role="alert"]');
+			await expect(rowError).toBeVisible();
+			const zero = await capture(page, rowError);
+			let fail = true;
+			await page.route('**/api/v1/operator/dms/settings', async (route) => {
+				if (route.request().method() !== 'GET' || !fail) return route.continue();
+				return route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Fehler', status: 500, code: 'internal' }) });
+			});
+			await page.goto('/settings/modules');
+			await expect(page.getByTestId('docop-retry')).toBeVisible();
+			const loadError = await capture(page, page.getByTestId('docop-retry'));
+			await compose(
+				context,
+				`dokument-einstellungen-zustaende-betreiber-${suffix}-${mode}.png`,
+				`Betreiber: Sonderfälle der Karte „Dokumente der Installation“, ${viewport.width} px, ${modeWord}`,
+				'Bild 1: Der übernommene Wert 50 000 000 Bytes steht als 47.68 MiB im Feld (rot); Speichern der Aufbewahrung ändert ihn nicht. Bild 2: Die Grenze 0 für einen Mandanten wird an dessen Zeile abgelehnt (rot). Bild 3: Schlägt das Laden fehl, steht eine Meldung da und „Erneut versuchen“ (rot).',
+				[
+					{ label: 'Übernommener Wert bleibt, nur die Aufbewahrung wurde gespeichert', png: kept },
+					{ label: 'Grenze 0 je Mandant: Meldung an der Zeile (rot)', png: zero },
+					{ label: 'Laden fehlgeschlagen: Meldung und „Erneut versuchen“ (rot)', png: loadError }
+				],
+				width
+			);
+
+			// 2. Accountant: read only, with the note who can change the values
+			const invite = await context.request.post(`/api/v1/tenants/${s.memberships[0].tenant_id}/invitations`, { headers, data: { role: 'accountant' } });
+			const { token } = (await invite.json()) as { token: string };
+			await page.unroute('**/api/v1/operator/dms/settings');
+			await page.getByTestId('logout').click();
+			await page.goto(`/invite/${token}`);
+			await page.getByLabel('Kennung').fill('buchhaltung');
+			await page.getByLabel('Anzeigename').fill('Bea Buchhaltung');
+			await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+			await expect(page).toHaveURL(/\/dashboard$/);
+			await page.goto('/settings/documents');
+			await expect(page.getByTestId('docset-readonly')).toBeVisible();
+			const readOnly = await capture(page, page.getByTestId('docset-readonly'));
+			await compose(
+				context,
+				`dokument-einstellungen-zustaende-buchhaltung-${suffix}-${mode}.png`,
+				`Buchhaltung (nur Lesen): Einstellungen > Dokumente, ${viewport.width} px, ${modeWord}`,
+				'Der rot umrandete Hinweis sagt, dass die Werte nur angesehen werden können und wer sie ändern darf; die Felder sind gesperrt, es gibt keinen Speichern-Knopf.',
+				[{ label: 'Nur-Lesen-Ansicht mit Hinweis (rot), gesperrte Felder', png: readOnly }],
 				width
 			);
 		});

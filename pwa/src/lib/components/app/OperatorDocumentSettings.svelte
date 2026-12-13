@@ -4,59 +4,74 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
+	import { GIB, MIB, gibText, mibText, parseAmount, text } from '#lib/doc-settings';
 	import { formatBytes } from '#lib/format';
 	import { errorMessage, i18n, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import { onMount } from 'svelte';
 
 	// Card 22D52A15: the four former environment variables DMS_OCR_ENABLED, DMS_MAX_UPLOAD_BYTES, DMS_TENANT_QUOTA_BYTES and
 	// DMS_DEFAULT_RETENTION_YEARS, now set here by the operator. Empty field = program default.
+	// Only fields the operator changed are sent, so a stored value that the field shows rounded stays exactly as it is.
 	let { class: className = '' }: { class?: string } = $props();
 
-	const MIB = 1024 * 1024;
-	const GIB = 1024 * MIB;
-
 	let settings = $state<DmsOperatorSettings | null>(null);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let fieldErrors = $state<{ field: string; code: string }[]>([]);
 	let saving = $state(false);
 	let saved = $state(false);
 	let quotaSaved = $state<string | null>(null);
+	let rowErrors = $state<Record<string, string>>({});
 
 	let ocr = $state(true);
 	let maxUploadMiB = $state<string | number | null>('');
 	let quotaGiB = $state<string | number | null>('');
 	let retention = $state<string | number | null>('');
 	let tenantQuota = $state<Record<string, string | number | null>>({});
+	/** Texts as filled from the server; a field differs from this only when the operator typed in it. */
+	let initial = $state({ ocr: true, max: '', quota: '', retention: '' });
+	let tenantInitial = $state<Record<string, string>>({});
 
-	const gib = (bytes: number | null) => (bytes === null ? '' : String(Math.round((bytes / GIB) * 100) / 100));
 	const sizes = (bytes: number) => formatBytes(bytes, i18n.locale);
 
-	function fill(s: DmsOperatorSettings) {
-		settings = s;
+	function fillForm(s: DmsOperatorSettings) {
 		ocr = s.ocr_enabled ?? s.defaults.ocr_enabled;
-		maxUploadMiB = s.max_upload_bytes === null ? '' : String(Math.round(s.max_upload_bytes / MIB));
-		quotaGiB = gib(s.default_quota_bytes);
+		maxUploadMiB = mibText(s.max_upload_bytes);
+		quotaGiB = gibText(s.default_quota_bytes);
 		retention = s.default_retention_years === null ? '' : String(s.default_retention_years);
-		tenantQuota = Object.fromEntries(s.tenants.map((row) => [row.id, gib(row.quota_bytes)]));
+		initial = { ocr, max: text(maxUploadMiB), quota: text(quotaGiB), retention: text(retention) };
 	}
 
-	onMount(async () => {
-		try {
-			fill(await operatorApi.dmsSettings());
-		} catch (e) {
-			error = errorMessage(e);
+	/** Refreshes the tenant rows; what the operator typed into other rows and has not saved stays (`justSaved` is replaced). */
+	function fillTenants(s: DmsOperatorSettings, justSaved?: string) {
+		const nextText = { ...tenantQuota };
+		const nextInitial: Record<string, string> = {};
+		for (const row of s.tenants) {
+			const fresh = gibText(row.quota_bytes);
+			const dirty = row.id in tenantInitial && text(nextText[row.id]) !== tenantInitial[row.id];
+			if (row.id === justSaved || !dirty) nextText[row.id] = fresh;
+			nextInitial[row.id] = fresh;
 		}
-	});
-
-	/** Empty = default (null); a number; `undefined` = not a valid number. */
-	function parse(text: string | number | null | undefined, factor: number, decimals = false): number | null | undefined {
-		// `bind:value` on a number input yields a number (or null when empty)
-		const trimmed = String(text ?? '').trim().replace(',', '.');
-		if (trimmed === '') return null;
-		const n = Number(trimmed);
-		if (!Number.isFinite(n) || n < 0 || (!decimals && !Number.isInteger(n))) return undefined;
-		return Math.round(n * factor);
+		tenantQuota = nextText;
+		tenantInitial = nextInitial;
 	}
+
+	async function load() {
+		loading = true;
+		loadError = null;
+		try {
+			const s = await operatorApi.dmsSettings();
+			settings = s;
+			fillForm(s);
+			fillTenants(s);
+		} catch (e) {
+			loadError = errorMessage(e);
+		} finally {
+			loading = false;
+		}
+	}
+	onMount(load);
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -64,24 +79,35 @@
 		error = null;
 		saved = false;
 		fieldErrors = [];
-		const upload = parse(maxUploadMiB, MIB);
-		const quota = parse(quotaGiB, GIB, true);
-		const years = parse(retention, 1);
-		const bad = [upload === undefined && 'max_upload_bytes', quota === undefined && 'default_quota_bytes', years === undefined && 'default_retention_years'].filter(Boolean) as string[];
+		const body: { ocr_enabled?: boolean; max_upload_bytes?: number | null; default_quota_bytes?: number | null; default_retention_years?: number | null } = {};
+		const bad: { field: string; code: string }[] = [];
+		const take = (field: string, current: string | number | null, was: string, factor: number, options: { decimals?: boolean; zero?: boolean }) => {
+			if (text(current) === was) return undefined;
+			const amount = parseAmount(current, factor, options);
+			if (amount === 'invalid' || amount === 'positive') bad.push({ field, code: amount });
+			return amount;
+		};
+		const upload = take('max_upload_bytes', maxUploadMiB, initial.max, MIB, { decimals: true });
+		const quota = take('default_quota_bytes', quotaGiB, initial.quota, GIB, { decimals: true });
+		const years = take('default_retention_years', retention, initial.retention, 1, { zero: true });
 		if (bad.length > 0) {
-			fieldErrors = bad.map((field) => ({ field, code: 'invalid' }));
+			fieldErrors = bad;
+			return;
+		}
+		if (upload !== undefined) body.max_upload_bytes = upload as number | null;
+		if (quota !== undefined) body.default_quota_bytes = quota as number | null;
+		if (years !== undefined) body.default_retention_years = years as number | null;
+		if (ocr !== initial.ocr) body.ocr_enabled = ocr;
+		if (Object.keys(body).length === 0) {
+			saved = true;
 			return;
 		}
 		saving = true;
 		try {
-			fill(
-				await operatorApi.updateDmsSettings({
-					ocr_enabled: ocr === settings.defaults.ocr_enabled && settings.ocr_enabled === null ? null : ocr,
-					max_upload_bytes: upload as number | null,
-					default_quota_bytes: quota as number | null,
-					default_retention_years: years as number | null
-				})
-			);
+			const s = await operatorApi.updateDmsSettings(body);
+			settings = s;
+			fillForm(s);
+			fillTenants(s);
 			saved = true;
 		} catch (e) {
 			if (e instanceof ApiError && e.fieldErrors.length > 0) fieldErrors = e.fieldErrors;
@@ -92,20 +118,23 @@
 	}
 
 	async function saveQuota(id: string) {
-		error = null;
 		quotaSaved = null;
-		const value = parse(tenantQuota[id], GIB, true);
-		if (value === undefined) {
-			fieldErrors = [{ field: `quota:${id}`, code: 'invalid' }];
+		rowErrors = { ...rowErrors, [id]: '' };
+		fieldErrors = fieldErrors.filter((f) => f.field !== `quota:${id}`);
+		const value = parseAmount(tenantQuota[id], GIB, { decimals: true });
+		if (value === 'invalid' || value === 'positive') {
+			fieldErrors = [...fieldErrors, { field: `quota:${id}`, code: value }];
 			return;
 		}
-		fieldErrors = [];
 		try {
 			await operatorApi.setTenantQuota(id, value);
-			fill(await operatorApi.dmsSettings());
+			const s = await operatorApi.dmsSettings();
+			settings = s;
+			fillTenants(s, id);
 			quotaSaved = id;
 		} catch (e) {
-			error = errorMessage(e);
+			if (e instanceof ApiError && e.fieldErrors.length > 0) fieldErrors = [...fieldErrors, ...e.fieldErrors.map((f) => ({ ...f, field: `quota:${id}` }))];
+			else rowErrors = { ...rowErrors, [id]: errorMessage(e) };
 		}
 	}
 
@@ -118,8 +147,12 @@
 		<Card.Description>{t('docop.description')}</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-5">
-		<ErrorBanner message={error} />
-		{#if settings}
+		<ErrorBanner message={error ?? loadError} />
+		{#if loading}
+			<p class="text-muted-foreground text-sm" role="status" data-testid="docop-loading">{t('docop.loading')}</p>
+		{:else if loadError}
+			<Button type="button" variant="outline" size="sm" onclick={load} data-testid="docop-retry">{t('common.retry')}</Button>
+		{:else if settings}
 			{#if settings.env_import.names.length > 0}
 				<p class="bg-muted rounded-lg p-3 text-sm" data-testid="docop-env-imported">{t('docop.envImported', { names: settings.env_import.names.join(', ') })}</p>
 			{/if}
@@ -133,20 +166,20 @@
 				</div>
 				<label class="block text-sm">
 					<span class="mb-1 block font-medium">{t('docop.maxUpload')}</span>
-					<Input class="w-32" type="number" min="1" bind:value={maxUploadMiB} placeholder={String(Math.round(settings.defaults.max_upload_bytes / MIB))} aria-invalid={errorsOf('max_upload_bytes').length > 0} data-testid="docop-max-upload" />
+					<Input class="w-32" type="number" min="0" step="any" bind:value={maxUploadMiB} placeholder={mibText(settings.defaults.max_upload_bytes)} aria-invalid={errorsOf('max_upload_bytes').length > 0} data-testid="docop-max-upload" />
 					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: sizes(settings.defaults.max_upload_bytes) })}</span>
 					{#each errorsOf('max_upload_bytes') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				<label class="block text-sm">
 					<span class="mb-1 block font-medium">{t('docop.quota')}</span>
-					<Input class="w-32" type="number" min="0" step="any" bind:value={quotaGiB} placeholder={gib(settings.defaults.default_quota_bytes)} aria-invalid={errorsOf('default_quota_bytes').length > 0} data-testid="docop-quota" />
+					<Input class="w-32" type="number" min="0" step="any" bind:value={quotaGiB} placeholder={gibText(settings.defaults.default_quota_bytes)} aria-invalid={errorsOf('default_quota_bytes').length > 0} data-testid="docop-quota" />
 					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: sizes(settings.defaults.default_quota_bytes) })}</span>
 					{#each errorsOf('default_quota_bytes') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				<label class="block text-sm">
 					<span class="mb-1 block font-medium">{t('docop.retention')}</span>
 					<Input class="w-32" type="number" min="0" max="100" bind:value={retention} placeholder={String(settings.defaults.default_retention_years)} aria-invalid={errorsOf('default_retention_years').length > 0} data-testid="docop-retention" />
-					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: settings.defaults.default_retention_years })}</span>
+					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: settings.defaults.default_retention_years })} {t('docop.retentionEffect')}</span>
 					{#each errorsOf('default_retention_years') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				<div class="flex flex-wrap items-center gap-3">
@@ -163,12 +196,13 @@
 							<li class="flex flex-wrap items-end justify-between gap-3 py-3" data-tenant={row.id}>
 								<label class="block text-sm">
 									<span class="mb-1 block">{t('docop.tenantQuota', { tenant: row.name })}</span>
-									<Input class="w-32" type="number" min="0" step="any" bind:value={tenantQuota[row.id]} placeholder={gib(settings.default_quota_bytes ?? settings.defaults.default_quota_bytes)} aria-invalid={errorsOf(`quota:${row.id}`).length > 0} data-testid={`docop-tenant-quota-${row.id}`} />
+									<Input class="w-32" type="number" min="0" step="any" bind:value={tenantQuota[row.id]} placeholder={gibText(settings.default_quota_bytes ?? settings.defaults.default_quota_bytes)} aria-invalid={errorsOf(`quota:${row.id}`).length > 0} data-testid={`docop-tenant-quota-${row.id}`} />
 									<span class="text-muted-foreground mt-1 block text-xs">
 										{t('docop.tenantDefault', { value: sizes(settings.default_quota_bytes ?? settings.defaults.default_quota_bytes) })}
 										· {t('docop.tenantUsed', { used: sizes(row.used_bytes) })}
 									</span>
-									{#each errorsOf(`quota:${row.id}`) as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
+									{#each errorsOf(`quota:${row.id}`) as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs" data-testid={`docop-tenant-error-${row.id}`}>{message}</span>{/each}
+									{#if rowErrors[row.id]}<span role="alert" class="text-destructive mt-1 block text-xs">{rowErrors[row.id]}</span>{/if}
 								</label>
 								<div class="flex items-center gap-3">
 									<Button type="button" variant="outline" size="sm" onclick={() => saveQuota(row.id)} data-testid={`docop-tenant-save-${row.id}`}>{t('docop.saveQuota')}</Button>

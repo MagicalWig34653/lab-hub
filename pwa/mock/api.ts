@@ -192,7 +192,7 @@ export function createMockApi(): MockApi {
 	let mastersDenied = false;
 
 	function permissionsOf(role: string): string[] {
-		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : MEMBER_PERMISSIONS;
+		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : role === 'accountant' ? [...MEMBER_PERMISSIONS, 'dms.settings.read'] : MEMBER_PERMISSIONS;
 		return all.filter((p) => !(importsDenied && p.startsWith('dms.import.')) && !(mastersDenied && p.startsWith('invoice.master.')));
 	}
 

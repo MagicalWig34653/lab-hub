@@ -24,7 +24,7 @@ async function bootstrap(page: Page, context: BrowserContext) {
 }
 
 /** Signs the operator out and registers a second person with the given role in the same tenant. */
-async function becomeGuest(page: Page, context: BrowserContext, role: 'owner' | 'member') {
+async function becomeGuest(page: Page, context: BrowserContext, role: 'owner' | 'member' | 'accountant') {
 	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
 	const invite = await context.request.post(`/api/v1/tenants/${session.memberships[0].tenant_id}/invitations`, {
 		headers: { 'X-CSRF-Token': session.csrf_token },
@@ -91,6 +91,7 @@ test('DoD-1 the owner sets retention, file size and text recognition within the 
 	await page.getByTestId('docset-max-upload').fill('20');
 	await page.getByTestId('docset-ocr').uncheck();
 	await page.getByTestId('docset-save').click();
+	await page.getByTestId('docset-shorter-confirm').click(); // 3 is shorter than the operator's 10 years
 	await expect(page.getByTestId('docset-saved')).toBeVisible();
 	await page.reload();
 	await expect(page.getByTestId('docset-retention')).toHaveValue('3');
@@ -142,4 +143,150 @@ test('DoD-1 without the right there is no tab and the page says so', async ({ pa
 	await page.goto('/settings/documents');
 	await expect(page.getByTestId('documents-forbidden')).toBeVisible();
 	await expect(page.getByTestId('docset-save')).toHaveCount(0);
+});
+
+// Acceptance f-4fdf9c1a (findings 2 to 7)
+
+type Session = { csrf_token: string; memberships: { tenant_id: string }[] };
+const session = async (context: BrowserContext) => (await (await context.request.get('/api/v1/auth/session')).json()) as Session;
+
+test('finding 2: a taken-over value that is not a round number stays exactly as it is when another field is saved', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const s = await session(context);
+	const headers = { 'X-CSRF-Token': s.csrf_token };
+	const tenant = s.memberships[0].tenant_id;
+	expect((await context.request.put('/api/v1/operator/dms/settings', { headers, data: { max_upload_bytes: 50_000_000, default_quota_bytes: 100_000_000, default_retention_years: 10 } })).status()).toBe(200);
+	expect((await context.request.put(`/api/v1/tenants/${tenant}/dms/settings`, { headers, data: { max_upload_bytes: 49_000_000 } })).status()).toBe(200);
+
+	await page.goto('/settings/modules');
+	await expect(page.getByTestId('docop-max-upload')).toHaveValue('47.68');
+	await page.getByTestId('docop-retention').fill('8');
+	await page.getByTestId('docop-save').click();
+	await expect(page.getByTestId('docop-saved')).toBeVisible();
+	const op = (await (await context.request.get('/api/v1/operator/dms/settings')).json()) as { max_upload_bytes: number; default_quota_bytes: number; default_retention_years: number };
+	expect(op).toMatchObject({ max_upload_bytes: 50_000_000, default_quota_bytes: 100_000_000, default_retention_years: 8 });
+
+	// the tenant page: the shown ceiling is never above what is allowed, and saving one field leaves the other as stored
+	await page.goto('/settings/documents');
+	await expect(page.getByTestId('docset-max-upload')).toHaveAttribute('placeholder', '47.68');
+	await page.getByTestId('docset-retention').fill('9');
+	await page.getByTestId('docset-save').click();
+	await expect(page.getByTestId('docset-saved')).toBeVisible();
+	const own = (await (await context.request.get(`/api/v1/tenants/${tenant}/dms/settings`)).json()) as { own: { max_upload_bytes: number; retention_years: number } };
+	expect(own.own).toMatchObject({ max_upload_bytes: 49_000_000, retention_years: 9 });
+	// the ceiling shown as placeholder can be typed in
+	await page.getByTestId('docset-max-upload').fill('47.68');
+	await page.getByTestId('docset-save').click();
+	await expect(page.getByTestId('docset-saved')).toBeVisible();
+	await expect(page.getByTestId('document-settings').locator('[role="alert"]')).toHaveCount(0);
+});
+
+test('finding 3: saving one part does not discard what was typed into the other', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/settings/modules');
+	const row = page.getByTestId('docop-tenants').locator('li').first();
+	await page.getByTestId('docop-retention').fill('7');
+	await row.locator('input').fill('2');
+	await row.getByRole('button').click();
+	await expect(row.locator('[role="status"]')).toBeVisible();
+	await expect(page.getByTestId('docop-retention')).toHaveValue('7');
+	// the other way round: a typed tenant limit stays when the form is saved
+	await page.getByTestId('docop-quota').fill('4');
+	await row.locator('input').fill('3');
+	await page.getByTestId('docop-save').click();
+	await expect(page.getByTestId('docop-saved')).toBeVisible();
+	await expect(row.locator('input')).toHaveValue('3');
+	await expect(page.getByTestId('docop-retention')).toHaveValue('7');
+});
+
+test('finding 4: a shorter retention is explained and asked for before it is saved', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const s = await session(context);
+	await page.goto('/settings/documents');
+	await expect(page.locator('[data-testid="document-settings"]')).toContainText('vorhandene Dokumente');
+	await page.getByTestId('docset-retention').fill('3');
+	await page.getByTestId('docset-save').click();
+	await expect(page.getByTestId('docset-shorter')).toContainText('10 Jahre');
+	await expect(page.getByTestId('docset-shorter')).toContainText('vorhandenen Dokumente');
+	// nothing saved yet; cancel keeps it that way
+	let own = (await (await context.request.get(`/api/v1/tenants/${s.memberships[0].tenant_id}/dms/settings`)).json()) as { own: { retention_years: number | null } };
+	expect(own.own.retention_years).toBeNull();
+	await page.getByTestId('docset-shorter-cancel').click();
+	await expect(page.getByTestId('docset-shorter')).toHaveCount(0);
+	await page.getByTestId('docset-save').click();
+	await page.getByTestId('docset-shorter-confirm').click();
+	await expect(page.getByTestId('docset-saved')).toBeVisible();
+	own = (await (await context.request.get(`/api/v1/tenants/${s.memberships[0].tenant_id}/dms/settings`)).json()) as { own: { retention_years: number | null } };
+	expect(own.own.retention_years).toBe(3);
+	// a longer period needs no question
+	await page.getByTestId('docset-retention').fill('12');
+	await page.getByTestId('docset-save').click();
+	await expect(page.getByTestId('docset-shorter')).toHaveCount(0);
+	await expect(page.getByTestId('docset-saved')).toBeVisible();
+});
+
+test('finding 5: an invalid limit for one tenant is reported at that tenant', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/settings/modules');
+	const row = page.getByTestId('docop-tenants').locator('li').first();
+	await row.locator('input').fill('0');
+	await row.getByRole('button').click();
+	await expect(row.locator('[role="alert"]')).toContainText('größer als 0');
+	await expect(row.locator('[role="status"]')).toHaveCount(0);
+	// the same for the installation fields
+	await page.getByTestId('docop-max-upload').fill('0');
+	await page.getByTestId('docop-save').click();
+	await expect(page.getByTestId('docop-max-upload').locator('xpath=ancestor::label').locator('[role="alert"]')).toContainText('größer als 0');
+});
+
+test('finding 6: someone who may only read is told who can change the values', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await becomeGuest(page, context, 'accountant');
+	await page.goto('/settings/documents');
+	await expect(page.getByTestId('docset-readonly')).toContainText('Inhaber');
+	await expect(page.getByTestId('docset-save')).toHaveCount(0);
+	await expect(page.getByTestId('docset-retention')).toBeDisabled();
+});
+
+test('finding 7: loading is shown and a load error offers a retry, on the operator card and on the tenant page', async ({ page, context }) => {
+	await bootstrap(page, context);
+	// operator card: slow answer shows the loading text, then an error with a retry that works
+	let fail = true;
+	await page.route('**/api/v1/operator/dms/settings', async (route) => {
+		if (route.request().method() !== 'GET') return route.continue();
+		if (fail) return route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Fehler', status: 500, code: 'internal' }) });
+		return route.continue();
+	});
+	await page.goto('/settings/modules');
+	await expect(page.getByTestId('docop-retry')).toBeVisible();
+	await expect(page.getByTestId('installation-documents').getByTestId('error-banner')).toBeVisible();
+	fail = false;
+	await page.getByTestId('docop-retry').click();
+	await expect(page.getByTestId('docop-save')).toBeVisible();
+	await expect(page.getByTestId('docop-retry')).toHaveCount(0);
+
+	let failTenant = true;
+	await page.route('**/api/v1/tenants/*/dms/settings', async (route) => {
+		if (route.request().method() !== 'GET') return route.continue();
+		if (failTenant) return route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Fehler', status: 500, code: 'internal' }) });
+		return route.continue();
+	});
+	await page.goto('/settings/documents');
+	await expect(page.getByTestId('document-settings-retry')).toBeVisible();
+	failTenant = false;
+	await page.getByTestId('document-settings-retry').click();
+	await expect(page.getByTestId('docset-save')).toBeVisible();
+});
+
+test('finding 7: the operator card says that it is loading', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route('**/api/v1/operator/dms/settings', async (route) => {
+		if (route.request().method() !== 'GET') return route.continue();
+		await new Promise((resolve) => setTimeout(resolve, 1200));
+		return route.continue();
+	});
+	await page.goto('/settings/modules');
+	await expect(page.getByTestId('docop-loading')).toBeVisible();
+	await expect(page.getByTestId('docop-save')).toBeVisible();
+	await expect(page.getByTestId('docop-loading')).toHaveCount(0);
 });
