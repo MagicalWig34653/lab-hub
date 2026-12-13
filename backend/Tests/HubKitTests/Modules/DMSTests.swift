@@ -542,8 +542,8 @@ final class DMSTests: DMSTestBase {
         }
         // Sollzuordnung (unabhängig vom Code, MODUL-DMS.md Abschnitt 3)
         let granted: [Role: Set<String>] = [
-            .owner: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "purge", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use"],
-            .accountant: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use"],
+            .owner: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "purge", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use", "settings.read", "settings.manage"],
+            .accountant: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use", "settings.read"],
             .member: ["read", "create", "update", "download_original", "rule.read", "suggestion.read", "suggestion.decide", "scan.use"],
             .taxAdvisor: ["read", "download_original", "export.run", "suggestion.read"],
             .customerViewer: []]
@@ -581,7 +581,9 @@ final class DMSTests: DMSTestBase {
             // WP-D7: Probe-Dokument ohne Text -> Extraktion lesen 404, Neu-Lauf 409 (kein Text)
             "GET documents/{document}/extraction": .notFound, "POST documents/{document}/extraction/run": .conflict,
             // WP-PA5: Massenbearbeitung (Ergebnis je Dokument, Antwort 200), gespeicherte Ansichten; Löschen einer fremden/fehlenden Ansicht -> 404
-            "POST documents/bulk": .ok, "POST documents/bulk-trash": .ok, "GET views": .ok, "POST views": .created, "DELETE views/{view}": .notFound]
+            "POST documents/bulk": .ok, "POST documents/bulk-trash": .ok, "GET views": .ok, "POST views": .created, "DELETE views/{view}": .notFound,
+            // Karte 22D52A15: Dokument-Einstellungen des Mandanten (Lesen: Buchhaltung und Inhaber, Ändern nur Inhaber)
+            "GET settings": .ok, "PUT settings": .ok]
         let masters = ["types", "tag-groups", "tags", "storage-paths", "custom-fields"]
         var expectedAll = expected
         for m in masters { expectedAll["GET \(m)"] = .ok; expectedAll["POST \(m)"] = .created; expectedAll["PATCH \(m)/{id}"] = .ok; expectedAll["DELETE \(m)/{id}"] = .noContent }
@@ -692,6 +694,7 @@ final class DMSTests: DMSTestBase {
                 case "POST scan/jobs": body = Data(#"{"device_id":"\#(scanDevice.uuidString)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"document_type_id":null}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk-trash": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "PUT settings": body = Data(#"{"retention_years":10}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST views": body = Data(#"{"name":"Probe \#(cells)","filter":{"q":"probe"}}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST types": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tag-groups": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
@@ -912,6 +915,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSSettings().revert(on: app1.db(.psql)) // Karte 22D52A15: Einstellungen (Betreiber, Mandant)
         try await CreateDMSAISuggestionKinds().revert(on: app1.db(.psql)) // Abnahme f-d23b8dbb: Betrag und Notiz zuerst
         try await CreateDMSAISuggestions().revert(on: app1.db(.psql)) // Karte 7D0C2DE4: Quelle `ai`
         try await CreateDMSSavedViews().revert(on: app1.db(.psql)) // WP-PA5: Ansichten
@@ -950,6 +954,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSSavedViews().prepare(on: app1.db(.psql))
         try await CreateDMSAISuggestions().prepare(on: app1.db(.psql))
         try await CreateDMSAISuggestionKinds().prepare(on: app1.db(.psql))
+        try await CreateDMSSettings().prepare(on: app1.db(.psql))
     }
 }
 
