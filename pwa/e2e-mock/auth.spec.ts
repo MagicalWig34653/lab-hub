@@ -117,3 +117,9 @@ test('language switch changes the UI text', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 	await expect(page.getByTestId('login-passkey')).toHaveText('Sign in with passkey');
 });
+
+test('start address without a path shows the sign-in page', async ({ page }) => {
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
+	await expect(page.getByTestId('login-passkey')).toBeVisible();
+});

@@ -52,7 +52,7 @@ MODE="$(get LABHUB_MODE)"; STACK="$(get LABHUB_STACK)"
 # Erlaubte Namen: alles, was Compose-Datei und Stack aus der Umgebung lesen (bleibt so automatisch aktuell)
 ALLOWED="$(grep -ohE '\$\{[A-Z][A-Z0-9_]*' "$HERE/compose/compose.yaml" | cut -c3- | sort -u | tr '\n' ' ')"
 # Nicht hier änderbar (mit Begründung)
-LOCKED=" LABHUB_MODE LABHUB_STACK LABHUB_IMAGE "
+LOCKED=" LABHUB_STACK LABHUB_IMAGE "
 SECRETISH='(PASSWORD|SECRET|PRIVATE_KEY)'
 
 validate() { # validate NAME WERT -> Fehlertext oder leer
@@ -127,7 +127,7 @@ secret_state() { # secret_state NAME -> Zustand ohne Wert
   echo "vorhanden ($(wc -c < "$f" | tr -d ' ') Byte)"
 }
 show() {
-  say "Konfiguration: $ENV_FILE   Betriebsart: ${MODE:-?}   Stack: ${STACK:-?}"
+  say "Konfiguration: $ENV_FILE   Stack: ${STACK:-?}"
   grep -E '^[A-Z][A-Z0-9_]*=' "$ENV_FILE" | while IFS='=' read -r n v; do
     if [ "$n" = SETUP_TOKEN ] && [ -n "$v" ]; then v="(gesetzt, nach der Einrichtung entfernen: --setup-token off)"; fi
     printf '  %-28s %s\n' "$n" "$v"
@@ -138,7 +138,7 @@ show() {
 
 check() {
   local bad=0 n v msg
-  case "$MODE" in 3) ;; *) echo "  LABHUB_MODE fehlt oder ungültig" >&2; bad=1 ;; esac
+  case "$MODE" in ""|3) ;; *) echo "  LABHUB_MODE ungültig" >&2; bad=1 ;; esac
   local req="LABHUB_STACK LABHUB_IMAGE PUBLIC_URL WEBAUTHN_RP_ID DB_NAME DB_USER"
   for n in $req; do [ -n "$(get "$n")" ] || { echo "  $n fehlt" >&2; bad=1; }; done
   while IFS='=' read -r n v; do
@@ -164,6 +164,7 @@ if [ "${#CHANGES[@]}" = 0 ]; then
 fi
 
 # ---- Schreiben ----
+[ "$DRY" = 1 ] || case "$MODE" in 3) drop_fixed_env "$ENV_FILE" ;; esac
 if [ "${#CHANGES[@]}" -gt 0 ]; then
   say "Änderungen:"
   for c in "${CHANGES[@]}"; do
@@ -200,7 +201,7 @@ set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
-[ "$MODE" = 3 ] || die "LABHUB_MODE in $ENV_FILE ungültig"
+case "$MODE" in ""|3) ;; *) false ;; esac || die "LABHUB_MODE in $ENV_FILE ungültig"
 # Compose erstellt nur Dienste mit geänderter Konfiguration neu; migrate läuft dabei erneut (idempotent, Advisory Lock)
 docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" up -d
 url="http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}/ready"

@@ -69,4 +69,34 @@ lab reg/lab-hub:real "$lbl" de.labhub.changes
 out="$(run --dry-run --image reg/lab-hub:real || true)"
 grep -qF -- "- Merge PR #42 / #43 ($new)" <<< "$out" && ok "Anzeige mit '#'" || bad "Anzeige mit '#': $out"
 
+# 6) LABHUB_MODE ist fest (Compose = 3): ohne die Zeile läuft update.sh, eine alte Zeile wird beim echten Lauf einmalig entfernt und gemeldet
+grep -v '^LABHUB_MODE=' "$T/.env" > "$T/.env.new"; mv "$T/.env.new" "$T/.env"
+out="$(run --dry-run --image reg/lab-hub:new || true)"
+grep -q "Trockenlauf" <<< "$out" && ok "ohne LABHUB_MODE" || bad "ohne LABHUB_MODE: $out"
+echo LABHUB_MODE=3 >> "$T/.env"
+out="$(run --dry-run --image reg/lab-hub:new || true)"
+grep -qx 'LABHUB_MODE=3' "$T/.env" && ok "Trockenlauf lässt LABHUB_MODE stehen" || bad "Trockenlauf hat .env geändert: $out"
+out="$(run --yes --skip-backup-check --image reg/lab-hub:new || true)"   # falsches docker bricht erst beim Ziehen ab
+grep -q "LABHUB_MODE ist nicht mehr nötig" <<< "$out" && ok "Warnung zu LABHUB_MODE" || bad "keine Warnung: $out"
+! grep -q '^LABHUB_MODE=' "$T/.env" && ok "LABHUB_MODE entfernt" || bad "LABHUB_MODE steht noch in .env"
+grep -qx 'LABHUB_STACK=lh' "$T/.env" && ok "übrige Werte bleiben" || bad "Werte verloren"
+out="$(run --yes --skip-backup-check --image reg/lab-hub:new || true)"
+! grep -q "LABHUB_MODE" <<< "$out" && ok "Warnung nur einmal" || bad "Warnung kommt wieder: $out"
+echo LABHUB_MODE=1 >> "$T/.env"
+out="$(run --dry-run --image reg/lab-hub:new || true)"
+! grep -q "Trockenlauf: keine" <<< "$out" && ok "Betriebsart 1 ohne Swarm-Dateien läuft nicht als Compose" || bad "Modus 1 als Compose: $out"
+
+# 7) settings.sh: ohne LABHUB_MODE kein Fehler; die erste Änderung entfernt eine alte Zeile und meldet es
+sed '/^LABHUB_MODE=/d' "$T/.env" > "$T/.env.new"; mv "$T/.env.new" "$T/.env"
+settings() { "$ROOT/deploy/settings.sh" --env-file "$T/.env" "$@" 2>&1; }
+out="$(settings --check || true)"
+! grep -q "LABHUB_MODE" <<< "$out" && ok "settings.sh --check ohne LABHUB_MODE" || bad "--check verlangt LABHUB_MODE: $out"
+echo LABHUB_MODE=3 >> "$T/.env"
+out="$(settings --show || true)"
+grep -qx 'LABHUB_MODE=3' "$T/.env" && ok "--show schreibt nichts" || bad "--show hat .env geändert: $out"
+out="$(settings --set DMS_OCR_ENABLED=false || true)"
+grep -q "LABHUB_MODE ist nicht mehr nötig" <<< "$out" && ok "settings.sh warnt" || bad "settings.sh ohne Warnung: $out"
+! grep -q '^LABHUB_MODE=' "$T/.env" && grep -qx 'DMS_OCR_ENABLED=false' "$T/.env" && ok "settings.sh entfernt LABHUB_MODE und setzt den Wert" || bad "settings.sh: .env falsch: $(cat "$T/.env")"
+! grep -q '^LABHUB_MODE=' "$ROOT/deploy/.env.example" && ! grep -q '^LABHUB_MODE=' "$ROOT/deploy/setup.sh" && ok "Vorlage und setup.sh ohne LABHUB_MODE" || bad "Vorlage/setup.sh schreiben LABHUB_MODE"
+
 exit $fail

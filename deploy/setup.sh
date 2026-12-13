@@ -151,7 +151,6 @@ for f in lh_db_password lh_secret_key; do [ ! -e "$HERE/compose/secrets/$f" ] ||
 
 cat > "$ENV_FILE" <<EOF
 # Von deploy/setup.sh erzeugt. Enthält keine Passwörter (die liegen in compose/secrets/).
-LABHUB_MODE=$MODE
 LABHUB_STACK=$STACK
 LABHUB_IMAGE=$IMAGE
 LABHUB_WORKER_IMAGE=${IMAGE}-worker
