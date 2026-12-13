@@ -144,6 +144,8 @@ export const de = {
 	'docset.cancel': 'Abbrechen',
 	'docset.err.positive': 'Bitte eine Zahl größer als 0 eingeben, oder das Feld leer lassen.',
 	'docop.loading': 'Wird geladen …',
+	'docop.shorterWarning': 'Die Standard-Aufbewahrung ist bisher {from} Jahre. Eine kürzere Frist gilt sofort für alle vorhandenen Dokumente aller Mandanten ohne eigenen Wert und ohne eigene Frist ihres Dokumenttyps; Dokumente, deren Frist damit abgelaufen ist, lassen sich danach endgültig löschen. Wirklich kürzen?',
+	'docop.shorterConfirm': 'Ja, Standard kürzen',
 	'docop.retentionEffect': 'Gilt für Mandanten ohne eigenen Wert, auch für vorhandene Dokumente.',
 	'docop.title': 'Dokumente der Installation',
 	'docop.description': 'Nur für den Betreiber: Grenzen und Standardwerte für alle Mandanten. Mandanten stellen eigene Werte innerhalb dieser Grenzen ein, den Speicherplatz legst nur du fest.',

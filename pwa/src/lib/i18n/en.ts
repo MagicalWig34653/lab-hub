@@ -146,6 +146,8 @@ export const en: Record<MessageKey, string> = {
 	'docset.cancel': 'Cancel',
 	'docset.err.positive': 'Enter a number greater than 0, or leave the field empty.',
 	'docop.loading': 'Loading …',
+	'docop.shorterWarning': 'The default period is {from} years so far. A shorter period applies at once to all existing documents of all tenants that have no value of their own and no period of their own from their document type; documents whose period has then run out can be deleted for good. Shorten it?',
+	'docop.shorterConfirm': 'Yes, shorten the default',
 	'docop.retentionEffect': 'Applies to tenants without their own value, including existing documents.',
 	'docop.title': 'Documents of the installation',
 	'docop.description': 'Operator only: limits and defaults for all tenants. Tenants set their own values within these limits; only you set the storage.',

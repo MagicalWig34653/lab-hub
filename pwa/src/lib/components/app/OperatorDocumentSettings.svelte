@@ -4,7 +4,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
-	import { GIB, MIB, gibText, mibText, parseAmount, text } from '#lib/doc-settings';
+	import { GIB, MIB, gibText, localNumber, mibText, parseAmount, text } from '#lib/doc-settings';
 	import { formatBytes } from '#lib/format';
 	import { errorMessage, i18n, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import { onMount } from 'svelte';
@@ -23,6 +23,9 @@
 	let saved = $state(false);
 	let quotaSaved = $state<string | null>(null);
 	let rowErrors = $state<Record<string, string>>({});
+	/** A shorter default retention reaches the existing documents of all tenants without an own value: asked once before it is saved. */
+	let confirmShorter = $state(false);
+	const yearsNow = $derived(settings ? (settings.default_retention_years ?? settings.defaults.default_retention_years) : 0);
 
 	let ocr = $state(true);
 	let maxUploadMiB = $state<string | number | null>('');
@@ -73,9 +76,11 @@
 	}
 	onMount(load);
 
-	async function save(event: SubmitEvent) {
-		event.preventDefault();
+	async function save(event?: SubmitEvent) {
+		event?.preventDefault();
 		if (!settings) return;
+		const confirmed = event === undefined;
+		confirmShorter = false;
 		error = null;
 		saved = false;
 		fieldErrors = [];
@@ -92,6 +97,12 @@
 		const years = take('default_retention_years', retention, initial.retention, 1, { zero: true });
 		if (bad.length > 0) {
 			fieldErrors = bad;
+			return;
+		}
+		// shorter than today's effective default (an empty field falls back to the program default)
+		const newYears = years === undefined ? undefined : (years ?? settings.defaults.default_retention_years);
+		if (!confirmed && typeof newYears === 'number' && newYears < yearsNow) {
+			confirmShorter = true;
 			return;
 		}
 		if (upload !== undefined) body.max_upload_bytes = upload as number | null;
@@ -160,28 +171,37 @@
 				<div class="text-sm">
 					<span class="mb-1 block font-medium">{t('docop.ocr')}</span>
 					<label class="flex items-center gap-2">
-						<input type="checkbox" class="size-4" bind:checked={ocr} data-testid="docop-ocr" />
+						<input type="checkbox" class="size-4" bind:checked={ocr} disabled={confirmShorter} data-testid="docop-ocr" />
 						<span>{ocr ? t('docop.ocrOn') : t('docop.ocrOff')}</span>
 					</label>
 				</div>
 				<label class="block text-sm">
 					<span class="mb-1 block font-medium">{t('docop.maxUpload')}</span>
-					<Input class="w-32" type="number" min="0" step="any" bind:value={maxUploadMiB} placeholder={mibText(settings.defaults.max_upload_bytes)} aria-invalid={errorsOf('max_upload_bytes').length > 0} data-testid="docop-max-upload" />
+					<Input class="w-32" type="number" min="0" step="any" bind:value={maxUploadMiB} placeholder={localNumber(mibText(settings.defaults.max_upload_bytes), i18n.locale)} disabled={confirmShorter} aria-invalid={errorsOf('max_upload_bytes').length > 0} data-testid="docop-max-upload" />
 					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: sizes(settings.defaults.max_upload_bytes) })}</span>
 					{#each errorsOf('max_upload_bytes') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				<label class="block text-sm">
 					<span class="mb-1 block font-medium">{t('docop.quota')}</span>
-					<Input class="w-32" type="number" min="0" step="any" bind:value={quotaGiB} placeholder={gibText(settings.defaults.default_quota_bytes)} aria-invalid={errorsOf('default_quota_bytes').length > 0} data-testid="docop-quota" />
+					<Input class="w-32" type="number" min="0" step="any" bind:value={quotaGiB} placeholder={localNumber(gibText(settings.defaults.default_quota_bytes), i18n.locale)} disabled={confirmShorter} aria-invalid={errorsOf('default_quota_bytes').length > 0} data-testid="docop-quota" />
 					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: sizes(settings.defaults.default_quota_bytes) })}</span>
 					{#each errorsOf('default_quota_bytes') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				<label class="block text-sm">
 					<span class="mb-1 block font-medium">{t('docop.retention')}</span>
-					<Input class="w-32" type="number" min="0" max="100" bind:value={retention} placeholder={String(settings.defaults.default_retention_years)} aria-invalid={errorsOf('default_retention_years').length > 0} data-testid="docop-retention" />
+					<Input class="w-32" type="number" min="0" max="100" bind:value={retention} placeholder={String(settings.defaults.default_retention_years)} disabled={confirmShorter} aria-invalid={errorsOf('default_retention_years').length > 0} data-testid="docop-retention" />
 					<span class="text-muted-foreground mt-1 block text-xs">{t('docop.default', { value: settings.defaults.default_retention_years })} {t('docop.retentionEffect')}</span>
 					{#each errorsOf('default_retention_years') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
+				{#if confirmShorter}
+					<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border p-3 text-sm" data-testid="docop-shorter">
+						<p>{t('docop.shorterWarning', { from: yearsNow })}</p>
+						<div class="flex flex-wrap gap-3">
+							<Button type="button" variant="destructive" size="sm" onclick={() => save()} data-testid="docop-shorter-confirm">{t('docop.shorterConfirm')}</Button>
+							<Button type="button" variant="outline" size="sm" onclick={() => (confirmShorter = false)} data-testid="docop-shorter-cancel">{t('docset.cancel')}</Button>
+						</div>
+					</div>
+				{/if}
 				<div class="flex flex-wrap items-center gap-3">
 					<Button type="submit" disabled={saving} data-testid="docop-save">{t('docop.save')}</Button>
 					{#if saved}<span role="status" class="text-sm" data-testid="docop-saved">{t('docop.saved')}</span>{/if}

@@ -27,3 +27,6 @@ export function parseAmount(value: string | number | null | undefined, factor: n
 	if (!options.zero && scaled <= 0) return 'positive';
 	return scaled;
 }
+
+/** One reading of a number everywhere (field placeholder and hint): the locale's decimal sign, at most two decimals. */
+export const localNumber = (value: string, locale: string) => (value === '' ? '' : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(Number(value)));

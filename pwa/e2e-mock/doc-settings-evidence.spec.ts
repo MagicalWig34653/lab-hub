@@ -100,16 +100,22 @@ for (const mode of ['light', 'dark'] as const) {
 			const operatorStart = await capture(page, notice);
 			await page.getByTestId('docop-max-upload').fill('50');
 			await page.getByTestId('docop-retention').fill('6');
+			const retentionField = await capture(page, page.getByTestId('docop-retention'));
 			await page.getByTestId('docop-save').click();
+			await expect(page.getByTestId('docop-shorter')).toBeVisible();
+			const operatorShorter = await capture(page, page.getByTestId('docop-shorter'));
+			await page.getByTestId('docop-shorter-confirm').click();
 			await expect(page.getByTestId('docop-saved')).toBeVisible();
 			const operatorSaved = await capture(page, page.getByTestId('docop-saved'));
 			await compose(
 				context,
 				`dokument-einstellungen-betreiber-${suffix}-${mode}.png`,
 				`Betreiber: Einstellungen > Module, Karte „Dokumente der Installation“, ${viewport.width} px, ${modeWord}`,
-				'Bild 1: Der rot umrandete Hinweis nennt, was beim ersten Start aus der Umgebung übernommen wurde (hier die Speichergrenze von 5 GiB, sie steht im Feld). Bild 2: Nach „Speichern“ steht „Gespeichert.“ (rot umrandet), die geänderten Werte 50 MiB und 6 Jahre stehen in den Feldern. Texte lesbar, nichts abgeschnitten, Eingabefelder und Rahmen auch im ' + modeWord + 'en Modus erkennbar.',
+				'Bild 1: Der rot umrandete Hinweis nennt, was beim ersten Start aus der Umgebung übernommen wurde (hier die Speichergrenze von 5 GiB, sie steht im Feld). Bild 2: Das Feld „Aufbewahrung, Standard“ mit dem Hinweis zur Folge (rot). Bild 3: Vor dem Kürzen von 10 auf 6 Jahre fragt die Karte nach und nennt die Folge für alle Mandanten ohne eigenen Wert (rot). Bild 4: Nach „Ja, Frist kürzen“ steht „Gespeichert.“ (rot umrandet), die geänderten Werte 50 MiB und 6 Jahre stehen in den Feldern. Texte lesbar, nichts abgeschnitten, Eingabefelder und Rahmen auch im ' + modeWord + 'en Modus erkennbar.',
 				[
 					{ label: 'Vorher: Hinweis zur einmaligen Übernahme (rot), Standardwerte darunter', png: operatorStart },
+					{ label: 'Aufbewahrung Standard: neue Frist 6 Jahre, Hinweis zur Folge darunter (rot)', png: retentionField },
+					{ label: 'Rückfrage vor dem Kürzen von 10 auf 6 Jahre: Folge für alle Mandanten, Bestätigen oder Abbrechen (rot)', png: operatorShorter },
 					{ label: 'Nachher: Dateigröße 50 MiB, Aufbewahrung 6 Jahre gespeichert, „Gespeichert.“ (rot)', png: operatorSaved }
 				],
 				width
@@ -169,6 +175,7 @@ for (const mode of ['light', 'dark'] as const) {
 			await expect(page.getByTestId('docop-max-upload')).toHaveValue('47.68');
 			await page.getByTestId('docop-retention').fill('8');
 			await page.getByTestId('docop-save').click();
+			await page.getByTestId('docop-shorter-confirm').click();
 			await expect(page.getByTestId('docop-saved')).toBeVisible();
 			const kept = await capture(page, page.getByTestId('docop-max-upload'));
 			const row = page.getByTestId('docop-tenants').locator('li').first();

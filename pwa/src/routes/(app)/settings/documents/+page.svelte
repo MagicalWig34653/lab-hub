@@ -5,7 +5,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
-	import { MIB, mibFloorText, mibText, parseAmount, text } from '#lib/doc-settings';
+	import { MIB, localNumber, mibFloorText, mibText, parseAmount, text } from '#lib/doc-settings';
 	import { formatBytes } from '#lib/format';
 	import { errorMessage, i18n, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -111,7 +111,7 @@
 
 	const errorsOf = (field: string) => fieldErrors.filter((f) => f.field === field).map((f) => t(`docset.err.${f.code}` as MessageKey));
 	const sizes = (bytes: number) => formatBytes(bytes, i18n.locale);
-	const limitMiB = (bytes: number) => new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 2 }).format(Number(mibFloorText(bytes))) + ' MiB';
+	const limitMiB = (bytes: number) => localNumber(mibFloorText(bytes), i18n.locale) + ' MiB';
 </script>
 
 <svelte:head><title>{t('settings.documents')} · {t('app.name')}</title></svelte:head>
@@ -137,7 +137,7 @@
 				<form class="space-y-5" novalidate onsubmit={prepare}>
 					<label class="block text-sm">
 						<span class="mb-1 block font-medium">{t('docset.retention')}</span>
-						<Input class="w-32" type="number" min="0" max="100" bind:value={retention} placeholder={String(settings.retention_default)} disabled={!canManage} aria-invalid={errorsOf('retention_years').length > 0} data-testid="docset-retention" />
+						<Input class="w-32" type="number" min="0" max="100" bind:value={retention} placeholder={String(settings.retention_default)} disabled={!canManage || confirmShorter} aria-invalid={errorsOf('retention_years').length > 0} data-testid="docset-retention" />
 						<span class="text-muted-foreground mt-1 block text-xs">{t('docset.retentionHint', { value: settings.retention_default })}</span>
 						<span class="text-muted-foreground mt-1 block text-xs">{t('docset.retentionEffect')}</span>
 						{#each errorsOf('retention_years') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
@@ -145,7 +145,7 @@
 
 					<label class="block text-sm">
 						<span class="mb-1 block font-medium">{t('docset.maxUpload')}</span>
-						<Input class="w-32" type="number" min="0" step="any" bind:value={maxUploadMiB} placeholder={mibFloorText(settings.max_upload_limit)} disabled={!canManage} aria-invalid={errorsOf('max_upload_bytes').length > 0} data-testid="docset-max-upload" />
+						<Input class="w-32" type="number" min="0" step="any" bind:value={maxUploadMiB} placeholder={localNumber(mibFloorText(settings.max_upload_limit), i18n.locale)} disabled={!canManage || confirmShorter} aria-invalid={errorsOf('max_upload_bytes').length > 0} data-testid="docset-max-upload" />
 						<span class="text-muted-foreground mt-1 block text-xs">{t('docset.maxUploadHint', { limit: limitMiB(settings.max_upload_limit) })}</span>
 						{#each errorsOf('max_upload_bytes') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 					</label>
@@ -154,7 +154,7 @@
 						<span class="mb-1 block font-medium">{t('docset.ocr')}</span>
 						{#if settings.ocr_allowed}
 							<label class="flex items-center gap-2">
-								<input type="checkbox" class="size-4" bind:checked={ocr} disabled={!canManage} data-testid="docset-ocr" />
+								<input type="checkbox" class="size-4" bind:checked={ocr} disabled={!canManage || confirmShorter} data-testid="docset-ocr" />
 								<span>{ocr ? t('docset.ocrOn') : t('docset.ocrOff')}</span>
 							</label>
 						{:else}

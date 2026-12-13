@@ -52,6 +52,7 @@ test('DoD-1 the operator sees what was taken over from the environment, changes 
 	await page.getByTestId('docop-retention').fill('6');
 	await page.getByTestId('docop-ocr').uncheck();
 	await page.getByTestId('docop-save').click();
+	await page.getByTestId('docop-shorter-confirm').click(); // shorter than the installation's 10 years
 	await expect(page.getByTestId('docop-saved')).toBeVisible();
 
 	await page.reload();
@@ -162,13 +163,14 @@ test('finding 2: a taken-over value that is not a round number stays exactly as 
 	await expect(page.getByTestId('docop-max-upload')).toHaveValue('47.68');
 	await page.getByTestId('docop-retention').fill('8');
 	await page.getByTestId('docop-save').click();
+	await page.getByTestId('docop-shorter-confirm').click(); // shorter than the installation's 10 years
 	await expect(page.getByTestId('docop-saved')).toBeVisible();
 	const op = (await (await context.request.get('/api/v1/operator/dms/settings')).json()) as { max_upload_bytes: number; default_quota_bytes: number; default_retention_years: number };
 	expect(op).toMatchObject({ max_upload_bytes: 50_000_000, default_quota_bytes: 100_000_000, default_retention_years: 8 });
 
 	// the tenant page: the shown ceiling is never above what is allowed, and saving one field leaves the other as stored
 	await page.goto('/settings/documents');
-	await expect(page.getByTestId('docset-max-upload')).toHaveAttribute('placeholder', '47.68');
+	await expect(page.getByTestId('docset-max-upload')).toHaveAttribute('placeholder', '47,68');
 	await page.getByTestId('docset-retention').fill('9');
 	await page.getByTestId('docset-save').click();
 	await expect(page.getByTestId('docset-saved')).toBeVisible();
@@ -194,6 +196,7 @@ test('finding 3: saving one part does not discard what was typed into the other'
 	await page.getByTestId('docop-quota').fill('4');
 	await row.locator('input').fill('3');
 	await page.getByTestId('docop-save').click();
+	await page.getByTestId('docop-shorter-confirm').click(); // shorter than the installation's 10 years
 	await expect(page.getByTestId('docop-saved')).toBeVisible();
 	await expect(row.locator('input')).toHaveValue('3');
 	await expect(page.getByTestId('docop-retention')).toHaveValue('7');
@@ -289,4 +292,72 @@ test('finding 7: the operator card says that it is loading', async ({ page, cont
 	await expect(page.getByTestId('docop-loading')).toBeVisible();
 	await expect(page.getByTestId('docop-save')).toBeVisible();
 	await expect(page.getByTestId('docop-loading')).toHaveCount(0);
+});
+
+test('operator: a shorter default retention is explained and asked for, only when it gets shorter', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const s = await session(context);
+	const op = async () => ((await (await context.request.get('/api/v1/operator/dms/settings')).json()) as { default_retention_years: number | null }).default_retention_years;
+	await page.goto('/settings/modules');
+	// longer than the installation's 10 years: no question
+	await page.getByTestId('docop-retention').fill('12');
+	await page.getByTestId('docop-save').click();
+	await expect(page.getByTestId('docop-saved')).toBeVisible();
+	await expect(page.getByTestId('docop-shorter')).toHaveCount(0);
+	expect(await op()).toBe(12);
+	// saving without a change to the retention: no question
+	await page.getByTestId('docop-max-upload').fill('60');
+	await page.getByTestId('docop-save').click();
+	await expect(page.getByTestId('docop-shorter')).toHaveCount(0);
+	await expect(page.getByTestId('docop-saved')).toBeVisible();
+	// shorter: the consequence is named, nothing is saved yet, the form is locked while asked
+	await page.getByTestId('docop-retention').fill('5');
+	await page.getByTestId('docop-save').click();
+	const box = page.getByTestId('docop-shorter');
+	await expect(box).toContainText('12 Jahre');
+	await expect(box).toContainText('aller Mandanten');
+	await expect(box).toContainText('endgültig löschen');
+	await expect(page.getByTestId('docop-retention')).toBeDisabled();
+	expect(await op()).toBe(12);
+	await page.getByTestId('docop-shorter-cancel').click();
+	await expect(box).toHaveCount(0);
+	await expect(page.getByTestId('docop-retention')).toBeEnabled();
+	await expect(page.getByTestId('docop-retention')).toHaveValue('5');
+	expect(await op()).toBe(12);
+	// confirmed: saved
+	await page.getByTestId('docop-save').click();
+	await page.getByTestId('docop-shorter-confirm').click();
+	await expect(page.getByTestId('docop-saved')).toBeVisible();
+	expect(await op()).toBe(5);
+	// emptying the field falls back to the program default 10, which is longer than 5: no question
+	await page.getByTestId('docop-retention').fill('');
+	await page.getByTestId('docop-save').click();
+	await expect(page.getByTestId('docop-shorter')).toHaveCount(0);
+	await expect(page.getByTestId('docop-saved')).toBeVisible();
+	expect(await op()).toBeNull();
+	void s;
+});
+
+test('tenant: while the shorter-retention question is open the fields are locked, so the saved value is the asked one', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const s = await session(context);
+	await page.goto('/settings/documents');
+	await page.getByTestId('docset-retention').fill('3');
+	await page.getByTestId('docset-save').click();
+	await expect(page.getByTestId('docset-shorter')).toBeVisible();
+	await expect(page.getByTestId('docset-retention')).toBeDisabled();
+	await expect(page.getByTestId('docset-max-upload')).toBeDisabled();
+	await page.getByTestId('docset-shorter-confirm').click();
+	await expect(page.getByTestId('docset-saved')).toBeVisible();
+	const own = (await (await context.request.get(`/api/v1/tenants/${s.memberships[0].tenant_id}/dms/settings`)).json()) as { own: { retention_years: number | null } };
+	expect(own.own.retention_years).toBe(3);
+});
+
+test('numbers: the ceiling reads the same in the field and in the hint (47,68)', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const headers = { 'X-CSRF-Token': (await session(context)).csrf_token };
+	expect((await context.request.put('/api/v1/operator/dms/settings', { headers, data: { max_upload_bytes: 50_000_000 } })).status()).toBe(200);
+	await page.goto('/settings/documents');
+	await expect(page.getByTestId('docset-max-upload')).toHaveAttribute('placeholder', '47,68');
+	await expect(page.getByTestId('document-settings')).toContainText('47,68 MiB');
 });
