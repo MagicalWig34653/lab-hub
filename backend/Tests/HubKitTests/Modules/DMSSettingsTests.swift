@@ -237,7 +237,7 @@ final class DMSSettingsRightsTests: DMSSettingsTestBase {
         try await aEq((try await get(tenantPath(w.tenantA), w.alice)).json["quota_bytes"] as? Int, 7000)
         // Protokoll: jede Änderung steht im Audit-Log, ohne Werte-Inhalte außer Zahlen
         try await aEq(try await count("audit_log", where: "action = 'dms.settings.update' AND tenant_id = '\(w.tenantA)'"), 1)
-        try await aEq(try await count("audit_log", where: "action = 'dms.settings.operator_update'"), 1)
+        try await aEq(try await count("audit_log", where: "action = 'dms.settings.quota_update'"), 1)
     }
 }
 
@@ -324,7 +324,9 @@ final class DMSSettingsEffectTests: DMSSettingsTestBase {
         XCTAssertEqual(r3.json["retention_until"] as? String, "\(year + 3)-12-31", "\(r3.json)")
         XCTAssertEqual(r3.json["retention_source"] as? String, "default")
         try await aEq((try await put(tenantPath(w.tenantA), ["retention_years": 0], w.alice)).status, .ok)
-        try await aTrue((try await get(base(w.tenantA) + "/documents/\(id)/retention", w.alice)).json["retention_until"] is NSNull, "0 = keine Frist")
+        let none = try await get(base(w.tenantA) + "/documents/\(id)/retention", w.alice)
+        try await aTrue(none.json["retention_until"] is NSNull || none.json["retention_until"] == nil, "0 = keine Frist")
+        XCTAssertEqual(none.json["retention_source"] as? String, "none")
     }
 
     /// Operatorübersicht: je Mandant Name, eigene Speichergrenze, wirksame Grenze und belegter Speicher.
@@ -336,7 +338,7 @@ final class DMSSettingsEffectTests: DMSSettingsTestBase {
         let r = try await get(operatorPath, w.alice)
         let tenants = r.json["tenants"] as? [[String: Any]] ?? []
         XCTAssertEqual(tenants.count, 2, "\(r.json)")
-        let a = tenants.first { $0["id"] as? String == w.tenantA }, b = tenants.first { $0["id"] as? String == other }
+        let a = tenants.first { ($0["id"] as? String)?.lowercased() == w.tenantA.lowercased() }, b = tenants.first { ($0["id"] as? String)?.lowercased() == other.lowercased() }
         XCTAssertTrue(a?["quota_bytes"] is NSNull); XCTAssertEqual(a?["effective_quota_bytes"] as? Int, 20000)
         XCTAssertGreaterThan(a?["used_bytes"] as? Int ?? 0, 1000)
         XCTAssertEqual(b?["quota_bytes"] as? Int, 9000); XCTAssertEqual(b?["effective_quota_bytes"] as? Int, 9000)

@@ -1,3 +1,4 @@
+import FileText from '@lucide/svelte/icons/file-text';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Monitor from '@lucide/svelte/icons/monitor';
 import Palette from '@lucide/svelte/icons/palette';
@@ -20,6 +21,7 @@ export function coreSettings(can: (permission: string) => boolean, isOperator = 
 		{ id: 'sessions', labelKey: 'settings.sessions', icon: Monitor },
 		{ id: 'devices', labelKey: 'settings.devices', icon: Smartphone },
 		{ id: 'modules', labelKey: 'settings.modules', icon: Puzzle, permission: 'tenant.module.manage' },
+		{ id: 'documents', labelKey: 'settings.documents', icon: FileText, permission: 'dms.settings.read' },
 		{ id: 'members', labelKey: 'settings.members', icon: Users, permission: 'tenant.member.read' }
 	] as const;
 	return {

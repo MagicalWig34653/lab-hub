@@ -695,6 +695,73 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/dms/settings:
+    get:
+      operationId: getDmsOperatorSettings
+      summary: Dokument-Einstellungen der Installation (nur Betreiber)
+      description: |
+        Karte 22D52A15: Texterkennung insgesamt, Obergrenze der Dateigroesse, Standard-Speichergrenze je Mandant und Standard der Aufbewahrung. null = Standard des Programms (siehe defaults).
+        env_import nennt die Umgebungsvariablen, die beim ersten Gebrauch einmal uebernommen wurden (leer: nichts war gesetzt); danach gilt nur noch die Datenbank.
+        tenants: je Mandant eigene und wirksame Speichergrenze und der belegte Speicher.
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200": { description: Einstellungen, content: { application/json: { schema: { $ref: "#/components/schemas/DmsOperatorSettings" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: updateDmsOperatorSettings
+      summary: Dokument-Einstellungen der Installation aendern (nur Betreiber)
+      description: Fehlende Felder bleiben unveraendert, null setzt auf den Standard zurueck. Wird im Audit protokolliert. Eine niedrigere Obergrenze gilt sofort auch fuer Mandanten mit hoeherem eigenem Wert (wirksam ist der kleinere).
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ocr_enabled: { type: [boolean, "null"] }
+                max_upload_bytes: { type: [integer, "null"], minimum: 1 }
+                default_quota_bytes: { type: [integer, "null"], minimum: 1 }
+                default_retention_years: { type: [integer, "null"], minimum: 0, maximum: 100 }
+      responses:
+        "200": { description: Neuer Stand, content: { application/json: { schema: { $ref: "#/components/schemas/DmsOperatorSettings" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/dms/settings/tenants/{tenant}:
+    put:
+      operationId: updateDmsTenantQuota
+      summary: Speichergrenze eines Mandanten festlegen (nur Betreiber)
+      description: quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quota_bytes]
+              properties:
+                quota_bytes: { type: [integer, "null"], minimum: 1 }
+      responses:
+        "200":
+          description: Neuer Stand
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenant_id, quota_bytes, effective_quota_bytes]
+                properties:
+                  tenant_id: { type: string, format: uuid }
+                  quota_bytes: { type: [integer, "null"] }
+                  effective_quota_bytes: { type: integer }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/modules:
     get:
       operationId: listTenantModules
@@ -1226,6 +1293,46 @@ paths:
         - { name: today, in: query, schema: { type: string, format: date } }
       responses:
         "200": { description: Zaehler, content: { application/json: { schema: { $ref: "#/components/schemas/DmsStats" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/settings:
+    get:
+      operationId: getDmsSettings
+      summary: Dokument-Einstellungen des Mandanten (Berechtigung dms.settings.read)
+      description: |
+        Karte 22D52A15: wirksame Werte (Mandantenwert, sonst Wert des Betreibers) mit den Grenzen des Betreibers. ocr_allowed false = der Betreiber hat die Texterkennung abgeschaltet.
+        quota_bytes legt der Betreiber fest (nur lesbar), used_bytes ist der belegte Speicher. own zeigt die eigenen Werte (null = Betreiberwert).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Einstellungen, content: { application/json: { schema: { $ref: "#/components/schemas/DmsTenantSettings" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: updateDmsSettings
+      summary: Dokument-Einstellungen des Mandanten aendern (Berechtigung dms.settings.manage, Eigentuemer)
+      description: |
+        Fehlende Felder bleiben unveraendert, null setzt auf den Betreiberwert zurueck. 422: max_upload_bytes ueber der Obergrenze (exceeds_operator_limit), ocr_enabled true bei abgeschalteter
+        Texterkennung des Betreibers (disabled_by_operator), Betreiberfelder wie quota_bytes (operator_only). Wird im Audit protokolliert.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ocr_enabled: { type: [boolean, "null"] }
+                max_upload_bytes: { type: [integer, "null"], minimum: 1 }
+                retention_years: { type: [integer, "null"], minimum: 0, maximum: 100 }
+      responses:
+        "200": { description: Neuer Stand, content: { application/json: { schema: { $ref: "#/components/schemas/DmsTenantSettings" } } } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -5220,6 +5327,58 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    DmsOperatorSettings:
+      type: object
+      required: [ocr_enabled, max_upload_bytes, default_quota_bytes, default_retention_years, defaults, env_import, tenants]
+      properties:
+        ocr_enabled: { type: [boolean, "null"], description: "null = Standard (an)" }
+        max_upload_bytes: { type: [integer, "null"] }
+        default_quota_bytes: { type: [integer, "null"] }
+        default_retention_years: { type: [integer, "null"] }
+        defaults:
+          type: object
+          required: [ocr_enabled, max_upload_bytes, default_quota_bytes, default_retention_years]
+          properties:
+            ocr_enabled: { type: boolean }
+            max_upload_bytes: { type: integer }
+            default_quota_bytes: { type: integer }
+            default_retention_years: { type: integer }
+        env_import:
+          type: object
+          required: [names, at]
+          properties:
+            names: { type: array, items: { type: string } }
+            at: { type: [string, "null"] }
+        tenants:
+          type: array
+          items:
+            type: object
+            required: [id, name, quota_bytes, effective_quota_bytes, used_bytes]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              quota_bytes: { type: [integer, "null"] }
+              effective_quota_bytes: { type: integer }
+              used_bytes: { type: integer }
+    DmsTenantSettings:
+      type: object
+      required: [ocr_enabled, ocr_allowed, max_upload_bytes, max_upload_limit, retention_years, retention_default, quota_bytes, used_bytes, own]
+      properties:
+        ocr_enabled: { type: boolean }
+        ocr_allowed: { type: boolean }
+        max_upload_bytes: { type: integer }
+        max_upload_limit: { type: integer }
+        retention_years: { type: integer }
+        retention_default: { type: integer }
+        quota_bytes: { type: integer }
+        used_bytes: { type: integer }
+        own:
+          type: object
+          required: [ocr_enabled, max_upload_bytes, retention_years]
+          properties:
+            ocr_enabled: { type: [boolean, "null"] }
+            max_upload_bytes: { type: [integer, "null"] }
+            retention_years: { type: [integer, "null"] }
     OAuthMetadata:
       type: object
       additionalProperties: true

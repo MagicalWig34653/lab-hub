@@ -621,6 +621,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator/dms/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dokument-Einstellungen der Installation (nur Betreiber)
+         * @description Karte 22D52A15: Texterkennung insgesamt, Obergrenze der Dateigroesse, Standard-Speichergrenze je Mandant und Standard der Aufbewahrung. null = Standard des Programms (siehe defaults).
+         *     env_import nennt die Umgebungsvariablen, die beim ersten Gebrauch einmal uebernommen wurden (leer: nichts war gesetzt); danach gilt nur noch die Datenbank.
+         *     tenants: je Mandant eigene und wirksame Speichergrenze und der belegte Speicher.
+         */
+        get: operations["getDmsOperatorSettings"];
+        /**
+         * Dokument-Einstellungen der Installation aendern (nur Betreiber)
+         * @description Fehlende Felder bleiben unveraendert, null setzt auf den Standard zurueck. Wird im Audit protokolliert. Eine niedrigere Obergrenze gilt sofort auch fuer Mandanten mit hoeherem eigenem Wert (wirksam ist der kleinere).
+         */
+        put: operations["updateDmsOperatorSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/dms/settings/tenants/{tenant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Speichergrenze eines Mandanten festlegen (nur Betreiber)
+         * @description quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert.
+         */
+        put: operations["updateDmsTenantQuota"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/modules": {
         parameters: {
             query?: never;
@@ -948,6 +994,32 @@ export interface paths {
          */
         get: operations["getDmsStats"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dokument-Einstellungen des Mandanten (Berechtigung dms.settings.read)
+         * @description Karte 22D52A15: wirksame Werte (Mandantenwert, sonst Wert des Betreibers) mit den Grenzen des Betreibers. ocr_allowed false = der Betreiber hat die Texterkennung abgeschaltet.
+         *     quota_bytes legt der Betreiber fest (nur lesbar), used_bytes ist der belegte Speicher. own zeigt die eigenen Werte (null = Betreiberwert).
+         */
+        get: operations["getDmsSettings"];
+        /**
+         * Dokument-Einstellungen des Mandanten aendern (Berechtigung dms.settings.manage, Eigentuemer)
+         * @description Fehlende Felder bleiben unveraendert, null setzt auf den Betreiberwert zurueck. 422: max_upload_bytes ueber der Obergrenze (exceeds_operator_limit), ocr_enabled true bei abgeschalteter
+         *     Texterkennung des Betreibers (disabled_by_operator), Betreiberfelder wie quota_bytes (operator_only). Wird im Audit protokolliert.
+         */
+        put: operations["updateDmsSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3538,6 +3610,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DmsOperatorSettings: {
+            /** @description null = Standard (an) */
+            ocr_enabled: boolean | null;
+            max_upload_bytes: number | null;
+            default_quota_bytes: number | null;
+            default_retention_years: number | null;
+            defaults: {
+                ocr_enabled: boolean;
+                max_upload_bytes: number;
+                default_quota_bytes: number;
+                default_retention_years: number;
+            };
+            env_import: {
+                names: string[];
+                at: string | null;
+            };
+            tenants: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                quota_bytes: number | null;
+                effective_quota_bytes: number;
+                used_bytes: number;
+            }[];
+        };
+        DmsTenantSettings: {
+            ocr_enabled: boolean;
+            ocr_allowed: boolean;
+            max_upload_bytes: number;
+            max_upload_limit: number;
+            retention_years: number;
+            retention_default: number;
+            quota_bytes: number;
+            used_bytes: number;
+            own: {
+                ocr_enabled: boolean | null;
+                max_upload_bytes: number | null;
+                retention_years: number | null;
+            };
+        };
         /** @description JSON-Objekt nach RFC 9728, RFC 8414, RFC 7591 oder RFC 6749 (je nach Endpunkt) */
         OAuthMetadata: {
             [key: string]: unknown;
@@ -7096,6 +7208,98 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    getDmsOperatorSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einstellungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsOperatorSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    updateDmsOperatorSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ocr_enabled?: boolean | null;
+                    max_upload_bytes?: number | null;
+                    default_quota_bytes?: number | null;
+                    default_retention_years?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Neuer Stand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsOperatorSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    updateDmsTenantQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    quota_bytes: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Neuer Stand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        tenant_id: string;
+                        quota_bytes: number | null;
+                        effective_quota_bytes: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     listTenantModules: {
         parameters: {
             query?: never;
@@ -7822,6 +8026,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DmsStats"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einstellungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsTenantSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateDmsSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ocr_enabled?: boolean | null;
+                    max_upload_bytes?: number | null;
+                    retention_years?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Neuer Stand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsTenantSettings"];
                 };
             };
             401: components["responses"]["Problem"];

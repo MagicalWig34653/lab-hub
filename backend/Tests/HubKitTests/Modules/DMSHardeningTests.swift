@@ -157,10 +157,11 @@ final class DMSQuotaTests: DMSTestBase {
         try await aEq(try await scalar("SELECT count(DISTINCT sha256)::bigint AS v FROM object_chunks", as: Int64.self), 2)
     }
 
-    func testH6_1_quotaConfigFromEnvironment() {
-        XCTAssertEqual(DMSModule(environment: ["DMS_TENANT_QUOTA_BYTES": "12345"]).tenantQuotaBytes, 12345)
-        XCTAssertEqual(DMSModule(environment: ["DMS_TENANT_QUOTA_BYTES": "nonsense"]).tenantQuotaBytes, 1024 * 1024 * 1024 * 1024)
-        XCTAssertEqual(DMSModule(environment: [:]).tenantQuotaBytes, 1024 * 1024 * 1024 * 1024)
+    /// Karte 22D52A15: die Umgebung wird nicht mehr als Wert gelesen (nur einmalig übernommen, siehe DMSSettingsTests); Standard ist der Code, Tests geben ihn vor.
+    func testH6_1_quotaDefaultsComeFromCodeNotEnvironment() {
+        XCTAssertEqual(DMSModule(environment: ["DMS_TENANT_QUOTA_BYTES": "12345"]).baseLimits.quotaBytes, 1024 * 1024 * 1024 * 1024)
+        XCTAssertEqual(DMSModule(tenantQuotaBytes: 12345, environment: [:]).baseLimits.quotaBytes, 12345)
+        XCTAssertEqual(DMSModule(environment: [:]).baseLimits.quotaBytes, 1024 * 1024 * 1024 * 1024)
     }
 }
 

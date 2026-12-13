@@ -5,7 +5,7 @@ import HubCore
 
 // WP-D5 Aufbewahrung und Löschkonzept (MODUL-DMS 8, GoBD-orientiert; ausdrücklich keine Rechtsberatung und keine Konformitätszusage, F-24).
 // Frist = Ende des Kalenderjahres von `doc_date` (ohne Belegdatum: Eingangsdatum) plus Jahre. Jahre: `dms_document_types.default_retention_years`, sonst der Standard des
-// Betreibers (`DMS_DEFAULT_RETENTION_YEARS`, Standard 10; 0 = keine Frist). Praxiswerte (6/8/10 Jahre) sind Konfiguration, nicht fest verdrahtet.
+// Betreibers (Einstellung „Aufbewahrung“ des Mandanten, sonst des Betreibers, Standard 10; 0 = keine Frist). Praxiswerte (6/8/10 Jahre) sind Konfiguration, nicht fest verdrahtet.
 // Eine manuelle Frist (`retention_until`) kann nur verlängern: wirksam ist immer das Spätere. `legal_hold` sperrt jedes endgültige Löschen.
 
 /// Grund, warum ein endgültiges Löschen (noch) nicht möglich ist; stabile Fehlercodes (409).
@@ -38,12 +38,6 @@ struct DMSRetentionBody: Content {
 
 enum DMSRetention {
     static let note = "Aufbewahrungsfristen sind eine konfigurierbare, GoBD-orientierte Voreinstellung und keine Rechtsberatung oder Konformitätszusage."
-    static let defaultYears = 10
-
-    /// Standardjahre aus der Umgebung (0...100), ungültig/leer: 10.
-    static func defaultYears(_ env: [String: String]) -> Int {
-        env["DMS_DEFAULT_RETENTION_YEARS"].flatMap(Int.init).flatMap { (0...100).contains($0) ? $0 : nil } ?? defaultYears
-    }
 
     struct State: Sendable {
         let documentID: UUID

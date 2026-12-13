@@ -120,8 +120,8 @@ final class DMSOCRPipelineTests: DMSOCRTestBase {
 
     /// Ohne Worker-Anbindung (Standard-Initialisierer) bleibt es beim bisherigen Verhalten: kein Job, Zustand nach dem Upload `hashed` (D2/O1-Tests prüfen das).
     func testModuleWithoutOcrIsTheDefault() {
-        XCTAssertFalse(DMSModule().enqueueOCR)
-        XCTAssertTrue(DMSModule(enqueueOCR: true).enqueueOCR)
+        XCTAssertFalse(DMSModule().baseLimits.ocrEnabled)
+        XCTAssertTrue(DMSModule(enqueueOCR: true).baseLimits.ocrEnabled)
     }
 
     /// Kompletter Ablauf mit Testengine: hashed -> ocr_queued -> ocr_done -> classified -> done; Text sofort durchsuchbar; Archivdatei herunterladbar; Original unverändert.

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createDmsMock, type SeedExtraction } from './dms.ts';
+import { createSettingsMock } from './dms-settings.ts';
 import { createTokenStore } from './dms-sources.ts';
 import { createInvoiceMock } from './invoice.ts';
 
@@ -89,6 +90,8 @@ const OWNER_PERMISSIONS = [
 	'dms.master.manage',
 	'dms.tag.manage',
 	'dms.integrity.run',
+	'dms.settings.read',
+	'dms.settings.manage',
 	'dms.export.run',
 	'dms.source.read',
 	'dms.source.manage',
@@ -134,6 +137,7 @@ export function createMockApi(): MockApi {
 	let tenants: MockTenant[] = [];
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
+	const docSettings = createSettingsMock((tenantId) => dms.usedBytes(tenantId));
 	const invoice = createInvoiceMock((tenantId, id) => dms.contactName(tenantId, id));
 	const apiTokens = createTokenStore();
 	// WP-AB1: one-time codes and device tokens (same rules as the backend: S256, one attempt per code, module and tenant binding).
@@ -153,6 +157,7 @@ export function createMockApi(): MockApi {
 		challenges = new Map();
 		tenants = [];
 		dms.reset();
+		docSettings.reset();
 		invoice.reset();
 		invitations = new Map([[MOCK_INVITE_TOKEN, { tenantId: null, role: 'member', used: false }]]);
 	}
@@ -593,6 +598,21 @@ export function createMockApi(): MockApi {
 			else uninstalled.add(parts[1]);
 			return send(res, 200, { key: parts[1], installed: body.enabled });
 		}
+		// Card 22D52A15: document settings of the installation (operator only)
+		if (parts[0] === 'operator' && parts[1] === 'dms' && parts[2] === 'settings') {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
+			return docSettings.handleOperator(
+				method,
+				parts.slice(3),
+				body,
+				tenants.map((t) => ({ id: t.id, name: t.name })),
+				(status, payload) => send(res, status, payload),
+				(status, code, title) => {
+					throw new ProblemError(status, code, title);
+				}
+			);
+		}
 		if (method === 'GET' && path === '/api/v1/tenants') {
 			const { user } = auth();
 			return send(res, 200, { items: membershipsOf(user).map((m) => ({ id: m.tenant_id, name: m.name, role: m.role })) });
@@ -655,7 +675,7 @@ export function createMockApi(): MockApi {
 				}
 				if (parts[2] === 'invoice') {
 					if (invoice.handle(ctx)) return;
-				} else if (dms.handle(ctx)) return;
+				} else if (docSettings.handleTenant(ctx) || dms.handle(ctx)) return;
 			}
 			if (method === 'GET' && sub === 'members') {
 				require(user, tenant, 'tenant.member.read');

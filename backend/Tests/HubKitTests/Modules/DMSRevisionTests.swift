@@ -256,10 +256,8 @@ final class DMSPurgeTests: DMSRevisionTestBase {
         let empty = try await raw(app1, .PATCH, base(w.tenantA) + "/documents/\(id)/retention", body: Data("{}".utf8), token: w.alice.token, headers: ["Content-Type": "application/json"])
         XCTAssertEqual(empty.status, .unprocessableEntity)
         try await aEq(try await auditCount("dms.document.retention_changed", tenant: w.tenantA), 1)
-        // Standard über Konfiguration
-        XCTAssertEqual(DMSRetention.defaultYears(["DMS_DEFAULT_RETENTION_YEARS": "8"]), 8)
-        XCTAssertEqual(DMSRetention.defaultYears(["DMS_DEFAULT_RETENTION_YEARS": "x"]), 10)
-        XCTAssertEqual(DMSRetention.defaultYears([:]), 10)
+        // Standard ist seit Karte 22D52A15 eine Einstellung (DMSSettingsTests), nicht mehr die Umgebung
+        XCTAssertEqual(DMSSourceLimits().retentionYears, 10)
     }
 
     /// Wenn eine neue Tabelle auf `dms_documents` verweist, muss Purge sie kennen: der Test vergleicht die Liste mit den Fremdschlüsseln der Datenbank.

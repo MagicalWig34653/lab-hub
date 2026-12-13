@@ -95,10 +95,11 @@ enum DMSOCR {
     // MARK: Handler
 
     /// `storeFactory` liefert den Objektspeicher aus der Worker-Umgebung. `tempRoot`: tmpfs (Arbeitsverzeichnis je Auftrag, wird immer entfernt).
-    /// `quotaBytes`: Speicherquota je Mandant (WP-H11: die Archivdatei zählt wie jede andere Datei); Standard aus `DMS_TENANT_QUOTA_BYTES`.
-    static func handler(engine: any OCRExtracting, tempRoot: String, quotaBytes: Int64 = DMSSourceLimits.fromEnvironment().quotaBytes, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
+    /// `quotaBytes`: Speicherquota je Mandant (WP-H11: die Archivdatei zählt wie jede andere Datei); Standardwert, wirksam ist die Einstellung (Mandant, sonst Betreiber).
+    static func handler(engine: any OCRExtracting, tempRoot: String, quotaBytes: Int64 = DMSSourceLimits().quotaBytes, environment: [String: String]? = nil, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
         return { job, s in
             guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }
+            let quotaBytes = try await DMSSourceLimits(quotaBytes: quotaBytes, environment: environment).resolved(tenant: payload.tenant_id, on: s).quotaBytes
             try await process(job: job, payload: payload, engine: engine, tempRoot: tempRoot, quotaBytes: quotaBytes, store: try storeFactory(s), storeFactory: storeFactory, s: s)
         }
     }

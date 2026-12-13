@@ -73,6 +73,7 @@ enum DMSFolderScan {
     private static func scan(source: DMSSourceRow, config: FolderSourceConfig, root: String, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database,
                              s: any SQLDatabase, stats: inout [String: Int], requestID: String) async throws {
         let tenant = source.tenant
+        let limits = try await limits.resolved(tenant: tenant, on: s)
         guard let dir = resolve(root: root, tenant: tenant, path: config.path) else { throw ScanError("folder_not_found") }
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { !$0.hasPrefix(".") && !reserved.contains($0) && $0.utf8.count <= 255 }.sorted()
         // Messungen von verschwundenen Dateien entfernen
