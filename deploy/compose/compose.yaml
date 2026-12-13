@@ -45,14 +45,14 @@ services:
     environment:
       <<: *dbenv
       PUBLIC_URL: ${PUBLIC_URL:?PUBLIC_URL setzen}
-      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?WEBAUTHN_RP_ID setzen}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       SETUP_TOKEN: ${SETUP_TOKEN:-}
       PWA_ENABLED: ${PWA_ENABLED:-true}
       PWA_HSTS_MAX_AGE: ${PWA_HSTS_MAX_AGE:-}
       OBJECT_STORE: ${OBJECT_STORE:-db}
       OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
-      HUB_REPLICAS: ${BACKEND_REPLICAS:-1}
+      HUB_REPLICAS: 1
       DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
       DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
       DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
@@ -108,16 +108,10 @@ services:
       DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
       DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
       # WP-PA7: Prüflauf je Mandant alle N Stunden (Standard 168, 0 = aus); fertige Export-ZIPs nach N Tagen entfernen (Standard 30, 0 = nie)
-      DMS_VERIFY_INTERVAL_HOURS: ${DMS_VERIFY_INTERVAL_HOURS:-}
-      DMS_EXPORT_RETENTION_DAYS: ${DMS_EXPORT_RETENTION_DAYS:-}
       DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
       OCR_TMPDIR: /tmp
       # WP-R6c: PDF-Erzeugung der Belege (Typst, qpdf, Schriften liegen im Worker-Image); Arbeitsverzeichnis auf tmpfs
       RENDER_TMPDIR: /tmp
-      RENDER_TIMEOUT_SECONDS: ${RENDER_TIMEOUT_SECONDS:-60}
-      OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-600}
-      OCR_MEMORY_MB: ${OCR_MEMORY_MB:-4096}
-      OCR_MAX_PAGES: ${OCR_MAX_PAGES:-300}
     secrets: [lh_db_password, lh_secret_key]
     read_only: true
     tmpfs: ["/tmp:size=2g"]

@@ -10,8 +10,51 @@ declare -F env_file_value >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/s
 
 TAKEOVER_DEFAULT_REPO=ghcr.io/magicalwig34653/lab-hub
 
-# True, wenn die Datei im alten Format ist.
-is_legacy_env() { [ -f "$1" ] && grep -q '^LABHUB_MODE=' "$1"; }
+# Fest eingestellt, nicht mehr aus der Env-Datei gelesen (docs/ENV-INVENTUR.md). Gibt den festen Wert aus, sonst Rückgabe 1.
+fixed_value() {
+  case "$1" in
+    LABHUB_MODE) echo "Compose" ;;
+    BACKEND_REPLICAS) echo "2 (Swarm) bzw. 1 (Compose)" ;;
+    WORKER_REPLICAS) echo 1 ;;
+    BACKEND_CPU_LIMIT) echo 1.0 ;;
+    BACKEND_MEMORY_LIMIT) echo 512M ;;
+    DMS_VERIFY_INTERVAL_HOURS) echo 168 ;;
+    DMS_EXPORT_RETENTION_DAYS) echo 30 ;;
+    OCR_TIMEOUT_SECONDS) echo 600 ;;
+    OCR_MEMORY_MB) echo 4096 ;;
+    OCR_MAX_PAGES) echo 300 ;;
+    RENDER_TIMEOUT_SECONDS) echo 60 ;;
+    *) return 1 ;;
+  esac
+}
+warn_fixed() { # NAME WERT
+  [ -n "$2" ] && [ "$1" != LABHUB_MODE ] || return 0
+  echo "Warnung: $1=$2 wird nicht mehr gelesen, fest eingestellt ist $(fixed_value "$1")." >&2
+}
+
+# drop_fixed_env DATEI: alte Zeilen einmal melden und entfernen; die Datei vorher liegt als DATEI.vor-fest daneben.
+drop_fixed_env() {
+  local file="$1" line key keep="" found=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    key="${line%%=*}"
+    if [[ "$line" =~ ^[A-Z][A-Z0-9_]*= ]] && fixed_value "$key" >/dev/null; then
+      found=1
+      if [ "$key" = LABHUB_MODE ]; then
+        echo "Warnung: LABHUB_MODE ist nicht mehr nötig (Compose ist fest) und wurde aus $file entfernt." >&2
+      else
+        warn_fixed "$key" "${line#*=}"
+      fi
+    else
+      keep+="$line"$'\n'
+    fi
+  done < "$file"
+  [ "$found" = 1 ] || return 0
+  cp -p "$file" "$file.vor-fest"
+  printf '%s' "$keep" > "$file"
+}
+
+# True, wenn die Datei im Format von deploy/.env ist (alte Skripte mit LABHUB_MODE, Compose ohne).
+is_legacy_env() { [ -f "$1" ] && grep -Eq '^LABHUB_(MODE|IMAGE)=' "$1"; }
 
 # takeover_env ALT NEU: schreibt NEU (Modus 0600). TAKEOVER_DRY=1: legt kein Secret an. Rückgabe 1 mit Meldung, ohne etwas zu schreiben.
 takeover_env() {
@@ -22,7 +65,7 @@ takeover_env() {
   case "$mode" in
     1) in_stack=true ;;
     2) in_stack=false ;;
-    3) _to_err "Betriebsart 3 (Compose) bleibt bei deploy/update.sh."; return 1 ;;
+    3|"") _to_err "Betriebsart 3 (Compose) bleibt bei deploy/update.sh."; return 1 ;;
     *) _to_err "LABHUB_MODE=$mode in $old ist unbekannt."; return 1 ;;
   esac
   stack="$(env_file_value "$old" LABHUB_STACK)"
@@ -63,8 +106,9 @@ takeover_env() {
       line="${line%$'\r'}"
       [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=(.+)$ ]] || continue
       key="${BASH_REMATCH[1]}"
+      if fixed_value "$key" >/dev/null; then warn_fixed "$key" "${BASH_REMATCH[2]}"; continue; fi
       case "$key" in
-        LABHUB_MODE|LABHUB_STACK|LABHUB_IMAGE|LABHUB_WORKER_IMAGE|SETUP_TOKEN) continue ;;
+        LABHUB_STACK|LABHUB_IMAGE|LABHUB_WORKER_IMAGE|SETUP_TOKEN) continue ;;
         BACKEND_BIND|OCR_WORKER_CPUS|OCR_WORKER_MEMORY) continue ;; # nur Compose
         DB_PASSWORD|SECRET_KEY) echo "Warnung: $key stand im Klartext in $old und wird nicht übernommen." >&2; continue ;;
       esac

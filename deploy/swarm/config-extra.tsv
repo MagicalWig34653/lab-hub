@@ -5,11 +5,7 @@
 LABHUB_IMAGE_TAG	Image und Replikate	text:imagetag	latest			128		envOnly	0	Tag des Images (der Worker bekommt denselben mit Endung -worker). Besser ein fester Tag als latest; update.sh setzt ihn.
 LABHUB_IMAGE_REPO	Image und Replikate	text:free?				200		envOnly	0	Nur für ein eigenes Image-Repository (Standard ghcr.io/magicalwig34653/lab-hub).
 LABHUB_STACK	Image und Replikate	text:stackname	labhub			31		envOnly	0	Name des Swarm-Stacks (Dienste <name>_backend, <name>_worker, <name>_migrate); setup.sh trägt ihn ein, update.sh liest ihn.
-BACKEND_REPLICAS	Image und Replikate	int	2		1	50		envOnly	0	Anzahl der Backend-Replikate.
-WORKER_REPLICAS	Image und Replikate	int	1		0	50		envOnly	0	Anzahl der Worker (OCR, Mail-Abruf, Import).
 BACKEND_PORT	Image und Replikate	int	8080		1	65535		envOnly	0	Veröffentlichter Port der Anwendung (davor gehört ein TLS-Reverse-Proxy).
-BACKEND_CPU_LIMIT	Image und Replikate	number	1.0	CPUs	0	256		envOnly	0	CPU-Limit je Backend-Replikat (0 = unbegrenzt).
-BACKEND_MEMORY_LIMIT	Image und Replikate	text:memlimit	512M			16		envOnly	0	Speicher-Limit je Backend-Replikat, z. B. 512M (0 = unbegrenzt).
 DB_IN_STACK	Datenbank	bool	true					envOnly	0	true: PostgreSQL läuft im Stack auf dem Knoten mit Label labhub-db=true. false: externe PostgreSQL.
 DB_HOST	Datenbank	text:dbhost	db			253		envOnly	0	Host der PostgreSQL (im Stack: db). Pflicht.
 DB_PORT	Datenbank	int	5432		1	65535		envOnly	0	Port der PostgreSQL.
@@ -36,12 +32,6 @@ DMS_IMPORT_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Quell
 DMS_TENANT_QUOTA_BYTES	Dokumente	int			0	999999999999999		envOnly	0	Speicher-Grenze je Mandant in Bytes (leer = Standard).
 DMS_MAX_UPLOAD_BYTES	Dokumente	int			0	999999999999999		envOnly	0	Größte einzelne Datei in Bytes (leer = Standard).
 DMS_DEFAULT_RETENTION_YEARS	Dokumente	int			0	100		envOnly	0	Aufbewahrung in Jahren (leer = Standard).
-DMS_VERIFY_INTERVAL_HOURS	Dokumente	int			0	100000		envOnly	0	Abstand der Integritätsprüfung in Stunden (leer = Standard).
-DMS_EXPORT_RETENTION_DAYS	Dokumente	int			0	100000		envOnly	0	Wie lange Exporte liegen bleiben (leer = Standard).
-OCR_TIMEOUT_SECONDS	Worker-Grenzen	int	600		1	86400		envOnly	0	Zeitgrenze der Texterkennung je Dokument.
-OCR_MEMORY_MB	Worker-Grenzen	int	4096		128	1048576		envOnly	0	Speicher-Grenze der Texterkennung.
-OCR_MAX_PAGES	Worker-Grenzen	int	300		1	100000		envOnly	0	Höchste Seitenzahl für die Texterkennung.
-RENDER_TIMEOUT_SECONDS	Worker-Grenzen	int	60		1	86400		envOnly	0	Zeitgrenze für das Erzeugen von Dokumenten.
 DB_PASSWORD_SECRET	Secret-Namen	text:secretname	labhub_db_password			64		envOnly	0	Name des Swarm-Secrets mit dem Datenbank-Passwort.
 SECRET_KEY_SECRET	Secret-Namen	text:secretname	labhub_secret_key			64		envOnly	0	Name des Swarm-Secrets mit dem Schlüssel für verschlüsselte Daten.
 SETUP_TOKEN_SECRET	Secret-Namen	text:secretname	labhub_setup_token			64		envOnly	0	Name des Swarm-Secrets mit dem Einrichtungs-Token für den ersten Owner.

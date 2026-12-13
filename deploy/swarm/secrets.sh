@@ -70,7 +70,7 @@ env_file_value() { # DATEI KEY
 env_incomplete_report() { # DATEI
   local f="$1" missing="" k verb
   [ -f "$f" ] || { printf 'Einrichtung unvollständig (Env-Datei %s fehlt): zuerst deploy/swarm/setup.sh ausführen.\n' "$f" >&2; return 1; }
-  for k in DB_HOST DB_NAME DB_USER PUBLIC_URL WEBAUTHN_RP_ID; do [ -n "$(env_file_value "$f" "$k")" ] || missing+="${missing:+, }$k"; done
+  for k in DB_HOST DB_NAME DB_USER PUBLIC_URL; do [ -n "$(env_file_value "$f" "$k")" ] || missing+="${missing:+, }$k"; done
   [ -z "$missing" ] && return 0
   verb=fehlt; case "$missing" in *,*) verb=fehlen ;; esac
   printf 'Einrichtung unvollständig (%s %s in %s): zuerst deploy/swarm/setup.sh ausführen, es übernimmt die vorhandenen Werte und ergänzt die fehlenden.\n' "$missing" "$verb" "$f" >&2
