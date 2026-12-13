@@ -136,7 +136,7 @@ for (const mode of ['light', 'dark'] as const) {
 				context,
 				`dokument-einstellungen-mandant-${suffix}-${mode}.png`,
 				`Mandant (Eigentümer): Einstellungen > Dokumente, ${viewport.width} px, ${modeWord}`,
-				'Bild 1: Der Speicherplatz (rot) ist nur Text, ohne Eingabefeld: die Grenze legt der Betreiber fest. Bild 2: 500 MiB liegen über der Obergrenze, die Meldung „Mehr als der Betreiber erlaubt.“ (rot) steht am Feld. Bild 3: Die Frist von 10 auf 3 Jahre zu kürzen wirkt sofort auch auf vorhandene Dokumente; die Rückfrage (rot) erklärt das, erst „Ja, Frist kürzen“ speichert. Bild 4: 20 MiB und 3 Jahre sind gespeichert, „Gespeichert.“ (rot).',
+				'Bild 1: Der Speicherplatz (rot) ist nur Text, ohne Eingabefeld: die Grenze legt der Betreiber fest. Bild 2: 500 MiB liegen über der Obergrenze, die Meldung „Mehr als der Betreiber erlaubt.“ (rot) steht am Feld. Bild 3: Die Frist von 6 auf 3 Jahre zu kürzen wirkt sofort auch auf vorhandene Dokumente; die Rückfrage (rot) erklärt das, erst „Ja, Frist kürzen“ speichert. Bild 4: 20 MiB und 3 Jahre sind gespeichert, „Gespeichert.“ (rot).',
 				[
 					{ label: 'Vorher: Speicherplatz nur lesbar (rot), Betreiberwerte als Hinweise unter den Feldern', png: tenantStart },
 					{ label: '500 MiB eingegeben: Meldung am Feld (rot), nichts gespeichert', png: tenantRefused },
@@ -202,7 +202,12 @@ for (const mode of ['light', 'dark'] as const) {
 			const invite = await context.request.post(`/api/v1/tenants/${s.memberships[0].tenant_id}/invitations`, { headers, data: { role: 'accountant' } });
 			const { token } = (await invite.json()) as { token: string };
 			await page.unroute('**/api/v1/operator/dms/settings');
-			await page.getByTestId('logout').click();
+			if (viewport.width < 1000) {
+				await page.getByTestId('menu-toggle').click(); // phone: the sign-out button is in the drawer
+				await page.getByTestId('drawer-logout').click();
+			} else {
+				await page.getByTestId('logout').click();
+			}
 			await page.goto(`/invite/${token}`);
 			await page.getByLabel('Kennung').fill('buchhaltung');
 			await page.getByLabel('Anzeigename').fill('Bea Buchhaltung');
