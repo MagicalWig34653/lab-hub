@@ -69,4 +69,58 @@ lab reg/lab-hub:real "$lbl" de.labhub.changes
 out="$(run --dry-run --image reg/lab-hub:real || true)"
 grep -qF -- "- Merge PR #42 / #43 ($new)" <<< "$out" && ok "Anzeige mit '#'" || bad "Anzeige mit '#': $out"
 
+# 6) LABHUB_MODE ist fest (Compose = 3): ohne die Zeile läuft update.sh, eine alte Zeile wird beim echten Lauf einmalig entfernt und gemeldet
+grep -v '^LABHUB_MODE=' "$T/.env" > "$T/.env.new"; mv "$T/.env.new" "$T/.env"
+out="$(run --dry-run --image reg/lab-hub:new || true)"
+grep -q "Trockenlauf" <<< "$out" && ok "ohne LABHUB_MODE" || bad "ohne LABHUB_MODE: $out"
+echo LABHUB_MODE=3 >> "$T/.env"
+out="$(run --dry-run --image reg/lab-hub:new || true)"
+grep -qx 'LABHUB_MODE=3' "$T/.env" && ok "Trockenlauf lässt LABHUB_MODE stehen" || bad "Trockenlauf hat .env geändert: $out"
+out="$(run --yes --skip-backup-check --image reg/lab-hub:new || true)"   # falsches docker bricht erst beim Ziehen ab
+grep -q "LABHUB_MODE ist nicht mehr nötig" <<< "$out" && ok "Warnung zu LABHUB_MODE" || bad "keine Warnung: $out"
+! grep -q '^LABHUB_MODE=' "$T/.env" && ok "LABHUB_MODE entfernt" || bad "LABHUB_MODE steht noch in .env"
+grep -qx 'LABHUB_STACK=lh' "$T/.env" && ok "übrige Werte bleiben" || bad "Werte verloren"
+out="$(run --yes --skip-backup-check --image reg/lab-hub:new || true)"
+! grep -q "LABHUB_MODE" <<< "$out" && ok "Warnung nur einmal" || bad "Warnung kommt wieder: $out"
+echo LABHUB_MODE=1 >> "$T/.env"
+out="$(run --dry-run --image reg/lab-hub:new || true)"
+! grep -q "Trockenlauf: keine" <<< "$out" && ok "Betriebsart 1 ohne Swarm-Dateien läuft nicht als Compose" || bad "Modus 1 als Compose: $out"
+
+# 7) settings.sh: ohne LABHUB_MODE kein Fehler; die erste Änderung entfernt eine alte Zeile und meldet es
+sed '/^LABHUB_MODE=/d' "$T/.env" > "$T/.env.new"; mv "$T/.env.new" "$T/.env"
+settings() { "$ROOT/deploy/settings.sh" --env-file "$T/.env" "$@" 2>&1; }
+out="$(settings --check || true)"
+! grep -q "LABHUB_MODE" <<< "$out" && ok "settings.sh --check ohne LABHUB_MODE" || bad "--check verlangt LABHUB_MODE: $out"
+echo LABHUB_MODE=3 >> "$T/.env"
+out="$(settings --show || true)"
+grep -qx 'LABHUB_MODE=3' "$T/.env" && ok "--show schreibt nichts" || bad "--show hat .env geändert: $out"
+out="$(settings --set DMS_OCR_ENABLED=false || true)"
+grep -q "LABHUB_MODE ist nicht mehr nötig" <<< "$out" && ok "settings.sh warnt" || bad "settings.sh ohne Warnung: $out"
+! grep -q '^LABHUB_MODE=' "$T/.env" && grep -qx 'DMS_OCR_ENABLED=false' "$T/.env" && ok "settings.sh entfernt LABHUB_MODE und setzt den Wert" || bad "settings.sh: .env falsch: $(cat "$T/.env")"
+! grep -q '^LABHUB_MODE=' "$ROOT/deploy/.env.example" && ! grep -q '^LABHUB_MODE=' "$ROOT/deploy/setup.sh" && ok "Vorlage und setup.sh ohne LABHUB_MODE" || bad "Vorlage/setup.sh schreiben LABHUB_MODE"
+
+# 8) Feste Stellschrauben (Linos Regel): alte Zeilen werden gemeldet, gesichert und entfernt; Vorlage und Compose lesen sie nicht mehr
+FIXED="BACKEND_REPLICAS WORKER_REPLICAS BACKEND_CPU_LIMIT BACKEND_MEMORY_LIMIT DMS_VERIFY_INTERVAL_HOURS DMS_EXPORT_RETENTION_DAYS OCR_TIMEOUT_SECONDS OCR_MEMORY_MB OCR_MAX_PAGES RENDER_TIMEOUT_SECONDS"
+printf 'BACKEND_REPLICAS=3\nOCR_MAX_PAGES=500\nDMS_EXPORT_RETENTION_DAYS=\n' >> "$T/.env"
+out="$(run --yes --skip-backup-check --image reg/lab-hub:new || true)"
+grep -q "BACKEND_REPLICAS=3 wird nicht mehr gelesen" <<< "$out" && grep -q "OCR_MAX_PAGES=500 wird nicht mehr gelesen" <<< "$out" && ok "Warnung nennt alten Wert" || bad "keine Warnung: $out"
+! grep -Eq '^(BACKEND_REPLICAS|OCR_MAX_PAGES|DMS_EXPORT_RETENTION_DAYS)=' "$T/.env" && ok "alte Zeilen entfernt" || bad "alte Zeilen stehen noch"
+grep -qx 'BACKEND_REPLICAS=3' "$T/.env.vor-fest" 2>/dev/null && ok "alte Werte gesichert" || bad "keine Sicherung"
+for n in $FIXED; do
+  ! grep -Eq "^#?$n=" "$ROOT/deploy/.env.example" "$ROOT/deploy/swarm/stack.env.example" && ! grep -q "\${$n" "$ROOT/deploy/compose/compose.yaml" || bad "$n noch einstellbar (Vorlage/Compose)"
+done
+for n in $FIXED; do
+  case "$n" in *_REPLICAS) continue ;; esac   # Replikate: stack.yaml bekommt sie fest von swarm-deploy.sh
+  ! grep -q "\${$n" "$ROOT/deploy/swarm/stack.yaml" "$ROOT/deploy/swarm/stack.pinned.yaml" || bad "$n noch einstellbar (Stack)"
+done
+grep -qx 'replicas=2' "$ROOT/scripts/swarm-deploy.sh" && grep -qx 'workers=1' "$ROOT/scripts/swarm-deploy.sh" && ok "Replikate fest" || bad "swarm-deploy.sh liest Replikate aus der Umgebung"
+
+# 9) WEBAUTHN_RP_ID ist ableitbar: ohne Zeile kein Fehler; ein anderer Host in PUBLIC_URL braucht die Freigabe
+sed '/^WEBAUTHN_RP_ID=/d' "$T/.env" > "$T/.env.new"; mv "$T/.env.new" "$T/.env"
+out="$(settings --check || true)"
+! grep -q "WEBAUTHN_RP_ID" <<< "$out" && ok "--check ohne WEBAUTHN_RP_ID" || bad "--check verlangt WEBAUTHN_RP_ID: $out"
+grep -q 'WEBAUTHN_RP_ID:-}' "$ROOT/deploy/compose/compose.yaml" && ok "Compose startet ohne WEBAUTHN_RP_ID" || bad "compose.yaml verlangt WEBAUTHN_RP_ID"
+out="$(settings --set PUBLIC_URL=https://other.example.net || true)"
+grep -q "allow-rp-id-change" <<< "$out" && grep -qx 'PUBLIC_URL=http://localhost' "$T/.env" && ok "Passkey-Domain bleibt geschützt" || bad "PUBLIC_URL still geändert: $out"
+
 exit $fail

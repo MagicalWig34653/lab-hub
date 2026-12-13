@@ -18,6 +18,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=swarm/forward.sh
 . "$HERE/swarm/forward.sh"
+# shellcheck source=swarm/takeover.sh
+. "$HERE/swarm/takeover.sh"
 if is_swarm_install "$HERE" "$@"; then
   echo "Hinweis: deploy/update.sh heißt jetzt deploy/swarm/update.sh (Docker Swarm). Ich rufe es jetzt auf."
   args=()
@@ -47,11 +49,11 @@ die() { echo "[$(elapsed)] Fehler: $*" >&2; exit 1; }
 
 get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d "\"'"; }
 MODE="$(get LABHUB_MODE)"; STACK="$(get LABHUB_STACK)"; CURRENT="$(get LABHUB_IMAGE)"
-case "$MODE" in 3) ;; *) die "LABHUB_MODE in $ENV_FILE ungültig" ;; esac
+case "$MODE" in ""|3) ;; *) die "LABHUB_MODE in $ENV_FILE ungültig" ;; esac
 [ -n "$STACK" ] && [ -n "$CURRENT" ] || die "LABHUB_STACK/LABHUB_IMAGE fehlen in $ENV_FILE"
 TARGET="${NEW_IMAGE:-$CURRENT}"
 
-say "Stack: $STACK (Betriebsart $MODE)"
+say "Stack: $STACK"
 say "Aktuelles Image: $CURRENT"
 say "Ziel-Image:      $TARGET"
 if [ "$TARGET" = "$CURRENT" ] && [ -z "$NEW_IMAGE" ]; then say "Hinweis: gleiches Image-Tag; es wird neu gezogen (z. B. bei :latest)."; fi
@@ -68,6 +70,7 @@ if [ "$YES" = 0 ]; then
   case "${a:-n}" in j|J|y|Y) ;; *) die "Abgebrochen" ;; esac
 fi
 
+drop_fixed_env "$ENV_FILE"
 # Image in .env nachführen (Sicherung der alten Datei). Das Worker-Image folgt, solange es dem Muster <Image>-worker entspricht.
 CUR_WORKER="$(get LABHUB_WORKER_IMAGE)"
 if [ "$TARGET" != "$CURRENT" ]; then

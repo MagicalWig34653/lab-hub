@@ -43,6 +43,8 @@ TSV_HELP="${SETTINGS_HELP:-$SCRIPT_DIR/config-help.tsv}"
 UPDATE_SCRIPT="$SCRIPT_DIR/update.sh"
 # shellcheck source=secrets.sh
 . "$SCRIPT_DIR/secrets.sh"
+# shellcheck source=takeover.sh
+. "$SCRIPT_DIR/takeover.sh"
 ENV_FILE=""
 BACKTITLE="lab-hub (Swarm): Einstellungen"
 # Geheimnisse, die nie in der Datei stehen dürfen (Tabellen-Einträge mit secret=1 kommen dazu).
@@ -51,6 +53,7 @@ SECRET_ENV_KEYS=" DB_PASSWORD SECRET_KEY SETUP_TOKEN "
 STACK_DEFAULT_TAG=latest
 
 die() { echo "Fehler: $*" >&2; exit 1; }
+url_host() { printf '%s' "$1" | sed -E 's#^https?://##; s#[:/].*$##'; }
 
 # ---------------------------------------------------------------- Tabellen und Vorlage
 declare -a KEYS=()
@@ -200,6 +203,11 @@ file_val() { # Wert nur, wenn die Datei (oder eine offene Änderung) ihn setzt; 
   return 0
 }
 queue_set() { # KEY WERT (bereits geprüft)
+  # Ohne Zeile WEBAUTHN_RP_ID ist der Host von PUBLIC_URL die Passkey-Domain: bei einem Wechsel die alte festhalten, die Prüfung lehnt dann ab.
+  if [ "$1" = PUBLIC_URL ] && [ -z "$(file_val WEBAUTHN_RP_ID)" ]; then
+    local old; old="$(url_host "$(file_val PUBLIC_URL)")"
+    [ -z "$old" ] || [ "$old" = "$(url_host "$2")" ] || PEND_SET[WEBAUTHN_RP_ID]="$old"
+  fi
   unset 'PEND_UNSET[$1]'
   if [ -z "${PEND_SET[$1]+x}" ] && in_file "$1" && [ "${ENV_VAL[$1]}" = "$2" ] && [ "${ENV_COUNT[$1]}" = 1 ]; then return 0; fi
   PEND_SET[$1]="$2"
@@ -358,7 +366,7 @@ check_all() {
 
   # Konflikte: Basis ist der Zustand der Datei samt offenen Änderungen; Defaults zählen nicht.
   if [ "$ENV_EXISTS" = 1 ]; then
-    for k in DB_HOST PUBLIC_URL WEBAUTHN_RP_ID; do [ -n "$(file_val "$k")" ] || chk_err "$k fehlt (stack.yaml verlangt ihn)."; done
+    for k in DB_HOST PUBLIC_URL; do [ -n "$(file_val "$k")" ] || chk_err "$k fehlt (stack.yaml verlangt ihn)."; done
   fi
   if [ "$(file_val DB_IN_STACK)" = false ] && [ "$(file_val DB_HOST)" = db ]; then
     chk_err "DB_IN_STACK=false braucht in DB_HOST den Namen der externen PostgreSQL (db ist der Dienst im Stack)."
@@ -427,6 +435,10 @@ build_new_lines() {
 BACKUP_PATH=""
 # Atomar: neue Fassung in eine temporäre Datei im selben Verzeichnis (Modus 0600), Sicherung der alten, dann mv (Rename).
 write_env() {
+  local fk  # Fest eingestellte Zeilen alter Installationen fallen beim ersten Speichern weg (die Sicherung .bak.* behält sie).
+  for fk in "${!ENV_VAL[@]}"; do
+    if fixed_value "$fk" >/dev/null; then warn_fixed "$fk" "${ENV_VAL[$fk]}"; PEND_UNSET[$fk]=1; fi
+  done
   [ "$ENV_EXISTS" = 1 ] || die "Env-Datei $ENV_FILE fehlt; zuerst setup.sh ausführen (Speichern würde das Setup überspringen)."
   [ ! -L "$ENV_FILE" ] || die "Env-Datei darf kein Symlink sein"
   build_new_lines
@@ -610,7 +622,7 @@ case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) CR
 crumb() { local out="Einstellungen" p; for p in "$@"; do out+="$CRUMB_SEP$p"; done; printf '%s' "$out"; }
 
 # Pflichtangaben: Mindestsatz für eine lauffähige Installation (Domain/Passkeys, Datenbank, Image, Port). Geheimnisse erzeugt setup.sh.
-REQUIRED_KEYS="PUBLIC_URL WEBAUTHN_RP_ID DB_IN_STACK DB_HOST DB_PORT DB_NAME DB_USER LABHUB_IMAGE_TAG BACKEND_PORT BACKEND_REPLICAS"
+REQUIRED_KEYS="PUBLIC_URL WEBAUTHN_RP_ID DB_IN_STACK DB_HOST DB_PORT DB_NAME DB_USER LABHUB_IMAGE_TAG BACKEND_PORT"
 declare -a MENU_TITLES=() GROUP_KEYS=()
 # Die Gruppen des Menüs sind die Gruppen der Tabellen (in der Reihenfolge ihres ersten Auftretens): neue Einstellungen erscheinen ohne Codeänderung.
 build_groups() {

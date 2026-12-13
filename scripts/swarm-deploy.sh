@@ -53,8 +53,9 @@ pinned_replicas=$BACKEND_PINNED_EFFECTIVE_REPLICAS
 for f in ${STACK_EXTRA_FILES:-}; do compose_args+=(-c "$f"); done
 # The one-shot migration below fails (without retry) if the DB is unreachable; a database in the stack is waited for.
 # Required: DB_HOST and the external secrets (see deploy/swarm/stack.env.example).
-replicas=${BACKEND_REPLICAS:-2}
-workers=${WORKER_REPLICAS:-1}
+# Fest (docs/ENV-INVENTUR.md): Werte aus der Umgebung zählen nicht.
+replicas=2
+workers=1
 # True when the migrate service does not carry the database password secret named in the env file yet: after a rotation the
 # migration would otherwise still log in with the old password, because the stack deploy only follows after it.
 migrate_secrets_stale() {

@@ -144,6 +144,20 @@ out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy
 if [ ! -e "$T/w/deploy/swarm/stack.env" ]; then ok "ohne vorhandene Secrets keine Übernahme"; else bad "Übernahme trotz fehlender Secrets"; fi
 has "$out" "lh_db_password" "Meldung nennt das fehlende Secret"
 
+# Compose-.env ohne LABHUB_MODE (neue Vorlage): swarm/update.sh lehnt ab wie bei Betriebsart 3
+fresh; fake_reset; legacy 3; sed '/^LABHUB_MODE=/d' "$T/w/deploy/.env" > "$T/nomode"; cp "$T/nomode" "$T/w/deploy/.env"; existing_secrets
+for args in "" "--env-file $T/w/deploy/.env"; do
+  # shellcheck disable=SC2086
+  out="$(run "$T/w/deploy/swarm/update.sh" --tag 46c389c --dry-run $args || true)"
+  has "$out" "Betriebsart 3 (Compose) bleibt bei deploy/update.sh" "Compose ohne LABHUB_MODE: Absage ${args:+mit --env-file}"
+done
+if [ ! -e "$T/w/deploy/swarm/stack.env" ]; then ok "Compose ohne LABHUB_MODE: nichts geschrieben"; else bad "stack.env aus Compose-.env"; fi
+
+fresh; fake_reset; legacy 1; existing_secrets
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env deploy/swarm/stack.env' || true)"
+if grep -Eq '^(BACKEND|WORKER)_REPLICAS=' "$T/w/deploy/swarm/stack.env"; then bad "Übernahme schreibt feste Replikate"; else ok "Übernahme ohne feste Werte"; fi
+has "$out" "BACKEND_REPLICAS=2 wird nicht mehr gelesen" "Übernahme warnt vor festen Werten"
+
 # ---- Alte Befehle: Hinweis und weiterreichen ----
 fresh; fake_reset; legacy 1; existing_secrets
 out="$(run "$T/w/deploy/update.sh" --image ghcr.io/magicalwig34653/lab-hub:46c389c --dry-run --yes --skip-backup-check || true)"
@@ -306,6 +320,26 @@ has "$out" "darf dieser Benutzer" "kein Zugriff auf Docker: Meldung nennt Ursach
 fresh; fake_reset; backup
 if [ "$rc" != 0 ]; then ok "noch nichts eingerichtet: Fehler"; else bad "noch nichts eingerichtet: Exit 0"; fi
 has "$out" "deploy/swarm/setup.sh" "noch nichts eingerichtet: Meldung nennt den nächsten Schritt"
+
+# ---- Feste Stellschrauben und ableitbare Passkey-Domain ----
+installed; E="$T/w/deploy/swarm/stack.env"
+if grep -Eq '^(BACKEND_REPLICAS|WORKER_REPLICAS|BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT)=' "$E"; then bad "setup.sh schreibt feste Werte"; else ok "setup.sh schreibt keine festen Werte"; fi
+out="$(run "$T/w/deploy/swarm/settings.sh" --set BACKEND_REPLICAS=3 || true)"
+if grep -q '^BACKEND_REPLICAS=' "$E"; then bad "settings.sh setzt Replikate"; else ok "settings.sh lehnt Replikate ab"; fi
+printf 'BACKEND_CPU_LIMIT=4\n' >> "$E"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set DMS_OCR_ENABLED=false || true)"
+has "$out" "BACKEND_CPU_LIMIT=4 wird nicht mehr gelesen" "settings.sh warnt und räumt auf"
+if grep -q '^BACKEND_CPU_LIMIT=' "$E"; then bad "settings.sh lässt feste Zeile stehen"; else ok "feste Zeile entfernt"; fi
+printf 'WORKER_REPLICAS=4\n' >> "$E"
+update --tag def5678
+has "$out" "WORKER_REPLICAS=4 wird nicht mehr gelesen" "update.sh warnt"
+if grep -q '^WORKER_REPLICAS=' "$E"; then bad "update.sh lässt feste Zeile stehen"; else ok "update.sh entfernt feste Zeile"; fi
+sed '/^WEBAUTHN_RP_ID=/d' "$E" > "$T/norp"; cp "$T/norp" "$E"
+out="$(run "$T/w/deploy/swarm/settings.sh" --check || true)"
+has "$out" "0 Fehler" "settings.sh --check ohne WEBAUTHN_RP_ID"
+before="$(grep '^PUBLIC_URL=' "$E")"
+run "$T/w/deploy/swarm/settings.sh" --set PUBLIC_URL=https://other.example.net >/dev/null || true
+if grep -qxF "$before" "$E"; then ok "ohne RP-Zeile: fremder Host abgelehnt"; else bad "PUBLIC_URL still geändert"; fi
 
 # ---- Deploy-Branch ----
 D="$T/export"

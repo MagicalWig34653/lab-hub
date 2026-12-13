@@ -320,7 +320,7 @@ smoke_compose() {
   [ -x "$D/deploy/setup.sh" ] && [ -x "$D/deploy/settings.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
   say "setup.sh (Compose, Port $PORT) …"
   env LH_MODE=3 LH_STACK="$STACK" LH_IMAGE="$IMAGE" LH_DOMAIN=localhost LH_HTTPS=no LH_BACKEND_PORT="$PORT" \
-    LH_REPLICAS=2 LH_WORKER_REPLICAS=1 LH_START=yes LH_PROCEED=y \
+    LH_START=yes LH_PROCEED=y \
     ${TO[@]+"${TO[@]}"} "$D/deploy/setup.sh" --non-interactive --save-generated "$W/saved" > "$W/setup.log" 2>&1 \
     || { show "$W/setup.log"; diag; die "setup.sh fehlgeschlagen oder Zeitlimit überschritten"; }
   ok "setup.sh"

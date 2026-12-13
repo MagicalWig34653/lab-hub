@@ -22,6 +22,8 @@ umask 077
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=swarm/forward.sh
 . "$HERE/swarm/forward.sh"
+# shellcheck source=swarm/takeover.sh
+. "$HERE/swarm/takeover.sh"
 if is_swarm_install "$HERE" "$@"; then forward_settings "$HERE" "$@"; exit $?; fi
 ENV_FILE="$HERE/.env"; DRY=0; APPLY=0; SHOW=0; CHECK=0; RP_CHANGE=0; TOKEN=""
 SETS=(); UNSETS=()
@@ -47,12 +49,13 @@ say() { printf '%s\n' "$*"; }
 [ -f "$ENV_FILE" ] || die "Konfiguration nicht gefunden: $ENV_FILE (zuerst deploy/setup.sh ausführen)"
 
 get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d "\"'"; }
+url_host() { printf '%s' "$1" | sed -E 's#^https?://##; s#[:/].*$##'; }
 MODE="$(get LABHUB_MODE)"; STACK="$(get LABHUB_STACK)"
 
 # Erlaubte Namen: alles, was Compose-Datei und Stack aus der Umgebung lesen (bleibt so automatisch aktuell)
 ALLOWED="$(grep -ohE '\$\{[A-Z][A-Z0-9_]*' "$HERE/compose/compose.yaml" | cut -c3- | sort -u | tr '\n' ' ')"
 # Nicht hier änderbar (mit Begründung)
-LOCKED=" LABHUB_MODE LABHUB_STACK LABHUB_IMAGE "
+LOCKED=" LABHUB_STACK LABHUB_IMAGE "
 SECRETISH='(PASSWORD|SECRET|PRIVATE_KEY)'
 
 validate() { # validate NAME WERT -> Fehlertext oder leer
@@ -81,6 +84,9 @@ for kv in ${SETS[@]+"${SETS[@]}"}; do
   case "$LOCKED" in *" $n "*) echo "$n: hier nicht änderbar (Image: deploy/update.sh --image; Betriebsart/Stack: neue Einrichtung)" >&2; errors=1; continue ;; esac
   case " $ALLOWED " in *" $n "*) ;; *) echo "$n: unbekannte Einstellung (erlaubt: $ALLOWED)" >&2; errors=1; continue ;; esac
   msg="$(validate "$n" "$v")"; [ -z "$msg" ] || { echo "$n: $msg" >&2; errors=1; continue; }
+  if [ "$n" = PUBLIC_URL ] && [ -z "$(get WEBAUTHN_RP_ID)" ] && [ "$(url_host "$v")" != "$(url_host "$(get PUBLIC_URL)")" ] && [ "$RP_CHANGE" = 0 ]; then
+    echo "PUBLIC_URL: ohne WEBAUTHN_RP_ID ist der Host die Passkey-Domain; ein anderer Host nur mit --allow-rp-id-change" >&2; errors=1; continue
+  fi
   if [ "$n" = WEBAUTHN_RP_ID ] && [ "$v" != "$(get WEBAUTHN_RP_ID)" ] && [ "$RP_CHANGE" = 0 ]; then
     echo "WEBAUTHN_RP_ID: Änderung entwertet alle Passkeys; nur mit --allow-rp-id-change" >&2; errors=1; continue
   fi
@@ -104,7 +110,7 @@ if [ "${#CHANGES[@]}" = 0 ] && [ "$SHOW" = 0 ] && [ "$CHECK" = 0 ] && [ "$APPLY"
   INTERACTIVE=1
   say "LAB hub – Einstellungen ($ENV_FILE)"
   say "Eingabe leer lassen = Wert behalten, '-' = Wert entfernen (Standard gilt)."
-  for n in PUBLIC_URL TRUSTED_PROXIES BACKEND_REPLICAS WORKER_REPLICAS DMS_OCR_ENABLED DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST \
+  for n in PUBLIC_URL TRUSTED_PROXIES DMS_OCR_ENABLED DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST \
            DMS_IMPORT_HOST_ALLOWLIST DMS_FOLDER_SOURCE DMS_IMPORT_SOURCE DMS_TENANT_QUOTA_BYTES PWA_HSTS_MAX_AGE; do
     case " $ALLOWED " in *" $n "*) ;; *) continue ;; esac
     cur="$(get "$n")"
@@ -127,7 +133,7 @@ secret_state() { # secret_state NAME -> Zustand ohne Wert
   echo "vorhanden ($(wc -c < "$f" | tr -d ' ') Byte)"
 }
 show() {
-  say "Konfiguration: $ENV_FILE   Betriebsart: ${MODE:-?}   Stack: ${STACK:-?}"
+  say "Konfiguration: $ENV_FILE   Stack: ${STACK:-?}"
   grep -E '^[A-Z][A-Z0-9_]*=' "$ENV_FILE" | while IFS='=' read -r n v; do
     if [ "$n" = SETUP_TOKEN ] && [ -n "$v" ]; then v="(gesetzt, nach der Einrichtung entfernen: --setup-token off)"; fi
     printf '  %-28s %s\n' "$n" "$v"
@@ -138,8 +144,8 @@ show() {
 
 check() {
   local bad=0 n v msg
-  case "$MODE" in 3) ;; *) echo "  LABHUB_MODE fehlt oder ungültig" >&2; bad=1 ;; esac
-  local req="LABHUB_STACK LABHUB_IMAGE PUBLIC_URL WEBAUTHN_RP_ID DB_NAME DB_USER"
+  case "$MODE" in ""|3) ;; *) echo "  LABHUB_MODE ungültig" >&2; bad=1 ;; esac
+  local req="LABHUB_STACK LABHUB_IMAGE PUBLIC_URL DB_NAME DB_USER"
   for n in $req; do [ -n "$(get "$n")" ] || { echo "  $n fehlt" >&2; bad=1; }; done
   while IFS='=' read -r n v; do
     v="$(printf '%s' "$v" | tr -d "\"'")"
@@ -147,7 +153,7 @@ check() {
     msg="$(validate "$n" "$v")"; [ -z "$msg" ] || { echo "  $n: $msg" >&2; bad=1; }
   done < <(grep -E '^[A-Z][A-Z0-9_]*=' "$ENV_FILE")
   local host; host="$(get PUBLIC_URL | sed -E 's#^https?://##; s#:[0-9]+$##')"
-  [ "$host" = "$(get WEBAUTHN_RP_ID)" ] || say "  Hinweis: WEBAUTHN_RP_ID ($(get WEBAUTHN_RP_ID)) ist nicht der Host von PUBLIC_URL ($host)"
+  [ -z "$(get WEBAUTHN_RP_ID)" ] || [ "$host" = "$(get WEBAUTHN_RP_ID)" ] || say "  Hinweis: WEBAUTHN_RP_ID ($(get WEBAUTHN_RP_ID)) ist nicht der Host von PUBLIC_URL ($host)"
   for s in lh_db_password lh_secret_key; do [ -s "$HERE/compose/secrets/$s" ] || { echo "  Secret-Datei $s fehlt oder ist leer" >&2; bad=1; }; done
   if [ -s "$HERE/compose/secrets/lh_secret_key" ] && [ "$(wc -c < "$HERE/compose/secrets/lh_secret_key" | tr -d ' ')" -lt 32 ]; then
     echo "  lh_secret_key ist kürzer als 32 Byte (Backend startet nicht)" >&2; bad=1
@@ -164,6 +170,7 @@ if [ "${#CHANGES[@]}" = 0 ]; then
 fi
 
 # ---- Schreiben ----
+[ "$DRY" = 1 ] || drop_fixed_env "$ENV_FILE"
 if [ "${#CHANGES[@]}" -gt 0 ]; then
   say "Änderungen:"
   for c in "${CHANGES[@]}"; do
@@ -200,7 +207,7 @@ set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
-[ "$MODE" = 3 ] || die "LABHUB_MODE in $ENV_FILE ungültig"
+case "$MODE" in ""|3) ;; *) false ;; esac || die "LABHUB_MODE in $ENV_FILE ungültig"
 # Compose erstellt nur Dienste mit geänderter Konfiguration neu; migrate läuft dabei erneut (idempotent, Advisory Lock)
 docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" up -d
 url="http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}/ready"
