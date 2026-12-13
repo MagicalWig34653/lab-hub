@@ -22,7 +22,7 @@ x-backend: &backend
   environment: &environment
     <<: *database
     PUBLIC_URL: ${PUBLIC_URL:?Einrichtung unvollständig, PUBLIC_URL fehlt. Zuerst deploy/swarm/setup.sh ausführen}
-    WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?Einrichtung unvollständig, WEBAUTHN_RP_ID fehlt. Zuerst deploy/swarm/setup.sh ausführen}
+    WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
     TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     SETUP_TOKEN_FILE: /run/secrets/setup_token
     SECRET_KEY_FILE: /run/secrets/secret_key
@@ -46,8 +46,8 @@ x-backend: &backend
 x-backend-deploy: &backend-deploy
   resources:
     limits:
-      cpus: '${BACKEND_CPU_LIMIT:-1.0}'
-      memory: ${BACKEND_MEMORY_LIMIT:-512M}
+      cpus: '1.0'
+      memory: 512M
   update_config:
     parallelism: 1
     delay: 5s

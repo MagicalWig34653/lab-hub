@@ -14,15 +14,6 @@ is_swarm_install() {
   grep -q '^LABHUB_MODE=[12]\|^LABHUB_IMAGE_TAG=' "$env_file" 2>/dev/null
 }
 
-# drop_fixed_env DATEI: Compose kennt nur noch eine Betriebsart. Ein vorhandenes LABHUB_MODE=3 wird einmal entfernt und gemeldet.
-drop_fixed_env() {
-  local rest
-  grep -q '^LABHUB_MODE=' "$1" || return 0
-  rest="$(grep -v '^LABHUB_MODE=' "$1")" || true
-  printf '%s\n' "$rest" > "$1"
-  echo "Warnung: LABHUB_MODE ist nicht mehr nötig (Compose ist fest) und wurde aus $1 entfernt."
-}
-
 # forward_settings DEPLOYDIR ARGUMENTE...: die alten Optionen von deploy/settings.sh auf deploy/swarm/settings.sh abbilden.
 forward_settings() {
   local here="$1" env_file="" apply=0 dry=0 rp=0 token="" mutate=0 tmp="" rc=0 value

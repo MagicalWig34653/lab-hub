@@ -18,6 +18,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=swarm/forward.sh
 . "$HERE/swarm/forward.sh"
+# shellcheck source=swarm/takeover.sh
+. "$HERE/swarm/takeover.sh"
 if is_swarm_install "$HERE" "$@"; then
   echo "Hinweis: deploy/update.sh heißt jetzt deploy/swarm/update.sh (Docker Swarm). Ich rufe es jetzt auf."
   args=()

@@ -13,8 +13,8 @@
 #   --save-generated   erzeugte Geheimnisse zusätzlich in dieses Verzeichnis schreiben (Modus 0600), z. B. für den Passwortmanager
 #
 # Umgebungsvariablen für --non-interactive: LH_MODE (1|2|3), LH_STACK, LH_IMAGE, LH_DOMAIN, LH_HTTPS (yes|no),
-#   LH_REPLICAS, LH_DB_HOST, LH_DB_PORT, LH_DB_NAME, LH_DB_USER, LH_DB_TLS (require|disable), LH_DB_PASSWORD_FILE (externe DB),
-#   LH_BACKEND_PORT, LH_BACKEND_BIND (nur Betriebsart 3), LH_WORKER_REPLICAS, LH_OBJECT_STORE (fs|db, Standard fs auf dem
+#   LH_DB_HOST, LH_DB_PORT, LH_DB_NAME, LH_DB_USER, LH_DB_TLS (require|disable), LH_DB_PASSWORD_FILE (externe DB),
+#   LH_BACKEND_PORT, LH_BACKEND_BIND (nur Betriebsart 3), LH_OBJECT_STORE (fs|db, Standard fs auf dem
 #   Volume labhub-objects), LH_LABEL_DB_NODE (yes|no), LH_START (yes|no).
 # Geheimnisse werden nie ausgegeben und nie als Kommandozeilenargument übergeben.
 set -euo pipefail
@@ -71,7 +71,7 @@ if [ "$MODE" != 3 ]; then
   say "Hinweis: deploy/setup.sh heißt jetzt deploy/swarm/setup.sh (Docker Swarm). Ich rufe es jetzt auf."
   # LH_* -> Antworten des neuen Skripts (SETUP_<NAME>)
   pass() { [ -z "${!1:-}" ] || export "SETUP_$2=${!1}"; }
-  pass LH_STACK LABHUB_STACK; pass LH_DOMAIN PUBLIC_DOMAIN; pass LH_REPLICAS BACKEND_REPLICAS; pass LH_WORKER_REPLICAS WORKER_REPLICAS
+  pass LH_STACK LABHUB_STACK; pass LH_DOMAIN PUBLIC_DOMAIN
   pass LH_BACKEND_PORT BACKEND_PORT; pass LH_OBJECT_STORE OBJECT_STORE; pass LH_DB_HOST DB_HOST; pass LH_DB_PORT DB_PORT
   pass LH_DB_NAME DB_NAME; pass LH_DB_USER DB_USER; pass LH_DB_TLS DB_TLS; pass LH_DB_PASSWORD_FILE DB_PASSWORD_FILE
   pass LH_LABEL_DB_NODE LABEL_DB_NODE
@@ -105,7 +105,6 @@ PUBLIC_URL="$SCHEME://$DOMAIN"
 WEBAUTHN_RP_ID="$DOMAIN"
 say "  Hinweis: Die Passkey-Domain ($WEBAUTHN_RP_ID) lässt sich später nicht ändern, ohne alle Passkeys zu entwerten."
 
-REPLICAS=1; WORKER_REPLICAS=1
 ask OBJECT_STORE "Objektspeicher (fs = Volume labhub-objects, db = in PostgreSQL)" "fs" LH_OBJECT_STORE
 case "$OBJECT_STORE" in fs|db) ;; *) die "Objektspeicher: fs oder db (s3 ist noch nicht umgesetzt)" ;; esac
 
@@ -124,7 +123,7 @@ say ""
 say "Zusammenfassung"
 say "  Betriebsart:      $MODE   Stack: $STACK   Image: $IMAGE"
 say "  Adresse:          $PUBLIC_URL   (Passkey-Domain: $WEBAUTHN_RP_ID)"
-say "  Repliken:         Backend $REPLICAS, Worker $WORKER_REPLICAS   Port: $BACKEND_PORT   Objektspeicher: $OBJECT_STORE"
+say "  Port:             $BACKEND_PORT   Objektspeicher: $OBJECT_STORE"
 say "  Datenbank:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME   TLS: $DB_TLS   Passwort: erzeugt"
 say "  Dateien:          $ENV_FILE, $HERE/compose/secrets/"
 [ "$DRY" = 1 ] && { say ""; say "Trockenlauf: nichts geschrieben, nichts gestartet."; exit 0; }
@@ -156,8 +155,6 @@ LABHUB_IMAGE=$IMAGE
 LABHUB_WORKER_IMAGE=${IMAGE}-worker
 PUBLIC_URL=$PUBLIC_URL
 WEBAUTHN_RP_ID=$WEBAUTHN_RP_ID
-BACKEND_REPLICAS=$REPLICAS
-WORKER_REPLICAS=$WORKER_REPLICAS
 BACKEND_PORT=$BACKEND_PORT
 OBJECT_STORE=$OBJECT_STORE
 DB_HOST=$DB_HOST

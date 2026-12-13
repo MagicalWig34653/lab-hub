@@ -112,6 +112,8 @@ fi
 env_incomplete_report "$ENV_FILE" || exit 1
 [ "$DRY" = 1 ] || env_missing_secrets_report "$ENV_FILE" || exit 1
 
+[ "$DRY" = 1 ] || drop_fixed_env "$ENV_FILE"
+
 # setup.sh records the stack name as LABHUB_STACK; --stack wins.
 if [ "$STACK_SET" = 0 ]; then
   env_stack="$(sed -n 's/^LABHUB_STACK=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")"
