@@ -167,12 +167,13 @@ enum DMSUpload {
         let params = try DMSUploadParams(req)
         let requestID = req.requestId
         let tenant = context.tenantID
-        return try await receive(req, module: module, key: headerKey, keyPrefix: "share:", requestHash: { requestHash(sha256: $0, params: params) }) { tx, kind, stored, store, config in
+        let limits = try await module.limits(req)
+        return try await receive(req, module: module, limits: limits, key: headerKey, keyPrefix: "share:", requestHash: { requestHash(sha256: $0, params: params) }) { tx, kind, stored, store, config in
             let doc = try await DMSDocuments.create(
                 tenant: tenant, actor: actor, requestID: requestID,
                 doc: .init(title: params.title, docDate: params.docDate, typeID: params.typeID, originalName: params.originalName, archive: params.archive,
-                           kind: kind, stored: stored, backend: store.kind, quotaBytes: module.tenantQuotaBytes,
-                           verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: module.enqueueOCR ? DMSOCR.priorityManual : nil,
+                           kind: kind, stored: stored, backend: store.kind, quotaBytes: limits.quotaBytes,
+                           verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: limits.ocrEnabled ? DMSOCR.priorityManual : nil,
                            ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }), on: tx)
             return doc
         }
@@ -187,17 +188,18 @@ enum DMSUpload {
         let name = try DMSUploadParams(req).originalName
         let requestID = req.requestId
         let tenant = context.tenantID
+        let limits = try await module.limits(req)
         let hash: @Sendable (String) -> String = { sha in
             SHA256.hash(data: Data("dms-derivative\n\(id.uuidString)\n\(sha)\n\(name ?? "")".utf8)).map { String(format: "%02x", $0) }.joined()
         }
-        return try await receive(req, module: module, key: key, keyPrefix: "", requestHash: hash) { tx, kind, stored, store, config in
+        return try await receive(req, module: module, limits: limits, key: key, keyPrefix: "", requestHash: hash) { tx, kind, stored, store, config in
             try await DMSDocuments.addDerivative(id, tenant: tenant, actor: actor, requestID: requestID, name: name, kind: kind, stored: stored, backend: store.kind,
-                                                 quotaBytes: module.tenantQuotaBytes, verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, on: tx)
+                                                 quotaBytes: limits.quotaBytes, verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, on: tx)
         }
     }
 
     /// Strom speichern, dann `write` idempotent in einer Transaktion; Antwort 201 mit dem Dokument. Ohne `key` gilt `keyPrefix` + Anfrage-Hash.
-    private static func receive(_ req: Request, module: DMSModule, key: String?, keyPrefix: String, requestHash: @escaping @Sendable (String) -> String,
+    private static func receive(_ req: Request, module: DMSModule, limits: DMSSourceLimits, key: String?, keyPrefix: String, requestHash: @escaping @Sendable (String) -> String,
                                 write: @escaping @Sendable (any Database, DMSFileKind, StoredObject, any ObjectStore, ObjectStoreConfig) async throws -> DMSDocumentOut) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
         let config = try module.objectStore.get()
@@ -207,9 +209,9 @@ enum DMSUpload {
         // WP-H6: Quota schon vor dem Lesen des Bodys prüfen, wenn die Größe bekannt ist (Endprüfung unter Sperre in `DMSDocuments.create`).
         if let length = req.headers.first(name: .contentLength).flatMap(Int64.init) {
             let used = try await usedBytes(tenant: tenant, on: s)
-            if used + length > module.tenantQuotaBytes { throw HubError(.payloadTooLarge, "storage_quota_exceeded") }
+            if used + length > limits.quotaBytes { throw HubError(.payloadTooLarge, "storage_quota_exceeded") }
         }
-        let (kind, stream) = try await open(req, limit: module.maxUploadBytes)
+        let (kind, stream) = try await open(req, limit: limits.maxUploadBytes)
         let stored = try await store.put(tenant: tenant, stream: stream, expectedSHA256: nil)
         let result: StoredResponse
         do {

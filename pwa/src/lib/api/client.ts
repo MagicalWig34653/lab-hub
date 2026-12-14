@@ -36,6 +36,8 @@ export interface DmsBulkChanges {
 	add_tag_ids?: string[];
 	remove_tag_ids?: string[];
 }
+export type DmsOperatorSettings = Schemas['DmsOperatorSettings'];
+export type DmsTenantSettings = Schemas['DmsTenantSettings'];
 export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
 export type InvoiceDocument = Schemas['InvoiceDocument'];
@@ -183,7 +185,13 @@ export type InstalledModule = JsonOf<Ops['listModules']['responses'][200]>['item
 export const operatorApi = {
 	modules: () => request<{ items: InstalledModule[] }>('GET', '/modules'),
 	setInstalled: (module: string, enabled: boolean) =>
-		request<{ key: string; installed: boolean }>('PUT', `/modules/${module}`, { enabled })
+		request<{ key: string; installed: boolean }>('PUT', `/modules/${module}`, { enabled }),
+	/** Document settings of the installation (card 22D52A15): operator only. `null` = program default. */
+	dmsSettings: () => request<DmsOperatorSettings>('GET', '/operator/dms/settings'),
+	updateDmsSettings: (body: { ocr_enabled?: boolean | null; max_upload_bytes?: number | null; default_quota_bytes?: number | null; default_retention_years?: number | null }) =>
+		request<DmsOperatorSettings>('PUT', '/operator/dms/settings', body),
+	setTenantQuota: (tenant: string, quotaBytes: number | null) =>
+		request<{ tenant_id: string; quota_bytes: number | null; effective_quota_bytes: number }>('PUT', `/operator/dms/settings/tenants/${tenant}`, { quota_bytes: quotaBytes })
 };
 
 /** Tenant-scoped routes (WP-K2/K3): the tenant id is always part of the path. */
@@ -198,7 +206,11 @@ export const tenantApi = {
 		request<{ user_id: string; role: Role }>('PATCH', `/tenants/${tenant}/members/${user}`, { role }),
 	removeMember: (tenant: string, user: string) => request<void>('DELETE', `/tenants/${tenant}/members/${user}`),
 	invite: (tenant: string, body: { role?: Role; expires_in_hours?: number }) =>
-		request<InvitationCreated>('POST', `/tenants/${tenant}/invitations`, body)
+		request<InvitationCreated>('POST', `/tenants/${tenant}/invitations`, body),
+	/** Document settings of the tenant (card 22D52A15): retention, upload size, text recognition; the quota is read-only. */
+	dmsSettings: (tenant: string) => request<DmsTenantSettings>('GET', `/tenants/${tenant}/dms/settings`),
+	updateDmsSettings: (tenant: string, body: { ocr_enabled?: boolean | null; max_upload_bytes?: number | null; retention_years?: number | null }) =>
+		request<DmsTenantSettings>('PUT', `/tenants/${tenant}/dms/settings`, body)
 };
 
 type Query = Record<string, string | number | boolean | undefined | null>;

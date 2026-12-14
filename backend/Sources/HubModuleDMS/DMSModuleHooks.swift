@@ -11,21 +11,22 @@ extension DMSModule {
         var map: [String: JobHandler] = [:]
         // WP-O2: OCR; Objektspeicher aus der Umgebung (wie das Backend), Arbeitsverzeichnis auf tmpfs (OCR_TMPDIR, Standard TMPDIR)
         let ocr = OCRConfig.fromEnvironment(environment)
-        map[DMSOCR.kind] = DMSOCR.handler(engine: OCRToolEngine(config: ocr), tempRoot: ocr.tempRoot) { s in
+        let base = DMSSourceLimits.base(environment: environment)
+        map[DMSOCR.kind] = DMSOCR.handler(engine: OCRToolEngine(config: ocr), tempRoot: ocr.tempRoot, environment: base.environment) { s in
             try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s)
         }
         // WP-PA4: Miniaturen (pdftoppm, gleiches Arbeitsverzeichnis wie OCR)
         map[DMSThumbnail.kind] = DMSThumbnail.handler(engine: ThumbnailToolEngine(config: ThumbnailConfig()), tempRoot: ocr.tempRoot,
-                                                      quotaBytes: DMSSourceLimits.fromEnvironment(environment).quotaBytes) { s in
+                                                      environment: base.environment) { s in
             try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s)
         }
         // WP-D5: Prüf-Job und Export-Job
         map[DMSIntegrity.kind] = DMSIntegrity.handler { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
-        let export = DMSExport.handler(tempRoot: ocr.tempRoot) { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
+        let export = DMSExport.handler(tempRoot: ocr.tempRoot, environment: base.environment) { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
         map[DMSExport.kind] = export
         map[DMSExport.advisorKind] = export
         // WP-D4: Quellen. Mail-Passwort nur über SECRET_KEY(_FILE) entschlüsselbar; Konsumordner nur als eingebundenes Volume `DMS_FOLDER_ROOT` im Worker.
-        let limits = DMSSourceLimits.fromEnvironment(environment)
+        let limits = base
         let storeConfig: @Sendable () throws -> ObjectStoreConfig = { try ObjectStoreConfig.fromEnvironment(environment) }
         map[DMSMailPoll.kind] = DMSMailPoll.handler(storeConfig: storeConfig, box: SecretBox.fromEnvironment(environment), imap: IMAPOptions.fromEnvironment(environment), limits: limits)
         map[DMSFolderScan.kind] = DMSFolderScan.handler(storeConfig: storeConfig, root: environment["DMS_FOLDER_ROOT"], limits: limits)

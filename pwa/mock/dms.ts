@@ -852,5 +852,8 @@ export function createDmsMock() {
 	/** Name of a contact of the tenant (the invoice mock shows suppliers of foreign orders by name). */
 	const contactName = (tenantId: string, id: string): string | undefined => tenantData(tenantId).contacts.find((c) => c.id === id)?.name;
 
-	return { handle, contacts, links, reset, seed, contactName };
+	/** Stored bytes of the tenant (settings page: used storage). */
+	const usedBytes = (tenantId: string): number => tenantData(tenantId).docs.reduce((sum, doc) => sum + doc.file.bytes.length, 0);
+
+	return { handle, contacts, links, reset, seed, contactName, usedBytes };
 }

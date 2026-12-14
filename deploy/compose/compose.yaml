@@ -105,6 +105,7 @@ services:
       DMS_MAIL_CA_PATH: ${DMS_MAIL_CA_PATH:-}
       DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
       DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
+      DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
       DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
       DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
       # WP-PA7: Prüflauf je Mandant alle N Stunden (Standard 168, 0 = aus); fertige Export-ZIPs nach N Tagen entfernen (Standard 30, 0 = nie)

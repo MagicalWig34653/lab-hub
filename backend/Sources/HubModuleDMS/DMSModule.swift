@@ -10,32 +10,31 @@ import HubCore
 public struct DMSModule: HubModule {
     public let key = "dms"
     let objectStore: Result<ObjectStoreConfig, ConfigError>
-    let maxUploadBytes: Int64
-    /// WP-H6: Speicherquota je Mandant in Bytes (`DMS_TENANT_QUOTA_BYTES`, Standard 1 TiB); Summe aller Dateien des Mandanten (Dedup zählt einmal).
-    let tenantQuotaBytes: Int64
-    /// WP-O2: Upload reiht einen OCR-Job ein (`dms.ocr`). Produktiv an (`DMS_OCR_ENABLED`, Standard true); der Initialisierer ohne Angabe lässt es aus,
-    /// damit Tests und Entwicklung ohne Worker das bisherige Verhalten (Zustand `hashed` nach dem Upload) behalten.
-    let enqueueOCR: Bool
-    /// WP-D5: Standard-Aufbewahrungsjahre für Dokumente ohne Typfrist (`DMS_DEFAULT_RETENTION_YEARS`, Standard 10, 0 = keine Frist). Konfiguration, keine rechtliche Zusage.
-    let defaultRetentionYears: Int
+    /// Standardwerte für Dateigröße, Speichergrenze, Texterkennung und Aufbewahrung (Code, in Tests vom Aufrufer) samt Umgebungsauszug für die einmalige Übernahme.
+    /// Wirksam sind die Werte aus der Datenbank (Karte 22D52A15, `DMSSettings.swift`); `DMS_MAX_UPLOAD_BYTES`, `DMS_TENANT_QUOTA_BYTES`, `DMS_OCR_ENABLED` und
+    /// `DMS_DEFAULT_RETENTION_YEARS` werden nur beim ersten Gebrauch einmal übernommen. `enqueueOCR`: der Initialisierer ohne Angabe lässt Texterkennung aus,
+    /// damit Tests und Entwicklung ohne Worker das bisherige Verhalten (Zustand `hashed` nach dem Upload) behalten; produktiv an.
+    let baseLimits: DMSSourceLimits
     /// WP-D4: Schlüssel für die Zugangsdaten der Quellen (`SECRET_KEY(_FILE)`); ohne ihn lassen sich Mail-Quellen weder anlegen noch abfragen (422, Feld `password`, Code `secret_key_missing`; 5xx-Details würden nicht ausgegeben).
     let secretBox: SecretBox?
     /// WP-D6: Richtlinie für die REST-Quelle des Paperless-Imports (https, Host-Allowlist `DMS_IMPORT_HOST_ALLOWLIST`, Entwicklungsschalter `DMS_IMPORT_INSECURE_DEV`).
     let importPolicy: PaperlessEndpoint.Policy
 
-    /// Standard: Objektspeicher aus der Umgebung (`OBJECT_STORE*`), Upload-Limit `DMS_MAX_UPLOAD_BYTES` (Standard 100 MiB).
+    /// Standard: Objektspeicher aus der Umgebung (`OBJECT_STORE*`).
     public init(objectStore: ObjectStoreConfig? = nil, maxUploadBytes: Int64? = nil, tenantQuotaBytes: Int64? = nil, enqueueOCR: Bool = false, defaultRetentionYears: Int? = nil, secretKey: String? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) {
         if let objectStore { self.objectStore = .success(objectStore) } else {
             do { self.objectStore = .success(try ObjectStoreConfig.fromEnvironment(environment)) }
             catch let e as ConfigError { self.objectStore = .failure(e) }
             catch { self.objectStore = .failure(ConfigError(description: "OBJECT_STORE ungültig")) }
         }
-        self.enqueueOCR = enqueueOCR
         self.importPolicy = PaperlessEndpoint.Policy.fromEnvironment(environment)
         self.secretBox = secretKey.flatMap { SecretBox(secretKey: $0) } ?? SecretBox.fromEnvironment(environment)
-        self.defaultRetentionYears = defaultRetentionYears ?? DMSRetention.defaultYears(environment)
-        self.tenantQuotaBytes = tenantQuotaBytes ?? environment["DMS_TENANT_QUOTA_BYTES"].flatMap(Int64.init).flatMap { $0 > 0 ? $0 : nil } ?? 1024 * 1024 * 1024 * 1024
-        self.maxUploadBytes = maxUploadBytes ?? environment["DMS_MAX_UPLOAD_BYTES"].flatMap(Int64.init).flatMap { $0 > 0 ? $0 : nil } ?? 100 * 1024 * 1024
+        var base = DMSSourceLimits.base(environment: environment)
+        base.ocrEnabled = enqueueOCR
+        if let maxUploadBytes { base.maxUploadBytes = maxUploadBytes }
+        if let tenantQuotaBytes { base.quotaBytes = tenantQuotaBytes }
+        if let defaultRetentionYears { base.retentionYears = defaultRetentionYears }
+        self.baseLimits = base
     }
 
     /// Rollen laut MODUL-DMS.md Abschnitt 3 (Owner hat immer alle). `purge`, `rule.manage`, `source.manage` usw. kommen mit den jeweiligen WPs.
@@ -59,10 +58,12 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.import.read", roles: [.accountant]),
          PermissionDefinition("dms.import.manage", roles: [.accountant]),
          // WP-BR1: Scannen über eine Scan-Bridge (Gerät wählen, Auftrag starten, nächste Seite, fertig, abbrechen); die Bridge selbst braucht `dms.source.manage`
-         PermissionDefinition("dms.scan.use", roles: [.accountant, .member])] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
+         PermissionDefinition("dms.scan.use", roles: [.accountant, .member]),
+         // Karte 22D52A15: Dokument-Einstellungen des Mandanten; ändern nur Eigentümer (ohne Rollenliste), lesen auch Buchhaltung
+         PermissionDefinition("dms.settings.read", roles: [.accountant]), PermissionDefinition("dms.settings.manage")] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
     }
 
-    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds()] }
+    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings()] }
     /// WP-H12 (Codex-Befund 10): Ein abgeschaltetes DMS beendet die Job-Kette jeder Quelle (die Läufe enden ohne Folgejob). Beim Wiedereinschalten wird die
     /// Kette für jede aktive Quelle neu angestoßen; `DMSSources.schedule` legt nur dann einen Job an, wenn kein queued/running Job existiert (idempotent).
     public func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {
@@ -81,6 +82,9 @@ public struct DMSModule: HubModule {
         let module = self
         // Upload (Streaming, Idempotency-Key Pflicht)
         routes.on(.POST, "uploads", permission: "dms.document.create", body: .stream) { req in try await DMSUpload.handle(req, module: module) }
+
+        // Karte 22D52A15: Dokument-Einstellungen des Mandanten (Betreiberwerte unter /api/v1/operator/dms/settings)
+        registerSettingsRoutes(routes)
 
         // Dokumente
         // WP-AB3: abgeleitete Fassung (Anmerkungen) zum Dokument; das Original bleibt unverändert
@@ -230,17 +234,19 @@ public struct DMSModule: HubModule {
         registerScanRoutes(routes)
 
         // Revisionssicherheit (WP-D5): Aufbewahrung, Löschsperre, endgültiges Löschen, Prüfläufe, Export
-        let years = defaultRetentionYears
         routes.on(.GET, "documents", ":document", "retention", permission: "dms.document.read") { req in
-            try dmsJSON(try await DMSRetention.get(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, defaultYears: years, on: try sql(req.db)))
+            let years = try await module.limits(req).retentionYears
+            return try dmsJSON(try await DMSRetention.get(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, defaultYears: years, on: try sql(req.db)))
         }
         routes.on(.PATCH, "documents", ":document", "retention", permission: "dms.document.retention") { req in
             let body = try req.content.decode(DMSRetentionBody.self)
+            let years = try await module.limits(req).retentionYears
             return try dmsJSON(try await DMSRetention.update(try dmsDocumentID(req), body: body, tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
                                                           requestID: req.requestId, defaultYears: years, on: req.db))
         }
         routes.on(.POST, "documents", ":document", "purge", permission: "dms.document.purge") { req in
-            try dmsJSON(try await DMSPurge.purge(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId,
+            let years = try await module.limits(req).retentionYears
+            return try dmsJSON(try await DMSPurge.purge(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId,
                                               defaultYears: years, config: try module.objectStore.get(), db: req.db, logger: req.logger))
         }
         routes.on(.GET, "deletion-log", permission: "dms.document.trash") { req in

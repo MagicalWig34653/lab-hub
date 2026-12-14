@@ -3,15 +3,23 @@
 Stand 2026-12-13. Quelle: `deploy/.env.example` (C, Compose) und `deploy/swarm/stack.env.example` (S, Swarm).
 `PUBLIC_DOMAIN` steht zusätzlich in `config-extra.tsv` (Eingabe von `setup.sh`), in keiner der beiden Vorlagen.
 
-Ergebnis (55 Variablen): bleibt in .env: 36, fest im Code: 11, ableitbar: 4, Oberfläche: 4, Altlast: 0.
+Ergebnis (55 Variablen): bleibt in .env: 36, fest im Code: 11, ableitbar: 4, Oberfläche: 4 (umgesetzt, Karte 22D52A15), Altlast: 0.
 
 - Regel: `.env`/`stack.env` nur für das, was vor dem Start feststehen muss; interne Stellschrauben stehen fest im Code, Ableitbares wird abgeleitet, Inhalte gehören in die Oberfläche.
 - Altlast: keine; jede Variable wurde von Code, Stack-Datei oder Skript gelesen.
 - Alte Zeilen der festen Werte: `update.sh` und `settings.sh` (beim Ändern) sowie die Übernahme melden den alten Wert, dass er nicht mehr gilt, und entfernen die Zeile; die Datei vorher bleibt als Sicherung liegen. Ein abweichender Wert wirkt danach nicht mehr. Trockenlauf, `--show` und `--check` schreiben nichts.
 
-## Folgekarte (Vorschlag, anzulegen vom Brain)
+## Dokument-Einstellungen in der Oberfläche (Karte 22D52A15, umgesetzt)
 
-„lab-hub: Dokument-Einstellungen in die Oberfläche“: `DMS_OCR_ENABLED`, `DMS_TENANT_QUOTA_BYTES`, `DMS_MAX_UPLOAD_BYTES`, `DMS_DEFAULT_RETENTION_YEARS`. Vorhandene Werte beim ersten Start einmalig übernehmen und warnen. Zu klären: welche davon der Betreiber festlegt (Grenzen gegenüber Mandanten).
+`DMS_OCR_ENABLED`, `DMS_TENANT_QUOTA_BYTES`, `DMS_MAX_UPLOAD_BYTES` und `DMS_DEFAULT_RETENTION_YEARS` sind jetzt Einstellungen in der Datenbank (Migration `dms_051_settings`), nicht mehr Umgebungswerte.
+
+- **Betreiber** (Konto mit Betreiberflag; Einstellungen > Module, Karte „Dokumente der Installation“, Route `/api/v1/operator/dms/settings`): Texterkennung für alle, Obergrenze der Dateigröße, Standard der Speichergrenze je Mandant (je Mandant überschreibbar), Standard der Aufbewahrung.
+- **Mandant** (nur Eigentümer, Einstellungen > Dokumente, Berechtigung `dms.settings.manage`, lesen auch Buchhaltung): Aufbewahrungsjahre, Dateigröße bis zur Obergrenze, Texterkennung nur wenn der Betreiber sie erlaubt. Die Speichergrenze sieht der Mandant nur; sie ändert allein der Betreiber (422 `operator_only`).
+- **Wirksamer Wert:** Mandantenwert, sonst Betreiberwert, sonst Standard im Code (OCR an, 100 MiB, 1 TiB, 10 Jahre). Dateigröße = der kleinere von Mandantenwert und Obergrenze. Texterkennung = Betreiber an und Mandant nicht aus.
+- **Einmalige Übernahme, je Variable:** Bei der ersten Anfrage oder dem ersten Auftrag, der eine gesetzte, gültige Variable sieht (Backend oder Worker, wer zuerst kommt), wird sie in die Betreiberzeile geschrieben und im Log mit Namen und Wert gemeldet; die Oberfläche zeigt, was übernommen wurde. Je Variable entscheidet ein einzelnes `UPDATE ... WHERE NOT (Name = ANY(env_seen))`, genau ein Prozess gewinnt und warnt. Sieht ein Prozess eine Variable nicht (zum Beispiel weil ihm die Zeile im Stack fehlt), geht sie nicht verloren: der Prozess, der sie kennt, holt sie später nach. Eine Variable gilt als verarbeitet, sobald ein Prozess sie mit Wert gesehen hat; ist das Feld in der Oberfläche schon gesetzt, bleibt dieser Wert (Warnung im Log), und ein später in der Oberfläche zurückgesetztes Feld füllt sich nie wieder aus der Umgebung. `DMS_OCR_ENABLED` wird nur bei `false` übernommen (an ist der Standard). Leer, ungültig oder nicht gesetzt: nichts wird übernommen, die Zeile entsteht trotzdem. Danach haben die Zeilen in `.env`/`stack.env` keine Wirkung mehr (sie dürfen stehen bleiben; Bereinigung der Deploy-Skripte ist eine eigene Aufgabe). Backend und Worker bekommen in Compose und Swarm alle vier Variablen (Abnahme f-4fdf9c1a: dem Worker fehlte `DMS_MAX_UPLOAD_BYTES`).
+- **Ohne Zwischenspeicher im Prozess** (ADR 0003): jede Anfrage und jeder Auftrag liest die Werte aus der Datenbank, zwei Instanzen sehen sofort denselben Stand.
+
+
 
 ## Startadresse
 
@@ -47,7 +55,7 @@ Ausnahme mit Absicht: `PWA_ENABLED=false` liefert 404.
 | `DB_TLS` | C, S | ableitbar | Im Stack `disable`, extern `require`; bleibt als ausdrückliche Sicherheitsangabe. |
 | `OBJECT_STORE` | C, S | bleibt in .env | Wechsel verschiebt keine Dateien, deshalb ausdrücklich. |
 | `OBJECT_STORE_SOURCE` | C, S | bleibt in .env | Volume oder Host-Pfad. |
-| `DMS_OCR_ENABLED` | C, S | Oberfläche | Schalter für Texterkennung. Ziel ist die Oberfläche (Folgekarte unten); bis dahin liest das Backend die Zeile. |
+| `DMS_OCR_ENABLED` | C, S | Oberfläche | Schalter für Texterkennung. Seit Karte 22D52A15 in der Oberfläche; die Zeile wird nur einmal beim ersten Start übernommen (Abschnitt „Dokument-Einstellungen in der Oberfläche“ oben). |
 | `DMS_MAIL_TLS_VERIFY` | C, S | bleibt in .env | Sicherheitsschalter des Betreibers, nicht für die Oberfläche. |
 | `DMS_MAIL_CA_PATH` | C, S | bleibt in .env | Pfad im Container. |
 | `DMS_MAIL_HOST_ALLOWLIST` | C, S | bleibt in .env | Grenze des Betreibers gegen Mandanten. |
@@ -56,9 +64,9 @@ Ausnahme mit Absicht: `PWA_ENABLED=false` liefert 404.
 | `DMS_FOLDER_SOURCE` | C, S | bleibt in .env | Einbindung ins Dateisystem. |
 | `DMS_IMPORT_SOURCE` | C, S | bleibt in .env | Einbindung ins Dateisystem. |
 | `DMS_IMPORT_HOST_ALLOWLIST` | C, S | bleibt in .env | Grenze des Betreibers. |
-| `DMS_TENANT_QUOTA_BYTES` | C, S | Oberfläche | Speichergrenze je Mandant. Ziel ist die Oberfläche (Folgekarte unten); bis dahin liest das Backend die Zeile. |
-| `DMS_MAX_UPLOAD_BYTES` | C, S | Oberfläche | Größte Datei. Ziel ist die Oberfläche (Folgekarte unten); bis dahin liest das Backend die Zeile. |
-| `DMS_DEFAULT_RETENTION_YEARS` | C, S | Oberfläche | Aufbewahrungsfrist. Ziel ist die Oberfläche (Folgekarte unten); bis dahin liest das Backend die Zeile. |
+| `DMS_TENANT_QUOTA_BYTES` | C, S | Oberfläche | Speichergrenze je Mandant. Seit Karte 22D52A15 in der Oberfläche (Betreiber); die Zeile wird nur einmal beim ersten Start übernommen. |
+| `DMS_MAX_UPLOAD_BYTES` | C, S | Oberfläche | Größte Datei. Seit Karte 22D52A15 in der Oberfläche (Betreiber setzt die Obergrenze, der Mandant kann darunter bleiben); die Zeile wird nur einmal beim ersten Start übernommen. |
+| `DMS_DEFAULT_RETENTION_YEARS` | C, S | Oberfläche | Aufbewahrungsfrist. Seit Karte 22D52A15 in der Oberfläche (Betreiber setzt den Standard, der Mandant kann abweichen); die Zeile wird nur einmal beim ersten Start übernommen. |
 | `DMS_VERIFY_INTERVAL_HOURS` | C, S | fest im Code | 168 h, Standard im Code (`DMSMaintenance.swift`). |
 | `DMS_EXPORT_RETENTION_DAYS` | C, S | fest im Code | 30 Tage, Standard im Code. |
 | `PWA_ENABLED` | C, S | bleibt in .env | `false` nur für reinen API-Betrieb. |

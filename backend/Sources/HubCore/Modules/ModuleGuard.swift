@@ -88,3 +88,18 @@ public struct ModuleRoutes {
         app.moduleTokenRoutes.append(ModuleRouteInfo(module: key, method: method.rawValue, path: "/" + template, permission: permission))
     }
 }
+
+/// Betreiber-Routen eines Moduls unter `/api/v1/operator/<key>/...` (Karte 22D52A15). Nur Betreiberkonten mit Sitzung (sonst 401/403), kein Mandant, kein Geräte- oder API-Token.
+public struct OperatorRoutes {
+    public let key: ModuleKey
+    private let group: any RoutesBuilder
+
+    init(api: any RoutesBuilder, module: any HubModule) {
+        self.key = module.key
+        self.group = api.grouped(RequireSession(operator: true)).grouped("operator", PathComponent(stringLiteral: module.key))
+    }
+
+    public func on(_ method: HTTPMethod, _ path: PathComponent..., use handler: @escaping @Sendable (Request) async throws -> Response) {
+        group.on(method, path, body: .collect, use: handler)
+    }
+}

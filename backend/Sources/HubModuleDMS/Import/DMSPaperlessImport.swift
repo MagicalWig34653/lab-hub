@@ -211,7 +211,7 @@ enum DMSImport {
                 client = c
                 source = PaperlessAPISource(endpoint: endpoint, token: token, tempRoot: URL(fileURLWithPath: tempRoot, isDirectory: true), client: c)
             }
-            let runner = DMSImportRunner(run: run, source: source, config: try storeConfig(), limits: limits, db: db, s: s, requestID: "import-\(job.id.uuidString.prefix(8).lowercased())", afterDocument: afterDocument)
+            let runner = DMSImportRunner(run: run, source: source, config: try storeConfig(), limits: try await limits.resolved(tenant: run.tenant, on: s), db: db, s: s, requestID: "import-\(job.id.uuidString.prefix(8).lowercased())", afterDocument: afterDocument)
             do {
                 try await runner.execute()
                 await shutdown()

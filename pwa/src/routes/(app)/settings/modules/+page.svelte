@@ -2,6 +2,7 @@
 	import { operatorApi, tenantApi, type InstalledModule } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import OperatorDocumentSettings from '#lib/components/app/OperatorDocumentSettings.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
@@ -155,6 +156,8 @@
 			</ul>
 		</Card.Content>
 	</Card.Root>
+
+	<OperatorDocumentSettings class="mt-4" />
 
 	<ConfirmDialog
 		open={confirmKey !== null}

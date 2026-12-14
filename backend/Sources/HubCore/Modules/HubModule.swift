@@ -38,6 +38,8 @@ public protocol HubModule: Sendable {
     var navigation: [NavigationItem] { get }
     /// Routen nur über `ModuleRoutes.on(...)`: Mandant, Modulschalter und Berechtigung werden zentral geprüft.
     func registerRoutes(_ routes: ModuleRoutes) throws
+    /// Karte 22D52A15: Routen nur für Betreiber unter `/api/v1/operator/<key>/...` (Werte, die für die ganze Installation gelten). Sitzung und Betreiberrecht prüft der Kern.
+    func registerOperatorRoutes(_ routes: OperatorRoutes) throws
     /// Beim Übergang aus -> an für einen Mandanten, in derselben Transaktion wie die Aktivierung. Muss idempotent sein.
     func onActivate(tenant: UUID, on db: any SQLDatabase) async throws
     /// WP-ST2 (AK-ST2-1): Job-Handler des Moduls für den Befehl `worker`. Arten `<key>.<name>`; fremde oder doppelte Arten sind ein Startfehler.
@@ -67,6 +69,7 @@ public extension HubModule {
     var migrations: [any Migration] { [] }
     var navigation: [NavigationItem] { [] }
     func registerRoutes(_ routes: ModuleRoutes) throws {}
+    func registerOperatorRoutes(_ routes: OperatorRoutes) throws {}
     func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {}
     func jobHandlers(environment: [String: String]) -> [String: JobHandler] { [:] }
     func jobSweeps(environment: [String: String]) -> [String: JobSweep] { [:] }

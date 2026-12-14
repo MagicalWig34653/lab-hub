@@ -66,5 +66,6 @@ package func registerModuleRoutes(_ app: Application) throws {
     // Eigene Routen der Module
     for module in app.hubModules.modules {
         try module.registerRoutes(ModuleRoutes(app, api: api, module: module))
+        try module.registerOperatorRoutes(OperatorRoutes(api: api, module: module))
     }
 }

@@ -9,16 +9,19 @@ import HubCore
 // (`dms_source_items`), Ingest-Vorgang mit Quelle und Absender. Das Dokument und der Idempotenz-Eintrag entstehen in EINER Transaktion:
 // ein Absturz davor hinterlässt höchstens einen unreferenzierten Blob (H6-Aufräumen), nie ein halbes Dokument; eine Wiederholung findet den Eintrag.
 
+/// Standardwerte (Code oder Aufrufer). Die wirksamen Werte je Mandant liefert `resolved(tenant:on:)` aus den Dokument-Einstellungen der Datenbank (`DMSSettings.swift`);
+/// `environment` ist der Auszug der vier alten Umgebungsvariablen, der beim ersten Gebrauch einmal in die Datenbank übernommen wird (nil = nichts übernehmen).
 struct DMSSourceLimits: Sendable {
     var maxUploadBytes: Int64 = 100 * 1024 * 1024
     var quotaBytes: Int64 = 1024 * 1024 * 1024 * 1024
     var ocrEnabled = true
+    var retentionYears = 10
+    var environment: [String: String]?
 
-    static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> DMSSourceLimits {
+    /// Standardwerte mit dem Umgebungsauszug des Prozesses (Backend, Worker).
+    static func base(environment: [String: String]) -> DMSSourceLimits {
         var l = DMSSourceLimits()
-        if let v = env["DMS_MAX_UPLOAD_BYTES"].flatMap(Int64.init), v > 0 { l.maxUploadBytes = v }
-        if let v = env["DMS_TENANT_QUOTA_BYTES"].flatMap(Int64.init), v > 0 { l.quotaBytes = v }
-        l.ocrEnabled = env["DMS_OCR_ENABLED"] != "false"
+        l.environment = DMSSettings.snapshot(environment)
         return l
     }
 }
@@ -80,6 +83,7 @@ enum DMSSourceIngest {
                        source: DMSSourceRow, ingestSource: DMSIngest.Source, limits: DMSSourceLimits, config: ObjectStoreConfig, requestID: String,
                        kind forced: DMSFileKind? = nil, mail: MailText? = nil, afterCreate: AfterCreate? = nil,
                        db: any Database) async throws -> SourceIngestOutcome {
+        let limits = try await limits.resolved(tenant: source.tenant, on: try sql(db))
         guard Int64(bytes.count) <= limits.maxUploadBytes else { return .tooLarge }
         guard let kind = forced ?? DMSFileKind.sniff(Array(bytes.prefix(DMSFileKind.sniffLength))) else { return .unsupportedType }
         return try await ingest(stream: stream(bytes), kind: kind, filename: filename, title: title, itemKey: itemKey, sender: sender, originRef: originRef, source: source,
@@ -91,6 +95,7 @@ enum DMSSourceIngest {
                        mail: MailText? = nil, afterCreate: AfterCreate? = nil,
                        db: any Database) async throws -> SourceIngestOutcome {
         let s = try sql(db)
+        let limits = try await limits.resolved(tenant: source.tenant, on: s)
         let store = try config.makeStore(db: s)
         let stored = try await store.put(tenant: source.tenant, stream: stream, expectedSHA256: nil)
         let html: (stored: StoredObject, name: String)?
