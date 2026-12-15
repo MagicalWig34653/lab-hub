@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - "deploy/**"
+      - ".env.example"
+      - "docs/BETRIEB.md"
       - "scripts/swarm-deploy.sh"
       - "docs/DEPLOYMENT.md"
       - "docs/ANLEITUNG-ZIELRECHNER.md"

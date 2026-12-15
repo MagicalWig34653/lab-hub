@@ -24,6 +24,7 @@ on:
       - "pwa/**"
       - "legal/**"
       - "deploy/**"
+      - ".env.example"
       - "scripts/deploy-smoke.sh"
       - "scripts/swarm-deploy.sh"
       - "scripts/image-changes.sh"
