@@ -20,7 +20,7 @@ Umziehen (`mv <alte Datei> <Projektordner>/.env`). Die Skripte verschieben nicht
 | Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenzhinweisen, Deploy-Paket, SHA256SUMS |
 | Einrichtung | `deploy/swarm/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `.env` im Projektordner, startet (Migration vor dem Rollout) |
 | Einstellungen | `deploy/swarm/settings.sh` | ansehen, prüfen, ändern (Menü oder Kommandozeile), Secrets austauschen; zeigt nie einen Wert |
-| Update | `deploy/swarm/update.sh` | sucht den neuesten Tag, zeigt was neu ist, Migration, dann rollierend Backend und Worker |
+| Update | `git pull --ff-only`, dann `deploy/swarm/update.sh` | sucht den neuesten Tag, zeigt was neu ist, Migration, dann rollierend Backend und Worker |
 | Vorlage | `.env.example` | alle Einstellungen mit Erklärung (Swarm und Compose) |
 
 Aufbau, Befehle und Optionen sind dieselben wie bei Todolino; Abweichungen stehen begründet im Kopf der jeweiligen Datei.
@@ -83,6 +83,7 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
 ## 4. Update und Rollback
 
 ```
+git pull --ff-only                     # immer zuerst: neue Skripte holen
 deploy/swarm/update.sh                 # neueste Version (Tag zu :latest), zeigt vorher was neu ist
 deploy/swarm/update.sh --dry-run       # nur ansehen
 deploy/swarm/update.sh --force         # auch ohne neue Version neu ausrollen

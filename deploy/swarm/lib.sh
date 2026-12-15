@@ -67,7 +67,7 @@ find_newest_sha_tag() {
       if [ "$(digest_of "$candidate")" = "$FOLLOW_DIGEST" ]; then TAG="$candidate"; say "  ${candidate} matches ${FOLLOW_TAG}"; break; fi
     done
   fi
-  [ -n "$TAG" ] || die "no commit tag matches ${FOLLOW_TAG} (${FOLLOW_DIGEST}); pass --tag explicitly"
+  [ -n "$TAG" ] || die "kein Commit-Tag passt zu ${FOLLOW_TAG} (${FOLLOW_DIGEST}). Zuerst neue Skripte holen (git pull --ff-only) und erneut starten; sonst --tag angeben."
 }
 
 # Tag of the image a service runs now (digest and repository cut off); empty when the service does not exist.

@@ -11,6 +11,7 @@ Docker Swarm ist der Hauptweg, mit denselben Befehlen und Optionen wie bei Todol
 ```
 deploy/swarm/setup.sh --dry-run                          # nur Plan ansehen
 deploy/swarm/setup.sh --save-generated ~/labhub-secrets  # erzeugte Geheimnisse zusätzlich sichern
+git pull --ff-only                                       # vor jedem Update: neue Skripte holen
 deploy/swarm/update.sh                                   # neueste Version
 deploy/swarm/settings.sh                                 # Einstellungen
 ```
