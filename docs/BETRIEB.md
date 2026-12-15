@@ -14,6 +14,9 @@ deploy/swarm/update.sh --dry-run    # nur ansehen (zieht dafür das neue Image, 
 deploy/swarm/update.sh --rollback   # zurück auf den Tag von vor dem letzten Update
 ```
 
+Beim ersten Update nach der Umstellung auf `sha-`-Tags zuerst `git pull`: ältere Skripte finden die neuen Tags nicht
+(sie brechen ab, ändern nichts).
+
 `--rollback` nimmt `LABHUB_IMAGE_TAG_PREVIOUS` aus der `.env`. Datenbank-Migrationen bleiben bestehen; der alte Stand läuft
 damit weiter (Expand/Contract, ADR 0003).
 

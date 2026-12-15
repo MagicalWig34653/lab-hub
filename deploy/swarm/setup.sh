@@ -100,7 +100,7 @@ parse_kv() { # file prefix
 }
 if [ -z "$ENV_FILE" ]; then
   ENV_FILE="$(env_default_file "$REPO_ROOT")"
-  if [ ! -f "$ENV_FILE" ] && grep -q '^LABHUB_MODE=[12]' "$REPO_ROOT/deploy/.env" 2>/dev/null; then
+  if ! env_is_install "$ENV_FILE" && grep -q '^LABHUB_MODE=[12]' "$REPO_ROOT/deploy/.env" 2>/dev/null; then
     die "Hier gibt es schon eine Installation (deploy/.env). Übernehmen und aktualisieren: deploy/swarm/update.sh"
   fi
   ! env_is_old_layout "$ENV_FILE" || die "${ENV_FILE} gehört zu einer Compose-Installation oder den früheren Skripten. Aktualisieren: deploy/update.sh (nichts geändert)."

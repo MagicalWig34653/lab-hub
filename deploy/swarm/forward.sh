@@ -46,7 +46,11 @@ forward_settings() {
     fi
   done
   root="$(cd "$here/.." && pwd)"
-  [ -n "$env_file" ] || env_file="$(env_default_file "$root")"
+  if [ -z "$env_file" ]; then
+    env_file="$(env_default_file "$root")"
+    # Noch nicht übernommen: eine daneben liegende Entwicklungs-.env zählt nicht.
+    if ! env_is_install "$env_file" && is_legacy_env "$here/.env"; then env_file="$here/.env"; fi
+  fi
   if is_legacy_env "$env_file"; then env_file="$(env_default_file "$root")"; fi
   env_default_note "$root" "$env_file"
   if [ ! -f "$env_file" ] || is_legacy_env "$env_file"; then

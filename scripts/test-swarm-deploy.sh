@@ -375,6 +375,22 @@ line "$T/w/.env" LABHUB_IMAGE_TAG=abc1234 "--rollback: Env-Datei nennt den Vorg�
 installed; update --tag sha-def5678; update --image registry.example.org/hub:sha-0001111
 if grep -q '^LABHUB_IMAGE_TAG_PREVIOUS=' "$T/w/.env"; then bad "anderes Repository: alter Vorgänger bleibt stehen"; else ok "anderes Repository: kein Vorgänger (Tag allein wäre falsch)"; fi
 
+# ---- Gegenlesen 71E3020A: eine .env in der Wurzel darf eine bestehende Installation nie verdrängen ----
+dev() { printf 'DB_PASSWORD=nur-entwicklung\nDB_NAME=labhub\n' > "$T/w/.env"; cp "$T/w/.env" "$T/dev.before"; }
+fresh; fake_reset; legacy 1; dev
+out="$(cd "$T/w" && run deploy/swarm/update.sh --dry-run --tag sha-abc1234 || true)"
+has "$out" "$T/w/deploy/.env" "Bestand + Entwicklungs-.env: update.sh nimmt den Bestand"
+if cmp -s "$T/dev.before" "$T/w/.env"; then ok "Entwicklungs-.env unberührt"; else bad "Entwicklungs-.env geändert"; fi
+rc=0; out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234)" || rc=$?
+if [ "$rc" != 0 ] && cmp -s "$T/dev.before" "$T/w/.env"; then ok "Bestand + Entwicklungs-.env: setup.sh richtet nicht neu ein"; else bad "setup.sh richtet über den Bestand ein (Exit $rc)"; fi
+installed; mv "$T/w/.env" "$T/w/deploy/swarm/stack.env"; cp "$ROOT/.env.example" "$T/w/.env"; update --tag sha-def5678
+line "$T/w/deploy/swarm/stack.env" LABHUB_IMAGE_TAG=sha-def5678 "kopierte Vorlage: die echte stack.env gilt weiter"
+has "$out" "$T/w/.env gibt es auch" "kopierte Vorlage: Hinweis nennt beide Dateien, kein blindes mv"
+if grep -q "Bitte umziehen: mv" <<< "$out"; then bad "Hinweis würde .env überschreiben"; else ok "kein mv auf eine vorhandene .env"; fi
+installed; update --tag sha-def5678; sed 's/^LABHUB_IMAGE_TAG=.*/LABHUB_IMAGE_TAG=latest/' "$T/w/.env" > "$T/env.latest"; cp "$T/env.latest" "$T/w/.env"
+echo "$REPO_IMG:latest" > "$T/fake/svc/labhub_backend/image"; update --tag sha-0002222
+if grep -q '^LABHUB_IMAGE_TAG_PREVIOUS=' "$T/w/.env"; then bad "von latest: veralteter Vorgänger bleibt"; else ok "von latest: veralteter Vorgänger entfernt"; fi
+
 # ---- Feste Stellschrauben und ableitbare Passkey-Domain ----
 installed; E="$T/w/.env"
 if grep -Eq '^(BACKEND_REPLICAS|WORKER_REPLICAS|BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT)=' "$E"; then bad "setup.sh schreibt feste Werte"; else ok "setup.sh schreibt keine festen Werte"; fi

@@ -87,7 +87,7 @@ fi
 . "$SCRIPT_DIR/takeover.sh"
 if [ -z "$ENV_FILE" ]; then
   ENV_FILE="$(env_default_file "$REPO_ROOT")"
-  if { [ ! -f "$ENV_FILE" ] || is_legacy_env "$ENV_FILE"; } && is_legacy_env "$REPO_ROOT/deploy/.env"; then ENV_FILE="$REPO_ROOT/deploy/.env"; fi
+  if { ! env_is_install "$ENV_FILE" || is_legacy_env "$ENV_FILE"; } && is_legacy_env "$REPO_ROOT/deploy/.env"; then ENV_FILE="$REPO_ROOT/deploy/.env"; fi
   [ -f "$ENV_FILE" ] || die "no .env found in ${REPO_ROOT}; run deploy/swarm/setup.sh first or pass --env-file"
   is_legacy_env "$ENV_FILE" || env_default_note "$REPO_ROOT" "$ENV_FILE"
 fi
@@ -95,7 +95,7 @@ fi
 TAKEN_OVER=0
 if is_legacy_env "$ENV_FILE"; then
   NEW_ENV="$(env_default_file "$REPO_ROOT")"
-  if [ -f "$NEW_ENV" ] && ! is_legacy_env "$NEW_ENV"; then
+  if env_is_install "$NEW_ENV" && ! is_legacy_env "$NEW_ENV"; then
     say "Bestand ist schon übernommen: ${NEW_ENV} gilt, ${ENV_FILE} wird nicht mehr gelesen."
     env_default_note "$REPO_ROOT" "$NEW_ENV"
     ENV_FILE="$NEW_ENV"
@@ -268,10 +268,9 @@ TMP="$(mktemp "${ENV_FILE}.XXXXXX")"
 awk -v tag="$TAG" 'BEGIN{done=0} /^LABHUB_IMAGE_TAG=/ {print "LABHUB_IMAGE_TAG=" tag; done=1; next} {print} END{if(!done) print "LABHUB_IMAGE_TAG=" tag}' "$ENV_FILE" > "$TMP"
 # Vorgänger für --rollback: nur ein fester Tag, nie "latest", und nur im selben Repository.
 PREVIOUS="${LIVE_TAG:-$CURRENT_TAG}"
-if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
-  { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"
-elif [ "$PREVIOUS" != "$TAG" ] && [ "$PREVIOUS" != latest ]; then
-  { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; echo "LABHUB_IMAGE_TAG_PREVIOUS=$PREVIOUS"; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"
+if [ "$IMAGE_BASE" != "$CURRENT_BASE" ] || [ "$PREVIOUS" != "$TAG" ]; then
+  { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"   # ein älterer Eintrag wäre falsch
+  if [ "$IMAGE_BASE" = "$CURRENT_BASE" ] && [ "$PREVIOUS" != latest ]; then echo "LABHUB_IMAGE_TAG_PREVIOUS=$PREVIOUS" >> "$TMP"; fi
 fi
 if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
   { grep -v '^LABHUB_IMAGE_REPO=' "$TMP" || true; echo "LABHUB_IMAGE_REPO=$IMAGE_BASE"; } > "$TMP.repo"; mv "$TMP.repo" "$TMP"
