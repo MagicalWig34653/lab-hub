@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './systemprotokolle';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 import { confirmInBrowser, exchange, pkce, shot } from './device-login-flow';
 

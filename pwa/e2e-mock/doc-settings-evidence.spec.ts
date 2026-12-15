@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test } from '../e2e/systemprotokolle';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 

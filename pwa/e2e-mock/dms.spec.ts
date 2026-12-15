@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '../e2e/systemprotokolle';
+import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 import { MOCK_INTERRUPT_MARKER, MOCK_MAX_UPLOAD_BYTES, MOCK_QUARANTINE_MARKER, MOCK_QUARANTINE_ONCE_MARKER, MOCK_QUOTA_MARKER } from '../mock/dms';

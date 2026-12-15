@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect } from './systemprotokolle';
+import type { APIRequestContext, Page } from '@playwright/test';
 
 // WP-AB1: the sign-in of a module app as the app sees it, shared by the real-backend spec (e2e/device-login.spec.ts) and the mock spec.
 // The "app" is this test: it opens /app-login like the system browser would, catches the loopback redirect (RFC 8252 7.3) and

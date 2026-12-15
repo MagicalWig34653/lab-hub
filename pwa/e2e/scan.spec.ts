@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from './systemprotokolle';
+import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 
 // WP-BR3 (AK-BR3-1 to -3) against the REAL hub and the REAL bridge container with SANE (`test` backend, eSCL fake).

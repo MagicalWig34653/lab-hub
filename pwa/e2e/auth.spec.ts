@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './systemprotokolle';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // AK-F1-2 against the real backend: setup token -> first user, invitation -> passkey -> dashboard, passkey login.

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from './systemprotokolle';
+import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 3E3CDA78 against the REAL backend: a fresh tenant has no document types and no number series. The master data page

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from './systemprotokolle';
+import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // WP-F6b against the REAL backend and render worker: create a draft, change a position in the editor, the totals preview (computed by

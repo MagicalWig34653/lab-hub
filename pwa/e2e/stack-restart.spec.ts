@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './systemprotokolle';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { addVirtualAuthenticator } from './virtual-authenticator';
