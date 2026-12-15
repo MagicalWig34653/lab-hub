@@ -23,7 +23,7 @@ FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
   .env.example deploy/README.md deploy/compose/compose.yaml
   deploy/swarm scripts/swarm-deploy.sh
-  docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
+  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )
 
 TMP="$(mktemp -d)"; IDX="$(mktemp -u)"; trap 'rm -rf "$TMP" "$IDX" "$IDX.lock"' EXIT
@@ -63,6 +63,7 @@ und die vorhandenen Secrets selbst. `deploy/update.sh`, `deploy/settings.sh` und
 Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh`.
 
 - Einstellungen liegen in `.env` im Projektordner; die früheren `deploy/swarm/stack.env` und `deploy/.env` gelten noch eine Version lang (mit Hinweis)
+- Betrieb in Kurzform: `docs/BETRIEB.md`
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
 - Vorlage aller Einstellungen: `.env.example`; Passwörter und Schlüssel stehen nie darin
 - Neueste Fassung der Skripte: `git pull --ff-only` in diesem Klon

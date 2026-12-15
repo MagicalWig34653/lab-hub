@@ -86,7 +86,8 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
 deploy/swarm/update.sh                 # neueste Version (Tag zu :latest), zeigt vorher was neu ist
 deploy/swarm/update.sh --dry-run       # nur ansehen
 deploy/swarm/update.sh --force         # auch ohne neue Version neu ausrollen
-deploy/swarm/update.sh --tag abc1234   # bestimmte Version, auch als Rückweg
+deploy/swarm/update.sh --tag sha-abc1234   # bestimmte Version
+deploy/swarm/update.sh --rollback      # zurück auf den Tag von vor dem letzten Update
 ```
 
 Ablauf: neuesten Tag suchen, was ist neu, Sicherungsfrage (`--yes` überspringt sie), Sperre gegen gleichzeitige Deploys, Migration
