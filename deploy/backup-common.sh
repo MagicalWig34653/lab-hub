@@ -13,20 +13,25 @@ lh_env_value() { sed -n "s/^$2=//p" "$1" | tail -n 1 | tr -d "\"'\r"; }
 # Container eines Dienstes der erkannten Installation auf diesem Knoten (leer: läuft hier nicht).
 lh_container() { docker ps -q --filter "label=com.docker.swarm.service.name=${LH_STACK}_$1" | sed -n 1p; }
 
-# lh_install_detect DEPLOY_VERZEICHNIS: liest deploy/swarm/stack.env, vor der Umstellung die deploy/.env der alten Skripte,
+# shellcheck source=swarm/secrets.sh
+. "$(dirname "${BASH_SOURCE[0]}")/swarm/secrets.sh"
+
+# lh_install_detect DEPLOY_VERZEICHNIS: liest die .env des Stacks, vor der Umstellung die .env der alten Skripte,
 # und setzt DB_*, LH_STACK, LH_OBJECT_STORE sowie LH_PG_CONTAINER (PostgreSQL im Stack) oder LH_PG_IMAGE (extern).
 # Rückgabe 1: Angaben kommen aus der Umgebung oder es gibt hier keine Swarm-Installation.
 lh_install_detect() {
   local env in_stack
   [ -z "${DB_NAME:-}${DB_HOST:-}${LH_PG_CONTAINER:-}" ] || return 1
-  if [ -f "$1/swarm/stack.env" ]; then
-    env="$1/swarm/stack.env"; in_stack="$(lh_env_value "$env" DB_IN_STACK)"
-  elif [ -f "$1/.env" ]; then
-    env="$1/.env"
-    case "$(lh_env_value "$env" LABHUB_MODE)" in 1) in_stack=true ;; 2) in_stack=false ;; *) return 1 ;; esac
+  local root
+  root="$(cd "$1/.." && pwd)"
+  env="$(env_default_file "$root")"
+  if env_is_install "$env" && ! env_is_old_layout "$env"; then
+    in_stack="$(lh_env_value "$env" DB_IN_STACK)"
   else
-    return 1
+    env="$(env_compose_file "$root")"; [ -f "$env" ] || return 1
+    case "$(lh_env_value "$env" LABHUB_MODE)" in 1) in_stack=true ;; 2) in_stack=false ;; *) return 1 ;; esac
   fi
+  env_default_note "$root" "$env"
   command -v docker > /dev/null 2>&1 || lh_die "docker nicht gefunden"
   docker info > /dev/null 2>&1 || lh_die "Docker antwortet nicht. Läuft Docker, und darf dieser Benutzer es benutzen (sonst mit sudo starten)?"
   LH_STACK="$(lh_env_value "$env" LABHUB_STACK)"; LH_STACK="${LH_STACK:-labhub}"

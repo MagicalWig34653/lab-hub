@@ -161,7 +161,7 @@ expect 1 "AK-ST8 Push nur in den benannten publizierenden Workflows" scripts/che
 
 # ---- WP-ST8: Inhalt des Deploy-Branches ----
 expect 0 "AK-ST8 Deploy-Inhalt exportieren" env LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$W/deploy-export"
-for f in deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/.env.example deploy/swarm/stack.yaml docs/DEPLOYMENT.md README.md .gitignore; do
+for f in deploy/setup.sh deploy/settings.sh deploy/update.sh .env.example deploy/swarm/stack.yaml docs/DEPLOYMENT.md README.md .gitignore; do
   if [ -e "$W/deploy-export/$f" ]; then ok "AK-ST8 Deploy-Inhalt enthält $f"; else fail "AK-ST8 Deploy-Inhalt ohne $f"; fi
 done
 if [ -e "$W/deploy-export/backend" ] || [ -e "$W/deploy-export/pwa" ]; then fail "AK-ST8 Deploy-Inhalt enthält Quellcode"; else ok "AK-ST8 Deploy-Inhalt ohne Quellcode"; fi

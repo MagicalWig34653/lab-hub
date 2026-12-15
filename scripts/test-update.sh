@@ -103,7 +103,7 @@ grep -qx 'LABHUB_MODE=3' "$T/.env" && ok "--show schreibt nichts" || bad "--show
 out="$(settings --set DMS_OCR_ENABLED=false || true)"
 grep -q "LABHUB_MODE ist nicht mehr nötig" <<< "$out" && ok "settings.sh warnt" || bad "settings.sh ohne Warnung: $out"
 ! grep -q '^LABHUB_MODE=' "$T/.env" && grep -qx 'DMS_OCR_ENABLED=false' "$T/.env" && ok "settings.sh entfernt LABHUB_MODE und setzt den Wert" || bad "settings.sh: .env falsch: $(cat "$T/.env")"
-! grep -q '^LABHUB_MODE=' "$ROOT/deploy/.env.example" && ! grep -q '^LABHUB_MODE=' "$ROOT/deploy/setup.sh" && ok "Vorlage und setup.sh ohne LABHUB_MODE" || bad "Vorlage/setup.sh schreiben LABHUB_MODE"
+! grep -q '^LABHUB_MODE=' "$ROOT/.env.example" && ! grep -q '^LABHUB_MODE=' "$ROOT/deploy/setup.sh" && ok "Vorlage und setup.sh ohne LABHUB_MODE" || bad "Vorlage/setup.sh schreiben LABHUB_MODE"
 
 # 8) Feste Stellschrauben (Linos Regel): alte Zeilen werden gemeldet, gesichert und entfernt; Vorlage und Compose lesen sie nicht mehr
 FIXED="BACKEND_REPLICAS WORKER_REPLICAS BACKEND_CPU_LIMIT BACKEND_MEMORY_LIMIT DMS_VERIFY_INTERVAL_HOURS DMS_EXPORT_RETENTION_DAYS OCR_TIMEOUT_SECONDS OCR_MEMORY_MB OCR_MAX_PAGES RENDER_TIMEOUT_SECONDS"
@@ -113,7 +113,7 @@ grep -q "BACKEND_REPLICAS=3 wird nicht mehr gelesen" <<< "$out" && grep -q "OCR_
 ! grep -Eq '^(BACKEND_REPLICAS|OCR_MAX_PAGES|DMS_EXPORT_RETENTION_DAYS)=' "$T/.env" && ok "alte Zeilen entfernt" || bad "alte Zeilen stehen noch"
 grep -qx 'BACKEND_REPLICAS=3' "$T/.env.vor-fest" 2>/dev/null && ok "alte Werte gesichert" || bad "keine Sicherung"
 for n in $FIXED; do
-  ! grep -Eq "^#?$n=" "$ROOT/deploy/.env.example" "$ROOT/deploy/swarm/stack.env.example" && ! grep -q "\${$n" "$ROOT/deploy/compose/compose.yaml" || bad "$n noch einstellbar (Vorlage/Compose)"
+  ! grep -Eq "^#?$n=" "$ROOT/.env.example" && ! grep -q "\${$n" "$ROOT/deploy/compose/compose.yaml" || bad "$n noch einstellbar (Vorlage/Compose)"
 done
 for n in $FIXED; do
   case "$n" in *_REPLICAS) continue ;; esac   # Replikate: stack.yaml bekommt sie fest von swarm-deploy.sh

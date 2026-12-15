@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
 done
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ENV_FILE="$HERE/.env"
+ENV_FILE="$(cd "$HERE/.." && pwd)/.env"
 die() { echo "Fehler: $*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 wird benötigt"; }
@@ -127,7 +127,9 @@ say "  Port:             $BACKEND_PORT   Objektspeicher: $OBJECT_STORE"
 say "  Datenbank:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME   TLS: $DB_TLS   Passwort: erzeugt"
 say "  Dateien:          $ENV_FILE, $HERE/compose/secrets/"
 [ "$DRY" = 1 ] && { say ""; say "Trockenlauf: nichts geschrieben, nichts gestartet."; exit 0; }
-[ ! -e "$ENV_FILE" ] || die "$ENV_FILE existiert bereits; bitte prüfen oder verschieben (setup.sh überschreibt nichts)"
+for f in "$ENV_FILE" "$HERE/.env"; do
+  [ ! -e "$f" ] || die "$f existiert bereits; bitte prüfen oder verschieben (setup.sh überschreibt nichts)"
+done
 confirm "Fortfahren?" y LH_PROCEED || die "Abgebrochen"
 
 # Geheimnisse erzeugen (nie ausgeben)

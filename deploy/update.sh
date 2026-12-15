@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Update von LAB hub auf ein neues Image (Compose, ein Host): Migration mit dem neuen Image, dann das Backend neu erstellen.
 # Docker Swarm aktualisiert jetzt deploy/swarm/update.sh; für eine Swarm-Installation reicht dieser Befehl mit einem Hinweis
-# dorthin weiter (das neue Skript übernimmt deploy/.env selbst).
+# dorthin weiter (das neue Skript übernimmt die alte deploy/.env selbst).
 #
 # Aufruf: deploy/update.sh [Optionen]
-#   --env-file DATEI   Konfiguration (Standard: deploy/.env, von setup.sh erzeugt)
+#   --env-file DATEI   Konfiguration (Standard: .env in der Wurzel; die alte deploy/.env noch diese Version)
 #   --image IMAGE      neues Image (z. B. ghcr.io/ORG/lab-hub:1.2.0); ohne Angabe wird LABHUB_IMAGE aus der .env erneut gezogen
 #   --dry-run          nur anzeigen, am Stack nichts ändern (für „Was ist neu“ wird das Ziel-Image gezogen)
 #   --force            (ohne Wirkung, Update läuft immer)
@@ -26,7 +26,8 @@ if is_swarm_install "$HERE" "$@"; then
   for a in "$@"; do [ "$a" = --skip-backup-check ] || args+=("$a"); done
   exec "$HERE/swarm/update.sh" ${args[@]+"${args[@]}"}
 fi
-ENV_FILE="$HERE/.env"; NEW_IMAGE=""; DRY=0; YES=0; BACKUP_CHECK=1
+ROOT="$(cd "$HERE/.." && pwd)"
+ENV_FILE=""; NEW_IMAGE=""; DRY=0; YES=0; BACKUP_CHECK=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --env-file) ENV_FILE="${2:?Wert für --env-file fehlt}"; shift 2 ;;
@@ -45,6 +46,7 @@ elapsed() { local t=$(( $(date +%s) - START )); printf '%02d:%02d' $((t / 60)) $
 say() { printf '[%s] %s\n' "$(elapsed)" "$*"; }
 die() { echo "[$(elapsed)] Fehler: $*" >&2; exit 1; }
 [ "$DRY" = 1 ] || command -v docker >/dev/null 2>&1 || die "docker wird benötigt"
+[ -n "$ENV_FILE" ] || { ENV_FILE="$(env_compose_file "$ROOT")"; env_default_note "$ROOT" "$ENV_FILE"; }
 [ -f "$ENV_FILE" ] || die "Konfiguration nicht gefunden: $ENV_FILE (zuerst deploy/setup.sh ausführen)"
 
 get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d "\"'"; }

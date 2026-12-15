@@ -5,6 +5,24 @@
 # das alte wird erst nach erfolgreichem Rollout entfernt (sec_retire_run). Werte stehen nie in Argumenten, Dateien oder Ausgaben.
 # Abweichung von Todolino: nur die geprüften Pflichtwerte und Secret-Namen (DB-Passwort, Schlüssel, Einrichtungs-Token).
 
+# Die Env-Datei liegt als .env in der Wurzel (Karte 71E3020A). Eine Version lang gelten noch die alten Orte
+# (deploy/swarm/stack.env, deploy/.env), solange die .env keine Installation beschreibt (kein LABHUB_-Wert, etwa nur die
+# .env der lokalen Entwicklung). Wie bei Todolino, mit zweitem Weg für Compose.
+env_is_install() { [ -f "$1" ] && grep -q '^LABHUB_' "$1"; }
+env_is_old_layout() { [ -f "$1" ] && grep -Eq '^LABHUB_(MODE|IMAGE)=' "$1"; }   # Compose oder die früheren Skripte
+env_default_file() { # WURZEL -> Env-Datei des Swarm-Stacks
+  if [ -f "$1/deploy/swarm/stack.env" ] && { ! env_is_install "$1/.env" || env_is_old_layout "$1/.env"; }; then printf '%s' "$1/deploy/swarm/stack.env"
+  else printf '%s' "$1/.env"; fi
+}
+env_compose_file() { # WURZEL -> Env-Datei für Compose und die früheren Befehle
+  if [ -f "$1/deploy/.env" ] && ! env_is_install "$1/.env"; then printf '%s' "$1/deploy/.env"; else printf '%s' "$1/.env"; fi
+}
+env_default_note() { # WURZEL DATEI -> Hinweis auf stderr, wenn DATEI an einem alten Ort liegt
+  case "$2" in "$1/deploy/swarm/stack.env"|"$1/deploy/.env") ;; *) return 0 ;; esac
+  [ -f "$2" ] || return 0
+  printf '%s\n' "Hinweis: Alte Env-Datei $2 wird gelesen, nur noch in dieser Version. Bitte umziehen: mv $2 $1/.env (Vorlage: $1/.env.example)." >&2
+}
+
 _sec_say() { if declare -F say >/dev/null 2>&1; then say "$*"; else printf '%s\n' "$*"; fi; }
 
 # Nächster freier versionierter Name: labhub_db_password -> labhub_db_password_v2 -> labhub_db_password_v3.

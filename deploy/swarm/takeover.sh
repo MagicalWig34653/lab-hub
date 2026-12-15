@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Bestand übernehmen (Karte 612327B0): aus der deploy/.env der alten Skripte wird deploy/swarm/stack.env. Mit `.` einbinden;
+# Bestand übernehmen (Karte 612327B0): aus der deploy/.env der alten Skripte wird die .env in der Wurzel. Mit `.` einbinden;
 # update.sh ruft das selbst auf. Nicht in Todolino: dort gab es keinen Bestand in anderem Format.
-#  - Passwort und Schlüssel bleiben in den vorhandenen Secrets lh_db_password und lh_secret_key (nur die Namen stehen in stack.env).
+#  - Passwort und Schlüssel bleiben in den vorhandenen Secrets lh_db_password und lh_secret_key (nur die Namen stehen in der .env).
 #  - Das Einrichtungs-Token stand im Klartext in .env und wird zum Secret <stack>_setup_token (ohne Token: Zufallswert).
 #  - Stackname, Volumes, Netz und Knoten-Label bleiben, damit die Daten weiter benutzt werden.
 #  - Die alte deploy/.env bleibt unverändert liegen.
@@ -68,6 +68,7 @@ takeover_env() {
     3|"") _to_err "Betriebsart 3 (Compose) bleibt bei deploy/update.sh."; return 1 ;;
     *) _to_err "LABHUB_MODE=$mode in $old ist unbekannt."; return 1 ;;
   esac
+  [ ! -e "$new" ] || { _to_err "$new gibt es schon; nichts wird überschrieben."; return 1; }
   stack="$(env_file_value "$old" LABHUB_STACK)"
   [[ "$stack" =~ ^[a-z][a-z0-9-]*$ ]] || { _to_err "Stackname '$stack' (LABHUB_STACK): nur Kleinbuchstaben, Ziffern und '-'."; return 1; }
   image="$(env_file_value "$old" LABHUB_IMAGE)"

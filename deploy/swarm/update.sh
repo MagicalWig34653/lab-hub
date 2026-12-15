@@ -12,7 +12,7 @@
 # An installation of the old scripts (deploy/.env) is taken over on the first run (takeover.sh), nothing to do by hand.
 #
 # Usage: deploy/swarm/update.sh [options]
-#   --env-file FILE   stack variables (default: stack.env next to this script, else ./.env, else the old deploy/.env)
+#   --env-file FILE   stack variables (default: .env in the project root; the old deploy/swarm/stack.env for one more version)
 #   --tag TAG         use this tag (e.g. 6c074f7 or 0.1.0) instead of looking up the newest <sha> tag
 #   --image REF       like --tag, with the repository (repo:tag), for own registries; kept from the old update.sh
 #   --stack NAME      stack name (default: labhub)
@@ -31,6 +31,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 STACK=labhub
 STACK_SET=0
 ENV_FILE=""
@@ -82,25 +83,27 @@ fi
 # shellcheck source=takeover.sh
 . "$SCRIPT_DIR/takeover.sh"
 if [ -z "$ENV_FILE" ]; then
-  if [ -f "$SCRIPT_DIR/stack.env" ]; then ENV_FILE="$SCRIPT_DIR/stack.env"
-  elif is_legacy_env "$SCRIPT_DIR/../.env"; then ENV_FILE="$SCRIPT_DIR/../.env"
-  elif [ -f ./.env ]; then ENV_FILE=./.env
-  else die "no stack.env or .env found; run deploy/swarm/setup.sh first or pass --env-file"; fi
+  ENV_FILE="$(env_default_file "$REPO_ROOT")"
+  if { [ ! -f "$ENV_FILE" ] || is_legacy_env "$ENV_FILE"; } && is_legacy_env "$REPO_ROOT/deploy/.env"; then ENV_FILE="$REPO_ROOT/deploy/.env"; fi
+  [ -f "$ENV_FILE" ] || die "no .env found in ${REPO_ROOT}; run deploy/swarm/setup.sh first or pass --env-file"
+  is_legacy_env "$ENV_FILE" || env_default_note "$REPO_ROOT" "$ENV_FILE"
 fi
 [ -f "$ENV_FILE" ] || die "env file not found: $ENV_FILE"
 TAKEN_OVER=0
 if is_legacy_env "$ENV_FILE"; then
-  if [ -f "$SCRIPT_DIR/stack.env" ]; then
-    say "Bestand ist schon übernommen: ${SCRIPT_DIR}/stack.env gilt, ${ENV_FILE} wird nicht mehr gelesen."
-    ENV_FILE="$SCRIPT_DIR/stack.env"
+  NEW_ENV="$(env_default_file "$REPO_ROOT")"
+  if [ -f "$NEW_ENV" ] && ! is_legacy_env "$NEW_ENV"; then
+    say "Bestand ist schon übernommen: ${NEW_ENV} gilt, ${ENV_FILE} wird nicht mehr gelesen."
+    env_default_note "$REPO_ROOT" "$NEW_ENV"
+    ENV_FILE="$NEW_ENV"
   else
     OLD_ENV="$ENV_FILE"
     if [ "$DRY" = 1 ]; then
-      ENV_FILE="$(mktemp -d)/stack.env"
+      ENV_FILE="$(mktemp -d)/.env"
       TAKEOVER_DRY=1 takeover_env "$OLD_ENV" "$ENV_FILE" || exit 1
-      say "Bestand erkannt (${OLD_ENV}): würde nach ${SCRIPT_DIR}/stack.env übernommen."
+      say "Bestand erkannt (${OLD_ENV}): würde nach ${REPO_ROOT}/.env übernommen."
     else
-      ENV_FILE="$SCRIPT_DIR/stack.env"
+      ENV_FILE="$REPO_ROOT/.env"
       takeover_env "$OLD_ENV" "$ENV_FILE" || exit 1
       say "Bestand übernommen: ${OLD_ENV} -> ${ENV_FILE} (die alte Datei bleibt liegen)."
     fi

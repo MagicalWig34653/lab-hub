@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Setup wizard for a production Docker Swarm: asks for (or reads) all settings of the lab-hub stack, validates them,
-# writes the env file (deploy/swarm/stack.env, mode 600, gitignored), creates the Swarm secrets, deploys
+# writes the env file (.env in the project root, mode 600, gitignored), creates the Swarm secrets, deploys
 # (migration first, then rollout via scripts/swarm-deploy.sh) and verifies readiness.
 #
 # Usage: deploy/swarm/setup.sh [options]
-#   --env-file FILE      env file to write and, when it exists, to read as defaults (default: deploy/swarm/stack.env)
+#   --env-file FILE      env file to write and, when it exists, to read as defaults (default: .env in the project root)
 #   --answers-file FILE  KEY=VALUE answers (same names as in the env file, plus the secret values DB_PASSWORD (or
 #                        DB_PASSWORD_FILE), SECRET_KEY, SETUP_TOKEN, and PUBLIC_DOMAIN, CHECK_NETWORK, LABEL_DB_NODE,
 #                        SWARM_ADVERTISE_ADDR); the file is parsed, never executed
@@ -30,7 +30,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$SCRIPT_DIR/stack.env"
+ENV_FILE=""   # Standard: <Wurzel>/.env (env_default_file)
 ANSWERS_FILE=""
 NONINTERACTIVE=0
 RECONFIGURE=0
@@ -98,8 +98,13 @@ parse_kv() { # file prefix
     printf -v "${prefix}${key}" '%s' "$val"
   done < "$file"
 }
-if [ "$ENV_FILE" = "$SCRIPT_DIR/stack.env" ] && [ ! -f "$ENV_FILE" ] && grep -q '^LABHUB_MODE=[12]' "$SCRIPT_DIR/../.env" 2>/dev/null; then
-  die "Hier gibt es schon eine Installation (deploy/.env). Übernehmen und aktualisieren: deploy/swarm/update.sh"
+if [ -z "$ENV_FILE" ]; then
+  ENV_FILE="$(env_default_file "$REPO_ROOT")"
+  if [ ! -f "$ENV_FILE" ] && grep -q '^LABHUB_MODE=[12]' "$REPO_ROOT/deploy/.env" 2>/dev/null; then
+    die "Hier gibt es schon eine Installation (deploy/.env). Übernehmen und aktualisieren: deploy/swarm/update.sh"
+  fi
+  ! env_is_old_layout "$ENV_FILE" || die "${ENV_FILE} gehört zu einer Compose-Installation oder den früheren Skripten. Aktualisieren: deploy/update.sh (nichts geändert)."
+  env_default_note "$REPO_ROOT" "$ENV_FILE"
 fi
 HAVE_ENV=0
 if [ -f "$ENV_FILE" ]; then HAVE_ENV=1; parse_kv "$ENV_FILE" E_; fi
@@ -379,7 +384,7 @@ fi
 # ---------------------------------------------------------------- Step 8: summary and confirmation
 step "Zusammenfassung"
 if [ "$DRY" = 1 ]; then
-  OUT_ENV="$(mktemp -d)/stack.env"
+  OUT_ENV="$(mktemp -d)/.env"
 else
   OUT_ENV="$ENV_FILE"
 fi

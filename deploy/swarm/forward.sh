@@ -2,21 +2,24 @@
 # Alte Befehle (deploy/update.sh, deploy/settings.sh) für Swarm-Installationen weiterreichen, bis alle umgestellt sind.
 # Wird nur eingebunden (source). Nicht in Todolino: dort gab es keine früheren Befehle.
 
+# shellcheck source=secrets.sh
+. "$(dirname "${BASH_SOURCE[0]}")/secrets.sh"
+
 # is_swarm_install DEPLOYDIR ARGUMENTE...: True, wenn die gemeinte Konfiguration zu einem Swarm gehört.
 is_swarm_install() {
   local here="$1" env_file="" prev=""
   shift
   for a in "$@"; do [ "$prev" != --env-file ] || env_file="$a"; prev="$a"; done
   if [ -z "$env_file" ]; then
-    env_file="$here/.env"
-    [ -f "$env_file" ] || { [ -f "$here/swarm/stack.env" ]; return; }
+    env_file="$(env_compose_file "$(cd "$here/.." && pwd)")"
+    env_is_install "$env_file" || { [ -f "$here/swarm/stack.env" ]; return; }
   fi
   grep -q '^LABHUB_MODE=[12]\|^LABHUB_IMAGE_TAG=' "$env_file" 2>/dev/null
 }
 
 # forward_settings DEPLOYDIR ARGUMENTE...: die alten Optionen von deploy/settings.sh auf deploy/swarm/settings.sh abbilden.
 forward_settings() {
-  local here="$1" env_file="" apply=0 dry=0 rp=0 token="" mutate=0 tmp="" rc=0 value
+  local here="$1" root="" env_file="" apply=0 dry=0 rp=0 token="" mutate=0 tmp="" rc=0 value
   local -a args=()
   shift
   # shellcheck source=takeover.sh
@@ -42,15 +45,17 @@ forward_settings() {
       echo "WEBAUTHN_RP_ID: Änderung entwertet alle Passkeys; nur mit --allow-rp-id-change" >&2; return 1
     fi
   done
-  [ -n "$env_file" ] || env_file="$here/swarm/stack.env"
-  if is_legacy_env "$env_file"; then env_file="$here/swarm/stack.env"; fi
-  if [ ! -f "$env_file" ]; then
+  root="$(cd "$here/.." && pwd)"
+  [ -n "$env_file" ] || env_file="$(env_default_file "$root")"
+  if is_legacy_env "$env_file"; then env_file="$(env_default_file "$root")"; fi
+  env_default_note "$root" "$env_file"
+  if [ ! -f "$env_file" ] || is_legacy_env "$env_file"; then
     if [ "$mutate" = 1 ]; then
       echo "Diese Installation ist noch nicht übernommen. Zuerst deploy/swarm/update.sh ausführen, dann ändern." >&2; return 1
     fi
     # Nur ansehen: auf einer Wegwerf-Kopie der Übernahme.
-    tmp="$(mktemp -d)"; env_file="$tmp/stack.env"
-    TAKEOVER_DRY=1 takeover_env "$here/.env" "$env_file" || { rm -rf "$tmp"; return 1; }
+    tmp="$(mktemp -d)"; env_file="$tmp/.env"
+    TAKEOVER_DRY=1 takeover_env "$(env_compose_file "$root")" "$env_file" || { rm -rf "$tmp"; return 1; }
   fi
   if [ "$dry" = 1 ] && [ "$mutate" = 1 ]; then echo "Trockenlauf: nichts geschrieben (würde aufrufen: deploy/swarm/settings.sh ${args[*]-})."; return 0; fi
   if [ -n "$token" ]; then

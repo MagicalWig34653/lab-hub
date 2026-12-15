@@ -15,7 +15,7 @@ line() { if grep -qxF -- "$2" "$1" 2>/dev/null; then ok "$3"; else bad "$3 (Zeil
 for f in deploy/swarm/setup.sh deploy/swarm/update.sh deploy/swarm/settings.sh scripts/swarm-deploy.sh; do
   if [ -x "$ROOT/$f" ]; then ok "vorhanden und ausführbar: $f"; else bad "fehlt: $f"; fi
 done
-for f in lib.sh lock.sh secrets.sh placement.sh changes.sh healthcheck.sh stack.yaml stack.db.yaml stack.pinned.yaml stack.env.example config-extra.tsv config-help.tsv; do
+for f in lib.sh lock.sh secrets.sh placement.sh changes.sh healthcheck.sh stack.yaml stack.db.yaml stack.pinned.yaml config-extra.tsv config-help.tsv; do
   if [ -f "$ROOT/deploy/swarm/$f" ]; then ok "vorhanden: deploy/swarm/$f"; else bad "fehlt: deploy/swarm/$f"; fi
 done
 for o in --env-file --tag --stack --dry-run --force --yes; do
@@ -42,7 +42,7 @@ got="$(bash -c 'set -euo pipefail; SCRIPT_DIR="$1"; . "$2/deploy/swarm/lib.sh"; 
 if [ "$got" = registry.example.org/hub ]; then ok "Image-Name lesen übersteht viele Treffer"; else bad "Image-Name lesen bricht bei vielen Treffern ab"; fi
 
 # ---- Arbeitskopie wie auf dem Server (Deploy-Branch) ----
-fresh() { rm -rf "$T/w"; mkdir -p "$T/w"; cp -R "$ROOT/deploy" "$ROOT/scripts" "$T/w/"; rm -rf "$T/w/deploy/.env" "$T/w/deploy/swarm/stack.env" "$T/w/deploy/compose/secrets"; }
+fresh() { rm -rf "$T/w"; mkdir -p "$T/w"; cp -R "$ROOT/deploy" "$ROOT/scripts" "$T/w/"; cp "$ROOT/.env.example" "$T/w/"; rm -rf "$T/w/.env" "$T/w/deploy/.env" "$T/w/.env" "$T/w/deploy/compose/secrets"; }
 
 # Falsches docker: merkt sich Aufrufe und angelegte Secrets (Wert aus stdin).
 mkdir -p "$T/bin"
@@ -66,7 +66,7 @@ run() { FAKE="$T/fake" PATH="$T/bin:$PATH" "$@" 2>&1; }
 # ---- Ersteinrichtung mit Standardwerten (nichts anlegen, nur Env-Datei und Secrets) ----
 fresh; fake_reset
 out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 || true)"
-E="$T/w/deploy/swarm/stack.env"
+E="$T/w/.env"
 line "$E" LABHUB_STACK=labhub "Standard: Stack labhub"
 line "$E" LABHUB_IMAGE_TAG=abc1234 "Image-Tag in der Env-Datei"
 line "$E" BACKEND_PORT=8080 "Standard: Port 8080"
@@ -119,11 +119,11 @@ fresh; fake_reset; legacy 1; existing_secrets
 cp "$T/w/deploy/.env" "$T/legacy.before"
 out="$(run "$T/w/deploy/swarm/update.sh" --tag 46c389c --dry-run || true)"
 has "$out" "Bestand" "Trockenlauf erkennt den Bestand"
-if [ ! -e "$T/w/deploy/swarm/stack.env" ] && cmp -s "$T/legacy.before" "$T/w/deploy/.env" && [ ! -e "$T/fake/secrets/hubalt_setup_token" ]; then ok "Trockenlauf ändert nichts"; else bad "Trockenlauf hat etwas geändert"; fi
+if [ ! -e "$T/w/.env" ] && cmp -s "$T/legacy.before" "$T/w/deploy/.env" && [ ! -e "$T/fake/secrets/hubalt_setup_token" ]; then ok "Trockenlauf ändert nichts"; else bad "Trockenlauf hat etwas geändert"; fi
 
 # shellcheck disable=SC1091
-out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env deploy/swarm/stack.env' || true)"
-E="$T/w/deploy/swarm/stack.env"
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env .env' || true)"
+E="$T/w/.env"
 for l in LABHUB_STACK=hubalt LABHUB_IMAGE_TAG=e5416af DB_IN_STACK=true DB_PASSWORD_SECRET=lh_db_password SECRET_KEY_SECRET=lh_secret_key \
          SETUP_TOKEN_SECRET=hubalt_setup_token BACKEND_PORT=8123 PUBLIC_URL=https://hub.example.org DMS_OCR_ENABLED=false OBJECT_STORE=fs; do
   line "$E" "$l" "Übernahme: $l"
@@ -135,13 +135,13 @@ if cmp -s "$T/legacy.before" "$T/w/deploy/.env"; then ok "alte deploy/.env bleib
 if [ "$(cat "$T/fake/secrets/lh_db_password")" = alt-db ] && [ "$(cat "$T/fake/secrets/lh_secret_key")" = alt-key ]; then ok "vorhandene Secrets unangetastet"; else bad "vorhandene Secrets geändert"; fi
 
 fresh; fake_reset; legacy 2; existing_secrets
-out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env deploy/swarm/stack.env' || true)"
-line "$T/w/deploy/swarm/stack.env" DB_IN_STACK=false "Übernahme Betriebsart 2: externe Datenbank"
-line "$T/w/deploy/swarm/stack.env" DB_HOST=pg.example.org "Übernahme Betriebsart 2: DB_HOST"
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env .env' || true)"
+line "$T/w/.env" DB_IN_STACK=false "Übernahme Betriebsart 2: externe Datenbank"
+line "$T/w/.env" DB_HOST=pg.example.org "Übernahme Betriebsart 2: DB_HOST"
 
 fresh; fake_reset; legacy 1   # Secrets fehlen: nichts schreiben
-out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env deploy/swarm/stack.env' || true)"
-if [ ! -e "$T/w/deploy/swarm/stack.env" ]; then ok "ohne vorhandene Secrets keine Übernahme"; else bad "Übernahme trotz fehlender Secrets"; fi
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env .env' || true)"
+if [ ! -e "$T/w/.env" ]; then ok "ohne vorhandene Secrets keine Übernahme"; else bad "Übernahme trotz fehlender Secrets"; fi
 has "$out" "lh_db_password" "Meldung nennt das fehlende Secret"
 
 # Compose-.env ohne LABHUB_MODE (neue Vorlage): swarm/update.sh lehnt ab wie bei Betriebsart 3
@@ -151,11 +151,11 @@ for args in "" "--env-file $T/w/deploy/.env"; do
   out="$(run "$T/w/deploy/swarm/update.sh" --tag 46c389c --dry-run $args || true)"
   has "$out" "Betriebsart 3 (Compose) bleibt bei deploy/update.sh" "Compose ohne LABHUB_MODE: Absage ${args:+mit --env-file}"
 done
-if [ ! -e "$T/w/deploy/swarm/stack.env" ]; then ok "Compose ohne LABHUB_MODE: nichts geschrieben"; else bad "stack.env aus Compose-.env"; fi
+if [ ! -e "$T/w/.env" ]; then ok "Compose ohne LABHUB_MODE: nichts geschrieben"; else bad "stack.env aus Compose-.env"; fi
 
 fresh; fake_reset; legacy 1; existing_secrets
-out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env deploy/swarm/stack.env' || true)"
-if grep -Eq '^(BACKEND|WORKER)_REPLICAS=' "$T/w/deploy/swarm/stack.env"; then bad "Übernahme schreibt feste Replikate"; else ok "Übernahme ohne feste Werte"; fi
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env .env' || true)"
+if grep -Eq '^(BACKEND|WORKER)_REPLICAS=' "$T/w/.env"; then bad "Übernahme schreibt feste Replikate"; else ok "Übernahme ohne feste Werte"; fi
 has "$out" "BACKEND_REPLICAS=2 wird nicht mehr gelesen" "Übernahme warnt vor festen Werten"
 
 # ---- Alte Befehle: Hinweis und weiterreichen ----
@@ -171,16 +171,16 @@ has "$out" "hub.example.org" "alt setup.sh: LH_DOMAIN übernommen"
 has "$out" "8200" "alt setup.sh: LH_BACKEND_PORT übernommen"
 
 fresh; fake_reset; legacy 1; existing_secrets
-(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env deploy/swarm/stack.env' >/dev/null) || true
+(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env .env' >/dev/null) || true
 out="$(run "$T/w/deploy/settings.sh" --show || true)"
 has "$out" "Hinweis: deploy/settings.sh heißt jetzt deploy/swarm/settings.sh" "alt settings.sh: Hinweis"
 has "$out" "BACKEND_PORT" "alt settings.sh --show läuft weiter"
 out="$(run "$T/w/deploy/settings.sh" --set DMS_OCR_ENABLED=true || true)"
-line "$T/w/deploy/swarm/stack.env" DMS_OCR_ENABLED=true "alt settings.sh --set läuft weiter"
+line "$T/w/.env" DMS_OCR_ENABLED=true "alt settings.sh --set läuft weiter"
 out="$(run "$T/w/deploy/settings.sh" --set WEBAUTHN_RP_ID=other.example.org || true)"
-line "$T/w/deploy/swarm/stack.env" WEBAUTHN_RP_ID=hub.example.org "Passkey-Domain bleibt geschützt"
+line "$T/w/.env" WEBAUTHN_RP_ID=hub.example.org "Passkey-Domain bleibt geschützt"
 out="$(run "$T/w/deploy/swarm/settings.sh" --set DB_PASSWORD=geheim || true)"
-if grep -q '^DB_PASSWORD=' "$T/w/deploy/swarm/stack.env"; then bad "settings.sh schreibt ein Passwort"; else ok "settings.sh lehnt Passwort ab"; fi
+if grep -q '^DB_PASSWORD=' "$T/w/.env"; then bad "settings.sh schreibt ein Passwort"; else ok "settings.sh lehnt Passwort ab"; fi
 out="$(run "$T/w/deploy/swarm/settings.sh" --check || true)"
 has "$out" "0 Fehler" "settings.sh --check auf übernommenem Bestand"
 out="$(printf 'neu' | run "$T/w/deploy/swarm/settings.sh" --secret SECRET_KEY || true)"
@@ -259,7 +259,7 @@ for broken in backend worker; do
   if [ "$rc" != 0 ]; then ok "$broken kaputt: update.sh meldet Fehler"; else bad "$broken kaputt: Exit 0"; fi
   runs backend "$REPO_IMG:abc1234" "$broken kaputt: Backend läuft wieder mit dem alten Stand"
   runs worker "$REPO_IMG:abc1234-worker" "$broken kaputt: Worker läuft wieder mit dem alten Stand"
-  line "$T/w/deploy/swarm/stack.env" LABHUB_IMAGE_TAG=abc1234 "$broken kaputt: stack.env wieder auf dem alten Tag"
+  line "$T/w/.env" LABHUB_IMAGE_TAG=abc1234 "$broken kaputt: stack.env wieder auf dem alten Tag"
   has "$out" "labhub_worker läuft wieder mit $REPO_IMG:abc1234-worker" "$broken kaputt: Meldung nennt den Stand je Dienst"
   has "$out" "docker service ps labhub_$broken" "$broken kaputt: Meldung nennt den nächsten Schritt"
 done
@@ -270,7 +270,7 @@ if grep -q 'setup.sh' <<< "$out"; then bad "kein Zugriff auf Docker: rät zu set
 installed; update --tag gibtsnicht
 if [ "$rc" = 1 ]; then ok "Version fehlt: update.sh meldet Fehler"; else bad "Version fehlt: Exit $rc"; fi
 runs backend "$REPO_IMG:abc1234" "Version fehlt: Backend unverändert"
-line "$T/w/deploy/swarm/stack.env" LABHUB_IMAGE_TAG=abc1234 "Version fehlt: stack.env auf dem alten Tag"
+line "$T/w/.env" LABHUB_IMAGE_TAG=abc1234 "Version fehlt: stack.env auf dem alten Tag"
 has "$out" "labhub_worker läuft unverändert mit $REPO_IMG:abc1234-worker" "Version fehlt: Meldung nennt den Stand je Dienst"
 has "$out" "lab-hub läuft mit dem Stand von vorher" "Version fehlt: Meldung in einem Satz"
 has "$out" "docker service ps labhub_migrate" "Version fehlt: Meldung nennt den nächsten Schritt"
@@ -321,8 +321,36 @@ fresh; fake_reset; backup
 if [ "$rc" != 0 ]; then ok "noch nichts eingerichtet: Fehler"; else bad "noch nichts eingerichtet: Exit 0"; fi
 has "$out" "deploy/swarm/setup.sh" "noch nichts eingerichtet: Meldung nennt den nächsten Schritt"
 
+# ---- .env in der Wurzel; die alte deploy/swarm/stack.env gilt eine Version lang mit Hinweis (Karte 71E3020A) ----
+installed
+if [ -f "$T/w/.env" ] && [ ! -e "$T/w/deploy/swarm/stack.env" ]; then ok "setup.sh schreibt ./.env"; else bad "setup.sh schreibt nicht ./.env"; fi
+update --tag gut1234
+if grep -q 'Bitte umziehen' <<< "$out"; then bad "Umzugs-Hinweis trotz ./.env"; else ok "kein Hinweis mit ./.env"; fi
+installed; mv "$T/w/.env" "$T/w/deploy/swarm/stack.env"; update --tag gut1234
+if [ "$rc" = 0 ]; then ok "nur stack.env: update.sh läuft"; else bad "nur stack.env: Exit $rc"; fi
+has "$out" "Bitte umziehen: mv " "nur stack.env: Hinweis nennt den Umzug"
+line "$T/w/deploy/swarm/stack.env" LABHUB_IMAGE_TAG=gut1234 "nur stack.env: Tag in der alten Datei"
+if [ ! -e "$T/w/.env" ]; then ok "nur stack.env: nichts still verschoben"; else bad "./.env angelegt"; fi
+out="$(run "$T/w/deploy/swarm/settings.sh" --set DMS_OCR_ENABLED=false || true)"
+has "$out" "Bitte umziehen" "nur stack.env: settings.sh weist hin"
+line "$T/w/deploy/swarm/stack.env" DMS_OCR_ENABLED=false "nur stack.env: settings.sh schreibt dorthin"
+backup; saved "nur stack.env: deploy/backup.sh ohne Angaben"
+has "$out" "Bitte umziehen" "nur stack.env: backup.sh weist hin"
+# Eine Compose-Installation in ./.env überschreibt die Swarm-Einrichtung nie.
+fresh; fake_reset
+printf 'LABHUB_MODE=3\nLABHUB_STACK=labhub\nLABHUB_IMAGE=reg/lab-hub:1\n' > "$T/w/.env"; cp "$T/w/.env" "$T/compose.before"
+rc=0; out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234)" || rc=$?
+if [ "$rc" != 0 ] && cmp -s "$T/compose.before" "$T/w/.env"; then ok "Compose-.env bleibt unberührt"; else bad "setup.sh überschreibt eine Compose-.env (Exit $rc)"; fi
+# Compose-Befehle: ./.env, sonst die alte deploy/.env mit Hinweis
+out="$(cd "$T/w" && run deploy/update.sh --dry-run || true)"
+has "$out" "Aktuelles Image: reg/lab-hub:1" "deploy/update.sh liest ./.env"
+mv "$T/w/.env" "$T/w/deploy/.env"
+out="$(cd "$T/w" && run deploy/update.sh --dry-run || true)"
+has "$out" "Aktuelles Image: reg/lab-hub:1" "deploy/update.sh liest die alte deploy/.env"
+has "$out" "Bitte umziehen: mv " "deploy/update.sh weist auf den Umzug hin"
+
 # ---- Feste Stellschrauben und ableitbare Passkey-Domain ----
-installed; E="$T/w/deploy/swarm/stack.env"
+installed; E="$T/w/.env"
 if grep -Eq '^(BACKEND_REPLICAS|WORKER_REPLICAS|BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT)=' "$E"; then bad "setup.sh schreibt feste Werte"; else ok "setup.sh schreibt keine festen Werte"; fi
 out="$(run "$T/w/deploy/swarm/settings.sh" --set BACKEND_REPLICAS=3 || true)"
 if grep -q '^BACKEND_REPLICAS=' "$E"; then bad "settings.sh setzt Replikate"; else ok "settings.sh lehnt Replikate ab"; fi

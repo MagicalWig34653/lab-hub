@@ -4,7 +4,7 @@
 #
 # Aufruf: deploy/settings.sh [Optionen]
 #   (ohne Option)          am Terminal: häufige Einstellungen abfragen; sonst wie --show
-#   --show                 aktuelle Einstellungen aus deploy/.env und den Zustand der Secrets zeigen (nie deren Werte)
+#   --show                 aktuelle Einstellungen aus der .env und den Zustand der Secrets zeigen (nie deren Werte)
 #   --check                .env und Secrets prüfen (Pflichtwerte, Format, Schlüssellänge); Exit-Code 1 bei Fehlern
 #   --set NAME=WERT        Einstellung setzen (mehrfach möglich); erlaubt sind nur Variablen, die Compose/Stack lesen
 #   --unset NAME           Einstellung entfernen (Standardwert aus Compose/Stack gilt wieder)
@@ -12,7 +12,7 @@
 #   --allow-rp-id-change   nötig, um WEBAUTHN_RP_ID zu ändern (entwertet alle Passkeys)
 #   --apply                Änderungen anwenden (docker compose up -d)
 #   --dry-run              nur zeigen, was sich ändern würde; nichts schreiben, keine Docker-Aufrufe
-#   --env-file DATEI       Konfiguration (Standard: deploy/.env)
+#   --env-file DATEI       Konfiguration (Standard: .env in der Wurzel; die alte deploy/.env noch diese Version)
 #
 # Passwörter und Schlüssel (lh_db_password, lh_secret_key) stehen nie in .env und werden hier nur geprüft, nie ausgegeben.
 # Image-Wechsel: deploy/update.sh --image …   Betriebsart und Stackname: nur über eine neue Einrichtung.
@@ -25,7 +25,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=swarm/takeover.sh
 . "$HERE/swarm/takeover.sh"
 if is_swarm_install "$HERE" "$@"; then forward_settings "$HERE" "$@"; exit $?; fi
-ENV_FILE="$HERE/.env"; DRY=0; APPLY=0; SHOW=0; CHECK=0; RP_CHANGE=0; TOKEN=""
+ROOT="$(cd "$HERE/.." && pwd)"
+ENV_FILE=""; DRY=0; APPLY=0; SHOW=0; CHECK=0; RP_CHANGE=0; TOKEN=""
 SETS=(); UNSETS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,6 +43,7 @@ while [ $# -gt 0 ]; do
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
+[ -n "$ENV_FILE" ] || { ENV_FILE="$(env_compose_file "$ROOT")"; env_default_note "$ROOT" "$ENV_FILE"; }
 case "$TOKEN" in ""|new|off) ;; *) echo "--setup-token: new oder off" >&2; exit 64 ;; esac
 
 die() { echo "Fehler: $*" >&2; exit 1; }
