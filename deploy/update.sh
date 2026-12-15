@@ -6,7 +6,7 @@
 # Aufruf: deploy/update.sh [Optionen]
 #   --env-file DATEI   Konfiguration (Standard: deploy/.env, von setup.sh erzeugt)
 #   --image IMAGE      neues Image (z. B. ghcr.io/ORG/lab-hub:1.2.0); ohne Angabe wird LABHUB_IMAGE aus der .env erneut gezogen
-#   --dry-run          nur anzeigen, nichts ändern und keine Docker-Aufrufe
+#   --dry-run          nur anzeigen, am Stack nichts ändern (für „Was ist neu“ wird das Ziel-Image gezogen)
 #   --force            (ohne Wirkung, Update läuft immer)
 #   --yes              keine Rückfrage
 #   --skip-backup-check  Rückfrage zur Datenbanksicherung überspringen (nicht empfohlen)

@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/bin" "$T/labels"
+mkdir -p "$T/bin" "$T/labels/pull"
 fail=0
 ok() { echo "ok   $*"; }
 bad() { echo "FEHL $*"; fail=1; }
@@ -13,6 +13,12 @@ bad() { echo "FEHL $*"; fail=1; }
 # Falsches docker: `docker image inspect -f '{{index .Config.Labels "KEY"}}' IMAGE` liest labels/<IMAGE mit / und : → _>.<KEY>
 cat > "$T/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
+# `pull` eines Tags: liegen Dateien unter pull/<IMAGE>.<KEY>, ersetzen sie die lokalen Labels (neuer Stand in der Registry).
+if [ "$1" = pull ]; then
+  img="${!#}"; img="${img//[\/:]/_}"
+  for f in "$LABELS/pull/$img".*; do [ -f "$f" ] && cp "$f" "$LABELS/"; done
+  exit 0
+fi
 [ "$1 $2" = "image inspect" ] || exit 1
 key="$(sed -n 's/.*Labels "\([^"]*\)".*/\1/p' <<< "$4")"; img="${5//[\/:]/_}"
 f="$LABELS/$img.$key"; [ -f "$f" ] && { cat "$f"; echo; exit 0; }
@@ -122,5 +128,34 @@ out="$(settings --check || true)"
 grep -q 'WEBAUTHN_RP_ID:-}' "$ROOT/deploy/compose/compose.yaml" && ok "Compose startet ohne WEBAUTHN_RP_ID" || bad "compose.yaml verlangt WEBAUTHN_RP_ID"
 out="$(settings --set PUBLIC_URL=https://other.example.net || true)"
 grep -q "allow-rp-id-change" <<< "$out" && grep -qx 'PUBLIC_URL=http://localhost' "$T/.env" && ok "Passkey-Domain bleibt geschützt" || bad "PUBLIC_URL still geändert: $out"
+
+# 10) Laufende Revision ist ein Merge-Commit (Stand auf main): nur, was danach dazukam, auch wenn der neue Branch main
+# zwischendurch hereingeholt hat ("Update branch"); Merge-Zeilen selbst erscheinen nicht.
+M="$T/merge"; git init -q -b main "$M"
+g() { git -C "$M" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+c() { g commit -q --allow-empty -m "$1"; }
+m() { g merge -q --no-ff "$1" -m "$2"; }
+c "Grundstand"
+g checkout -q -b b; c "Vor dem Stand begonnen"
+g checkout -q main; g checkout -q -b a; c "Schon ausgeliefert"
+g checkout -q main; m a "Merge PR #1"; running="$(g rev-parse HEAD)"
+g checkout -q b; m main "Merge branch main into b"; c "Nach dem Update"
+g checkout -q main; m b "Merge PR #2"
+lab reg/lab-hub:run "$running" org.opencontainers.image.revision
+lab reg/lab-hub:merged "$(cd "$M" && "$ROOT/scripts/image-changes.sh" HEAD)" de.labhub.changes
+out="$(LABELS="$T/labels" PATH="$T/bin:$PATH" "$ROOT/deploy/swarm/changes.sh" reg/lab-hub:run reg/lab-hub:merged 2>&1)"
+grep -q "Vor dem Stand begonnen" <<< "$out" && grep -q "Nach dem Update" <<< "$out" && ok "Merge-Stand: neue Commits gelistet" || bad "Merge-Stand: neue Commits fehlen: $out"
+! grep -Eq "Schon ausgeliefert|Grundstand" <<< "$out" && ok "Merge-Stand: Ausgeliefertes nicht gelistet" || bad "Merge-Stand: alte Commits gelistet: $out"
+! grep -q "Merge " <<< "$out" && ok "Merge-Zeilen ausgeblendet" || bad "Merge-Zeilen sichtbar: $out"
+
+# 11) Gleiches Tag (:latest): erst die laufende Revision lesen, dann ziehen, dann das neue Label
+lab reg/lab-hub:latest "aaaaaaa000000000000000000000000000000000" org.opencontainers.image.revision
+lab reg/lab-hub:latest "aaaaaaa${SEP}Alter Stand" de.labhub.changes
+lab pull/reg/lab-hub:latest "ddddddd000000000000000000000000000000000" org.opencontainers.image.revision
+# lab() ersetzt "/" durch "_": die Registry-Fassung in den Unterordner pull/ legen
+mv "$T/labels/pull_reg_lab-hub_latest.org.opencontainers.image.revision" "$T/labels/pull/reg_lab-hub_latest.org.opencontainers.image.revision"
+printf '%s' "ddddddd${SEP}Neu bei gleichem Tag${SEP}aaaaaaa${SEP}Alter Stand" > "$T/labels/pull/reg_lab-hub_latest.de.labhub.changes"
+out="$(LABELS="$T/labels" PATH="$T/bin:$PATH" "$ROOT/deploy/swarm/changes.sh" reg/lab-hub:latest reg/lab-hub:latest 2>&1)"
+grep -q "seit aaaaaaa" <<< "$out" && grep -q "Neu bei gleichem Tag" <<< "$out" && ! grep -q "Alter Stand" <<< "$out" && ok "gleiches Tag: neue Einträge" || bad "gleiches Tag: $out"
 
 exit $fail

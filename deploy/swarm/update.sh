@@ -207,7 +207,7 @@ if [ "$DRY" = 0 ]; then
   if lock_read; then handle_existing_lock; fi
 fi
 # What is new: the change list the CI put into the new image (label de.labhub.changes), from the running image on.
-# changes.sh pulls the new image when needed and never fails.
+# changes.sh pulls the new image (also in a dry run) and never fails.
 echo
 "$SCRIPT_DIR/changes.sh" "${CURRENT_BASE}:${LIVE_TAG:-$CURRENT_TAG}" "$NEW_IMAGE" || true
 echo
