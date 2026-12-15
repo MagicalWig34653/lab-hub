@@ -79,9 +79,4 @@ enum InvoiceChangeFeed {
         }
         return invoiceJSONResponse(out, status: .ok)
     }
-
-    @discardableResult
-    static func purgeDeleteMarkers(retentionDays: Int, on db: any SQLDatabase) async throws -> Int {
-        try await feed.purgeDeleteMarkers(retentionDays: retentionDays, on: db)
-    }
 }

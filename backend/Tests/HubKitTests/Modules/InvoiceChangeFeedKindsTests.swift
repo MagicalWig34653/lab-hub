@@ -155,13 +155,13 @@ final class InvoiceChangeFeedKindsTests: InvoicePaymentTestBase, @unchecked Send
         let mid = try await page(s, cursor: before.next)
         XCTAssertEqual(Set(ids(mid)), Set([gone, cid]))
         // Zu junge Marker bleiben, auch nach dem Aufräumen; der alte Cursor gilt weiter.
-        try await InvoiceChangeFeed.purgeDeleteMarkers(retentionDays: 90, on: app1.db(.psql) as! any SQLDatabase)
+        try await InvoiceChangeFeed.feed.purgeDeleteMarkers(retentionDays: 90, on: app1.db(.psql) as! any SQLDatabase)
         try await aEq(try await count("invoice_changes", where: "op = 'delete'"), 2)
         let still = try await call(app1, .GET, s.base + "/sync/changes?cursor=\(before.next)", token: s.token)
         XCTAssertEqual(still.status, .ok)
         // Alte Marker verschwinden; Upserts bleiben unberührt.
         try await age(100)
-        let removed = try await InvoiceChangeFeed.purgeDeleteMarkers(retentionDays: 90, on: app1.db(.psql) as! any SQLDatabase)
+        let removed = try await InvoiceChangeFeed.feed.purgeDeleteMarkers(retentionDays: 90, on: app1.db(.psql) as! any SQLDatabase)
         XCTAssertEqual(removed, 2)
         try await aEq(try await count("invoice_changes", where: "op = 'delete'"), 0)
         try await aEq(try await count("invoice_changes", where: "op = 'upsert'"), 2)

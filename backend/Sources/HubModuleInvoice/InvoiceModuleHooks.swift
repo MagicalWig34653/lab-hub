@@ -18,7 +18,7 @@ extension InvoiceModule {
         let retention = InvoiceChangeFeed.retentionDays(environment)
         return [InvoiceRenderJob.kind: { db in
             try await InvoiceImportRoutes.sweepExpired(on: db)
-            try await InvoiceChangeFeed.purgeDeleteMarkers(retentionDays: retention, on: db)
+            try await InvoiceChangeFeed.feed.purgeDeleteMarkers(retentionDays: retention, on: db)
         }]
     }
 
