@@ -1,7 +1,9 @@
 # Von deploy/setup.sh und deploy/settings.sh erzeugt, enthält Einstellungen und (Compose) Geheimnisse: nie committen
+.env
+.env.*
+!.env.example
+# alte Orte (eine Version lang noch gelesen)
 deploy/.env
 deploy/.env.*
-!deploy/.env.example
 deploy/compose/secrets/
 deploy/swarm/stack.env*
-!deploy/swarm/stack.env.example

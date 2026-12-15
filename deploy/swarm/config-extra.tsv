@@ -1,8 +1,9 @@
-# Handgepflegt: alle Variablen von stack.env (Typ, Grenzen, Erklärung) für settings.sh.
+# Handgepflegt: alle Variablen von .env (Typ, Grenzen, Erklärung) für settings.sh.
 # Abweichung von Todolino: kein config-registry.tsv, lab-hub hat kein Einstellungs-Register im Server.
-# Typen: int, number, bool, choice, secret, text:<Regel> (Regel mit ? am Ende = leer erlaubt). Default einer in stack.env.example aktiven Zeile: der Wert der Vorlage.
+# Typen: int, number, bool, choice, secret, text:<Regel> (Regel mit ? am Ende = leer erlaubt). Default einer in .env.example aktiven Zeile: der Wert der Vorlage.
 #key	group	type	default	unit	min	max	choices	apply	secret	summary
 LABHUB_IMAGE_TAG	Image und Replikate	text:imagetag	latest			128		envOnly	0	Tag des Images (der Worker bekommt denselben mit Endung -worker). Besser ein fester Tag als latest; update.sh setzt ihn.
+LABHUB_IMAGE_TAG_PREVIOUS	Image und Replikate	text:imagetag			128		envOnly	0	Tag vor dem letzten Update; update.sh trägt ihn ein, update.sh --rollback kehrt dorthin zurück.
 LABHUB_IMAGE_REPO	Image und Replikate	text:free?				200		envOnly	0	Nur für ein eigenes Image-Repository (Standard ghcr.io/magicalwig34653/lab-hub).
 LABHUB_STACK	Image und Replikate	text:stackname	labhub			31		envOnly	0	Name des Swarm-Stacks (Dienste <name>_backend, <name>_worker, <name>_migrate); setup.sh trägt ihn ein, update.sh liest ihn.
 BACKEND_PORT	Image und Replikate	int	8080		1	65535		envOnly	0	Veröffentlichter Port der Anwendung (davor gehört ein TLS-Reverse-Proxy).

@@ -43,7 +43,8 @@ revision_of() {
   revision_in_config "$config"
 }
 
-# Sets TAG to the newest commit tag (the one whose digest equals FOLLOW_TAG, default latest).
+# Sets TAG to the newest commit tag (the one whose digest equals FOLLOW_TAG, default latest): sha-<7>, for images published
+# before the F1 tag scheme (card 71E3020A) the bare <7>.
 # Needs IMAGE_BASE/REPO and curl; prints progress through say.
 find_newest_sha_tag() {
   local FOLLOW_TAG="${FOLLOW_TAG:-latest}" candidate
@@ -54,12 +55,13 @@ find_newest_sha_tag() {
   say "${FOLLOW_TAG} = ${FOLLOW_DIGEST}"
   REVISION="$(revision_of "$FOLLOW_TAG" || true)"
   if [ -n "$REVISION" ]; then
-    candidate="${REVISION:0:7}"
-    if [ "$(digest_of "$candidate")" = "$FOLLOW_DIGEST" ]; then TAG="$candidate"; say "${FOLLOW_TAG} was built from commit ${REVISION:0:7} -> ${candidate} (verified)"; fi
+    for candidate in "sha-${REVISION:0:7}" "${REVISION:0:7}"; do
+      if [ "$(digest_of "$candidate")" = "$FOLLOW_DIGEST" ]; then TAG="$candidate"; say "${FOLLOW_TAG} was built from commit ${REVISION:0:7} -> ${candidate} (verified)"; break; fi
+    done
   fi
   if [ -z "$TAG" ]; then
     say "Label lookup did not give a verified tag, comparing all commit tags (slow with many images) ..."
-    TAGS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://ghcr.io/v2/${REPO}/tags/list?n=1000" | grep -o '"[0-9a-f]\{7\}"' | tr -d '"' || true)"
+    TAGS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://ghcr.io/v2/${REPO}/tags/list?n=1000" | grep -oE '"(sha-)?[0-9a-f]{7}"' | tr -d '"' || true)"
     [ -n "$TAGS" ] || die "no commit tags found"
     for candidate in $TAGS; do
       if [ "$(digest_of "$candidate")" = "$FOLLOW_DIGEST" ]; then TAG="$candidate"; say "  ${candidate} matches ${FOLLOW_TAG}"; break; fi

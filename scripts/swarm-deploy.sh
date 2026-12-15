@@ -52,7 +52,7 @@ if [[ -n "${PINNED_NODE:-}" ]]; then compose_args+=(-c stack.pinned.yaml); else 
 pinned_replicas=$BACKEND_PINNED_EFFECTIVE_REPLICAS
 for f in ${STACK_EXTRA_FILES:-}; do compose_args+=(-c "$f"); done
 # The one-shot migration below fails (without retry) if the DB is unreachable; a database in the stack is waited for.
-# Required: DB_HOST and the external secrets (see deploy/swarm/stack.env.example).
+# Required: DB_HOST and the external secrets (see .env.example).
 # Fest (docs/ENV-INVENTUR.md): Werte aus der Umgebung zählen nicht.
 replicas=2
 workers=1

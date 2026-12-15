@@ -1,5 +1,5 @@
 # Einzelner Docker-Host ohne Swarm: Postgres + Migration + Backend. Start über deploy/setup.sh oder:
-#   docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d
+#   docker compose --env-file .env -f deploy/compose/compose.yaml up -d
 # Secrets liegen als Dateien (Modus 0644 in einem 0700-Verzeichnis, damit der Container-Nutzer UID 10001 sie lesen kann) in deploy/compose/secrets/ (von setup.sh erzeugt, nicht im Git).
 name: ${LABHUB_STACK:-labhub}
 services:

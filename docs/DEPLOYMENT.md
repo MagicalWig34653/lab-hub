@@ -4,24 +4,30 @@ LAB hub läuft als Docker-Swarm-Stack (Hauptweg) oder als Compose-Projekt auf ei
 Quellcode: Der Branch `deploy` enthält nur Stack-Dateien, Skripte und Betriebsdoku, die Images kommen fertig aus der
 GitHub Container Registry. Dieselbe Kette wie bei Timetrack: Workflows `docker`, `release`, `deploy-branch`.
 
+## Wo die Einstellungen liegen
+
+Alle Einstellungen stehen in `.env` im Projektordner (Vorlage `.env.example`), für Swarm und Compose. Installationen mit
+`deploy/swarm/stack.env` oder `deploy/.env` laufen **eine Version lang** weiter; jedes Skript nennt dann den Befehl zum
+Umziehen (`mv <alte Datei> <Projektordner>/.env`). Die Skripte verschieben nichts von selbst.
+
 ## 1. Bausteine
 
 | Teil | Wo | Was |
 | --- | --- | --- |
 | Images | `ghcr.io/magicalwig34653/lab-hub:<tag>` und `…:<tag>-worker` | Multi-Arch (linux/amd64, linux/arm64), Workflow `docker` |
-| Tags | main: `:<kurzer sha>`, `:latest`; Tag `v1.2.3`: `:1.2.3`, `:1.2`, `:<kurzer sha>`, `:latest` | Vorabversionen (`v1.2.3-rc.1`) ohne `:1.2`/`:latest` |
+| Tags | main: `:sha-<kurz>`, `:latest`; Tag `v1.2.3`: `:1.2.3`, `:1.2`, `:sha-<kurz>`, `:latest` | Vorabversionen (`v1.2.3-rc.1`) ohne `:1.2`/`:latest` |
 | Branch `deploy` | `scripts/sync-deploy-branch.sh`, Workflow `deploy-branch` | bei jeder Änderung an `deploy/**`, `scripts/swarm-deploy.sh` oder dieser Doku auf main neu geschrieben |
 | Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenzhinweisen, Deploy-Paket, SHA256SUMS |
-| Einrichtung | `deploy/swarm/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `deploy/swarm/stack.env`, startet (Migration vor dem Rollout) |
+| Einrichtung | `deploy/swarm/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `.env` im Projektordner, startet (Migration vor dem Rollout) |
 | Einstellungen | `deploy/swarm/settings.sh` | ansehen, prüfen, ändern (Menü oder Kommandozeile), Secrets austauschen; zeigt nie einen Wert |
 | Update | `deploy/swarm/update.sh` | sucht den neuesten Tag, zeigt was neu ist, Migration, dann rollierend Backend und Worker |
-| Vorlage | `deploy/swarm/stack.env.example` | alle Einstellungen mit Erklärung (Compose: `deploy/.env.example`) |
+| Vorlage | `.env.example` | alle Einstellungen mit Erklärung (Swarm und Compose) |
 
 Aufbau, Befehle und Optionen sind dieselben wie bei Todolino; Abweichungen stehen begründet im Kopf der jeweiligen Datei.
 
 Jedes Image läuft vor dem Push auf seiner Architektur durch `scripts/deploy-smoke.sh`: Ersteinrichtung in einem frischen Verzeichnis
 mit dem Inhalt des Branches `deploy`, Einstellungen, Sicherung samt Test-Wiederherstellung, unterbrechungsfreies Update, Updates mit
-fehlerhaftem Backend und mit fehlerhaftem Worker (beide Dienste und `stack.env` stehen danach wieder auf dem alten Stand), Übernahme
+fehlerhaftem Backend und mit fehlerhaftem Worker (beide Dienste und `.env` stehen danach wieder auf dem alten Stand), Übernahme
 einer Installation der früheren Skripte (Daten und Secrets bleiben) und Compose. Pull Requests bauen und prüfen nur.
 
 ## 2. Swarm einrichten (Hauptweg)
@@ -39,7 +45,7 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
 2 Backend-Repliken, 1 Worker, PostgreSQL im Stack, Dateien im Volume).
 
 - **Secrets:** nur Passwörter und Schlüssel: `<stack>_db_password`, `<stack>_secret_key` (AES-256-GCM für Mail-Passwörter und
-  Import-Tokens) und `<stack>_setup_token`. Alles andere steht lesbar in `stack.env` (Modus 600).
+  Import-Tokens) und `<stack>_setup_token`. Alles andere steht lesbar in `.env` (Modus 600).
   `--save-generated` legt eine Kopie (0600) ab: in den Passwortmanager übernehmen, dann löschen. Docker zeigt Secrets nie wieder an,
   und **ohne den Schlüssel `<stack>_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
   Ohne `--save-generated` eingerichtet? Solange der Stack läuft, zeigt dieser Befehl den Schlüssel (Stack-Name `labhub`):
@@ -70,7 +76,7 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
   Ein vorhandenes Secret wird durch eines mit neuem Namen (`…_v2`) ersetzt; das alte entfernt `update.sh` nach geglücktem Rollout.
   Beim Datenbank-Passwort vorher die Rolle in PostgreSQL ändern. `SECRET_KEY` wird nie ersetzt, sonst wären gespeicherte
   Zugangsdaten unlesbar.
-- Vor jeder Änderung entsteht eine Sicherung `stack.env.bak.<Zeitstempel>`.
+- Vor jeder Änderung entsteht eine Sicherung `.env.bak.<Zeitstempel>`.
 - Mail-Abruf (IMAP): Quellen und ihre Passwörter legt man in der Anwendung an; über `settings.sh` laufen nur die Betriebsgrenzen
   (`DMS_MAIL_HOST_ALLOWLIST`, `DMS_MAIL_PORT_ALLOWLIST`, `DMS_MAIL_TLS_VERIFY`, `DMS_MAIL_CA_PATH`, `DMS_ALLOW_INTERNAL_TARGETS`).
 
@@ -80,13 +86,14 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
 deploy/swarm/update.sh                 # neueste Version (Tag zu :latest), zeigt vorher was neu ist
 deploy/swarm/update.sh --dry-run       # nur ansehen
 deploy/swarm/update.sh --force         # auch ohne neue Version neu ausrollen
-deploy/swarm/update.sh --tag abc1234   # bestimmte Version, auch als Rückweg
+deploy/swarm/update.sh --tag sha-abc1234   # bestimmte Version
+deploy/swarm/update.sh --rollback      # zurück auf den Tag von vor dem letzten Update
 ```
 
 Ablauf: neuesten Tag suchen, was ist neu, Sicherungsfrage (`--yes` überspringt sie), Sperre gegen gleichzeitige Deploys, Migration
 mit dem neuen Image, dann Backend rollierend (start-first) und Worker, zum Schluss die Abfrage von `/ready`.
 
-- **Neue Version startet nicht** (Version nicht ladbar, Migration fehlgeschlagen, Backend oder Worker bricht ab): Das Skript stellt beide Dienste und `stack.env` auf den Stand von vorher und
+- **Neue Version startet nicht** (Version nicht ladbar, Migration fehlgeschlagen, Backend oder Worker bricht ab): Das Skript stellt beide Dienste und `.env` auf den Stand von vorher und
   endet mit Fehler (Exit 1). Änderungen der Datenbank-Migration bleiben; der alte Stand läuft damit weiter. Klappt das Zurückstellen
   nicht, nennt das Skript den Befehl für den betroffenen Dienst.
 - **Ausgerollt, aber `/ready` meldet nicht bereit** (Exit 2): Es wird nichts zurückgestellt; die Meldung nennt den Befehl für die
@@ -101,7 +108,7 @@ deploy/backup.sh                                        # Datenbank und Dateien 
 deploy/restore.sh ~/labhub-backups/<Datum_Uhrzeit> --verify-only    # Test-Wiederherstellung, ändert nichts Bestehendes
 ```
 
-Beides liest Stack und Datenbank selbst aus `deploy/swarm/stack.env` bzw. (vor der Übernahme) `deploy/.env` und läuft auf dem Knoten,
+Beides liest Stack und Datenbank selbst aus `.env` bzw. (vor der Übernahme) der alten `deploy/.env` und läuft auf dem Knoten,
 auf dem die Datenbank liegt. Der Schlüssel `SECRET_KEY` ist bewusst nicht dabei; `backup.sh` nennt am Ende den Befehl, der ihn anzeigt.
 Wiederherstellen in eine neue Datenbank und alle Optionen: `deploy/README.md`.
 
@@ -113,7 +120,7 @@ deploy/backup.sh                       # vorher sichern (siehe oben)
 deploy/swarm/update.sh                 # --dry-run zeigt vorher nur, was passieren würde
 ```
 
-`update.sh` erkennt `deploy/.env`, schreibt daraus `deploy/swarm/stack.env`, benutzt die vorhandenen Secrets `lh_db_password` und
+`update.sh` erkennt die alte `deploy/.env`, schreibt daraus `.env` im Projektordner, benutzt die vorhandenen Secrets `lh_db_password` und
 `lh_secret_key` weiter und legt für das Einrichtungs-Token ein Secret an. `deploy/.env` bleibt unverändert liegen. Die Datenbank
 startet dabei einmal neu (wenige Sekunden nicht erreichbar). Die alten Befehle `deploy/update.sh`, `deploy/settings.sh` und
 `deploy/setup.sh` rufen mit einem Hinweis die neuen auf.
@@ -126,7 +133,7 @@ startet dabei einmal neu (wenige Sekunden nicht erreichbar). Die alten Befehle `
 | `labhub-db` | db (nur mit PostgreSQL im Stack oder Compose) | PostgreSQL-Daten, Knoten mit Label `labhub-db=true` |
 | `labhub-consume`, `labhub-import` | worker | Konsumordner, Paperless-Export (nur lesend) |
 
-Neue Installationen nutzen `OBJECT_STORE=fs` auf dem Volume `labhub-objects` (setup.sh schreibt es in `stack.env` bzw. `.env`). Ohne Eintrag gilt
+Neue Installationen nutzen `OBJECT_STORE=fs` auf dem Volume `labhub-objects` (setup.sh schreibt es in `.env` bzw. `.env`). Ohne Eintrag gilt
 weiter `db` (Dateien in PostgreSQL), damit ältere Installationen unverändert bleiben; ein Wechsel verschiebt keine Dateien.
 `OBJECT_STORE_SOURCE` ersetzt das benannte Volume durch einen Host-Pfad (z. B. NFS-Mount).
 
@@ -143,7 +150,7 @@ oder als Volume mit NFS-Treiber) oder S3. Auf einem einzelnen Knoten ist `fs` oh
 
 ## 6. Compose (ein Host)
 
-Betriebsart 3 in `deploy/setup.sh`: gleiche Images und Einstellungen in `deploy/.env`, Secrets als Dateien in `deploy/compose/secrets/`
+Betriebsart 3 in `deploy/setup.sh`: gleiche Images und Einstellungen in `.env`, Secrets als Dateien in `deploy/compose/secrets/`
 (0644 in einem 0700-Verzeichnis, weil die Container als UID 10001 laufen). `deploy/settings.sh` (`--show`, `--check`, `--set … --apply`,
 `--setup-token new|off`) und `deploy/update.sh` (`--image repo:tag`; das Backend wird neu erstellt, kurze Unterbrechung).
 

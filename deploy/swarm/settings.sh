@@ -3,7 +3,7 @@
 #
 # Aufruf: deploy/swarm/settings.sh [Optionen]
 #   (ohne Aktion)     Menü starten (braucht whiptail oder dialog)
-#   --env PFAD        Env-Datei (Standard: deploy/swarm/stack.env)
+#   --env PFAD        Env-Datei (Standard: .env in der Wurzel; die alte deploy/swarm/stack.env noch diese Version)
 #   --list            alle Variablen mit Wert, Default und Quelle
 #   --get KEY         Wert einer Variablen ausgeben (Geheimnisse nie)
 #   --set KEY=VALUE   Wert prüfen und speichern (mit Sicherung); mehrfach möglich
@@ -17,7 +17,7 @@
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Konflikte, unbekannte Variablen, Geheimnisse)
 #   -h, --help        diese Hilfe
 #
-# Metadaten: config-extra.tsv (alle Variablen), config-help.tsv (ausführliche Erklärungen) und die Vorlage stack.env.example
+# Metadaten: config-extra.tsv (alle Variablen), config-help.tsv (ausführliche Erklärungen) und die Vorlage .env.example
 # (aktive Zeilen sind der Default). Geheimnisse werden nie angezeigt und nie in die Datei geschrieben. Gespeichert wird atomar
 # (temporäre Datei im selben Verzeichnis, dann mv) mit Modus 0600; vorher entsteht eine Sicherung <Datei>.bak.JJJJMMTT-HHMMSS.
 # Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh); --set, --unset und --secret rollen nie aus.
@@ -36,8 +36,8 @@ if [ "$BASH_MAJOR" -lt 4 ] || { [ "$BASH_MAJOR" -eq 4 ] && [ "${BASH_MINOR:-0}" 
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TEMPLATE="$SCRIPT_DIR/stack.env.example"
-DEFAULT_ENV="$SCRIPT_DIR/stack.env"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+TEMPLATE="$REPO_ROOT/.env.example"
 TSV_EXTRA="${SETTINGS_EXTRA:-$SCRIPT_DIR/config-extra.tsv}"
 TSV_HELP="${SETTINGS_HELP:-$SCRIPT_DIR/config-help.tsv}"
 UPDATE_SCRIPT="$SCRIPT_DIR/update.sh"
@@ -84,14 +84,14 @@ load_table() { # Datei Herkunft(registry|extra)
   return 0
 }
 
-load_template() { # aktive Zeilen liefern den Vorlagenwert (Default der Deploy-Variablen); Kommentarzeilen nennen nur den Namen
+load_template() { # Vorlagenwert = Default der Deploy-Variablen: aktive Zeile, sonst die auskommentierte mit Wert
   local line key val
   [ -r "$TEMPLATE" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
     if [[ $line =~ ^(#\ ?)?([A-Z][A-Z0-9_]*)=(.*)$ ]]; then
       key="${BASH_REMATCH[2]}"; val="${BASH_REMATCH[3]}"
-      if [ -z "${BASH_REMATCH[1]}" ]; then
+      if [ -z "${BASH_REMATCH[1]}" ] || { [ -n "$val" ] && [ -z "${TPL_VAL[$key]+x}" ]; }; then
         case "$val" in \"*\"|\'*\') val="${val:1:${#val}-2}" ;; esac
         TPL_VAL[$key]="$val"
       fi
@@ -1059,7 +1059,7 @@ main() {
       *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
     esac
   done
-  [ -n "$ENV_FILE" ] || ENV_FILE="$DEFAULT_ENV"
+  [ -n "$ENV_FILE" ] || { ENV_FILE="$(env_default_file "$REPO_ROOT")"; env_default_note "$REPO_ROOT" "$ENV_FILE"; }
   [[ $ENV_FILE == /* ]] || ENV_FILE="$PWD/$ENV_FILE"
   [ -d "$(dirname "$ENV_FILE")" ] || die "Verzeichnis der Env-Datei fehlt: $(dirname "$ENV_FILE")"
   load_tables

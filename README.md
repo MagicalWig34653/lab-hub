@@ -19,6 +19,8 @@ und die vorhandenen Secrets selbst. `deploy/update.sh`, `deploy/settings.sh` und
 
 Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh`.
 
+- Einstellungen liegen in `.env` im Projektordner; die früheren `deploy/swarm/stack.env` und `deploy/.env` gelten noch eine Version lang (mit Hinweis)
+- Betrieb in Kurzform: `docs/BETRIEB.md`
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
-- Vorlage aller Einstellungen: `deploy/swarm/stack.env.example` (Compose: `deploy/.env.example`); Passwörter und Schlüssel stehen nie darin
+- Vorlage aller Einstellungen: `.env.example`; Passwörter und Schlüssel stehen nie darin
 - Neueste Fassung der Skripte: `git pull --ff-only` in diesem Klon
