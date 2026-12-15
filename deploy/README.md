@@ -4,9 +4,9 @@ Docker Swarm ist der Hauptweg, mit denselben Befehlen und Optionen wie bei Todol
 
 | Betrieb | Einrichten, aktualisieren, einstellen | Dateien |
 | --- | --- | --- |
-| Swarm, Postgres im Stack (Standard) | `deploy/swarm/setup.sh`, `update.sh`, `settings.sh` | `swarm/stack.yaml` + `swarm/stack.db.yaml`, Werte in `swarm/stack.env` |
+| Swarm, Postgres im Stack (Standard) | `deploy/swarm/setup.sh`, `update.sh`, `settings.sh` | `swarm/stack.yaml` + `swarm/stack.db.yaml`, Werte in `.env` (Projektordner) |
 | Swarm, externe Postgres (`DB_IN_STACK=false`) | wie oben | `swarm/stack.yaml` |
-| Einzelner Docker-Host (Compose) | `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh` | `compose/compose.yaml`, Werte in `deploy/.env` |
+| Einzelner Docker-Host (Compose) | `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh` | `compose/compose.yaml`, Werte in `.env` (Projektordner) |
 
 ```
 deploy/swarm/setup.sh --dry-run                          # nur Plan ansehen
@@ -27,7 +27,7 @@ Backend ist stateless: mehrere Repliken, rollierendes Update (start-first), Migr
 
 `deploy/backup.sh` schreibt ein konsistentes Paar in ein neues Verzeichnis: `db.dump` (`pg_dump -Fc`, ein Snapshot), `objects/` (Kopie des Dateisystem-Objektspeichers, ohne `.staging`), `manifest.sha256` (SHA-256 je Datei) und `manifest.hash` (SHA-256 des Manifests, zusätzlich auf der Standardausgabe; getrennt vom Archiv notieren). Erst die Datenbank, dann die Objekte: Objekte sind unveränderlich und liegen vor ihrer Datenbankzeile, die Sicherung enthält also alles, was der Dump referenziert. Bei `OBJECT_STORE=db` stecken die Objekte im Dump, `--objects` entfällt. `s3` ist noch nicht implementiert.
 
-Auf einem Swarm-Server genügt `deploy/backup.sh` ohne Argumente: Stack und Datenbank kommen aus `deploy/swarm/stack.env` bzw. `deploy/.env`, Datenbank und Dateien landen in `~/labhub-backups/<Datum_Uhrzeit>/`, der Test-Restore ist `deploy/restore.sh <Verzeichnis> --verify-only`. Für alle anderen Fälle (Compose, eigene Ziele) gelten die Angaben über die Umgebung:
+Auf einem Swarm-Server genügt `deploy/backup.sh` ohne Argumente: Stack und Datenbank kommen aus `.env` (Projektordner; alte Orte noch eine Version lang), Datenbank und Dateien landen in `~/labhub-backups/<Datum_Uhrzeit>/`, der Test-Restore ist `deploy/restore.sh <Verzeichnis> --verify-only`. Für alle anderen Fälle (Compose, eigene Ziele) gelten die Angaben über die Umgebung:
 
 ```
 DB_HOST=… DB_NAME=labhub DB_USER=labhub DB_PASSWORD_FILE=/pfad/zur/datei \
@@ -53,7 +53,7 @@ docker build -f Dockerfile -t ghcr.io/ORG/lab-hub:1.2.0 .          # Backend (wi
 docker build -f Dockerfile.worker -t ghcr.io/ORG/lab-hub:1.2.0-worker .        # Worker; Standardname = <LABHUB_IMAGE>-worker, überschreibbar mit LABHUB_WORKER_IMAGE
 ```
 
-Grenzen der Texterkennung (im Deploy fest eingestellt, nicht in `.env`/`stack.env`; das Backend liest die Namen nur noch für Tests): `OCR_TIMEOUT_SECONDS` (Gesamtzeit je Dokument, 600), `OCR_MEMORY_MB` (Adressraumlimit je Werkzeugprozess, 4096; Container-Limit zusätzlich `OCR_WORKER_MEMORY`, 6g), `OCR_MAX_PAGES` (300), `OCR_LANGUAGES` (`deu+eng`), `OCR_JOBS` (2), `OCR_DEHYPHENATE` (`false` schaltet die Silbentrennungs-Bereinigung ab), `DMS_OCR_ENABLED=false` am Backend (Uploads reihen dann keinen OCR-Job ein). Der Worker prüft beim Start Werkzeuge und Sprachpakete und beendet sich mit Fehlermeldung, wenn etwas fehlt. Objektspeicher: wie das Backend (`OBJECT_STORE*`); bei `OBJECT_STORE=fs` muss das Volume auch am Worker hängen (Compose-Datei nicht vorbereitet), sonst `db` oder später S3.
+Grenzen der Texterkennung (im Deploy fest eingestellt, nicht in `.env`; das Backend liest die Namen nur noch für Tests): `OCR_TIMEOUT_SECONDS` (Gesamtzeit je Dokument, 600), `OCR_MEMORY_MB` (Adressraumlimit je Werkzeugprozess, 4096; Container-Limit zusätzlich `OCR_WORKER_MEMORY`, 6g), `OCR_MAX_PAGES` (300), `OCR_LANGUAGES` (`deu+eng`), `OCR_JOBS` (2), `OCR_DEHYPHENATE` (`false` schaltet die Silbentrennungs-Bereinigung ab), `DMS_OCR_ENABLED=false` am Backend (Uploads reihen dann keinen OCR-Job ein). Der Worker prüft beim Start Werkzeuge und Sprachpakete und beendet sich mit Fehlermeldung, wenn etwas fehlt. Objektspeicher: wie das Backend (`OBJECT_STORE*`); bei `OBJECT_STORE=fs` muss das Volume auch am Worker hängen (Compose-Datei nicht vorbereitet), sonst `db` oder später S3.
 
 Stand: Compose-Datei real getestet (siehe `docs/handoff/WP-O2.md`); den Swarm-Dienst `worker` prüft `scripts/deploy-smoke.sh`.
 
@@ -107,7 +107,7 @@ Cache: `_app/immutable/*` mit `public, max-age=31536000, immutable`; `index.html
 
 CSP: `default-src 'self'; script-src 'self' 'sha256-<Hash des Start-Inline-Skripts>'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`. Strategie: SvelteKit schreibt genau ein Inline-Skript in `index.html`; das Backend berechnet beim Start dessen SHA-256 aus der ausgelieferten Datei und trägt es ein (kein Nonce, weil die Datei statisch ist; kein `unsafe-inline`/`unsafe-eval` für Skripte). `style-src 'unsafe-inline'` ist wegen `style`-Attributen von SvelteKit/Tailwind nötig. `blob:` für Bild- und PDF-/Mail-Vorschau, `frame-src 'self'` für die Datei-Routen. Die Datei-Routen der API senden weiterhin ihre eigene, strengere CSP. Ein vorgeschalteter Proxy darf diese Header nicht überschreiben.
 
-**Fest eingestellt** (Stack/Compose/Code, nicht in `.env`/`stack.env`; alte Zeilen melden und entfernen `update.sh`/`settings.sh`, Sicherung daneben): Replikate (Swarm 2 Backend, 1 Worker), CPU/Speicher je Replikat (1.0, 512M), `RENDER_TIMEOUT_SECONDS` 60, `DMS_VERIFY_INTERVAL_HOURS` 168, `DMS_EXPORT_RETENTION_DAYS` 30, OCR-Grenzen (oben).
+**Fest eingestellt** (Stack/Compose/Code, nicht in `.env`; alte Zeilen melden und entfernen `update.sh`/`settings.sh`, Sicherung daneben): Replikate (Swarm 2 Backend, 1 Worker), CPU/Speicher je Replikat (1.0, 512M), `RENDER_TIMEOUT_SECONDS` 60, `DMS_VERIFY_INTERVAL_HOURS` 168, `DMS_EXPORT_RETENTION_DAYS` 30, OCR-Grenzen (oben).
 
 **Alle Umgebungsvariablen** stehen mit Erklärung in `.env.example` oder in den Abschnitten oben; `scripts/check-env-docs.sh` (Teil von `scripts/ci.sh`) schlägt fehl, wenn eine im Backend gelesene Variable in keiner der beiden Stellen vorkommt. Zusätzlich: `SETUP_TOKEN` (nur Bootstrap, danach entfernen), `OBJECT_STORE` (`db` Standard, `fs` mit `OBJECT_STORE_FS_PATH`, nur ein Host; `s3` noch nicht implementiert), `HUB_REPLICAS` (nur Warnung bei `fs` mit mehr als einer Replik; die Konfiguration wird beim Start geprüft, Fehler brechen den Start ab), `DMS_DEFAULT_RETENTION_YEARS`, `DMS_MAX_UPLOAD_BYTES`, `DMS_FOLDER_ROOT`/`DMS_IMPORT_ROOT` (im Worker-Container fest `/mnt/consume` bzw. `/mnt/import`; nicht ändern), `DMS_MAIL_SESSION_TIMEOUT_SECONDS` (10 bis 3600), `DMS_REGEX_TIMEOUT_MS` (10 bis 5000, Zeitlimit je Regel-Regex), `OCR_TMPDIR` (Worker: `/tmp`), `WORKER_ENABLE_SELFTEST` (nur Tests, nie in Produktion).
 

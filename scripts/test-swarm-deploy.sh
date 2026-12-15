@@ -349,6 +349,29 @@ out="$(cd "$T/w" && run deploy/update.sh --dry-run || true)"
 has "$out" "Aktuelles Image: reg/lab-hub:1" "deploy/update.sh liest die alte deploy/.env"
 has "$out" "Bitte umziehen: mv " "deploy/update.sh weist auf den Umzug hin"
 
+# ---- Tags sha-<kurz> (F1, Karte 71E3020A): neuester Stand, auch für Images von vor der Umstellung ----
+newest() { # TAG_MIT_DEM_DIGEST_VON_LATEST
+  bash -c 'set -euo pipefail; hit="$2"; . "$1/deploy/swarm/lib.sh"; say() { :; }; die() { echo "die: $*"; exit 1; }
+    registry_token() { echo t; }; revision_of() { echo abc1234ffff; }
+    digest_of() { case "$1" in latest|"$hit") echo D1 ;; esac; }
+    curl() { echo "{\"tags\":[\"latest\",\"sha-1111111\",\"sha-2222222-worker\",\"sha-3333333\",\"4444444\"]}"; }
+    REPO=x; find_newest_sha_tag; echo "$TAG"' _ "$ROOT" "$1" 2>&1 || true
+}
+for t in sha-abc1234 abc1234 sha-3333333 4444444; do
+  got="$(newest "$t")"
+  if [ "$got" = "$t" ]; then ok "neuester Tag: $t"; else bad "neuester Tag $t (ist: $got)"; fi
+done
+# ---- --rollback: der Tag von vor dem letzten Update ----
+installed; update --rollback
+if [ "$rc" != 0 ]; then ok "ohne Vorgänger: --rollback meldet Fehler"; else bad "ohne Vorgänger: Exit 0"; fi
+has "$out" "LABHUB_IMAGE_TAG_PREVIOUS" "ohne Vorgänger: Meldung nennt den Grund"
+update --tag sha-def5678
+line "$T/w/.env" LABHUB_IMAGE_TAG_PREVIOUS=abc1234 "Update merkt sich den Vorgänger"
+update --rollback
+if [ "$rc" = 0 ]; then ok "--rollback: Exit 0"; else bad "--rollback: Exit $rc"; fi
+runs backend "$REPO_IMG:abc1234" "--rollback: Backend läuft mit dem Vorgänger"
+line "$T/w/.env" LABHUB_IMAGE_TAG=abc1234 "--rollback: Env-Datei nennt den Vorgänger"
+
 # ---- Feste Stellschrauben und ableitbare Passkey-Domain ----
 installed; E="$T/w/.env"
 if grep -Eq '^(BACKEND_REPLICAS|WORKER_REPLICAS|BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT)=' "$E"; then bad "setup.sh schreibt feste Werte"; else ok "setup.sh schreibt keine festen Werte"; fi

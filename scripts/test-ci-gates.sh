@@ -124,7 +124,7 @@ contains "https://hub.example.org " "AK-PA7-1 Domain hinter Proxy: PUBLIC_URL oh
 # "Secret-Datei für DB_PASSWORD nicht lesbar". Das Verzeichnis bleibt 0700 und schützt die Dateien vor anderen Nutzern des Rechners.
 mkdir -p "$W/setup-copy"
 cp -R deploy "$W/setup-copy/deploy"
-rm -rf "$W/setup-copy/deploy/compose/secrets" "$W/setup-copy/deploy/.env"
+rm -rf "$W/setup-copy/deploy/compose/secrets" "$W/setup-copy/.env"
 env LH_MODE=3 LH_IMAGE=lab-hub:test LH_DOMAIN=localhost LH_BACKEND_PORT=18480 LH_START=no LH_PROCEED=y "$W/setup-copy/deploy/setup.sh" --non-interactive > "$W/out" 2>&1 || { fail "AK-PA7-1 setup.sh (Kopie) läuft durch"; sed 's/^/     /' "$W/out" >&2; }
 # shellcheck disable=SC2012  # ls reicht für den Modus einer Datei
 mode() { ls -ld "$1" | cut -c1-10; }
@@ -169,7 +169,7 @@ if [ -e "$W/deploy-export/backend" ] || [ -e "$W/deploy-export/pwa" ]; then fail
 # ---- WP-ST8: settings.sh (ohne Docker, auf einer Kopie) ----
 mkdir -p "$W/settings"
 cp -R deploy "$W/settings/deploy"
-rm -rf "$W/settings/deploy/compose/secrets" "$W/settings/deploy/.env"
+rm -rf "$W/settings/deploy/compose/secrets" "$W/settings/.env"
 env LH_MODE=3 LH_IMAGE=lab-hub:test LH_DOMAIN=localhost LH_BACKEND_PORT=18480 LH_START=no LH_PROCEED=y "$W/settings/deploy/setup.sh" --non-interactive > "$W/out" 2>&1 || fail "AK-ST8 setup.sh (Kopie für settings.sh)"
 S="$W/settings/deploy/settings.sh"
 expect 0 "AK-ST8 settings.sh --check auf frischer Einrichtung" "$S" --check
@@ -183,16 +183,16 @@ expect 1 "AK-ST8 Image nur über update.sh" "$S" --set LABHUB_IMAGE=x:y
 expect 1 "AK-ST8 Wert mit Shell-Zeichen abgelehnt" "$S" --set TRUSTED_PROXIES='$(id)'
 expect 1 "AK-ST8 Wahrheitswert geprüft" "$S" --set DMS_OCR_ENABLED=vielleicht
 expect 1 "AK-ST8 Passkey-Domain geschützt" "$S" --set WEBAUTHN_RP_ID=other.example.org
-cp "$W/settings/deploy/.env" "$W/env.before"
+cp "$W/settings/.env" "$W/env.before"
 expect 0 "AK-ST8 Trockenlauf" "$S" --set DMS_OCR_ENABLED=false --dry-run
-if cmp -s "$W/env.before" "$W/settings/deploy/.env"; then ok "AK-ST8 Trockenlauf schreibt nichts"; else fail "AK-ST8 Trockenlauf hat .env geändert"; fi
+if cmp -s "$W/env.before" "$W/settings/.env"; then ok "AK-ST8 Trockenlauf schreibt nichts"; else fail "AK-ST8 Trockenlauf hat .env geändert"; fi
 expect 0 "AK-ST8 Einstellungen setzen" "$S" --set DMS_OCR_ENABLED=false --set TRUSTED_PROXIES=10.0.0.0/24 --setup-token new
-if grep -qx 'DMS_OCR_ENABLED=false' "$W/settings/deploy/.env" && grep -qx 'TRUSTED_PROXIES=10.0.0.0/24' "$W/settings/deploy/.env"; then ok "AK-ST8 Werte in .env"; else fail "AK-ST8 Werte fehlen in .env"; fi
+if grep -qx 'DMS_OCR_ENABLED=false' "$W/settings/.env" && grep -qx 'TRUSTED_PROXIES=10.0.0.0/24' "$W/settings/.env"; then ok "AK-ST8 Werte in .env"; else fail "AK-ST8 Werte fehlen in .env"; fi
 contains "Einrichtungs-Token (nur jetzt sichtbar" "AK-ST8 Einrichtungs-Token einmal angezeigt"
-want_mode "AK-ST8 .env bleibt 0600" "$W/settings/deploy/.env" "-rw-------"
+want_mode "AK-ST8 .env bleibt 0600" "$W/settings/.env" "-rw-------"
 expect 0 "AK-ST8 Einstellung entfernen" "$S" --unset TRUSTED_PROXIES --setup-token off
-if grep -q '^TRUSTED_PROXIES=\|^SETUP_TOKEN=' "$W/settings/deploy/.env"; then fail "AK-ST8 --unset/--setup-token off"; else ok "AK-ST8 --unset/--setup-token off"; fi
-printf 'DB_PASSWORD=klartext\n' >> "$W/settings/deploy/.env"
+if grep -q '^TRUSTED_PROXIES=\|^SETUP_TOKEN=' "$W/settings/.env"; then fail "AK-ST8 --unset/--setup-token off"; else ok "AK-ST8 --unset/--setup-token off"; fi
+printf 'DB_PASSWORD=klartext\n' >> "$W/settings/.env"
 expect 1 "AK-ST8 --check findet Klartext-Passwort in .env" "$S" --check
 
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----

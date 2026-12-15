@@ -39,6 +39,7 @@ Build-Artefakte liegen nie im Repo (Dokumente-Ordner, Codesign-Xattrs). Immer Sc
 
 ```
 export LH_SCRATCH="${TMPDIR:-/tmp}/labhub-build"
+cp -n .env.example .env                              # einmal; darin DB_PASSWORD aktivieren
 docker compose up -d db                              # Postgres für Tests und Dev
 cd backend
 swift build --scratch-path "$LH_SCRATCH" --explicit-target-dependency-import-check=error

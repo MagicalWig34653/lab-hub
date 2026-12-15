@@ -19,7 +19,7 @@ Eigenen Benutzer anlegen, nur Leserechte auf Dokumente, Korrespondenten, Dokumen
 
 **Wann nötig.** Der öffentlich gültige Name der Instanz löst im Heimnetz auf eine private Adresse auf (Router-/DNS-Umschreibung, `192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, `100.64.x.x`, Loopback, Link-Local, ULA). Der Hub sperrt solche Ziele standardmäßig (Schutz vor Zugriffen auf das eigene Netz, WP-H10). Der Lauf endet dann als `failed` mit `host_not_allowed`: im Bericht des Laufs, nicht schon beim Anlegen, weil der Name erst im Worker aufgelöst wird. Heißt der Name auf `.local`, `.internal`, `.lan`, `.home.arpa`, `.intranet`, `.corp`, `.localdomain` oder ist er `localhost`, lehnt schon das Anlegen mit 422 ab.
 
-**Was einzustellen ist, immer beides zusammen** (Datei `deploy/.env`, gilt für `backend` **und** `worker`; Compose und Swarm reichen beide Variablen an beide Dienste weiter):
+**Was einzustellen ist, immer beides zusammen** (Datei `.env`, gilt für `backend` **und** `worker`; Compose und Swarm reichen beide Variablen an beide Dienste weiter):
 
 ```
 DMS_IMPORT_HOST_ALLOWLIST=paperless.example.org
@@ -30,7 +30,7 @@ DMS_ALLOW_INTERNAL_TARGETS=true
 - Die Allowlist ist das Gegengewicht: Sie nennt **genau den einen Host** (`host` oder `host:port`, Kleinbuchstaben, mehrere kommagetrennt). Ein Eintrag **ohne Port erlaubt jeden Port** dieses Hosts; soll nur der HTTPS-Standardport gelten, `paperless.example.org:443` eintragen. Ist die Allowlist **leer** (Standard), gibt es **keine** Einschränkung: Schalter an und Allowlist leer erlaubt dem Import jedes interne Ziel. Den Schalter deshalb nie ohne Allowlist setzen.
 - Die Allowlist prüft Backend (beim Anlegen) und Worker (vor dem Lauf, die Konfiguration kann sich ändern). Der Worker löst den Namen auf, prüft alle Adressen und verbindet nur zur geprüften Adresse; das Zertifikat wird weiter gegen den Namen geprüft.
 - **Mail-Quellen** teilen sich den Schalter, haben aber eine eigene Liste: Solange er an ist, kann jemand mit dem Recht für Mail-Quellen einen internen IMAP-Host (Port 993, weitere Ports nur über `DMS_MAIL_PORT_ALLOWLIST`) eintragen. Deshalb `DMS_MAIL_HOST_ALLOWLIST` auf die tatsächlich genutzten Mailserver setzen oder in der Zeit keine Mail-Quelle anlegen oder ändern.
-- Übernehmen: Dienste `backend` und `worker` neu erstellen, bei Compose `docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d backend worker` (so ruft es auch `deploy/update.sh` auf). Unter Swarm gilt dasselbe über den Stack (nicht unter Swarm getestet). Der Betrieb am Live-System bleibt beim Nutzer.
+- Übernehmen: Dienste `backend` und `worker` neu erstellen, bei Compose `docker compose --env-file .env -f deploy/compose/compose.yaml up -d backend worker` (so ruft es auch `deploy/update.sh` auf). Unter Swarm gilt dasselbe über den Stack (nicht unter Swarm getestet). Der Betrieb am Live-System bleibt beim Nutzer.
 
 **Danach wieder abschalten** (sobald der Trockenlauf beendet ist, nicht erst nach dem Vollimport):
 

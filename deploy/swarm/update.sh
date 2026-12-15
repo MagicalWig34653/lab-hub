@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update a running Swarm stack to the newest published backend image: find the newest `<sha>` tag on GHCR,
+# Update a running Swarm stack to the newest published backend image: find the newest `sha-<commit>` tag on GHCR,
 # show what is new since the running image (change list in the image, see changes.sh), take the cross-host deployment
 # lock (lock.sh), write the tag into the env file (LABHUB_IMAGE_TAG), run the migration job with the new image
 # (scripts/swarm-deploy.sh, which takes the lock over), then watch the rolling update and the readiness check.
@@ -13,14 +13,15 @@
 #
 # Usage: deploy/swarm/update.sh [options]
 #   --env-file FILE   stack variables (default: .env in the project root; the old deploy/swarm/stack.env for one more version)
-#   --tag TAG         use this tag (e.g. 6c074f7 or 0.1.0) instead of looking up the newest <sha> tag
+#   --tag TAG         use this tag (e.g. sha-6c074f7 or 0.1.0) instead of looking up the newest sha- tag
+#   --rollback        go back to the tag that ran before the last update (LABHUB_IMAGE_TAG_PREVIOUS in the env file)
 #   --image REF       like --tag, with the repository (repo:tag), for own registries; kept from the old update.sh
 #   --stack NAME      stack name (default: labhub)
 #   --dry-run         only show what would happen and what is new (no file change, no deploy)
 #   --force           also redeploy when the tag did not change (e.g. after settings.sh)
 #   --yes             do not ask for confirmation
 #
-# How the newest tag is found: the Docker workflow pushes `latest` together with `<7 chars of the commit>` on every push to
+# How the newest tag is found: the Docker workflow pushes `latest` together with `sha-<7 chars of the commit>` on every push to
 # main (and semver tags for v* tags). The sha tag whose digest equals `latest` is the newest build. It is found in constant
 # time via the image label org.opencontainers.image.revision (verified against the digest of `latest`); comparing all tags is
 # only a fallback. Needs curl and docker. Back up the database first (deploy/backup.sh, docs/DEPLOYMENT.md).
@@ -40,6 +41,7 @@ IMAGE_ARG=""
 DRY=0
 FORCE=0
 YES=0
+ROLLBACK=0
 # shellcheck disable=SC2034 # liest lib.sh
 FOLLOW_TAG=latest
 WAIT_SECONDS=600
@@ -53,11 +55,12 @@ while [ $# -gt 0 ]; do
     --env-file) need_value "$@"; ENV_FILE="$2"; shift 2 ;;
     --tag) need_value "$@"; TAG="$2"; shift 2 ;;
     --image) need_value "$@"; IMAGE_ARG="$2"; shift 2 ;;
+    --rollback) ROLLBACK=1; shift ;;
     --stack) need_value "$@"; STACK="$2"; STACK_SET=1; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
     --yes|-y) YES=1; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
 done
@@ -140,13 +143,19 @@ env_tag() { local t; t="$(sed -n 's/^LABHUB_IMAGE_TAG=//p' "$ENV_FILE" | tail -n
 CURRENT_TAG="$(env_tag)"
 CURRENT_IMAGE="${CURRENT_BASE}:${CURRENT_TAG}"
 
+if [ "$ROLLBACK" = 1 ]; then
+  [ -z "$TAG" ] || die "--rollback nicht zusammen mit --tag oder --image"
+  TAG="$(env_file_value "$ENV_FILE" LABHUB_IMAGE_TAG_PREVIOUS)"
+  [ -n "$TAG" ] || die "Kein Vorgänger gemerkt (LABHUB_IMAGE_TAG_PREVIOUS fehlt in ${ENV_FILE}); Tag selbst angeben: --tag"
+fi
+
 step "Find the newest image tag"
 TAG_FROM_LOOKUP=0
 if [ -z "$TAG" ]; then
   [[ "$IMAGE_BASE" == ghcr.io/* ]] || die "Den neuesten Tag gibt es nur für ghcr.io; für ${IMAGE_BASE} --tag angeben."
   find_newest_sha_tag; TAG_FROM_LOOKUP=1
 else
-  say "Using the tag from --tag: ${TAG}"
+  say "Using the tag from --tag/--rollback: ${TAG}"
 fi
 
 NEW_IMAGE="${IMAGE_BASE}:${TAG}"
@@ -257,6 +266,11 @@ cp "$ENV_FILE" "${ENV_FILE}.bak"
 TAG_WRITTEN=1
 TMP="$(mktemp "${ENV_FILE}.XXXXXX")"
 awk -v tag="$TAG" 'BEGIN{done=0} /^LABHUB_IMAGE_TAG=/ {print "LABHUB_IMAGE_TAG=" tag; done=1; next} {print} END{if(!done) print "LABHUB_IMAGE_TAG=" tag}' "$ENV_FILE" > "$TMP"
+# Vorgänger für --rollback: nur ein fester Tag, nie "latest".
+PREVIOUS="${LIVE_TAG:-$CURRENT_TAG}"
+if [ "$PREVIOUS" != "$TAG" ] && [ "$PREVIOUS" != latest ]; then
+  { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; echo "LABHUB_IMAGE_TAG_PREVIOUS=$PREVIOUS"; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"
+fi
 if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
   { grep -v '^LABHUB_IMAGE_REPO=' "$TMP" || true; echo "LABHUB_IMAGE_REPO=$IMAGE_BASE"; } > "$TMP.repo"; mv "$TMP.repo" "$TMP"
 fi
@@ -314,7 +328,7 @@ if ! check_ready "${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}" "${BACKEND_PORT:-8080}" "
   echo
   echo "error: ${TAG} ist ausgerollt, aber lab-hub meldet sich nicht bereit." >&2
   echo "Ursache ansehen:  docker service logs ${STACK}_backend --tail 50" >&2
-  [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --tag ${CURRENT_TAG}" >&2
+  [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --rollback" >&2
   exit 2
 fi
 [ "$TAKEN_OVER" = 0 ] || say "Ab jetzt gelten deploy/swarm/update.sh und deploy/swarm/settings.sh mit ${ENV_FILE}."
