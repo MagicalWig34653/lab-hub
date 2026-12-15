@@ -372,6 +372,9 @@ if [ "$rc" = 0 ]; then ok "--rollback: Exit 0"; else bad "--rollback: Exit $rc";
 runs backend "$REPO_IMG:abc1234" "--rollback: Backend läuft mit dem Vorgänger"
 line "$T/w/.env" LABHUB_IMAGE_TAG=abc1234 "--rollback: Env-Datei nennt den Vorgänger"
 
+installed; update --tag sha-def5678; update --image registry.example.org/hub:sha-0001111
+if grep -q '^LABHUB_IMAGE_TAG_PREVIOUS=' "$T/w/.env"; then bad "anderes Repository: alter Vorgänger bleibt stehen"; else ok "anderes Repository: kein Vorgänger (Tag allein wäre falsch)"; fi
+
 # ---- Feste Stellschrauben und ableitbare Passkey-Domain ----
 installed; E="$T/w/.env"
 if grep -Eq '^(BACKEND_REPLICAS|WORKER_REPLICAS|BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT)=' "$E"; then bad "setup.sh schreibt feste Werte"; else ok "setup.sh schreibt keine festen Werte"; fi

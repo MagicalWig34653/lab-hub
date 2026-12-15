@@ -266,9 +266,11 @@ cp "$ENV_FILE" "${ENV_FILE}.bak"
 TAG_WRITTEN=1
 TMP="$(mktemp "${ENV_FILE}.XXXXXX")"
 awk -v tag="$TAG" 'BEGIN{done=0} /^LABHUB_IMAGE_TAG=/ {print "LABHUB_IMAGE_TAG=" tag; done=1; next} {print} END{if(!done) print "LABHUB_IMAGE_TAG=" tag}' "$ENV_FILE" > "$TMP"
-# Vorgänger für --rollback: nur ein fester Tag, nie "latest".
+# Vorgänger für --rollback: nur ein fester Tag, nie "latest", und nur im selben Repository.
 PREVIOUS="${LIVE_TAG:-$CURRENT_TAG}"
-if [ "$PREVIOUS" != "$TAG" ] && [ "$PREVIOUS" != latest ]; then
+if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
+  { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"
+elif [ "$PREVIOUS" != "$TAG" ] && [ "$PREVIOUS" != latest ]; then
   { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; echo "LABHUB_IMAGE_TAG_PREVIOUS=$PREVIOUS"; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"
 fi
 if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then

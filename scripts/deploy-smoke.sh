@@ -262,6 +262,13 @@ smoke_swarm() {
   say "== Rückweg auf das erste Image von Hand"
   run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
+
+  say "== update.sh --rollback"
+  image2="${IMAGE%:*}:vorwaerts$$"
+  copy_image "$IMAGE" "$image2"; copy_image "$IMAGE-worker" "$image2-worker"
+  run "update.sh --image $image2" "$D/deploy/swarm/update.sh" --image "$image2" --yes
+  run "update.sh --rollback" "$D/deploy/swarm/update.sh" --rollback --yes
+  check_stack "$IMAGE"
 }
 
 # ---------------------------------------------------------------- Swarm: Bestand der alten Skripte übernehmen
