@@ -56,3 +56,22 @@ Geprüft mit `regelwerk_pruefen.py`; jede Zeile nennt den Grund.
 - Abweichung VORLAGE-DATEI[scripts/restore-db.sh]: dieselbe Aufgabe erledigt deploy/restore.sh.
 - Abweichung VORLAGE-SECRET[bootstrap_token]: heißt in lab-hub setup_token (<stack>_setup_token), gleiche Aufgabe.
 - Abweichung MARIADB: lab-hub bleibt bei PostgreSQL (ADR 0001, Entscheidung F2).
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: lab-hub ruft keinen KI-Dienst auf.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.openai.yaml]: lab-hub ruft keinen KI-Dienst auf.
+- Abweichung VORLAGE-SECRET[anthropic_key]: lab-hub ruft keinen KI-Dienst auf.
+- Abweichung VORLAGE-SECRET[openai_key]: lab-hub ruft keinen KI-Dienst auf.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: lab-hub hat keine GitHub-App-Anbindung.
+- Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: lab-hub hat keine GitHub-App-Anbindung.
+- Abweichung VORLAGE-SECRET[github_app_key]: lab-hub hat keine GitHub-App-Anbindung.
+- Abweichung VORLAGE-SECRET[github_app_client_secret]: lab-hub hat keine GitHub-App-Anbindung.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: lab-hub versendet keine Mail; das Passwort für den Mail-Abruf (IMAP) wird in der Oberfläche eingegeben.
+- Abweichung VORLAGE-SECRET[smtp_password]: lab-hub versendet keine Mail; das Passwort für den Mail-Abruf (IMAP) wird in der Oberfläche eingegeben.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.push.yaml]: lab-hub versendet keine Push-Nachrichten.
+- Abweichung VORLAGE-SECRET[apns_key]: lab-hub versendet keine Push-Nachrichten.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.s3.yaml]: S3 ist noch nicht gebaut (OBJECT_STORE=s3 bricht mit Meldung ab); kommt S3 dazu, entfallen diese Zeilen.
+- Abweichung VORLAGE-SECRET[s3_access_key]: S3 ist noch nicht gebaut (OBJECT_STORE=s3 bricht mit Meldung ab); kommt S3 dazu, entfallen diese Zeilen.
+- Abweichung VORLAGE-SECRET[s3_secret_key]: S3 ist noch nicht gebaut (OBJECT_STORE=s3 bricht mit Meldung ab); kommt S3 dazu, entfallen diese Zeilen.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings.yaml]: heißt in lab-hub secret_key (<stack>_secret_key) und steht fest in stack.yaml, gleiche Aufgabe.
+- Abweichung VORLAGE-SECRET[settings_key]: heißt in lab-hub secret_key (<stack>_secret_key) und steht fest in stack.yaml, gleiche Aufgabe.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings-previous.yaml]: lab-hub kann den Schlüssel noch nicht wechseln; SECRET_KEY wird nie ersetzt.
+- Abweichung VORLAGE-SECRET[settings_key_previous]: lab-hub kann den Schlüssel noch nicht wechseln; SECRET_KEY wird nie ersetzt.
