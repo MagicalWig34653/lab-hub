@@ -2,7 +2,7 @@
 # Sicherung von LAB hub (WP-H2): konsistentes Paar aus PostgreSQL-Dump und Objektspeicher mit Hash-Manifest.
 #
 # Aufruf auf dem Server (Swarm, auch vor der Umstellung auf die neuen Befehle):   deploy/backup.sh
-#   Liest Stack und Datenbank aus deploy/swarm/stack.env bzw. deploy/.env, sichert Datenbank und Dateien nach
+#   Liest Stack und Datenbank aus der .env in der Wurzel (alt: deploy/swarm/stack.env, deploy/.env), sichert Datenbank und Dateien nach
 #   ~/labhub-backups/<Datum_Uhrzeit>/.
 # Sonst: deploy/backup.sh --out VERZEICHNIS [--objects PFAD]
 #   --out DIR       Zielverzeichnis der Sicherung; muss neu sein oder leer (es wird nie etwas überschrieben)
@@ -40,7 +40,7 @@ if lh_install_detect "$HERE"; then
   fi
 fi
 if [ -z "${DB_NAME:-}" ]; then
-  echo "Hier ist noch kein lab-hub eingerichtet (weder deploy/swarm/stack.env noch deploy/.env)." >&2
+  echo "Hier ist noch kein lab-hub eingerichtet (keine .env in der Wurzel, auch keine alte Env-Datei)." >&2
   echo "Erst einrichten (deploy/swarm/setup.sh) oder Ziel und Datenbank selbst angeben: siehe --help." >&2
   exit 64
 fi

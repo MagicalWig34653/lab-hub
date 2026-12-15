@@ -1,6 +1,6 @@
 version: '3.8'
 # Swarm stack: API (with PWA) replicas, a worker and a one-shot migration service. Same layout as Todolino's stack.yaml.
-# Configure via deploy/swarm/stack.env.example (setup.sh writes stack.env); only passwords and keys are Swarm secrets.
+# Configure via .env.example (setup.sh writes .env in the project root); only passwords and keys are Swarm secrets.
 # The optional service backend-pinned lives only in the overlay stack.pinned.yaml (added when PINNED_NODE is set).
 #
 # Abweichungen von Todolino (Karte 612327B0), jeweils weil lab-hub anders gebaut ist:

@@ -1,6 +1,6 @@
 # Inventur der Deploy-Variablen (Karte 42762D52)
 
-Stand 2026-12-13. Quelle: `deploy/.env.example` (C, Compose) und `deploy/swarm/stack.env.example` (S, Swarm).
+Stand 2026-12-13. Quelle: `deploy/.env.example` (C, Compose) und `deploy/swarm/stack.env.example` (S, Swarm); seit dem 15.12. ist beides die eine `.env.example` in der Wurzel.
 `PUBLIC_DOMAIN` steht zusätzlich in `config-extra.tsv` (Eingabe von `setup.sh`), in keiner der beiden Vorlagen.
 
 Ergebnis (55 Variablen): bleibt in .env: 36, fest im Code: 11, ableitbar: 4, Oberfläche: 4 (umgesetzt, Karte 22D52A15), Altlast: 0.

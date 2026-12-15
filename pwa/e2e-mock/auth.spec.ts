@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../e2e/systemprotokolle';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_INVITE_TOKEN, MOCK_RECOVERY_CODE, MOCK_SETUP_TOKEN } from '../mock/api';
 

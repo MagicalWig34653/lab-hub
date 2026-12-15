@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update a running Swarm stack to the newest published backend image: find the newest `<sha>` tag on GHCR,
+# Update a running Swarm stack to the newest published backend image: find the newest `sha-<commit>` tag on GHCR,
 # show what is new since the running image (change list in the image, see changes.sh), take the cross-host deployment
 # lock (lock.sh), write the tag into the env file (LABHUB_IMAGE_TAG), run the migration job with the new image
 # (scripts/swarm-deploy.sh, which takes the lock over), then watch the rolling update and the readiness check.
@@ -12,15 +12,16 @@
 # An installation of the old scripts (deploy/.env) is taken over on the first run (takeover.sh), nothing to do by hand.
 #
 # Usage: deploy/swarm/update.sh [options]
-#   --env-file FILE   stack variables (default: stack.env next to this script, else ./.env, else the old deploy/.env)
-#   --tag TAG         use this tag (e.g. 6c074f7 or 0.1.0) instead of looking up the newest <sha> tag
+#   --env-file FILE   stack variables (default: .env in the project root; the old deploy/swarm/stack.env for one more version)
+#   --tag TAG         use this tag (e.g. sha-6c074f7 or 0.1.0) instead of looking up the newest sha- tag
+#   --rollback        go back to the tag that ran before the last update (LABHUB_IMAGE_TAG_PREVIOUS in the env file)
 #   --image REF       like --tag, with the repository (repo:tag), for own registries; kept from the old update.sh
 #   --stack NAME      stack name (default: labhub)
 #   --dry-run         only show what would happen and what is new (no file change, no deploy)
 #   --force           also redeploy when the tag did not change (e.g. after settings.sh)
 #   --yes             do not ask for confirmation
 #
-# How the newest tag is found: the Docker workflow pushes `latest` together with `<7 chars of the commit>` on every push to
+# How the newest tag is found: the Docker workflow pushes `latest` together with `sha-<7 chars of the commit>` on every push to
 # main (and semver tags for v* tags). The sha tag whose digest equals `latest` is the newest build. It is found in constant
 # time via the image label org.opencontainers.image.revision (verified against the digest of `latest`); comparing all tags is
 # only a fallback. Needs curl and docker. Back up the database first (deploy/backup.sh, docs/DEPLOYMENT.md).
@@ -31,6 +32,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 STACK=labhub
 STACK_SET=0
 ENV_FILE=""
@@ -39,6 +41,7 @@ IMAGE_ARG=""
 DRY=0
 FORCE=0
 YES=0
+ROLLBACK=0
 # shellcheck disable=SC2034 # liest lib.sh
 FOLLOW_TAG=latest
 WAIT_SECONDS=600
@@ -52,11 +55,12 @@ while [ $# -gt 0 ]; do
     --env-file) need_value "$@"; ENV_FILE="$2"; shift 2 ;;
     --tag) need_value "$@"; TAG="$2"; shift 2 ;;
     --image) need_value "$@"; IMAGE_ARG="$2"; shift 2 ;;
+    --rollback) ROLLBACK=1; shift ;;
     --stack) need_value "$@"; STACK="$2"; STACK_SET=1; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
     --yes|-y) YES=1; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
 done
@@ -82,25 +86,27 @@ fi
 # shellcheck source=takeover.sh
 . "$SCRIPT_DIR/takeover.sh"
 if [ -z "$ENV_FILE" ]; then
-  if [ -f "$SCRIPT_DIR/stack.env" ]; then ENV_FILE="$SCRIPT_DIR/stack.env"
-  elif is_legacy_env "$SCRIPT_DIR/../.env"; then ENV_FILE="$SCRIPT_DIR/../.env"
-  elif [ -f ./.env ]; then ENV_FILE=./.env
-  else die "no stack.env or .env found; run deploy/swarm/setup.sh first or pass --env-file"; fi
+  ENV_FILE="$(env_default_file "$REPO_ROOT")"
+  if { ! env_is_install "$ENV_FILE" || is_legacy_env "$ENV_FILE"; } && is_legacy_env "$REPO_ROOT/deploy/.env"; then ENV_FILE="$REPO_ROOT/deploy/.env"; fi
+  [ -f "$ENV_FILE" ] || die "no .env found in ${REPO_ROOT}; run deploy/swarm/setup.sh first or pass --env-file"
+  is_legacy_env "$ENV_FILE" || env_default_note "$REPO_ROOT" "$ENV_FILE"
 fi
 [ -f "$ENV_FILE" ] || die "env file not found: $ENV_FILE"
 TAKEN_OVER=0
 if is_legacy_env "$ENV_FILE"; then
-  if [ -f "$SCRIPT_DIR/stack.env" ]; then
-    say "Bestand ist schon übernommen: ${SCRIPT_DIR}/stack.env gilt, ${ENV_FILE} wird nicht mehr gelesen."
-    ENV_FILE="$SCRIPT_DIR/stack.env"
+  NEW_ENV="$(env_default_file "$REPO_ROOT")"
+  if env_is_install "$NEW_ENV" && ! is_legacy_env "$NEW_ENV"; then
+    say "Bestand ist schon übernommen: ${NEW_ENV} gilt, ${ENV_FILE} wird nicht mehr gelesen."
+    env_default_note "$REPO_ROOT" "$NEW_ENV"
+    ENV_FILE="$NEW_ENV"
   else
     OLD_ENV="$ENV_FILE"
     if [ "$DRY" = 1 ]; then
-      ENV_FILE="$(mktemp -d)/stack.env"
+      ENV_FILE="$(mktemp -d)/.env"
       TAKEOVER_DRY=1 takeover_env "$OLD_ENV" "$ENV_FILE" || exit 1
-      say "Bestand erkannt (${OLD_ENV}): würde nach ${SCRIPT_DIR}/stack.env übernommen."
+      say "Bestand erkannt (${OLD_ENV}): würde nach ${REPO_ROOT}/.env übernommen."
     else
-      ENV_FILE="$SCRIPT_DIR/stack.env"
+      ENV_FILE="$REPO_ROOT/.env"
       takeover_env "$OLD_ENV" "$ENV_FILE" || exit 1
       say "Bestand übernommen: ${OLD_ENV} -> ${ENV_FILE} (die alte Datei bleibt liegen)."
     fi
@@ -137,13 +143,19 @@ env_tag() { local t; t="$(sed -n 's/^LABHUB_IMAGE_TAG=//p' "$ENV_FILE" | tail -n
 CURRENT_TAG="$(env_tag)"
 CURRENT_IMAGE="${CURRENT_BASE}:${CURRENT_TAG}"
 
+if [ "$ROLLBACK" = 1 ]; then
+  [ -z "$TAG" ] || die "--rollback nicht zusammen mit --tag oder --image"
+  TAG="$(env_file_value "$ENV_FILE" LABHUB_IMAGE_TAG_PREVIOUS)"
+  [ -n "$TAG" ] || die "Kein Vorgänger gemerkt (LABHUB_IMAGE_TAG_PREVIOUS fehlt in ${ENV_FILE}); Tag selbst angeben: --tag"
+fi
+
 step "Find the newest image tag"
 TAG_FROM_LOOKUP=0
 if [ -z "$TAG" ]; then
   [[ "$IMAGE_BASE" == ghcr.io/* ]] || die "Den neuesten Tag gibt es nur für ghcr.io; für ${IMAGE_BASE} --tag angeben."
   find_newest_sha_tag; TAG_FROM_LOOKUP=1
 else
-  say "Using the tag from --tag: ${TAG}"
+  say "Using the tag from --tag/--rollback: ${TAG}"
 fi
 
 NEW_IMAGE="${IMAGE_BASE}:${TAG}"
@@ -207,7 +219,7 @@ if [ "$DRY" = 0 ]; then
   if lock_read; then handle_existing_lock; fi
 fi
 # What is new: the change list the CI put into the new image (label de.labhub.changes), from the running image on.
-# changes.sh pulls the new image when needed and never fails.
+# changes.sh pulls the new image (also in a dry run) and never fails.
 echo
 "$SCRIPT_DIR/changes.sh" "${CURRENT_BASE}:${LIVE_TAG:-$CURRENT_TAG}" "$NEW_IMAGE" || true
 echo
@@ -254,6 +266,12 @@ cp "$ENV_FILE" "${ENV_FILE}.bak"
 TAG_WRITTEN=1
 TMP="$(mktemp "${ENV_FILE}.XXXXXX")"
 awk -v tag="$TAG" 'BEGIN{done=0} /^LABHUB_IMAGE_TAG=/ {print "LABHUB_IMAGE_TAG=" tag; done=1; next} {print} END{if(!done) print "LABHUB_IMAGE_TAG=" tag}' "$ENV_FILE" > "$TMP"
+# Vorgänger für --rollback: nur ein fester Tag, nie "latest", und nur im selben Repository.
+PREVIOUS="${LIVE_TAG:-$CURRENT_TAG}"
+if [ "$IMAGE_BASE" != "$CURRENT_BASE" ] || [ "$PREVIOUS" != "$TAG" ]; then
+  { grep -v '^LABHUB_IMAGE_TAG_PREVIOUS=' "$TMP" || true; } > "$TMP.prev"; mv "$TMP.prev" "$TMP"   # ein älterer Eintrag wäre falsch
+  if [ "$IMAGE_BASE" = "$CURRENT_BASE" ] && [ "$PREVIOUS" != latest ]; then echo "LABHUB_IMAGE_TAG_PREVIOUS=$PREVIOUS" >> "$TMP"; fi
+fi
 if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
   { grep -v '^LABHUB_IMAGE_REPO=' "$TMP" || true; echo "LABHUB_IMAGE_REPO=$IMAGE_BASE"; } > "$TMP.repo"; mv "$TMP.repo" "$TMP"
 fi
@@ -311,7 +329,7 @@ if ! check_ready "${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}" "${BACKEND_PORT:-8080}" "
   echo
   echo "error: ${TAG} ist ausgerollt, aber lab-hub meldet sich nicht bereit." >&2
   echo "Ursache ansehen:  docker service logs ${STACK}_backend --tail 50" >&2
-  [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --tag ${CURRENT_TAG}" >&2
+  [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --rollback" >&2
   exit 2
 fi
 [ "$TAKEN_OVER" = 0 ] || say "Ab jetzt gelten deploy/swarm/update.sh und deploy/swarm/settings.sh mit ${ENV_FILE}."

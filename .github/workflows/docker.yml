@@ -1,7 +1,7 @@
 # WP-ST8: Container-Images für linux/amd64 und linux/arm64, nativ auf passenden Runnern gebaut (kein QEMU) und zu je einem
 # Multi-Arch-Tag zusammengeführt: ghcr.io/<owner>/lab-hub (Backend inkl. PWA) und dieselben Tags mit Endung -worker (Dockerfile.worker).
 # Jede Architektur läuft vor dem Push durch scripts/deploy-smoke.sh (Swarm: setup.sh, Migration, /ready, settings.sh, Update-Rollout).
-# Pull Requests bauen und prüfen nur (kein Login, kein Push). main: Tags :<kurzer sha> und :latest; Tag v1.2.3: :1.2.3, :1.2, :latest.
+# Pull Requests bauen und prüfen nur (kein Login, kein Push). main: Tags :sha-<kurz> und :latest; Tag v1.2.3: :1.2.3, :1.2, :latest.
 # Publizierender Workflow: Ausnahme in scripts/check-workflows.sh (Schreibrecht nur auf Job-Ebene, nur GITHUB_TOKEN). Doku: docs/DEPLOYMENT.md.
 name: Docker
 
@@ -24,6 +24,7 @@ on:
       - "pwa/**"
       - "legal/**"
       - "deploy/**"
+      - ".env.example"
       - "scripts/deploy-smoke.sh"
       - "scripts/swarm-deploy.sh"
       - "scripts/image-changes.sh"
@@ -67,9 +68,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 60
+          fetch-depth: 200
       - name: Änderungsliste fürs Image-Label (deploy/swarm/changes.sh zeigt sie vor dem Update)
-        run: echo "CHANGES=$(scripts/image-changes.sh HEAD 40)" >> "$GITHUB_ENV"
+        run: echo "CHANGES=$(scripts/image-changes.sh HEAD 80)" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Backend bauen (lokal laden für den Smoke-Test)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -217,9 +218,9 @@ jobs:
       - name: Tags bestimmen
         id: tags
         run: |
-          tags=("${GITHUB_SHA::7}" latest)
+          tags=("sha-${GITHUB_SHA::7}" latest)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            v="${GITHUB_REF_NAME#v}"; tags=("$v" "${GITHUB_SHA::7}")
+            v="${GITHUB_REF_NAME#v}"; tags=("$v" "sha-${GITHUB_SHA::7}")
             # Vorabversionen (1.2.0-rc.1) bekommen weder :1.2 noch :latest
             if [[ "$v" != *-* ]]; then tags+=("${v%.*}" latest); fi
           fi
@@ -239,7 +240,7 @@ jobs:
           done
       - name: Prüfen (beide Architekturen je Image)
         run: |
-          for ref in "${IMAGE}:${GITHUB_SHA::7}" "${IMAGE}:${GITHUB_SHA::7}-worker"; do
+          for ref in "${IMAGE}:sha-${GITHUB_SHA::7}" "${IMAGE}:sha-${GITHUB_SHA::7}-worker"; do
             docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -e \
               '[.manifests[].platform | select(.os == "linux") | .architecture] | (index("amd64") != null and index("arm64") != null)'
           done

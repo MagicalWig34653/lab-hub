@@ -21,9 +21,9 @@ esac
 SRC="$(git rev-parse --verify "${LH_DEPLOY_SRC:-main}^{commit}")"
 FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
-  deploy/.env.example deploy/README.md deploy/compose/compose.yaml
+  .env.example deploy/README.md deploy/compose/compose.yaml
   deploy/swarm scripts/swarm-deploy.sh
-  docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
+  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )
 
 TMP="$(mktemp -d)"; IDX="$(mktemp -u)"; trap 'rm -rf "$TMP" "$IDX" "$IDX.lock"' EXIT
@@ -31,12 +31,14 @@ git archive "$SRC" "${FILES[@]}" | tar -x -C "$TMP"
 
 cat > "$TMP/.gitignore" <<'EOF'
 # Von deploy/setup.sh und deploy/settings.sh erzeugt, enthält Einstellungen und (Compose) Geheimnisse: nie committen
+.env
+.env.*
+!.env.example
+# alte Orte (eine Version lang noch gelesen)
 deploy/.env
 deploy/.env.*
-!deploy/.env.example
 deploy/compose/secrets/
 deploy/swarm/stack.env*
-!deploy/swarm/stack.env.example
 EOF
 cat > "$TMP/README.md" <<'MD'
 # LAB hub – Deploy
@@ -60,8 +62,10 @@ und die vorhandenen Secrets selbst. `deploy/update.sh`, `deploy/settings.sh` und
 
 Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh`.
 
+- Einstellungen liegen in `.env` im Projektordner; die früheren `deploy/swarm/stack.env` und `deploy/.env` gelten noch eine Version lang (mit Hinweis)
+- Betrieb in Kurzform: `docs/BETRIEB.md`
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
-- Vorlage aller Einstellungen: `deploy/swarm/stack.env.example` (Compose: `deploy/.env.example`); Passwörter und Schlüssel stehen nie darin
+- Vorlage aller Einstellungen: `.env.example`; Passwörter und Schlüssel stehen nie darin
 - Neueste Fassung der Skripte: `git pull --ff-only` in diesem Klon
 MD
 

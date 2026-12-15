@@ -1,0 +1,57 @@
+# Betrieb (Kurzfassung)
+
+Für Server mit Docker Swarm, aus dem Branch `deploy`. Ausführlich: `docs/DEPLOYMENT.md`, neuer Rechner: `docs/ANLEITUNG-ZIELRECHNER.md`.
+
+## Einrichten und aktualisieren
+
+```
+git clone --branch deploy --single-branch --depth 1 https://github.com/<owner>/lab-hub.git lab-hub-deploy
+cd lab-hub-deploy
+deploy/swarm/setup.sh        # fragt alles ab, legt Secrets und .env an, startet den Stack
+git pull --ff-only           # neueste Skripte holen
+deploy/swarm/update.sh       # neueste Version; zeigt vorher „Was ist neu“
+deploy/swarm/update.sh --dry-run    # nur ansehen (zieht dafür das neue Image, ändert nichts am Stack)
+deploy/swarm/update.sh --rollback   # zurück auf den Tag von vor dem letzten Update
+```
+
+Beim ersten Update nach der Umstellung auf `sha-`-Tags zuerst `git pull`: ältere Skripte finden die neuen Tags nicht
+(sie brechen ab, ändern nichts).
+
+`--rollback` nimmt `LABHUB_IMAGE_TAG_PREVIOUS` aus der `.env`. Datenbank-Migrationen bleiben bestehen; der alte Stand läuft
+damit weiter (Expand/Contract, ADR 0003).
+
+## Einstellungen
+
+- `.env` im Projektordner: nur, was vor dem Start feststehen muss. Vorlage `.env.example`, ändern mit `deploy/swarm/settings.sh`.
+- Passwörter und Schlüssel stehen nie darin, sondern in Docker-Secrets (`settings.sh --secret …`).
+- Alles Weitere (OCR, Speicherplatz, Upload-Größe, Aufbewahrung) stellt man in der Oberfläche ein: Einstellungen > Module.
+- Alte Installationen: `deploy/swarm/stack.env` bzw. `deploy/.env` werden **noch eine Version lang** gelesen; die Skripte
+  nennen dann den Befehl `mv <alte Datei> .env`.
+
+## Images
+
+`ghcr.io/magicalwig34653/lab-hub` (Worker: Endung `-worker`), für amd64 und arm64. Jeder Stand auf `main`: `:sha-<kurz>`
+und `:latest`; Releases zusätzlich `:1.2.3` und `:1.2`.
+
+## Sicherung und Prüfen
+
+```
+deploy/backup.sh                                             # Datenbank und Dateien nach ~/labhub-backups/
+deploy/restore.sh ~/labhub-backups/<Ordner> --verify-only    # Test-Wiederherstellung, ändert nichts
+docker service ps labhub_backend                             # läuft es?
+docker service logs labhub_backend --tail 50                 # warum nicht?
+curl -i https://<adresse>/ready                              # 200 = bereit
+```
+
+Der Schlüssel `SECRET_KEY` steckt nicht in der Sicherung; `backup.sh` nennt den Befehl, der ihn anzeigt.
+
+## Abweichungen von der Vorlage (Todolino)
+
+Geprüft mit `regelwerk_pruefen.py`; jede Zeile nennt den Grund.
+
+- Abweichung VORLAGE-DATEI[deploy/swarm/config-registry.tsv]: lab-hub erzeugt keine Einstellungs-Tabelle aus dem Server; Laufzeit-Einstellungen liegen in der Oberfläche, Deploy-Variablen in config-extra.tsv.
+- Abweichung VORLAGE-DATEI[scripts/backup-db.sh]: dieselbe Aufgabe erledigt deploy/backup.sh (Datenbank und Dateien als Paar).
+- Abweichung VORLAGE-DATEI[scripts/db-common.sh]: die gemeinsamen Funktionen stehen in deploy/backup-common.sh.
+- Abweichung VORLAGE-DATEI[scripts/restore-db.sh]: dieselbe Aufgabe erledigt deploy/restore.sh.
+- Abweichung VORLAGE-SECRET[bootstrap_token]: heißt in lab-hub setup_token (<stack>_setup_token), gleiche Aufgabe.
+- Abweichung MARIADB: lab-hub bleibt bei PostgreSQL (ADR 0001, Entscheidung F2).

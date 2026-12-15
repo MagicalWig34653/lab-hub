@@ -68,7 +68,7 @@ docker images
 
 ## 4. Einrichten (`deploy/setup.sh`)
 
-`setup.sh` stellt die Fragen, erzeugt Datenbankpasswort und Schlüssel und schreibt `deploy/.env` (ohne Passwörter) und `deploy/compose/secrets/`. Erst ansehen, dann ausführen:
+`setup.sh` stellt die Fragen, erzeugt Datenbankpasswort und Schlüssel und schreibt `.env` (ohne Passwörter) und `deploy/compose/secrets/`. Erst ansehen, dann ausführen:
 
 ```
 deploy/setup.sh --dry-run                                    # nur den Plan zeigen
@@ -86,23 +86,23 @@ LH_BACKEND_PORT=18480 LH_START=no LH_PROCEED=y \
 - **Betriebsart 3** (ein Docker-Host, Compose). `LH_START=no` richtet nur ein; gestartet wird in Abschnitt 5.
 - **Adresse und Passkey:** Die Anmeldung läuft per Passkey; er gilt nur für die eingetragene Herkunft (`PUBLIC_URL`) und lässt sich später nicht ändern, ohne alle Passkeys zu entwerten. Für den Probelauf entweder `localhost` (Weg A in Abschnitt 5) oder die künftige Domain mit HTTPS (Weg B). Bei `localhost` schreibt `setup.sh` den Port in `PUBLIC_URL` (`http://localhost:18480`), hinter einem TLS-Proxy mit Domain nicht.
 - **Geheimnisse sichern:** `~/labhub-secrets/lh_secret_key` (Schlüssel, der die Passwörter der Mail-Quellen und Import-Tokens verschlüsselt) gehört nicht in die Sicherung, geht er verloren, sind diese Werte unlesbar. Die Dateien in `deploy/compose/secrets/` sind absichtlich `0644` in einem `0700`-Verzeichnis: die Container laufen als Nutzer 10001 und müssten sonst Dateien des Hostnutzers lesen können. Deshalb darf auf dem Rechner kein fremder Nutzer Zutritt zum Hostverzeichnis haben; das Verzeichnis selbst bleibt dem Besitzer vorbehalten.
-- `deploy/.env` ist nicht im Git (`.gitignore`). `setup.sh` überschreibt nichts; ein zweiter Lauf bricht mit dem Hinweis ab, dass die Datei existiert.
+- `.env` ist nicht im Git (`.gitignore`). `setup.sh` überschreibt nichts; ein zweiter Lauf bricht mit dem Hinweis ab, dass die Datei existiert.
 
 ## 5. Starten und erste Anmeldung
 
 Die Ersteinrichtung braucht ein einmaliges `SETUP_TOKEN` (nur für das Anlegen des ersten Nutzers; danach entfernen):
 
 ```
-echo "SETUP_TOKEN=$(openssl rand -hex 16)" >> deploy/.env
-grep SETUP_TOKEN deploy/.env                                   # für den Browser
-docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d
-docker compose --env-file deploy/.env -f deploy/compose/compose.yaml ps
+echo "SETUP_TOKEN=$(openssl rand -hex 16)" >> .env
+grep SETUP_TOKEN .env                                   # für den Browser
+docker compose --env-file .env -f deploy/compose/compose.yaml up -d
+docker compose --env-file .env -f deploy/compose/compose.yaml ps
 curl -fsS http://127.0.0.1:18480/ready                        # 200, sobald die Migration durch ist
 ```
 
 Es laufen vier Dienste: `db` (Postgres 17), `migrate` (läuft einmal und endet mit Exit 0), `backend` (liefert API und PWA auf Port 8080 im Container, lokal `127.0.0.1:18480`) und `worker` (OCR, Prüflauf, Export, Mail, Konsumordner, Paperless-Import, Belege).
 
-**Pflege ohne Hand (WP-PA7):** Der Worker prüft den Bestand jedes Mandanten selbst (`dms.verify`): zum ersten Mal, sobald es Dokumente gibt und er gerade nichts anderes zu tun hat, danach spätestens alle 7 Tage. Export-ZIPs entfernt er 30 Tage nach der Fertigstellung; bei Bedarf wird der Export neu erzeugt. Einstellbar sind `DMS_VERIFY_INTERVAL_HOURS` und `DMS_EXPORT_RETENTION_DAYS` in `deploy/.env` (`deploy/README.md`; `0` schaltet ab). **Der Hub verschickt keine Meldung:** Ob die Läufe bestehen, steht unter docs → Integrität. Die **Sicherung läuft weiterhin nicht von selbst** (Abschnitt 7).
+**Pflege ohne Hand (WP-PA7):** Der Worker prüft den Bestand jedes Mandanten selbst (`dms.verify`): zum ersten Mal, sobald es Dokumente gibt und er gerade nichts anderes zu tun hat, danach spätestens alle 7 Tage. Export-ZIPs entfernt er 30 Tage nach der Fertigstellung; bei Bedarf wird der Export neu erzeugt. Einstellbar sind `DMS_VERIFY_INTERVAL_HOURS` und `DMS_EXPORT_RETENTION_DAYS` in `.env` (`deploy/README.md`; `0` schaltet ab). **Der Hub verschickt keine Meldung:** Ob die Läufe bestehen, steht unter docs → Integrität. Die **Sicherung läuft weiterhin nicht von selbst** (Abschnitt 7).
 
 **Weg A, ohne Proxy (empfohlen für den Probelauf):** Der Browser öffnet `http://localhost:18480`. Läuft der Browser nicht auf dem Zielrechner, per SSH-Tunnel: `ssh -L 18480:127.0.0.1:18480 <benutzer>@<zielrechner>` und dann am eigenen Rechner `http://localhost:18480` öffnen (Passkeys gelten auf `localhost` auch ohne HTTPS). So wurde geprüft: der Browser auf dem Mac sprach über die weitergeleitete Adresse mit dem Stack in der VM.
 
@@ -114,31 +114,31 @@ hub.example.org {
 }
 ```
 
-und `TRUSTED_PROXIES` in `deploy/.env` auf die Adresse des Proxys (siehe `deploy/README.md`, Abschnitt Härtung). **Dieser Weg ist in der Prüfung nicht ausgeführt** (er braucht eine echte Domain und ein Zertifikat).
+und `TRUSTED_PROXIES` in `.env` auf die Adresse des Proxys (siehe `deploy/README.md`, Abschnitt Härtung). **Dieser Weg ist in der Prüfung nicht ausgeführt** (er braucht eine echte Domain und ein Zertifikat).
 
-**Erster Nutzer:** `/setup` im Browser, Setup-Token aus `deploy/.env`, Kennung, Anzeigename, „Passkey anlegen und starten“. Danach unter Einstellungen → Module das DMS einschalten (Menüpunkt docs). **Dann das Token entfernen** und das Backend neu erstellen:
+**Erster Nutzer:** `/setup` im Browser, Setup-Token aus `.env`, Kennung, Anzeigename, „Passkey anlegen und starten“. Danach unter Einstellungen → Module das DMS einschalten (Menüpunkt docs). **Dann das Token entfernen** und das Backend neu erstellen:
 
 ```
-sed -i '/^SETUP_TOKEN=/d' deploy/.env
-docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d backend
+sed -i '/^SETUP_TOKEN=/d' .env
+docker compose --env-file .env -f deploy/compose/compose.yaml up -d backend
 ```
 
 **Funktionsprobe** (Entwicklerweg, benötigt Node im Repository, Playwright und Chromium am Rechner, von dem aus der Browser läuft): `cd pwa && npm ci && E2E_PORT=18480 E2E_SETUP_TOKEN=<token> npm run test:e2e:stack` richtet einen frischen Stack komplett per Passkey ein, lädt ein erfundenes Scan-PDF hoch, wartet auf die Texterkennung, sucht, öffnet Vorschau und Papierkorb. Er braucht einen Stack ohne bereits angelegten Nutzer (nur eine Einrichtung je Datenbank) und das Setup-Token aus Schritt 5. Für den Probelauf des Nutzers genügt von Hand: ein PDF unter docs hochladen und nach einem Wort daraus suchen.
 
 ## 6. Einstellungen für den Paperless-Probelauf
 
-Die Netzvoraussetzungen (öffentlicher Name, Zertifikat, interne Ziele mit Allowlist, danach wieder abschalten) stehen in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitte 2 und 3. Für diesen Rechner gilt: die Variablen kommen in `deploy/.env`, danach `docker compose … up -d backend worker`.
+Die Netzvoraussetzungen (öffentlicher Name, Zertifikat, interne Ziele mit Allowlist, danach wieder abschalten) stehen in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitte 2 und 3. Für diesen Rechner gilt: die Variablen kommen in `.env`, danach `docker compose … up -d backend worker`.
 
 ## 7. Sicherung und Wiederherstellung
 
-Die Skripte `deploy/backup.sh` und `deploy/restore.sh` (WP-H2) sichern Datenbank und Objekte als ein Paar mit SHA-256-Manifest. Im Standard (`OBJECT_STORE=db`) liegen alle Dateien in der Datenbank; die Sicherung besteht dann aus `db.dump` und dem Manifest. Ohne Postgres-Client am Rechner führt `LH_PG_CONTAINER` die Werkzeuge im Datenbank-Container aus. **Die Variablen nur in einer Unterschale setzen** (Klammern): In der Shell exportiert, überstimmen sie die `deploy/.env` von Compose, und ein späteres `docker compose up` sucht die Datenbank unter `DB_HOST=127.0.0.1` (`migrate` scheitert mit „Connection refused“).
+Die Skripte `deploy/backup.sh` und `deploy/restore.sh` (WP-H2) sichern Datenbank und Objekte als ein Paar mit SHA-256-Manifest. Im Standard (`OBJECT_STORE=db`) liegen alle Dateien in der Datenbank; die Sicherung besteht dann aus `db.dump` und dem Manifest. Ohne Postgres-Client am Rechner führt `LH_PG_CONTAINER` die Werkzeuge im Datenbank-Container aus. **Die Variablen nur in einer Unterschale setzen** (Klammern): In der Shell exportiert, überstimmen sie die `.env` von Compose, und ein späteres `docker compose up` sucht die Datenbank unter `DB_HOST=127.0.0.1` (`migrate` scheitert mit „Connection refused“).
 
 ```
 mkdir -p /pfad/zur/sicherung
 (
   export DB_HOST=127.0.0.1 DB_NAME=labhub DB_USER=labhub
   DB_PASSWORD="$(cat deploy/compose/secrets/lh_db_password)"; export DB_PASSWORD
-  LH_PG_CONTAINER="$(docker compose --env-file deploy/.env -f deploy/compose/compose.yaml ps -q db)"; export LH_PG_CONTAINER
+  LH_PG_CONTAINER="$(docker compose --env-file .env -f deploy/compose/compose.yaml ps -q db)"; export LH_PG_CONTAINER
   deploy/backup.sh --out /pfad/zur/sicherung/labhub-$(date +%F)       # letzte Zeile der Ausgabe: Manifest-Hash, notieren
   deploy/restore.sh /pfad/zur/sicherung/labhub-$(date +%F) --verify-only --expect-manifest-hash <Hash>   # Test-Restore in Wegwerf-Datenbank
 )
@@ -148,18 +148,18 @@ mkdir -p /pfad/zur/sicherung
 - **Wiederherstellen auf einem neuen Rechner** (Datenbank leer, Schlüssel derselbe): Abschnitte 2 bis 4 ausführen, dabei **vor dem ersten Start** die gesicherte `lh_secret_key` nach `deploy/compose/secrets/` kopieren, dann **nur `db` starten** (nicht `migrate`; die Migration füllt die Datenbank, und `restore.sh` verlangt eine leere):
 
   ```
-  docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d db
+  docker compose --env-file .env -f deploy/compose/compose.yaml up -d db
   (
     export DB_HOST=127.0.0.1 DB_NAME=labhub DB_USER=labhub
     DB_PASSWORD="$(cat deploy/compose/secrets/lh_db_password)"; export DB_PASSWORD
-    LH_PG_CONTAINER="$(docker compose --env-file deploy/.env -f deploy/compose/compose.yaml ps -q db)"; export LH_PG_CONTAINER
+    LH_PG_CONTAINER="$(docker compose --env-file .env -f deploy/compose/compose.yaml ps -q db)"; export LH_PG_CONTAINER
     deploy/restore.sh /pfad/zur/sicherung/labhub-<Datum> --db labhub --expect-manifest-hash <Hash>
   )
-  docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d
+  docker compose --env-file .env -f deploy/compose/compose.yaml up -d
   ```
 
   `migrate` wendet danach nur noch an, was dem Image gegenüber der Sicherung fehlt. Geprüft (Abschnitt 8): Restore von 5,5 GiB in 80 s, vom `up -d` bis `/ready` 3 s, danach Prüflauf `dms.verify` mit 0 Abweichungen.
-- **Restore-Probe mit großem erfundenem Bestand:** `scripts/pa7-restore-probe.sh` erzeugt auf dem laufenden Stack einen eigenen Messmandanten mit erfundenen PDFs (über die Upload-Route, `scripts/pa7-synth-bestand.py`), misst Größen und Zeiten, sichert, macht den Test-Restore, stellt in eine neue Datenbank her, vergleicht Zeilenzahlen und Fingerabdruck, berechnet SHA-256 und Größe **jedes Objekts neu aus den wiederhergestellten Bytes** und startet danach Backend und Worker auf der wiederhergestellten Datenbank, um den Prüflauf `dms.verify` der Anwendung auszuführen (muss `passed` mit 0 Abweichungen und intakter Audit-Kette melden). **Texterkennung vorher ausschalten**, sonst entsteht für jedes erfundene PDF ein Auftrag, der endgültig scheitert (die Probe bricht ohne diese Einstellung ab): `DMS_OCR_ENABLED=false` in `deploy/.env`, `docker compose --env-file deploy/.env -f deploy/compose/compose.yaml up -d backend worker`, nach der Messung die Zeile wieder entfernen (oder auf `true`). Aufruf auf dem Rechner, vom Repository aus: `scripts/pa7-restore-probe.sh --mix 8000:200K,800:2M,50:16M` (ca. 4 GiB, 8 850 Dokumente; mit dem Standard-Mix rund 9 Minuten). Der Messmandant und die Messdatenbank bleiben im Hub zurück (Mandant „PA7 Messung …“); sie lassen sich über `docker compose … down -v` mit dem ganzen Stack entfernen oder im Probelauf ignorieren. Die Probe verändert keine bestehenden Mandanten.
+- **Restore-Probe mit großem erfundenem Bestand:** `scripts/pa7-restore-probe.sh` erzeugt auf dem laufenden Stack einen eigenen Messmandanten mit erfundenen PDFs (über die Upload-Route, `scripts/pa7-synth-bestand.py`), misst Größen und Zeiten, sichert, macht den Test-Restore, stellt in eine neue Datenbank her, vergleicht Zeilenzahlen und Fingerabdruck, berechnet SHA-256 und Größe **jedes Objekts neu aus den wiederhergestellten Bytes** und startet danach Backend und Worker auf der wiederhergestellten Datenbank, um den Prüflauf `dms.verify` der Anwendung auszuführen (muss `passed` mit 0 Abweichungen und intakter Audit-Kette melden). **Texterkennung vorher ausschalten**, sonst entsteht für jedes erfundene PDF ein Auftrag, der endgültig scheitert (die Probe bricht ohne diese Einstellung ab): `DMS_OCR_ENABLED=false` in `.env`, `docker compose --env-file .env -f deploy/compose/compose.yaml up -d backend worker`, nach der Messung die Zeile wieder entfernen (oder auf `true`). Aufruf auf dem Rechner, vom Repository aus: `scripts/pa7-restore-probe.sh --mix 8000:200K,800:2M,50:16M` (ca. 4 GiB, 8 850 Dokumente; mit dem Standard-Mix rund 9 Minuten). Der Messmandant und die Messdatenbank bleiben im Hub zurück (Mandant „PA7 Messung …“); sie lassen sich über `docker compose … down -v` mit dem ganzen Stack entfernen oder im Probelauf ignorieren. Die Probe verändert keine bestehenden Mandanten.
 
 ## 8. Messung: Backup und Restore mit großem synthetischem Bestand
 
@@ -201,8 +201,8 @@ Das Backup ist der langsamste Schritt (Textform der Binärdaten im Dump, Kompres
 | --- | --- | --- |
 | `permission denied while trying to connect to the docker API` nach `usermod -aG docker` | Gruppe gilt erst für neue Anmeldungen | abmelden und neu anmelden (Abschnitt 2) |
 | `migrate` endet mit `Secret-Datei für DB_PASSWORD nicht lesbar`, `backend` und `worker` starten nicht | Auf Linux behalten die Secret-Dateien Besitzer und Modus des Hostnutzers; die Container laufen als UID 10001. `setup.sh` legte sie bis WP-PA7 mit `0600` an (behoben: `0644` im `0700`-Verzeichnis) | bei einer älteren Einrichtung `chmod 644 deploy/compose/secrets/*` |
-| Passkey lässt sich im Browser nicht anlegen, Fehler zur Herkunft | `PUBLIC_URL` stimmt nicht mit der Adresse im Browser überein (Schema, Name, Port). `setup.sh` ließ bis WP-PA7 bei `localhost` den Port weg (behoben) | `PUBLIC_URL` in `deploy/.env` auf genau die Adresse der Adresszeile setzen, `up -d backend` |
-| `migrate` scheitert mit „Connection refused“ auf `127.0.0.1:5432`, nachdem Backup oder Restore in derselben Shell liefen | `DB_HOST=127.0.0.1` und weitere Variablen waren exportiert und überstimmen die `deploy/.env` | Variablen nur in einer Unterschale setzen (Abschnitt 7); in der Shell `unset DB_HOST DB_NAME DB_USER DB_PASSWORD LH_PG_CONTAINER` |
+| Passkey lässt sich im Browser nicht anlegen, Fehler zur Herkunft | `PUBLIC_URL` stimmt nicht mit der Adresse im Browser überein (Schema, Name, Port). `setup.sh` ließ bis WP-PA7 bei `localhost` den Port weg (behoben) | `PUBLIC_URL` in `.env` auf genau die Adresse der Adresszeile setzen, `up -d backend` |
+| `migrate` scheitert mit „Connection refused“ auf `127.0.0.1:5432`, nachdem Backup oder Restore in derselben Shell liefen | `DB_HOST=127.0.0.1` und weitere Variablen waren exportiert und überstimmen die `.env` | Variablen nur in einer Unterschale setzen (Abschnitt 7); in der Shell `unset DB_HOST DB_NAME DB_USER DB_PASSWORD LH_PG_CONTAINER` |
 | `pa7-restore-probe.sh` bricht mit „Texterkennung ist eingeschaltet“ ab | Absicht: erfundene Zufalls-PDFs würden tausende fehlschlagende OCR-Aufträge erzeugen | `DMS_OCR_ENABLED=false` setzen (Abschnitt 7) |
 | `restore.sh`: „Ziel-Datenbank ist nicht leer“ | `migrate` lief schon und hat die Tabellen angelegt | wie in Abschnitt 7: erst nur `db` starten, restaurieren, dann den Rest |
 | Platte voll beim Bau | Build-Cache (ca. 14 GiB) | `docker builder prune -af`, Platzbedarf Abschnitt 1 |
@@ -210,4 +210,4 @@ Das Backup ist der langsamste Schritt (Textform der Binärdaten im Dump, Kompres
 
 ## 10. Abbau
 
-Zum Entfernen des Probestacks mit allen Daten: `docker compose --env-file deploy/.env -f deploy/compose/compose.yaml down -v`, dann `deploy/.env` und `deploy/compose/secrets/` löschen (und `~/labhub-secrets`, falls kein Betrieb folgt). Sicherungen separat löschen.
+Zum Entfernen des Probestacks mit allen Daten: `docker compose --env-file .env -f deploy/compose/compose.yaml down -v`, dann `.env` und `deploy/compose/secrets/` löschen (und `~/labhub-secrets`, falls kein Betrieb folgt). Sicherungen separat löschen.

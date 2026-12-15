@@ -43,6 +43,7 @@ Build-Artefakte immer außerhalb des Repos (Scratch-Pfad), siehe `AGENTS.md` Abs
 
 ```
 export LH_SCRATCH="${TMPDIR:-/tmp}/labhub-build"
+cp -n .env.example .env   # einmal; darin die Zeile DB_PASSWORD aktivieren und ein eigenes Passwort setzen
 docker compose up -d db
 cd backend
 swift test --scratch-path "$LH_SCRATCH"
