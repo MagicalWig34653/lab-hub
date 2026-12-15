@@ -115,6 +115,20 @@ enum OAuth {
         return parts.string ?? base
     }
 
+    // MARK: Aufräumen
+
+    /// Die eine Aufräumstelle (Karte 6B2C6C64), nebenbei bei Registrierung, Anfrage und Token-Abruf: abgelaufene Anfragen, Codes und Token sowie
+    /// Clients, die nach 30 Tagen keine Freigabe haben. Verbrauchte Refresh-Token bleiben bis zum Ablauf (Wiederverwendungs-Erkennung).
+    private static func sweep(on s: any SQLDatabase) async throws {
+        for table in ["oauth_requests", "oauth_codes", "oauth_tokens"] {
+            try await s.raw("DELETE FROM \(unsafeRaw: table) WHERE expires_at <= now()").run()
+        }
+        try await s.raw("""
+            DELETE FROM oauth_clients c WHERE c.created_at < now() - interval '30 days'
+              AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.client_id = c.id) AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)
+            """).run()
+    }
+
     // MARK: Metadaten
 
     static func protectedResourceMetadata(issuer: String, scopes: [String]) -> [String: Any] {
@@ -153,11 +167,7 @@ enum OAuth {
         guard let row = try await s.raw("INSERT INTO oauth_clients (name, redirect_uris) VALUES (\(bind: name), \(bind: unique)::text[]) RETURNING id, created_at").first() else {
             throw Abort(.internalServerError)
         }
-        // Registrierungen, die nie benutzt wurden, verfallen nach 30 Tagen.
-        try await s.raw("""
-            DELETE FROM oauth_clients c WHERE c.created_at < now() - interval '30 days' AND c.last_used_at IS NULL
-              AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.client_id = c.id) AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)
-            """).run()
+        try await sweep(on: s)
         return ["client_id": try row.decode(column: "id", as: UUID.self).uuidString, "client_name": name, "redirect_uris": unique, "token_endpoint_auth_method": "none",
                 "grant_types": body["grant_types"] as? [String] ?? ["authorization_code", "refresh_token"], "response_types": ["code"],
                 "client_id_issued_at": Int(try row.decode(column: "created_at", as: Date.self).timeIntervalSince1970)]
@@ -195,7 +205,7 @@ enum OAuth {
             RETURNING id
             """).first() else { throw Abort(.internalServerError) }
         try await s.raw("UPDATE oauth_clients SET last_used_at = now() WHERE id = \(bind: clientID)").run()
-        try await s.raw("DELETE FROM oauth_requests WHERE expires_at < now() - interval '1 hour' AND decided_at IS NULL").run()
+        try await sweep(on: s)
         return issuer + "/oauth-consent?request=" + (try row.decode(column: "id", as: UUID.self).uuidString)
     }
 
@@ -318,6 +328,7 @@ enum OAuth {
         guard try await RateLimiter(max: 120, windowSeconds: 300).hit("oauth_token_pair:" + AuthSecrets.hash(ip + clientID.uuidString), on: db) else {
             throw OAuthError("temporarily_unavailable", "Too many token requests.", status: .tooManyRequests)
         }
+        try await sweep(on: try sql(db))
         guard try await sql(db).raw("SELECT 1 AS ok FROM oauth_clients WHERE id = \(bind: clientID)").first() != nil else { throw OAuthError("invalid_client", "Unknown client_id.") }
         if let value = form["resource"], value != resource(issuer) { throw OAuthError("invalid_target", "resource must be the MCP resource.") }
         switch form["grant_type"] {

@@ -9,6 +9,7 @@ import Crypto
 // OAuth 2.1 für den MCP-Endpunkt (Karte 7D0C2DE4, Abnahme f-d23b8dbb Befund 1). Alles synthetisch (example.org).
 // AK-OA-1 Metadaten und 401 mit resource_metadata   AK-OA-2 Ablauf Registrierung, Code mit PKCE, Token, Refresh-Rotation, `/mcp` mit Zugriffstoken
 // AK-OA-3 Ablehnungen (Redirect, PKCE, Verifier, Wiederverwendung)   AK-OA-4 Scopes, Mandant, Widerruf, Zugriffstoken nur für `/mcp`
+// AK-OA-5 Aufräumen (Karte 6B2C6C64): Clients ohne Freigabe nach 30 Tagen, abgelaufene Anfragen, Codes und Token
 final class OAuthTests: DMSTestBase {
     let redirect = "https://client.example.org/callback"
     var origin: String { "http://localhost:18080" }
@@ -315,5 +316,46 @@ final class OAuthTests: DMSTestBase {
         try await CreateOAuth().prepare(on: database)
         let back = try await scalar("SELECT count(*)::bigint AS v FROM information_schema.tables WHERE table_name LIKE 'oauth_%'", as: Int.self)
         XCTAssertEqual(back, 5)
+    }
+
+    // MARK: AK-OA-5 Aufräumen
+
+    func count(_ from: String) async throws -> Int { try await scalar("SELECT count(*)::bigint AS v FROM \(from)", as: Int.self) }
+
+    func testAKOA5_clientsWithoutGrantExpireAfter30Days() async throws {
+        let w = try await world()
+        let used = try await register(), unused = try await register(), waiting = try await register()
+        let granted = try await connect(w).client
+        let young = try await register(), p = pkce()
+        for client in [used, waiting, young] { eq(try await call(app1, .GET, authorizeQuery(client, p)).status, .found) }   // setzt last_used_at
+        try await db.raw("UPDATE oauth_requests SET expires_at = now() - interval '1 second' WHERE client_id <> \(bind: UUID(uuidString: waiting)!)").run()
+        try await db.raw("UPDATE oauth_clients SET created_at = now() - interval '31 days' WHERE id <> \(bind: UUID(uuidString: young)!)").run()
+        _ = try await register()   // Auslöser
+        for (client, left, what) in [(used, 0, "benutzt, ohne Freigabe"), (unused, 0, "unbenutzt"), (waiting, 1, "offene Anfrage"), (granted, 1, "mit Freigabe"), (young, 1, "jung")] {
+            eq(try await count("oauth_clients WHERE id = '\(client)'"), left, what)
+        }
+        eq(try await count("oauth_requests WHERE expires_at <= now()"), 0, "abgelaufene Anfragen")
+    }
+
+    func testAKOA5_expiredCodesAndTokensGoUsedRefreshStaysUntilExpiry() async throws {
+        let w = try await world()
+        let c = try await connect(w)
+        func rotate(_ token: String) async throws -> String {
+            let r = try await form("oauth/token", ["grant_type": "refresh_token", "client_id": c.client, "refresh_token": token])
+            XCTAssertEqual(r.status, .ok, "\(r.json)")
+            return r.json["refresh_token"] as? String ?? ""
+        }
+        let second = try await rotate(c.refresh)
+        let third = try await rotate(second)
+        // Abgelaufen: der Code, alle Zugriffstoken und das älteste (verbrauchte) Refresh-Token; das zweite ist verbraucht, aber noch gültig.
+        try await db.raw("UPDATE oauth_codes SET expires_at = now() - interval '1 second'").run()
+        try await db.raw("UPDATE oauth_tokens SET expires_at = now() - interval '1 second' WHERE kind = 'access' OR token_hash = \(bind: AuthSecrets.hash(c.refresh))").run()
+        _ = try await rotate(third)   // Auslöser: der Token-Endpunkt räumt nebenbei auf
+        eq(try await count("oauth_codes"), 0, "Codes")
+        eq(try await count("oauth_tokens WHERE expires_at <= now()"), 0, "abgelaufene Token")
+        eq(try await count("oauth_tokens WHERE token_hash = '\(AuthSecrets.hash(second))' AND used_at IS NOT NULL"), 1, "verbrauchtes Refresh-Token bleibt")
+        // Wiederverwendung wird weiter erkannt und widerruft die Freigabe.
+        eq(try await form("oauth/token", ["grant_type": "refresh_token", "client_id": c.client, "refresh_token": second]).json["error"] as? String, "invalid_grant")
+        eq(try await count("oauth_grants WHERE revoked_at IS NULL"), 0)
     }
 }
