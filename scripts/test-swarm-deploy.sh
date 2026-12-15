@@ -391,6 +391,21 @@ installed; update --tag sha-def5678; sed 's/^LABHUB_IMAGE_TAG=.*/LABHUB_IMAGE_TA
 echo "$REPO_IMG:latest" > "$T/fake/svc/labhub_backend/image"; update --tag sha-0002222
 if grep -q '^LABHUB_IMAGE_TAG_PREVIOUS=' "$T/w/.env"; then bad "von latest: veralteter Vorgänger bleibt"; else ok "von latest: veralteter Vorgänger entfernt"; fi
 
+# ---- Übergang von den alten Server-Skripten: sie kennen nur blanke 7-Zeichen-Tags (Abnahme f-3cf09065) ----
+tagblock="$(sed -n '/- name: Tags bestimmen/,/- name: Manifest-Listen/p' "$ROOT/.github/workflows/docker.yml" | sed -n '/run: |/,$p' | sed '1d;$d')"
+for ref in refs/heads/main refs/tags/v1.2.3; do
+  : > "$T/gh-out"
+  GITHUB_SHA=abcdef1234567 GITHUB_REF="$ref" GITHUB_REF_NAME="${ref##*/}" GITHUB_OUTPUT="$T/gh-out" bash -c "$tagblock"
+  has " $(sed 's/^list=//' "$T/gh-out") " " abcdef1 " "$ref: blanker Tag für alte Skripte"
+  has " $(sed 's/^list=//' "$T/gh-out") " " sha-abcdef1 " "$ref: sha-Tag"
+done
+has "$(grep -h 'no commit tag\|kein Commit-Tag' "$ROOT/deploy/swarm/lib.sh")" "git pull --ff-only" "Tag-Suche erfolglos: Rat zuerst git pull"
+for doc in docs/DEPLOYMENT.md deploy/README.md docs/BETRIEB.md; do
+  first="$(sed -n '/^## 4\. Update/,$p' "$ROOT/$doc")"; [ -n "$first" ] || first="$(cat "$ROOT/$doc")"   # DEPLOYMENT.md: §4
+  first="$(grep -E '^(git pull --ff-only|deploy/swarm/update\.sh)' <<< "$first" | sed -n 1p || true)"
+  has "$first" "git pull --ff-only" "$doc: git pull steht vor update.sh"
+done
+
 # ---- Feste Stellschrauben und ableitbare Passkey-Domain ----
 installed; E="$T/w/.env"
 if grep -Eq '^(BACKEND_REPLICAS|WORKER_REPLICAS|BACKEND_CPU_LIMIT|BACKEND_MEMORY_LIMIT)=' "$E"; then bad "setup.sh schreibt feste Werte"; else ok "setup.sh schreibt keine festen Werte"; fi

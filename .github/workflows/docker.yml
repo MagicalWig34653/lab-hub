@@ -1,7 +1,7 @@
 # WP-ST8: Container-Images für linux/amd64 und linux/arm64, nativ auf passenden Runnern gebaut (kein QEMU) und zu je einem
 # Multi-Arch-Tag zusammengeführt: ghcr.io/<owner>/lab-hub (Backend inkl. PWA) und dieselben Tags mit Endung -worker (Dockerfile.worker).
 # Jede Architektur läuft vor dem Push durch scripts/deploy-smoke.sh (Swarm: setup.sh, Migration, /ready, settings.sh, Update-Rollout).
-# Pull Requests bauen und prüfen nur (kein Login, kein Push). main: Tags :sha-<kurz> und :latest; Tag v1.2.3: :1.2.3, :1.2, :latest.
+# Pull Requests bauen und prüfen nur (kein Login, kein Push). main: Tags :sha-<kurz> und :latest (übergangsweise auch :<kurz>); Tag v1.2.3: :1.2.3, :1.2, :latest.
 # Publizierender Workflow: Ausnahme in scripts/check-workflows.sh (Schreibrecht nur auf Job-Ebene, nur GITHUB_TOKEN). Doku: docs/DEPLOYMENT.md.
 name: Docker
 
@@ -218,9 +218,10 @@ jobs:
       - name: Tags bestimmen
         id: tags
         run: |
-          tags=("sha-${GITHUB_SHA::7}" latest)
+          # ${GITHUB_SHA::7} ohne Präfix noch eine Version lang: die alten Server-Skripte finden nur diesen Tag (71E3020A).
+          tags=("sha-${GITHUB_SHA::7}" "${GITHUB_SHA::7}" latest)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            v="${GITHUB_REF_NAME#v}"; tags=("$v" "sha-${GITHUB_SHA::7}")
+            v="${GITHUB_REF_NAME#v}"; tags=("$v" "sha-${GITHUB_SHA::7}" "${GITHUB_SHA::7}")
             # Vorabversionen (1.2.0-rc.1) bekommen weder :1.2 noch :latest
             if [[ "$v" != *-* ]]; then tags+=("${v%.*}" latest); fi
           fi
