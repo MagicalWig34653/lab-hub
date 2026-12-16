@@ -61,6 +61,18 @@ db_wait_up() {
   echo "Dienst $1 läuft nicht (docker service ps $1)." >&2; return 1
 }
 
+# Waits until a rolling update of the service is through: a changed limit or version restarts the database, and whatever comes
+# next (/ready, the size measurement, a backup) needs it up again.
+db_wait_settled() {
+  local i
+  sleep 3
+  for ((i = 0; i < 120; i++)); do
+    [ "$(docker service inspect "$1" --format '{{with .UpdateStatus}}{{.State}}{{end}}' 2> /dev/null)" = updating ] || break
+    sleep 2
+  done
+  db_wait_up "$1"
+}
+
 # One-shot job in the stack network with the database password: db_job NAME IMAGE SCRIPT [service create options...].
 # The log goes to stdout; exit code 0 only if the script succeeded.
 db_job() {
@@ -81,10 +93,12 @@ db_job() {
   return 1
 }
 
-# Size of the database in MB; empty when it cannot be read.
+# Size of the database in MB; empty (with the job output on stderr) when it cannot be read.
 db_size_mb() {
-  db_job dbsize "postgres:${PG_MAJOR:-17}" "PGPASSWORD=\$(cat /run/secrets/db_password) psql -h '${DB_HOST:-db}' -p '${DB_PORT:-5432}' -U '${DB_USER:-labhub}' -d '${DB_NAME:-labhub}' -XAtqc 'select pg_database_size(current_database()) / 1048576'" \
-    2> /dev/null | grep -E '^[0-9]+$' | tail -n 1 || true
+  local out at="-h '${DB_HOST:-db}' -p '${DB_PORT:-5432}' -U '${DB_USER:-labhub}' -d '${DB_NAME:-labhub}'"
+  out="$(db_job dbsize "postgres:${PG_MAJOR:-17}" "for i in \$(seq 1 60); do pg_isready -q $at && break; sleep 2; done
+    PGPASSWORD=\$(cat /run/secrets/db_password) psql $at -XAtqc 'select pg_database_size(current_database()) / 1048576'" 2>&1)" || true
+  grep -E '^[0-9]+$' <<< "$out" | tail -n 1 || printf '%s\n' "$out" >&2
 }
 
 # Sets DB_MEMORY, DB_SHARED_BUFFERS and DB_CACHE_SIZE. DB_MEMORY_LIMIT=auto (default) follows the size of the database:
@@ -104,6 +118,7 @@ db_memory() {
           [ "$mb" -ge 1024 ] || mb=1024
         else
           # Not measured: keep what runs now instead of falling back to the smallest limit.
+          db_say "Datenbank: Größe nicht messbar, die laufende Speichergrenze bleibt"
           bytes="$(docker service inspect "${STACK}_db" --format '{{with .Spec.TaskTemplate.Resources}}{{with .Limits}}{{.MemoryBytes}}{{end}}{{end}}' 2> /dev/null || true)"
           if [[ "$bytes" =~ ^[0-9]+$ ]] && [ "$bytes" -gt 0 ]; then mb=$(( bytes / 1048576 )); fi
         fi

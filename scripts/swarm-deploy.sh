@@ -118,6 +118,8 @@ for ((i=0; i<120; i++)); do
 done
 [[ $i -lt 120 ]] || { echo 'Migration timeout' >&2; exit 1; }
 BACKEND_REPLICAS=$replicas WORKER_REPLICAS=$workers BACKEND_PINNED_EFFECTIVE_REPLICAS=$pinned_replicas docker stack deploy --resolve-image never "${compose_args[@]}" "$STACK"
+# A changed limit or setting restarts the database; do not report success before it is up again.
+if [[ "$db_in_stack" == true ]] && docker service inspect "${STACK}_db" >/dev/null 2>&1; then db_wait_settled "${STACK}_db" || exit 1; fi
 # stack deploy does not prune: a switched-off backup service and the configs of older scripts are removed here.
 if [[ "$BACKUP_ENABLED" != true ]]; then docker service rm "${STACK}_backup" >/dev/null 2>&1 || true; fi
 for old_config in $(docker config ls --format '{{.Name}}' 2>/dev/null | grep "^${STACK}_bk_" | grep -v "^${BACKUP_CONFIG_PREFIX}_" || true); do
