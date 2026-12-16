@@ -426,10 +426,59 @@ before="$(grep '^PUBLIC_URL=' "$E")"
 run "$T/w/deploy/swarm/settings.sh" --set PUBLIC_URL=https://other.example.net >/dev/null || true
 if grep -qxF "$before" "$E"; then ok "ohne RP-Zeile: fremder Host abgelehnt"; else bad "PUBLIC_URL still geändert"; fi
 
+# ---- Datenbank ohne Handarbeit: Sicherung, Upgrade, Umzug, Speichergrenze ----
+installed; E="$T/w/.env"
+for l in BACKUP_ENABLED=true BACKUP_TARGET=labhub-backups BACKUP_INTERVAL_HOURS=24 BACKUP_KEEP=14; do line "$E" "$l" "Ersteinrichtung: $l"; done
+chk="$(run "$T/w/deploy/swarm/settings.sh" --check || true)"
+has "$chk" "0 Fehler, 0 Warnungen" "settings.sh --check kennt die Sicherungs-Werte"
+run "$T/w/deploy/swarm/settings.sh" --set BACKUP_TARGET=/srv/labhub-backups --set BACKUP_KEEP=30 --set DB_MEMORY_LIMIT=2G >/dev/null || true
+for l in BACKUP_TARGET=/srv/labhub-backups BACKUP_KEEP=30 DB_MEMORY_LIMIT=2G; do line "$E" "$l" "settings.sh: $l"; done
+for wrong in BACKUP_TARGET=relativ BACKUP_KEEP=0 DB_MEMORY_LIMIT=viel PG_MAJOR=18 DB_VOLUME=anderes; do
+  before="$(cat "$E")"; run "$T/w/deploy/swarm/settings.sh" --set "$wrong" >/dev/null || true
+  if [ "$before" = "$(cat "$E")" ]; then ok "settings.sh lehnt $wrong ab"; else bad "settings.sh nimmt $wrong an"; fi
+done
+run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks >/dev/null || true
+line "$E" BACKUP_KEEP=30 "zweiter Lauf behält die Werte"
+if [ "$(grep -c '^BACKUP_TARGET=' "$E")" = 1 ]; then ok "BACKUP_TARGET genau einmal"; else bad "BACKUP_TARGET doppelt"; fi
+fresh; fake_reset
+run env SETUP_DB_IN_STACK=false SETUP_DB_HOST=pg.example.org SETUP_DB_PASSWORD=x "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 >/dev/null || true
+line "$T/w/.env" BACKUP_ENABLED=false "externe Datenbank: Sicherungsdienst aus (ihr Betreiber sichert)"
+
+# Upgrade: angekündigt nur, wenn verlangt oder die Skripte eine neuere Version bringen.
+installed
+update --tag def5678 --dry-run --pg-major 18
+has "$out" "PostgreSQL 17 -> 18" "update.sh --pg-major 18 kündigt das Upgrade an"
+update --tag def5678 --dry-run
+if grep -q 'PostgreSQL 17 ->' <<< "$out"; then bad "Upgrade ohne Anlass"; else ok "ohne neuere Version kein Upgrade"; fi
+update --tag def5678 --dry-run --pg-major 16
+if [ "$rc" != 0 ]; then ok "update.sh lehnt eine ältere Hauptversion ab"; else bad "--pg-major 16 angenommen"; fi
+
+# Umzug: Zielknoten nötig, externe Datenbank abgelehnt.
+installed
+rc=0; out="$(run "$T/w/deploy/swarm/move-db.sh")" || rc=$?
+if [ "$rc" = 64 ]; then ok "move-db.sh ohne Knoten: Aufruf erklärt"; else bad "move-db.sh ohne Knoten: $rc"; fi
+echo DB_IN_STACK=false >> "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/move-db.sh" knoten2 --yes || true)"
+has "$out" "DB_IN_STACK=false" "move-db.sh lehnt die externe Datenbank ab"
+
+# Dieselben Dateien im Stack und in db.sh (Sicherung vor Upgrade und Umzug).
+want="$(bash -c '. "$1/deploy/swarm/db.sh"; backup_files | while read -r k f; do echo "$k $f $(backup_path "$k")"; done' _ "$ROOT" 2>/dev/null | sort || true)"
+have="$(for k in service backup restore common secrets; do
+  f="$(sed -n "s|^  backup-$k: { file: \([^,]*\),.*|\1|p" "$ROOT/deploy/swarm/stack.backup.yaml" 2>/dev/null)"; f="${f#./}"
+  t="$(sed -n "s/^      - { source: backup-$k, target: \([^ ]*\) }/\1/p" "$ROOT/deploy/swarm/stack.backup.yaml" 2>/dev/null)"
+  echo "$k $f $t"; done | sort)"
+if [ -n "$want" ] && [ "$want" = "$have" ]; then ok "stack.backup.yaml und db.sh nennen dieselben Dateien"; else bad "Dateiliste weicht ab"; diff <(echo "$want") <(echo "$have") | sed 's/^/     /'; fi
+
+# Speichergrenze.
+mem() { run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub DB_MEMORY_LIMIT="$2"; db_memory >/dev/null && echo "$DB_MEMORY $DB_SHARED_BUFFERS $DB_CACHE_SIZE"' _ "$ROOT" "$1" || true; }
+fake_reset
+if [ "$(mem 2G)" = "2048M 512MB 1536MB" ]; then ok "DB_MEMORY_LIMIT=2G"; else bad "2G: $(mem 2G)"; fi
+if [ "$(mem auto)" = "1024M 256MB 768MB" ]; then ok "auto ohne laufende Datenbank: 1G"; else bad "auto: $(mem auto)"; fi
+
 # ---- Deploy-Branch ----
 D="$T/export"
 if (cd "$ROOT" && LH_DEPLOY_SRC="${LH_DEPLOY_SRC:-HEAD}" scripts/sync-deploy-branch.sh --export "$D" >/dev/null 2>&1); then ok "Deploy-Inhalt exportierbar"; else bad "Export fehlgeschlagen"; fi
-for f in scripts/swarm-deploy.sh deploy/swarm/setup.sh deploy/swarm/update.sh deploy/swarm/settings.sh deploy/swarm/takeover.sh deploy/swarm/changes.sh deploy/setup.sh deploy/update.sh; do
+for f in scripts/swarm-deploy.sh deploy/swarm/setup.sh deploy/swarm/update.sh deploy/swarm/move-db.sh deploy/swarm/backup-service.sh deploy/swarm/settings.sh deploy/swarm/takeover.sh deploy/swarm/changes.sh deploy/setup.sh deploy/update.sh; do
   if [ -x "$D/$f" ]; then ok "Deploy-Branch enthält $f"; else bad "Deploy-Branch ohne $f"; fi
 done
 

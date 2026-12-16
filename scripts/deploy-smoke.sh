@@ -4,7 +4,8 @@
 #   scripts/deploy-smoke.sh IMAGE [--mode 1|takeover|3]
 #     IMAGE            Backend-Image (repo:tag); das Worker-Image heißt IMAGE-worker (beide lokal vorhanden oder ladbar)
 #     --mode 1         Swarm, Hauptweg (Standard): deploy/swarm/setup.sh, settings.sh, update.sh, fehlerhaftes Update mit
-#                      Rollback, Rückweg auf das erste Image
+#                      Rollback, Rückweg auf das erste Image, Sicherungsdienst mit Test-Restore, Speichergrenze,
+#                      PostgreSQL-Upgrade auf 18; mit LH_SMOKE_DB_NODE zusätzlich der Umzug der Datenbank
 #     --mode takeover  Bestand: Einrichtung mit den alten Skripten (Stand LH_SMOKE_LEGACY_REF), Daten anlegen, dann
 #                      der alte Befehl deploy/update.sh aus dem neuen Stand; Daten und Secrets müssen bleiben
 #     --mode 3         Compose
@@ -12,6 +13,7 @@
 #   LH_SMOKE_SWARM_INIT=1 initialisiert Swarm, falls inaktiv (CI). LH_SMOKE_KEEP=1 räumt nicht auf.
 #   LH_SMOKE_OLD_IMAGE   Image der Bestandsinstallation (takeover; Standard IMAGE)
 #   LH_SMOKE_NEWEST=1    takeover aktualisiert ohne --image, also auf den neuesten Tag der Registry (IMAGE muss dieser sein)
+#   LH_SMOKE_DB_NODE     zweiter Swarm-Knoten (Hostname), auf den move-db.sh die Datenbank umzieht (scripts/e2e-swarm-cluster.sh)
 #   LH_SMOKE_STEP_TIMEOUT  Zeitlimit in Sekunden je Skriptaufruf (900; braucht `timeout`).
 # Braucht: docker, curl, openssl, git. Bricht ab, wenn es den Stack oder seine Secrets schon gibt, statt etwas zu überschreiben.
 # shellcheck disable=SC2015  # ok/fail geben immer 0 zurück, A && ok || fail ist hier eindeutig
@@ -76,6 +78,9 @@ cleanup() {
       for _ in $(seq 1 30); do [ -z "$(docker ps -aq --filter "label=com.docker.stack.namespace=$STACK")" ] && break; sleep 2; done
       for v in $(docker volume ls -q --filter "label=com.docker.stack.namespace=$STACK"); do docker volume rm "$v" >/dev/null 2>&1 || true; done
       for s in $(own_secrets); do docker secret rm "$s" >/dev/null 2>&1 || true; done
+      # Vom Upgrade und Umzug angelegt, deshalb ohne Stack-Label.
+      for v in $(docker volume ls -q | grep "^${STACK}_labhub-db-pg" || true); do docker volume rm "$v" >/dev/null 2>&1 || true; done
+      for c in $(docker config ls --format '{{.Name}}' | grep "^${STACK}_bk_" || true); do docker config rm "$c" >/dev/null 2>&1 || true; done
       [ "$LABELED" = 0 ] || docker node update --label-rm labhub-db "$(docker info --format '{{.Swarm.NodeID}}')" >/dev/null 2>&1 || true
     fi
   fi
@@ -170,6 +175,70 @@ backup_and_verify() {
   key="$(bash -c "$shown" 2>/dev/null || true)"
   [ -n "$key" ] && [ "$key" = "$(cat "$W"/saved/*secret_key)" ] && ok "genannter Befehl zeigt den Schlüssel" || fail "Befehl zum Schlüssel: $shown"
 }
+# ---- Datenbank ohne Handarbeit: Sicherungsdienst, Speichergrenze, Upgrade, Umzug
+psql_net() { PGPASSWORD="$(cat "$W/saved/${STACK}_db_password")" docker run --rm --network "${STACK}_labhub" -e PGPASSWORD postgres:17 psql -h db -U labhub -d labhub -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
+# Namen der geprüften Sicherungen im Volume des Dienstes, älteste zuerst.
+service_backups() { docker run --rm -v "${STACK}_labhub-backups:/b:ro" postgres:17 bash -c 'ls -1 /b | grep -E "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$" | sort' 2>/dev/null || true; }
+db_image() { local i; i="$(docker service inspect "${STACK}_db" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"; printf '%s' "${i%%@*}"; }
+db_limit() { docker service inspect "${STACK}_db" --format '{{.Spec.TaskTemplate.Resources.Limits.MemoryBytes}}'; }
+marker_ok() { [ "$(psql_net 'select count(*) from smoke_marker')" = 100 ] && ok "Daten sind da ($1)" || fail "Daten fehlen ($1)"; }
+
+smoke_backup_service() {
+  local first
+  say "== Sicherungsdienst"
+  psql_net "create table smoke_marker(id int primary key); insert into smoke_marker select generate_series(1, 100)" >/dev/null && ok "Testdaten angelegt" || fail "Testdaten"
+  for _ in $(seq 1 60); do first="$(service_backups | sed -n 1p)"; [ -n "$first" ] && break; sleep 3; done
+  [ -n "$first" ] && ok "Dienst ${STACK}_backup hat von selbst gesichert: $first" || { fail "keine Sicherung vom Dienst"; docker service logs --tail 40 "${STACK}_backup" >&2 || true; }
+  docker service logs "${STACK}_backup" 2>&1 | match 'VERIFY OK' && ok "mit Test-Restore" || fail "kein Test-Restore im Log"
+  [ "$(psql_net "select count(*) from pg_database where datname like '%_verify%'")" = 0 ] && ok "Wegwerf-Datenbank entfernt" || fail "Wegwerf-Datenbank liegt noch"
+  [ "$(svc_image backup 2>/dev/null)" = postgres:17 ] && ok "Sicherung mit dem Werkzeug der Datenbank-Version" || fail "Image des Sicherungsdienstes: $(svc_image backup)"
+}
+
+smoke_db_operations() {
+  local before limit node
+  say "== Aufbewahrung, Ziel und Abstand über settings.sh"
+  run "settings.sh --set BACKUP_KEEP / BACKUP_INTERVAL_HOURS / DB_MEMORY_LIMIT" "$D/deploy/swarm/settings.sh" --set BACKUP_KEEP=3 --set BACKUP_INTERVAL_HOURS=12 --set DB_MEMORY_LIMIT=2G
+  refused "settings.sh schützt PG_MAJOR" "$D/deploy/swarm/settings.sh" --set PG_MAJOR=18
+  run "update.sh --force übernimmt sie" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  svc_env backup | match -x 'BACKUP_KEEP=3' && svc_env backup | match -x 'BACKUP_INTERVAL_HOURS=12' && ok "Sicherungsdienst mit neuen Werten" || fail "Werte am Sicherungsdienst"
+  [ "$(db_limit)" = 2147483648 ] && [ "$(psql_net 'show shared_buffers')" = 512MB ] && ok "Speichergrenze 2G, shared_buffers 512MB" || fail "Speicher: $(db_limit) / $(psql_net 'show shared_buffers')"
+  run "settings.sh --unset DB_MEMORY_LIMIT" "$D/deploy/swarm/settings.sh" --unset DB_MEMORY_LIMIT
+  run "update.sh --force (auto)" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  limit="$(db_limit)"
+  [ "$limit" = 1073741824 ] && ok "auto: kleiner Bestand bekommt 1G" || fail "auto-Speichergrenze: $limit"
+  grep -q 'Bestand [0-9]* MB' "$W/last.log" && ok "Grenze aus der gemessenen Größe" || { fail "Größe nicht gemessen"; show "$W/last.log"; }
+  marker_ok "nach den Einstellungen"
+
+  say "== PostgreSQL 17 -> 18 mit update.sh"
+  before="$(service_backups | wc -l | tr -d ' ')"
+  run "update.sh --pg-major 18" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --pg-major 18 --yes
+  grep -q 'Kopie geprüft' "$W/last.log" && ok "Kopie zeilenweise geprüft" || { fail "Kopie nicht geprüft"; show "$W/last.log"; }
+  grep -q 'VERIFY OK' "$W/last.log" && ok "Sicherung mit Test-Restore vor dem Upgrade" || fail "keine Sicherung vor dem Upgrade"
+  [ "$(service_backups | wc -l | tr -d ' ')" -gt "$before" ] && ok "Sicherung liegt am Ziel" || fail "keine neue Sicherung am Ziel"
+  [ "$(db_image)" = postgres:18 ] && ok "Datenbank läuft mit postgres:18" || fail "Image: $(db_image)"
+  [ "$(psql_net 'show server_version_num')" -ge 180000 ] && ok "Server meldet 18" || fail "Version: $(psql_net 'show server_version')"
+  marker_ok "nach dem Upgrade"
+  grep -qx 'PG_MAJOR=18' "$D/.env" && grep -q '^DB_VOLUME=.*-pg18-' "$D/.env" && ok ".env: PG_MAJOR und neues Volume" || fail ".env: $(grep -E '^(PG_MAJOR|DB_VOLUME)=' "$D/.env")"
+  docker volume inspect "${STACK}_labhub-db" >/dev/null 2>&1 && ok "altes Volume bleibt als Rückweg" || fail "altes Volume fehlt"
+  check_stack "$IMAGE"
+  run "update.sh --force nach dem Upgrade" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  [ "$(db_image)" = postgres:18 ] && marker_ok "bleibt bei 18" || fail "Rückfall: $(db_image)"
+  [ "$(svc_image backup)" = postgres:18 ] && ok "Sicherungsdienst folgt auf 18" || fail "Sicherungsdienst: $(svc_image backup)"
+
+  if [ -n "${LH_SMOKE_DB_NODE:-}" ]; then
+    node="$LH_SMOKE_DB_NODE"
+    say "== Umzug der Datenbank auf $node"
+    docker node update --availability active "$node" >/dev/null # bis hier leer, damit alles auf diesem Knoten lief
+    run "move-db.sh $node" "$D/deploy/swarm/move-db.sh" "$node" --yes
+    [ "$(docker service ps "${STACK}_db" --filter desired-state=running --format '{{.Node}}' | sed -n 1p)" = "$node" ] && ok "Datenbank läuft auf $node" || fail "Datenbank nicht auf $node"
+    [ "$(docker node ls --filter node.label=labhub-db=true --format '{{.Hostname}}')" = "$node" ] && ok "Label labhub-db umgezogen" || fail "Label: $(docker node ls --filter node.label=labhub-db=true --format '{{.Hostname}}')"
+    marker_ok "nach dem Umzug"
+    wait_ready && ok "/ready nach dem Umzug" || fail "/ready nach dem Umzug"
+    run "update.sh --force nach dem Umzug" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+    marker_ok "auch nach einem weiteren Update"
+  fi
+}
+
 # Nach einem gescheiterten Update: beide Dienste und die Env-Datei wieder auf dem Stand von vorher.
 check_restored() { # erwartetes Image
   [ "$(svc_image backend)" = "$1" ] && ok "backend wieder $1" || fail "backend läuft mit $(svc_image backend), erwartet $1"
@@ -209,6 +278,7 @@ smoke_swarm() {
   grep -q '0 Fehler, 0 Warnungen' "$W/last.log" && ok "frische Einrichtung: 0 Fehler, 0 Warnungen" || { fail "settings.sh --check warnt"; show "$W/last.log"; }
   say "== Sicherung"
   backup_and_verify
+  smoke_backup_service
   say "== Einstellungen ändern"
   run "settings.sh --list" "$D/deploy/swarm/settings.sh" --list
   if grep -qF -- "$(cat "$W/saved/${STACK}_secret_key")" "$W/last.log"; then fail "settings.sh --list zeigt den Schlüssel"; else ok "settings.sh --list zeigt keine Geheimnisse"; fi
@@ -269,6 +339,8 @@ smoke_swarm() {
   run "update.sh --image $image2" "$D/deploy/swarm/update.sh" --image "$image2" --yes
   run "update.sh --rollback" "$D/deploy/swarm/update.sh" --rollback --yes
   check_stack "$IMAGE"
+
+  smoke_db_operations
 }
 
 # ---------------------------------------------------------------- Swarm: Bestand der alten Skripte übernehmen

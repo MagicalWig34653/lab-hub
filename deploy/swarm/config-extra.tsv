@@ -13,6 +13,9 @@ DB_PORT	Datenbank	int	5432		1	65535		envOnly	0	Port der PostgreSQL.
 DB_NAME	Datenbank	text:dbident	labhub			64		envOnly	0	Name der Datenbank.
 DB_USER	Datenbank	text:dbuser	labhub			64		envOnly	0	Datenbank-Benutzer. Das Passwort liegt im Swarm-Secret, nie in dieser Datei.
 DB_TLS	Datenbank	choice	disable				require|disable	envOnly	0	Verschlüsselte Verbindung zur Datenbank (im Stack: disable, extern: require).
+DB_MEMORY_LIMIT	Datenbank	text:dbmemory	auto			16		envOnly	0	Speichergrenze der PostgreSQL im Stack: auto (folgt der Größe des Bestands, 1G bis 8G) oder z. B. 2G.
+PG_MAJOR	Datenbank	text:managed?				3		envOnly	0	Laufende PostgreSQL-Hauptversion; pflegt update.sh (--pg-major), nicht von Hand ändern.
+DB_VOLUME	Datenbank	text:managed?				128		envOnly	0	Volume der Datenbank; pflegen update.sh und move-db.sh, nicht von Hand ändern.
 PUBLIC_DOMAIN	Anwendung	text:host?				253		envOnly	0	Domain aus der Einrichtung; setup.sh schlägt daraus Adresse und Passkey-Domain vor. Die Anwendung liest PUBLIC_URL.
 PUBLIC_URL	Anwendung	text:httpurl	http://localhost:8080			255		envOnly	0	Adresse, unter der Browser die Anwendung aufrufen. Pflicht.
 WEBAUTHN_RP_ID	Anwendung	text:host	localhost			253		envOnly	0	Passkey-Domain (Host aus PUBLIC_URL). Eine Änderung macht vorhandene Passkeys unbrauchbar.
@@ -21,6 +24,10 @@ PWA_ENABLED	Anwendung	bool	true					envOnly	0	Weboberfläche ausliefern.
 PWA_HSTS_MAX_AGE	Anwendung	int			0	63072000		envOnly	0	Sekunden für Strict-Transport-Security; nur hinter einem TLS-Proxy setzen.
 OBJECT_STORE	Objektspeicher	choice	db				fs|db	envOnly	0	Dateien auf dem Volume labhub-objects (fs) oder in PostgreSQL (db). Ein Wechsel verschiebt keine Dateien.
 OBJECT_STORE_SOURCE	Objektspeicher	text:free?				500		envOnly	0	Quelle des Volumes bei fs: Volume-Name oder absoluter Host-Pfad (für UID 10001 schreibbar).
+BACKUP_ENABLED	Sicherung	bool	true					envOnly	0	Geplante Sicherung mit Test-Restore als Dienst im Stack (Standard: an, wenn die Datenbank im Stack läuft).
+BACKUP_TARGET	Sicherung	text:backuptarget	labhub-backups			500		envOnly	0	Ziel der Sicherungen: labhub-backups (Volume auf dem Datenbank-Knoten) oder ein absoluter Pfad, z. B. auf einem Netzlaufwerk.
+BACKUP_INTERVAL_HOURS	Sicherung	int	24	h	1	720		envOnly	0	Abstand zwischen zwei Sicherungen in Stunden.
+BACKUP_KEEP	Sicherung	int	14		1	1000		envOnly	0	So viele geprüfte Sicherungen bleiben, ältere werden gelöscht.
 DMS_OCR_ENABLED	Dokumente	bool	true					envOnly	0	Nur erster Start: wird einmal in die Oberfläche übernommen. Texterkennung im Worker.
 DMS_MAIL_TLS_VERIFY	Dokumente	bool	true					envOnly	0	Zertifikat des Mail-Servers prüfen.
 DMS_MAIL_CA_PATH	Dokumente	text:free?				500		envOnly	0	Eigene CA für den Mail-Abruf (Pfad im Container).

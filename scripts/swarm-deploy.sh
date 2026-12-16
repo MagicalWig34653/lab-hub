@@ -42,6 +42,12 @@ compose_args=(-c stack.yaml)
 . ./placement.sh
 db_in_stack=${DB_IN_STACK:-true}
 if [[ "$db_in_stack" == true ]]; then compose_args+=(-c stack.db.yaml); export DB_HOST=${DB_HOST:-db} DB_TLS=${DB_TLS:-disable}; fi
+# Datenbank-Version, Volume, Speichergrenze und die geplante Sicherung (Dienst backup, stack.backup.yaml).
+# shellcheck source=../deploy/swarm/db.sh
+. ./db.sh
+db_defaults
+if [[ "$db_in_stack" == true ]]; then db_memory || exit 2; fi
+if [[ "$BACKUP_ENABLED" == true ]]; then compose_args+=(-c stack.backup.yaml); fi
 # Optional placement (PLACEMENT_CONSTRAINTS, PLACEMENT_PREFERENCES, EXCLUDE_LABEL, PINNED_NODE ...): see placement.sh.
 # Also exports BACKEND_PINNED_EFFECTIVE_REPLICAS / BACKEND_PINNED_CONSTRAINT for the backend-pinned service (stack.pinned.yaml).
 rc=0; placement_prepare "$placement_overlay" || rc=$?
@@ -70,7 +76,8 @@ if [[ -n "$(docker service inspect --format '{{if .Spec.Mode.ReplicatedJob}}job{
 fi
 if ! docker service inspect "${STACK}_backend" >/dev/null 2>&1; then
   # Everything except the database starts only after the migration (final deploy below).
-  BACKEND_REPLICAS=0 WORKER_REPLICAS=0 BACKEND_PINNED_EFFECTIVE_REPLICAS=0 docker stack deploy --resolve-image never "${compose_args[@]}" "$STACK"
+  # The first backup waits for the migrated database.
+  BACKEND_REPLICAS=0 WORKER_REPLICAS=0 BACKEND_PINNED_EFFECTIVE_REPLICAS=0 BACKUP_REPLICAS=0 docker stack deploy --resolve-image never "${compose_args[@]}" "$STACK"
 elif ! docker service inspect "${STACK}_migrate" >/dev/null 2>&1 || migrate_secrets_stale; then
   # Backend runs but the one-shot migrate service is missing (removed by hand, or replaced above) or still holds an old
   # secret (settings.sh --secret rotated it): recreate/update it without touching the running replica counts or image.
@@ -111,6 +118,11 @@ for ((i=0; i<120; i++)); do
 done
 [[ $i -lt 120 ]] || { echo 'Migration timeout' >&2; exit 1; }
 BACKEND_REPLICAS=$replicas WORKER_REPLICAS=$workers BACKEND_PINNED_EFFECTIVE_REPLICAS=$pinned_replicas docker stack deploy --resolve-image never "${compose_args[@]}" "$STACK"
+# stack deploy does not prune: a switched-off backup service and the configs of older scripts are removed here.
+if [[ "$BACKUP_ENABLED" != true ]]; then docker service rm "${STACK}_backup" >/dev/null 2>&1 || true; fi
+for old_config in $(docker config ls --format '{{.Name}}' 2>/dev/null | grep "^${STACK}_bk_" | grep -v "^${BACKUP_CONFIG_PREFIX}_" || true); do
+  docker config rm "$old_config" >/dev/null 2>&1 || true # still used by a task that is being replaced: next deploy
+done
 # PINNED_NODE removed: drop the now empty backend-pinned service (stack deploy does not prune).
 placement_pinned_cleanup "$STACK" || exit 2
 echo "Migration complete; rollout started for $replicas replicas${PINNED_NODE:+ (+ $pinned_replicas pinned on $PINNED_NODE)}. Check health before accepting rollout."
