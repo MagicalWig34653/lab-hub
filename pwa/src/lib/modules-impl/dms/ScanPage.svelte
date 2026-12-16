@@ -29,6 +29,8 @@
 	let loadError = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
+	// the operations guide (compose example in deploy/bridge); the page repeats its values, not its steps
+	const guideUrl = 'https://github.com/MagicalWig34653/lab-hub/blob/main/docs/ANLEITUNG-SCAN-BRIDGE.md';
 	const canSetUp = $derived(workspace.can(P.documentCreate) && workspace.can(P.sourceManage));
 	const device = $derived(devices?.find((d) => d.id === deviceId) ?? null);
 	const labels = $derived(deviceLabels(devices ?? []));
@@ -248,11 +250,13 @@
 				<li>{tx('dms.scan.setup.token')}</li>
 				<li>
 					{tx('dms.scan.setup.env')}
+					<a class="text-foreground block py-1 font-medium underline underline-offset-4" href={guideUrl} target="_blank" rel="noopener" data-testid="scan-setup-guide">{tx('dms.scan.setup.guide')}</a>
+					<p class="mt-1">{tx('dms.scan.setup.values')}</p>
 					<ul class="mt-1 space-y-1 font-mono text-xs break-all">
 						<li>{`HUB_URL=${location.origin}`}</li>
 						<li>{`HUB_TENANT_ID=${tenantId}`}</li>
-						<li>{`HUB_TOKEN_FILE=${tx('dms.scan.setup.tokenFile')}`}</li>
 					</ul>
+					<p class="mt-2">{tx('dms.scan.setup.tokenFile')}</p>
 				</li>
 			</ol>
 			<p class="text-muted-foreground mt-3">{tx('dms.scan.setup.doc')}</p>

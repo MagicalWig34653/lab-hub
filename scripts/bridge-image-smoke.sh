@@ -24,6 +24,7 @@ compose() { docker compose -p "$RUN" -f "$work/deploy/compose.yaml" "$@"; }
 cleanup() {
   [ ! -f "$work/deploy/compose.yaml" ] || compose down -v > /dev/null 2>&1 || true
   docker rm -f "$RUN-escl" "$RUN-img" > /dev/null 2>&1 || true
+  docker image rm "$RUN-build" > /dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -88,6 +89,14 @@ else
   config="$(compose config --format json)"
   check "AK-BR4-1 Host-Netz" "$(printf '%s' "$config" | jq -r .services.bridge.network_mode)" host
   check "AK-BR4-1 read-only Root" "$(printf '%s' "$config" | jq -r .services.bridge.read_only)" true
+
+  # der Bauweg der Anleitung (Abschnitt 5), aus dem Repo heraus: der Stand muss im Image ankommen
+  head="$(git rev-parse HEAD)"
+  if LABHUB_REVISION="$head" BRIDGE_IMAGE="$RUN-build" docker compose -p "$RUN" -f deploy/bridge/compose.yaml build -q > "$work/build" 2>&1; then
+    check "AK-BR4-1 docker compose build: Stand im Image" "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$RUN-build")" "$head"
+  else
+    bad "AK-BR4-1 docker compose build"; tail -5 "$work/build" >&2
+  fi
 
   docker run -d --name "$RUN-escl" --network host --read-only "$ESCL_IMAGE" --port "$PORT" > /dev/null
   sleep 2
