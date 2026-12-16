@@ -236,7 +236,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | boringssl (gebündelt in swift-crypto) | 0226f30467f540a3f62ef48d453f93927da199b6 | Apache-2.0 | swift-crypto@4.5.2 |
 | boringssl (gebündelt in swift-nio-ssl) | 8eb25be6fa18d475291122887a7bccd3762ff236 | Apache-2.0 | swift-nio-ssl@2.37.6 |
 
-**npm** (`pwa/package-lock.json`, 234 Pakete, auch transitive und reine Build-/Testpakete):
+**npm** (`pwa/package-lock.json`, 241 Pakete, auch transitive und reine Build-/Testpakete):
 
 | Paket | Version | Lizenz (SPDX) |
 | --- | --- | --- |
@@ -255,8 +255,11 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | @csstools/css-syntax-patches-for-csstree | 1.1.16 | MIT-0 |
 | @csstools/css-tokenizer | 4.0.2 | MIT |
 | @emnapi/core | 1.11.3 | MIT |
+| @emnapi/core | 2.0.0-beta.2 | MIT |
 | @emnapi/runtime | 1.11.3 | MIT |
+| @emnapi/runtime | 2.0.0-beta.2 | MIT |
 | @emnapi/wasi-threads | 1.2.3 | MIT |
+| @emnapi/wasi-threads | 2.2.0 | MIT |
 | @exodus/bytes | 1.16.0 | MIT |
 | @floating-ui/core | 1.8.0 | MIT |
 | @floating-ui/dom | 1.8.0 | MIT |
@@ -270,27 +273,29 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | @jridgewell/trace-mapping | 0.3.31 | MIT |
 | @lucide/svelte | 1.70.0 | ISC |
 | @napi-rs/wasm-runtime | 1.2.2 | MIT |
+| @napi-rs/wasm-runtime | 1.2.6 | MIT |
 | @oxc-project/types | 0.156.0 | MIT |
 | @playwright/test | 1.65.0 | Apache-2.0 |
 | @polka/url | 1.0.0-next.29 | MIT |
 | @redocly/ajv | 8.11.2 | MIT |
 | @redocly/config | 0.22.0 | MIT |
 | @redocly/openapi-core | 1.34.24 | MIT |
-| @rolldown/binding-android-arm-eabi | 1.2.16 | MIT |
-| @rolldown/binding-android-arm64 | 1.2.16 | MIT |
-| @rolldown/binding-darwin-arm64 | 1.2.16 | MIT |
-| @rolldown/binding-darwin-x64 | 1.2.16 | MIT |
-| @rolldown/binding-freebsd-x64 | 1.2.16 | MIT |
-| @rolldown/binding-linux-arm-gnueabihf | 1.2.16 | MIT |
-| @rolldown/binding-linux-arm64-gnu | 1.2.16 | MIT |
-| @rolldown/binding-linux-arm64-musl | 1.2.16 | MIT |
-| @rolldown/binding-linux-ppc64-gnu | 1.2.16 | MIT |
-| @rolldown/binding-linux-s390x-gnu | 1.2.16 | MIT |
-| @rolldown/binding-linux-x64-gnu | 1.2.16 | MIT |
-| @rolldown/binding-linux-x64-musl | 1.2.16 | MIT |
-| @rolldown/binding-openharmony-arm64 | 1.2.16 | MIT |
-| @rolldown/binding-win32-arm64-msvc | 1.2.16 | MIT |
-| @rolldown/binding-win32-x64-msvc | 1.2.16 | MIT |
+| @rolldown/binding-android-arm-eabi | 1.2.19 | MIT |
+| @rolldown/binding-android-arm64 | 1.2.19 | MIT |
+| @rolldown/binding-darwin-arm64 | 1.2.19 | MIT |
+| @rolldown/binding-darwin-x64 | 1.2.19 | MIT |
+| @rolldown/binding-freebsd-x64 | 1.2.19 | MIT |
+| @rolldown/binding-linux-arm-gnueabihf | 1.2.19 | MIT |
+| @rolldown/binding-linux-arm64-gnu | 1.2.19 | MIT |
+| @rolldown/binding-linux-arm64-musl | 1.2.19 | MIT |
+| @rolldown/binding-linux-ppc64-gnu | 1.2.19 | MIT |
+| @rolldown/binding-linux-s390x-gnu | 1.2.19 | MIT |
+| @rolldown/binding-linux-x64-gnu | 1.2.19 | MIT |
+| @rolldown/binding-linux-x64-musl | 1.2.19 | MIT |
+| @rolldown/binding-openharmony-arm64 | 1.2.19 | MIT |
+| @rolldown/binding-wasm32-wasi | 1.2.19 | MIT |
+| @rolldown/binding-win32-arm64-msvc | 1.2.19 | MIT |
+| @rolldown/binding-win32-x64-msvc | 1.2.19 | MIT |
 | @rolldown/pluginutils | 1.0.1 | MIT |
 | @standard-schema/spec | 1.1.0 | MIT |
 | @sveltejs/acorn-typescript | 1.0.13 | MIT |
@@ -319,6 +324,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | @testing-library/svelte | 5.4.2 | MIT |
 | @testing-library/svelte-core | 1.1.3 | MIT |
 | @tybys/wasm-util | 0.10.3 | MIT |
+| @tybys/wasm-util | 0.10.5 | MIT |
 | @types/aria-query | 5.0.4 | MIT |
 | @types/chai | 5.2.3 | MIT |
 | @types/deep-eql | 4.0.2 | MIT |
@@ -426,7 +432,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | readdirp | 4.1.2 | MIT |
 | redent | 3.0.0 | MIT |
 | require-from-string | 2.0.2 | MIT |
-| rolldown | 1.2.16 | MIT |
+| rolldown | 1.2.19 | MIT |
 | runed | 0.35.1 | MIT |
 | runed | 0.35.1 | MIT |
 | sade | 1.8.1 | MIT |
@@ -455,13 +461,14 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | tough-cookie | 6.1.0 | BSD-3-Clause |
 | tr46 | 7.0.0 | MIT |
 | tslib | 2.8.1 | 0BSD |
+| tslib | 2.9.1 | 0BSD |
 | tw-animate-css | 1.4.0 | MIT |
 | type-fest | 4.41.0 | (MIT OR CC0-1.0) |
 | typescript | 5.9.3 | Apache-2.0 |
 | undici | 8.12.4 | MIT |
 | undici-types | 8.9.0 | MIT |
 | uri-js-replace | 1.0.2 | MIT |
-| vite | 8.3.6 | MIT |
+| vite | 8.3.7 | MIT |
 | vitefu | 1.1.3 | MIT |
 | vitest | 5.1.0 | MIT |
 | w3c-xmlserializer | 6.0.0 | MIT |
