@@ -249,6 +249,10 @@ db_replace() {
   db_env_set "$env_file" PG_MAJOR "$major"
   db_env_set "$env_file" DB_VOLUME "$volume"
   export PG_MAJOR="$major" DB_VOLUME="$volume" DB_DATA_DIR="$dir"
+  # pg_dump must not be older than the server, also if the deploy after an upgrade fails.
+  if docker service inspect "${STACK}_backup" > /dev/null 2>&1; then
+    docker service update --detach --no-resolve-image --image "postgres:$major" "${STACK}_backup" > /dev/null || db_say "WARNUNG: ${STACK}_backup läuft noch mit postgres:$old_major"
+  fi
   db_resume_writers
   db_say "Datenbank umgeschaltet. Das alte Volume $old_volume bleibt auf Knoten $current als Rückweg liegen."
   db_say "Aufräumen, wenn alles geprüft ist (auf $current): docker volume rm $old_volume"
