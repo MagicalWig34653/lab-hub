@@ -104,6 +104,23 @@ Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig lauf
 
 ### Sicherung
 
+**Von selbst (Datenbank im Stack):** Der Dienst `<stack>_backup` sichert alle `BACKUP_INTERVAL_HOURS` (24) Datenbank und Dateien,
+spielt jede Sicherung zur Probe in eine Wegwerf-Datenbank zurück und behält die letzten `BACKUP_KEEP` (14) geprüften. Kein Cron, nichts
+von Hand. Ziel ist `BACKUP_TARGET`: Standard ist das Volume `<stack>_labhub-backups` auf dem Datenbank-Knoten, möglich ist auch ein
+absoluter Host-Pfad. Alle drei Werte fragt `setup.sh` ab, ändern mit `settings.sh`, danach `update.sh --force`; `BACKUP_ENABLED=false`
+schaltet den Dienst ab. Ein Ziel auf derselben Platte schützt nicht vor deren Ausfall: dafür einen NFS-Pfad oder eine zweite Platte nehmen.
+
+```
+docker service logs labhub_backup --tail 20     # "Sicherung geprüft: …" oder FEHLER
+docker volume inspect labhub_labhub-backups --format '{{.Mountpoint}}'   # dort liegen die Ordner <Datum_Uhrzeit>
+```
+
+Schlägt Sicherung oder Test-Restore fehl, steht das im Log; der unbrauchbare Stand bleibt als `<Datum_Uhrzeit>.ungeprueft` liegen, die
+geprüften bleiben unangetastet, und der Dienst versucht es nach 15 Minuten erneut. Eine Benachrichtigung dazu gibt es noch nicht.
+Bei `OBJECT_STORE=fs` und mehreren Knoten muss der Dateispeicher geteilt sein (Abschnitt 5), sonst sieht der Dienst nicht alle Dateien.
+
+**Von Hand** (jederzeit zusätzlich, auch mit externer Datenbank):
+
 ```
 deploy/backup.sh                                        # Datenbank und Dateien nach ~/labhub-backups/<Datum_Uhrzeit>/
 deploy/restore.sh ~/labhub-backups/<Datum_Uhrzeit> --verify-only    # Test-Wiederherstellung, ändert nichts Bestehendes
@@ -112,6 +129,20 @@ deploy/restore.sh ~/labhub-backups/<Datum_Uhrzeit> --verify-only    # Test-Wiede
 Beides liest Stack und Datenbank selbst aus `.env` bzw. (vor der Übernahme) der alten `deploy/.env` und läuft auf dem Knoten,
 auf dem die Datenbank liegt. Der Schlüssel `SECRET_KEY` ist bewusst nicht dabei; `backup.sh` nennt am Ende den Befehl, der ihn anzeigt.
 Wiederherstellen in eine neue Datenbank und alle Optionen: `deploy/README.md`.
+
+### Datenbank: Speicher, neue Hauptversion, anderer Knoten
+
+Alles nur mit PostgreSQL im Stack; eine externe Datenbank pflegt ihr Betreiber.
+
+- **Speicher:** `DB_MEMORY_LIMIT=auto` (Standard) richtet die Grenze nach dem Bestand: unter 1 GB 1G, unter 4 GB 2G, unter 16 GB 4G,
+  sonst 8G, höchstens der halbe Arbeitsspeicher des Knotens. Gemessen wird bei jedem `update.sh`. Ein fester Wert wie `3G` gilt statt dessen.
+- **Neue Hauptversion:** `update.sh` hebt sie selbst an, wenn der Stand der Skripte eine neuere vorsieht (`--pg-major N` erzwingt sie):
+  Anwendung anhalten, Sicherung mit Test-Restore, Dump und Restore in ein neues Volume, Vergleich der Zeilenzahl je Tabelle, umschalten.
+  Scheitert etwas, läuft der alte Stand weiter. `--dry-run` sagt vorher, ob ein Upgrade ansteht.
+- **Anderer Knoten:** `deploy/swarm/move-db.sh KNOTEN` macht dasselbe auf den Zielknoten und setzt das Label `labhub-db` um. Das
+  Sicherungs-Volume zieht nicht mit; auf dem neuen Knoten beginnt ein neues.
+- **Rückweg und Aufräumen:** Das alte Volume bleibt liegen; die Meldung am Ende nennt den Befehl zum Löschen. lab-hub ist während
+  Upgrade und Umzug nicht erreichbar.
 
 ### Installation mit den früheren Befehlen übernehmen (einmalig)
 

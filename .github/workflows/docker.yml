@@ -29,6 +29,8 @@ on:
       - "scripts/swarm-deploy.sh"
       - "scripts/image-changes.sh"
       - "scripts/test-update.sh"
+      - "scripts/test-backup-service.sh"
+      - "scripts/e2e-swarm-cluster.sh"
       - "scripts/e2e-invoice-stack.sh"
       - "scripts/sync-deploy-branch.sh"
       - ".github/workflows/docker.yml"
@@ -96,6 +98,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=worker-${{ matrix.pair }}
       - name: Test „Was ist neu“ im update.sh
         run: scripts/test-update.sh
+      - name: Test Sicherungsdienst (Sicherung, Test-Restore, Aufbewahrung gegen PostgreSQL)
+        timeout-minutes: 10
+        run: scripts/test-backup-service.sh
       - name: Smoke-Test Swarm (setup.sh, Migration, /ready, settings.sh, Update-Rollout)
         timeout-minutes: 30
         env:
@@ -111,6 +116,11 @@ jobs:
       - name: Smoke-Test Compose
         timeout-minutes: 20
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 3
+      # Karte 2EB68EE8: von null bis Betrieb in einem Wegwerf-Swarm aus zwei Knoten, mit Umzug der Datenbank (eine Architektur reicht)
+      - name: Abnahme im Wegwerf-Swarm (zwei Knoten, Umzug der Datenbank)
+        if: matrix.pair == 'linux-amd64'
+        timeout-minutes: 30
+        run: scripts/e2e-swarm-cluster.sh labhub-ci:smoke
       # WP-F6m: Rechnungs-Stammdaten im Browser gegen das gebaute Image (eine Architektur reicht), Bilder als Artefakt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.pair == 'linux-amd64'

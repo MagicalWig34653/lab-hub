@@ -22,7 +22,7 @@ for _ in $(seq 1 60); do docker exec "$ID-db" pg_isready -h 127.0.0.1 -U labhub 
 
 # The service exactly as in the stack: same files at the same paths (deploy/swarm/stack.backup.yaml), one cycle.
 service() { # extra docker args...
-  docker run --rm --network "$ID" \
+  docker run --rm --network "$ID" --read-only --tmpfs /tmp \
     -v "$ROOT/deploy/backup.sh:/lh/backup.sh:ro" -v "$ROOT/deploy/restore.sh:/lh/restore.sh:ro" \
     -v "$ROOT/deploy/backup-common.sh:/lh/backup-common.sh:ro" -v "$ROOT/deploy/swarm/secrets.sh:/lh/swarm/secrets.sh:ro" \
     -v "$ROOT/deploy/swarm/backup-service.sh:/lh/backup-service.sh:ro" \

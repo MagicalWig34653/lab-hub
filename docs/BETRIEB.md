@@ -36,7 +36,11 @@ und `:latest`; Releases zusätzlich `:1.2.3` und `:1.2`.
 
 ## Sicherung und Prüfen
 
+Mit der Datenbank im Stack sichert der Dienst `labhub_backup` täglich von selbst, mit Test-Restore. Ziel, Abstand und Aufbewahrung
+fragt `setup.sh` ab. Speicher der Datenbank, neue PostgreSQL-Version und Umzug auf einen anderen Knoten: `docs/DEPLOYMENT.md`, Abschnitt 4.
+
 ```
+docker service logs labhub_backup --tail 20                  # letzte Sicherung geprüft?
 deploy/backup.sh                                             # Datenbank und Dateien nach ~/labhub-backups/
 deploy/restore.sh ~/labhub-backups/<Ordner> --verify-only    # Test-Wiederherstellung, ändert nichts
 docker service ps labhub_backend                             # läuft es?

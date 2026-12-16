@@ -284,6 +284,7 @@ fi
 if [ -n "$PG_UPGRADE" ]; then
   say "PostgreSQL ${PG_CURRENT} -> ${PG_UPGRADE}"
   # In a sub-shell with the env file loaded; it writes PG_MAJOR and DB_VOLUME into the env file only after the switch.
+  # shellcheck disable=SC1090
   if ! (set -a; . "$ENV_FILE"; set +a; export STACK; db_replace "$ENV_FILE" "$PG_UPGRADE" ""); then
     die "Upgrade der Datenbank nicht durchgeführt (Meldung oben); das Update wird nicht fortgesetzt."
   fi
