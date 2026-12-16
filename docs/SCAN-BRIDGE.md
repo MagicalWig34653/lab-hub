@@ -1,6 +1,6 @@
 # Scan-Bridge: Netzwerkscanner über SANE (eSCL/WSD)
 
-Status, Stand 05.12.2026: **Hub-Seite (WP-BR1), Bridge-Dienst (WP-BR2) und PWA-Seite „Scannen“ (WP-BR3) umgesetzt** (Abschnitt 3 ist Teil von `contracts/openapi.yaml`; Bridge in `bridge/`, Belege `docs/handoff/WP-BR1.md` und `docs/handoff/WP-BR2.md`); Betrieb (BR4) ist Planung. Arbeitspakete in `ROADMAP.md`, Phase 8.
+Status, Stand 16.12.2026: **Hub-Seite (WP-BR1), Bridge-Dienst (WP-BR2) und PWA-Seite „Scannen“ (WP-BR3) umgesetzt** (Abschnitt 3 ist Teil von `contracts/openapi.yaml`; Bridge in `bridge/`, Belege `docs/handoff/WP-BR1.md` und `docs/handoff/WP-BR2.md`); Betrieb und Lizenzhinweise (BR4-1, BR4-2) umgesetzt (`ANLEITUNG-SCAN-BRIDGE.md`), Ordner-Eingang offen (F-22). Arbeitspakete in `ROADMAP.md`, Phase 8.
 
 ## 1. Ziel und Abgrenzung
 
@@ -110,6 +110,8 @@ Alle Pfade unter `/api/v1/tenants/{tenant}/dms/scan`.
 
 ### Geräte finden
 
+Anleitung für den Betrieb mit Compose-Beispiel (`deploy/bridge/`, Variante A im Host-Netz): `ANLEITUNG-SCAN-BRIDGE.md`.
+
 sane-airscan sucht über DNS-SD (Avahi) und WS-Discovery. In Containern braucht das Multicast im Heimnetz:
 
 | Variante | Vorgehen | Bewertung |
@@ -150,11 +152,11 @@ Quellen am 25.11.2026 gelesen: `LICENSE` von sane-backends (gitlab.com/sane-proj
 | SANE-Backend-Bibliotheken | GPL mit SANE-Linking-Ausnahme; laut `LICENSE` **nicht alle** Backends mit Ausnahme, einige mit Zusatzbedingungen | werden nur von `scanimage` geladen, nie von unserem Prozess |
 | SANE-API/-Protokoll | gemeinfrei erklärt | – |
 | sane-airscan | GPL-2.0-oder-später mit Linking-Ausnahme | wie oben |
-| Avahi, Bildbibliotheken (Distributionspakete) | Versionen und Lizenzen in `docs/LIZENZEN.md` (WP-BR2) | SBOM mit BR4; `img2pdf` wird nicht genutzt |
+| Avahi, Bildbibliotheken (Distributionspakete) | Versionen und Lizenzen in `docs/LIZENZEN.md` (WP-BR2) | SBOM im Image (WP-BR4); `img2pdf` wird nicht genutzt |
 | Bridge-Code | AGPL-3.0-only | wie der Hub |
 
 - **Einordnung:** Die Bridge spricht mit den GPL-Programmen nur über Programmaufruf, Argumente und Dateien. Nach üblicher Lesart sind das getrennte Werke; das gemeinsame Verteilen in einem Image ist „bloße Zusammenstellung“ (GPLv2 Abschnitt 2). Die FAQ der FSF dazu konnte am 25.11. nicht abgerufen werden (HTTP 403) und ist damit nicht belegt.
-- **Beim Weitergeben eines Images** entstehen für die enthaltenen GPL-Programme Pflichten (Lizenztexte beilegen, Quellen bereitstellen bzw. benennen; wie beim Worker-Image: Distributionspakete mit Versionsliste). Das wird Teil von BR4 und vor einer Veröffentlichung vom Nutzer bestätigt.
+- **Beim Weitergeben eines Images** entstehen für die enthaltenen GPL-Programme Pflichten (Lizenztexte beilegen, Quellen bereitstellen bzw. benennen; wie beim Worker-Image: Distributionspakete mit Versionsliste). Seit WP-BR4 liegen Lizenztexte, Quellenhinweis und SBOM im Image (`/usr/share/doc/lab-hub-bridge/`); eine Veröffentlichung bestätigt vorher der Nutzer.
 
 ## 8. Tests
 
@@ -170,7 +172,7 @@ Quellen am 25.11.2026 gelesen: `LICENSE` von sane-backends (gitlab.com/sane-proj
 | BR1 | Hub: Tabellen, Routen, Scope `dms.scan.bridge`, Berechtigung `dms.scan.use`, Vertrag (**fertig 27.11.2026**) | ST2 |
 | BR2 | Bridge-Dienst mit SANE, Container, E2E mit `test`-Backend, Lizenzeintrag (**fertig 04.12.2026**) | BR1 |
 | BR3 | PWA: Scanner wählen, Scan starten, nächste Seite/Fertig/Abbrechen, Status; hell und dunkel (**fertig 05.12.2026**) | BR2, ST4 |
-| BR4 | Betrieb: Anleitung, `airscan.conf`, SBOM/Hinweise, optionaler Ordner-Eingang (F-22) | BR2 |
+| BR4 | Betrieb: Anleitung, `airscan.conf`, SBOM/Hinweise (**fertig 16.12.2026**, `ANLEITUNG-SCAN-BRIDGE.md`); Ordner-Eingang offen (F-22) | BR2 |
 
 ## 10. Offen
 

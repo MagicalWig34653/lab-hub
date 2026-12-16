@@ -161,11 +161,15 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | `sane-utils` (`scanimage`) | 1.2.1-7build4 | `frontend/scanimage.c`: GPL-2.0-or-later | nur als eigener Prozess gestartet |
 | `libsane1`, `libsane-common` (SANE-Backends, darunter `test`) | 1.2.1-7build4 | überwiegend GPL-2.0-or-later mit SANE-Ausnahme (`backend/test.*`: mit Ausnahme), einzelne Dateien GPL-2.0+/GPL-3.0+/LGPL-2.1+/Artistic | lädt nur `scanimage`; `dll.conf` im Image nennt kein Backend außer sane-airscan (über `dll.d`) |
 | `sane-airscan` (eSCL, WSD) | 0.99.29-0ubuntu4 | GPL-2.0-or-later; `http_parser.*` MIT (Expat) | wie oben, nur von `scanimage` geladen |
-| übrige Pakete (`ca-certificates`, `libcurl4t64` für die HTTPS-Verbindung der Foundation, Abhängigkeiten von SANE wie Avahi, libpng, libjpeg) | Ubuntu 24.04, insgesamt 191 Pakete im Laufzeit-Image (`dpkg-query -W`) | Distributionslizenzen | wie beim Worker-Image; vollständige Liste und SBOM des Images folgen mit WP-BR4 |
+| übrige Pakete (`ca-certificates`, `libcurl4t64` für die HTTPS-Verbindung der Foundation, Abhängigkeiten von SANE wie Avahi, libpng, libjpeg) | Ubuntu 24.04, insgesamt 191 Pakete im Laufzeit-Image (`dpkg-query -W`) | Distributionslizenzen | wie beim Worker-Image; vollständige Liste: SBOM im Image (WP-BR4, unten) |
 | Nur Tests: `qpdf` 11.9 (Apache-2.0), `python3` 3.12 (PSF-2.0) für die eSCL-Attrappe `bridge/test-support/escl_fake.py` (eigener Code, nur Standardbibliothek) | Stufen `test` und `escl-fake` | – | nicht im Laufzeit-Image der Bridge |
 
 - **Nicht übernommen:** `img2pdf` (Vorschlag aus `docs/SCAN-BRIDGE.md`) und die PDF-Ausgabe von `scanimage` werden nicht genutzt; scanimage 1.2.1 schrieb in der Probe beschädigte PDFs (fehlender `startxref`, `qpdf --check` mit Warnungen). Damit entfällt eine Python-Abhängigkeit im Laufzeit-Image.
-- **Einordnung (wie `docs/SCAN-BRIDGE.md` Abschnitt 7):** Programmaufruf, Argumente und Dateien; das gemeinsame Verteilen im Image gilt nach üblicher Lesart als bloße Zusammenstellung. **Pflichten bei Weitergabe** des Bridge-Images (Lizenztexte, Quellenangebot der GPL-Pakete über die Distribution) sind Teil von WP-BR4 und vor einer Veröffentlichung vom Nutzer zu bestätigen.
+- **Einordnung (wie `docs/SCAN-BRIDGE.md` Abschnitt 7):** Programmaufruf, Argumente und Dateien; das gemeinsame Verteilen im Image gilt nach üblicher Lesart als bloße Zusammenstellung. **Pflichten bei Weitergabe** des Bridge-Images (Lizenztexte, Quellenangebot der GPL-Pakete über die Distribution) sind vor einer Veröffentlichung vom Nutzer zu bestätigen.
+
+**Im Image (WP-BR4, 16.12.2026)** unter `/usr/share/doc/lab-hub-bridge/`: `LICENSE` (AGPL), `THIRD-PARTY-NOTICES.md`, `SOURCE.md`, `sources.tsv` (Quellpaket, Version, Bezugsseite je Ubuntu-Paket), `third-party/swift/` (Lizenz aus der Toolchain), `third-party/icu/` (Unicode License V3, ICU 74) und `sbom.cdx.json` (CycloneDX 1.5: statisch gelinkte Swift-Laufzeit und ICU sowie jedes installierte Paket mit Verweis auf seine `copyright`-Datei; erzeugt beim Bauen von `bridge/image-sbom.sh`). Distributionspakete bekommen bewusst keine verkürzte SPDX-Kennung. Geprüft mit `scripts/bridge-image-smoke.sh` (auch in der CI, amd64 und arm64).
+
+- **Offen vor einer Weitergabe (keine Rechtsberatung):** Ob der Verweis auf das Ubuntu-Archiv für die GPL-Pakete genügt (GPLv2 Abschnitt 3 nennt Beilegen des Quelltexts oder ein schriftliches Angebot), ist nicht geklärt.
 
 ## SPDX-Inventar und SBOM (WP-H1, 20.11.2026, ergänzt 04.12.2026; keine Rechtsberatung, keine rechtliche Freigabe)
 
