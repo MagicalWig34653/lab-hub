@@ -5,14 +5,16 @@ version: '3.8'
 # Das Volume liegt auf dem Knoten mit dem Label labhub-db=true (setup.sh setzt es auf Wunsch).
 services:
   db:
-    image: postgres:17
+    # Version, Volume und Grenzen setzt scripts/swarm-deploy.sh (deploy/swarm/db.sh); update.sh und move-db.sh wechseln sie.
+    image: postgres:${PG_MAJOR:-17}
+    command: [postgres, -c, "shared_buffers=${DB_SHARED_BUFFERS:-256MB}", -c, "effective_cache_size=${DB_CACHE_SIZE:-768MB}"]
     environment:
       POSTGRES_DB: ${DB_NAME:-labhub}
       POSTGRES_USER: ${DB_USER:-labhub}
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets: [db_password]
     volumes:
-      - labhub-db:/var/lib/postgresql/data
+      - "labhub-db:${DB_DATA_DIR:-/var/lib/postgresql/data}"
     networks: [labhub]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-labhub} -d ${DB_NAME:-labhub}"]
@@ -25,6 +27,7 @@ services:
         constraints: ["node.labels.labhub-db == true"]
       restart_policy: { condition: on-failure }
       resources:
-        limits: { cpus: "2.0", memory: 1G }
+        limits: { cpus: "2.0", memory: "${DB_MEMORY:-1G}" }
 volumes:
   labhub-db:
+    name: ${DB_VOLUME:-labhub_labhub-db}

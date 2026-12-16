@@ -19,6 +19,9 @@
 #   --stack NAME      stack name (default: labhub)
 #   --dry-run         only show what would happen and what is new (no file change, no deploy)
 #   --force           also redeploy when the tag did not change (e.g. after settings.sh)
+#   --pg-major N      upgrade the PostgreSQL in the stack to major version N now (default: the version of these scripts,
+#                     deploy/swarm/db.sh). Backup with test restore first, then a checked copy into a new volume (db.sh);
+#                     lab-hub is not reachable during the copy, the old volume stays as the way back.
 #   --yes             do not ask for confirmation
 #
 # How the newest tag is found: the Docker workflow pushes `latest` together with `sha-<7 chars of the commit>` on every push to
@@ -42,6 +45,7 @@ DRY=0
 FORCE=0
 YES=0
 ROLLBACK=0
+PG_WANTED=""
 # shellcheck disable=SC2034 # liest lib.sh
 FOLLOW_TAG=latest
 WAIT_SECONDS=600
@@ -59,8 +63,9 @@ while [ $# -gt 0 ]; do
     --stack) need_value "$@"; STACK="$2"; STACK_SET=1; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
+    --pg-major) need_value "$@"; PG_WANTED="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
-    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
 done
@@ -132,6 +137,8 @@ fi
 . "$SCRIPT_DIR/lib.sh"
 # shellcheck source=lock.sh
 . "$SCRIPT_DIR/lock.sh"
+# shellcheck source=db.sh
+. "$SCRIPT_DIR/db.sh"
 DEFAULT_BASE="$(stack_image_base)"
 [ -n "$DEFAULT_BASE" ] || die "cannot read the image name from stack.yaml"
 IMAGE_BASE="$(env_file_value "$ENV_FILE" LABHUB_IMAGE_REPO)"; IMAGE_BASE="${IMAGE_BASE:-$DEFAULT_BASE}"
@@ -158,11 +165,23 @@ else
   say "Using the tag from --tag/--rollback: ${TAG}"
 fi
 
+# PostgreSQL major upgrade due? Only for the database in the stack.
+PG_UPGRADE=""
+PG_CURRENT="$(env_file_value "$ENV_FILE" PG_MAJOR)"; PG_CURRENT="${PG_CURRENT:-17}"
+if [ -n "$PG_WANTED" ]; then
+  [[ "$PG_WANTED" =~ ^[1-9][0-9]$ ]] || die "--pg-major braucht eine Hauptversion wie 18"
+  [ "$(env_file_value "$ENV_FILE" DB_IN_STACK)" != false ] || die "--pg-major: die Datenbank läuft nicht im Stack (DB_IN_STACK=false)"
+  [ "$PG_WANTED" -ge "$PG_CURRENT" ] || die "--pg-major ${PG_WANTED} ist älter als die laufende Version ${PG_CURRENT}; zurück geht nur über eine Sicherung"
+fi
+if [ "$(env_file_value "$ENV_FILE" DB_IN_STACK)" != false ] && [ "${PG_WANTED:-$PG_TARGET}" -gt "$PG_CURRENT" ]; then
+  PG_UPGRADE="${PG_WANTED:-$PG_TARGET}"; FORCE=1
+fi
 NEW_IMAGE="${IMAGE_BASE}:${TAG}"
 echo "Stack:     ${STACK}"
 echo "Env file:  ${ENV_FILE}"
 echo "Current:   ${CURRENT_IMAGE}"
 echo "New:       ${NEW_IMAGE}"
+[ -z "$PG_UPGRADE" ] || echo "Database:  PostgreSQL ${PG_CURRENT} -> ${PG_UPGRADE} (Sicherung vorher, lab-hub ist währenddessen nicht erreichbar)"
 
 # Tag the backend runs now (empty in a dry run or without the service).
 LIVE_TAG=""
@@ -225,6 +244,7 @@ echo
 echo
 
 if [ "$DRY" = 1 ]; then
+  [ -z "$PG_UPGRADE" ] || echo "Dry run: would back up and upgrade PostgreSQL to ${PG_UPGRADE} first."
   echo "Dry run: would set LABHUB_IMAGE_TAG=${TAG}, run the migration job, then roll ${STACK}_backend and ${STACK}_worker."
   exit 0
 fi
@@ -259,6 +279,15 @@ if [ "$TAG_FROM_LOOKUP" = 1 ] && [ $(( $(date +%s) - ASKED_AT )) -ge "$RECHECK_A
   if [ -z "$NEWEST" ]; then say "Neuester Tag nach der Wartezeit nicht prüfbar (Registry); es bleibt bei ${TAG}."
   elif [ "$NEWEST" != "$TAG" ]; then die "Während der Bestätigung kam ein neuerer Tag: ${NEWEST} (bestätigt war ${TAG}). Nichts geändert; update.sh neu starten."
   else say "Nach der Wartezeit geprüft: ${TAG} ist weiter der neueste Tag."; fi
+fi
+
+if [ -n "$PG_UPGRADE" ]; then
+  say "PostgreSQL ${PG_CURRENT} -> ${PG_UPGRADE}"
+  # In a sub-shell with the env file loaded; it writes PG_MAJOR and DB_VOLUME into the env file only after the switch.
+  # shellcheck disable=SC1090
+  if ! (set -a; . "$ENV_FILE"; set +a; export STACK; db_replace "$ENV_FILE" "$PG_UPGRADE" ""); then
+    die "Upgrade der Datenbank nicht durchgeführt (Meldung oben); das Update wird nicht fortgesetzt."
+  fi
 fi
 
 step "Write the new tag into ${ENV_FILE}"

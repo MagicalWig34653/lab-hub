@@ -28,7 +28,7 @@ Backend ist stateless: mehrere Repliken, rollierendes Update (start-first), Migr
 
 `deploy/backup.sh` schreibt ein konsistentes Paar in ein neues Verzeichnis: `db.dump` (`pg_dump -Fc`, ein Snapshot), `objects/` (Kopie des Dateisystem-Objektspeichers, ohne `.staging`), `manifest.sha256` (SHA-256 je Datei) und `manifest.hash` (SHA-256 des Manifests, zusätzlich auf der Standardausgabe; getrennt vom Archiv notieren). Erst die Datenbank, dann die Objekte: Objekte sind unveränderlich und liegen vor ihrer Datenbankzeile, die Sicherung enthält also alles, was der Dump referenziert. Bei `OBJECT_STORE=db` stecken die Objekte im Dump, `--objects` entfällt. `s3` ist noch nicht implementiert.
 
-Auf einem Swarm-Server genügt `deploy/backup.sh` ohne Argumente: Stack und Datenbank kommen aus `.env` (Projektordner; alte Orte noch eine Version lang), Datenbank und Dateien landen in `~/labhub-backups/<Datum_Uhrzeit>/`, der Test-Restore ist `deploy/restore.sh <Verzeichnis> --verify-only`. Für alle anderen Fälle (Compose, eigene Ziele) gelten die Angaben über die Umgebung:
+Im Swarm mit Datenbank im Stack sichert der Dienst `<stack>_backup` regelmäßig selbst, mit Test-Restore (`docs/DEPLOYMENT.md`, Abschnitt 4). Von Hand genügt `deploy/backup.sh` ohne Argumente: Stack und Datenbank kommen aus `.env` (Projektordner; alte Orte noch eine Version lang), Datenbank und Dateien landen in `~/labhub-backups/<Datum_Uhrzeit>/`, der Test-Restore ist `deploy/restore.sh <Verzeichnis> --verify-only`. Für alle anderen Fälle (Compose, eigene Ziele) gelten die Angaben über die Umgebung:
 
 ```
 DB_HOST=… DB_NAME=labhub DB_USER=labhub DB_PASSWORD_FILE=/pfad/zur/datei \

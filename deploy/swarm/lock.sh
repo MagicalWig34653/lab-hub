@@ -66,6 +66,12 @@ lock_assess() {
     failed|rejected|orphaned)
       LOCK_STATE=migration_failed; LOCK_REASON="Die letzte Migration endete mit Zustand ${state} (Task ${id}); das Schema kann teilweise geändert sein."; return ;;
   esac
+  local job
+  for job in db-next dbcopy dbbackup; do
+    if docker service inspect "${STACK}_$job" >/dev/null 2>&1; then
+      LOCK_STATE=busy; LOCK_REASON="Upgrade oder Umzug der Datenbank läuft (${STACK}_${job})."; return
+    fi
+  done
   ustate="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_backend" 2>/dev/null || true)"
   case "$ustate" in
     updating|rollback_started)

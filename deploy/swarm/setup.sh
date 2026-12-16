@@ -47,6 +47,8 @@ SAVE_DIR=""
 . "$SCRIPT_DIR/secrets.sh"
 # shellcheck source=takeover.sh
 . "$SCRIPT_DIR/takeover.sh"
+# shellcheck source=db.sh
+. "$SCRIPT_DIR/db.sh"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -179,6 +181,8 @@ valid_origin() {
 valid_port() { { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; } || bad "Port 1-65535"; }
 valid_ident() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ ]] || bad "Name aus Buchstaben, Ziffern, _ . -"; }
 valid_bool() { [[ "$1" == true || "$1" == false ]] || bad "true oder false"; }
+valid_target() { [[ "$1" = labhub-backups || "$1" =~ ^/[A-Za-z0-9_./-]+$ ]] || bad "labhub-backups oder ein absoluter Pfad ohne Leerzeichen"; }
+valid_count() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] || bad "Zahl von 1 bis 999"; }
 valid_storage() { [[ "$1" == fs || "$1" == db ]] || bad "fs (Volume, Standard) oder db (in PostgreSQL)"; }
 valid_dbtls() { [[ "$1" == require || "$1" == disable ]] || bad "require oder disable"; }
 
@@ -316,6 +320,23 @@ DB_PASSWORD_SECRET="$(get DB_PASSWORD_SECRET "${LABHUB_STACK}_db_password")"
 SECRET_KEY_SECRET="$(get SECRET_KEY_SECRET "${LABHUB_STACK}_secret_key")"
 SETUP_TOKEN_SECRET="$(get SETUP_TOKEN_SECRET "${LABHUB_STACK}_setup_token")"
 
+# ---------------------------------------------------------------- Sicherung
+step "Sicherung"
+backup_default=true; [ "$DB_IN_STACK" = true ] || backup_default=false
+ask BACKUP_ENABLED "Geplante Sicherung mit Test-Restore als Dienst im Stack (true/false)" "$backup_default" valid_bool \
+  "Der Dienst <stack>_backup sichert Datenbank und Dateien regelmäßig und spielt jede Sicherung zur Probe zurück."
+BACKUP_TARGET="$(get BACKUP_TARGET labhub-backups)"; BACKUP_INTERVAL_HOURS="$(get BACKUP_INTERVAL_HOURS 24)"; BACKUP_KEEP="$(get BACKUP_KEEP 14)"
+if [ "$BACKUP_ENABLED" = true ]; then
+  ask BACKUP_TARGET "Ziel der Sicherungen (labhub-backups = Volume, oder absoluter Pfad)" "labhub-backups" valid_target \
+    "Am besten ein Verzeichnis auf einer anderen Platte oder einem Netzlaufwerk: dann überlebt die Sicherung den Ausfall des Knotens."
+  ask BACKUP_INTERVAL_HOURS "Abstand zwischen zwei Sicherungen in Stunden" "24" valid_count
+  ask BACKUP_KEEP "So viele geprüfte Sicherungen behalten" "14" valid_count
+fi
+# Nur eine wirklich neue Datenbank bekommt die Version dieser Skripte; eine vorhandene hebt update.sh an.
+PG_MAJOR="$(get PG_MAJOR '')"
+if [ -z "$PG_MAJOR" ] && [ "$HAVE_ENV" = 0 ] && [ "$DB_IN_STACK" = true ] && ! docker_ok volume inspect "${LABHUB_STACK}_labhub-db" \
+   && ! docker_ok service inspect "${LABHUB_STACK}_db"; then PG_MAJOR="$PG_TARGET"; fi
+
 # ---------------------------------------------------------------- Step 6: secrets
 step "Secrets"
 # Per secret: status exists | create; value in SV_<KEY> (never printed).
@@ -395,6 +416,7 @@ Adresse:           $PUBLIC_URL (Passkey-Domain $WEBAUTHN_RP_ID)
 Port:              $BACKEND_PORT
 PostgreSQL:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME ($([ "$DB_IN_STACK" = true ] && echo "im Stack" || echo "extern, TLS $DB_TLS"))
 Dateien:           $OBJECT_STORE
+Sicherung:         $([ "$BACKUP_ENABLED" = true ] && echo "alle $BACKUP_INTERVAL_HOURS h nach $BACKUP_TARGET, $BACKUP_KEEP behalten, mit Test-Restore" || echo "kein Dienst (selbst sichern: deploy/backup.sh)")
 Env-Datei:         $OUT_ENV (Modus 600)
 EOF
 for key in $SECRET_KEYS; do
@@ -428,9 +450,10 @@ write_env() {
     echo "# Used by deploy/swarm/update.sh and scripts/swarm-deploy.sh. Re-run setup.sh --reconfigure to change values."
     local k
     for k in LABHUB_STACK LABHUB_IMAGE_TAG PUBLIC_DOMAIN PUBLIC_URL WEBAUTHN_RP_ID BACKEND_PORT OBJECT_STORE DB_IN_STACK DB_HOST DB_PORT DB_NAME DB_USER DB_TLS \
-             DB_PASSWORD_SECRET SECRET_KEY_SECRET SETUP_TOKEN_SECRET; do
+             DB_PASSWORD_SECRET SECRET_KEY_SECRET SETUP_TOKEN_SECRET BACKUP_ENABLED BACKUP_TARGET BACKUP_INTERVAL_HOURS BACKUP_KEEP; do
       printf '%s=%s\n' "$k" "${!k}"
     done
+    [ -z "$PG_MAJOR" ] || printf 'PG_MAJOR=%s\n' "$PG_MAJOR"
     # Eigenes Image-Verzeichnis (Antwort, SETUP_… oder vorhandene Datei); das Standard-Image steht in stack.yaml.
     [ "$IMAGE_BASE" = "$DEFAULT_BASE" ] || printf 'LABHUB_IMAGE_REPO=%s\n' "$IMAGE_BASE"
     # Everything else already in the file (settings.sh: documents, placement, own image repository ...) is carried over.
@@ -440,6 +463,7 @@ write_env() {
         case "${BASH_REMATCH[1]}" in
           LABHUB_STACK|LABHUB_IMAGE_TAG|PUBLIC_DOMAIN|PUBLIC_URL|WEBAUTHN_RP_ID|BACKEND_PORT) ;;
           OBJECT_STORE|DB_IN_STACK|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_TLS) ;;
+          BACKUP_ENABLED|BACKUP_TARGET|BACKUP_INTERVAL_HOURS|BACKUP_KEEP|PG_MAJOR) ;;
           DB_PASSWORD_SECRET|SECRET_KEY_SECRET|SETUP_TOKEN_SECRET|DB_PASSWORD|SECRET_KEY|SETUP_TOKEN|LABHUB_IMAGE_REPO) ;;
           *) if fixed_value "${BASH_REMATCH[1]}" >/dev/null; then warn_fixed "${BASH_REMATCH[1]}" "${line#*=}"; else printf '%s\n' "$line"; fi ;;
         esac
@@ -513,6 +537,9 @@ fi
 
 # ---------------------------------------------------------------- Step 11: deploy
 step "Deploy (Migration, dann Rollout)"
+if [ "$BACKUP_ENABLED" = true ] && [ "${BACKUP_TARGET#/}" != "$BACKUP_TARGET" ] && [ ! -d "$BACKUP_TARGET" ]; then
+  (umask 077; mkdir -p "$BACKUP_TARGET") || warn "Sicherungsziel $BACKUP_TARGET nicht angelegt: auf dem Datenbank-Knoten selbst anlegen."
+fi
 if [ "$DB_IN_STACK" = true ] && [ -z "$(docker node ls --filter node.label=labhub-db=true -q 2>/dev/null)" ]; then
   label=1
   case "$(get LABEL_DB_NODE '')" in
@@ -549,7 +576,11 @@ echo "  2. Erstes Konto (Owner) mit Passkey registrieren und das Einrichtungs-To
 echo "     (Secret '$SETUP_TOKEN_SECRET'). Danach ist das Token wirkungslos; das Secret wird vom Stack noch"
 echo "     referenziert und bleibt bestehen."
 echo "  3. Reverse Proxy mit TLS auf Port $BACKEND_PORT der Swarm-Knoten zeigen lassen."
-echo "  4. Sicherung: deploy/backup.sh (docs/DEPLOYMENT.md)."
+if [ "$BACKUP_ENABLED" = true ]; then
+  echo "  4. Sicherung läuft von selbst (${LABHUB_STACK}_backup): docker service logs ${LABHUB_STACK}_backup. Von Hand: deploy/backup.sh."
+else
+  echo "  4. Sicherung: deploy/backup.sh (docs/DEPLOYMENT.md)."
+fi
 echo "  5. Updates: deploy/swarm/update.sh    Einstellungen: deploy/swarm/settings.sh"
 if [ "$KEY_UNSAVED" = 1 ]; then
   echo "  6. Jetzt den Schlüssel im Passwortmanager sichern (ohne ihn ist eine Sicherung unbrauchbar):"
