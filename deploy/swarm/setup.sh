@@ -537,9 +537,6 @@ fi
 
 # ---------------------------------------------------------------- Step 11: deploy
 step "Deploy (Migration, dann Rollout)"
-if [ "$BACKUP_ENABLED" = true ] && [ "${BACKUP_TARGET#/}" != "$BACKUP_TARGET" ] && [ ! -d "$BACKUP_TARGET" ]; then
-  (umask 077; mkdir -p "$BACKUP_TARGET") || warn "Sicherungsziel $BACKUP_TARGET nicht angelegt: auf dem Datenbank-Knoten selbst anlegen."
-fi
 if [ "$DB_IN_STACK" = true ] && [ -z "$(docker node ls --filter node.label=labhub-db=true -q 2>/dev/null)" ]; then
   label=1
   case "$(get LABEL_DB_NODE '')" in
@@ -576,8 +573,12 @@ echo "  2. Erstes Konto (Owner) mit Passkey registrieren und das Einrichtungs-To
 echo "     (Secret '$SETUP_TOKEN_SECRET'). Danach ist das Token wirkungslos; das Secret wird vom Stack noch"
 echo "     referenziert und bleibt bestehen."
 echo "  3. Reverse Proxy mit TLS auf Port $BACKEND_PORT der Swarm-Knoten zeigen lassen."
-if [ "$BACKUP_ENABLED" = true ]; then
-  echo "  4. Sicherung läuft von selbst (${LABHUB_STACK}_backup): docker service logs ${LABHUB_STACK}_backup. Von Hand: deploy/backup.sh."
+BACKUP_BROKEN=0
+if [ "$BACKUP_ENABLED" = true ] && STACK="$LABHUB_STACK" backup_service_running; then
+  echo "  4. Sicherung läuft von selbst (${LABHUB_STACK}_backup). Schlägt sie fehl oder bleibt sie aus, zeigt die App dem Betreiber einen Hinweis."
+elif [ "$BACKUP_ENABLED" = true ]; then
+  BACKUP_BROKEN=1
+  echo "  4. Sicherung: läuft noch NICHT, siehe unten."
 else
   echo "  4. Sicherung: deploy/backup.sh (docs/DEPLOYMENT.md)."
 fi
@@ -590,5 +591,10 @@ fi
 if [ "$HEALTH_OK" = 0 ]; then
   echo "Bereitschaftsprüfung nicht erfolgreich: docker service ps ${LABHUB_STACK}_backend; docker service logs ${LABHUB_STACK}_backend" >&2
   exit 2
+fi
+if [ "$BACKUP_BROKEN" = 1 ]; then
+  echo
+  STACK="$LABHUB_STACK" backup_service_warning >&2
+  exit 3
 fi
 say "Fertig nach $(elapsed)."

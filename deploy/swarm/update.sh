@@ -27,7 +27,9 @@
 # How the newest tag is found: the Docker workflow pushes `latest` together with `sha-<7 chars of the commit>` on every push to
 # main (and semver tags for v* tags). The sha tag whose digest equals `latest` is the newest build. It is found in constant
 # time via the image label org.opencontainers.image.revision (verified against the digest of `latest`); comparing all tags is
-# only a fallback. Needs curl and docker. Back up the database first (deploy/backup.sh, docs/DEPLOYMENT.md).
+# only a fallback. Needs curl and docker. With the database in the stack the service `backup` saves it on its own; update.sh asks
+# for a manual backup (deploy/backup.sh, docs/DEPLOYMENT.md) only without a running service or after a failed backup.
+# Exit code 3: the update is done, but the backup service does not run.
 #
 # Abweichungen von Todolino (Karte 612327B0): Namen und Tag-Schema, Übernahme des Bestands, --image (alter Befehl),
 # „Was ist neu“ aus lab-hubs eigenem changes.sh, zusätzlich wird auf den Dienst worker gewartet und bei einem Fehler auch
@@ -66,17 +68,17 @@ while [ $# -gt 0 ]; do
     --pg-major) need_value "$@"; PG_WANTED="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
+    *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
-[[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "invalid stack name: $STACK" >&2; exit 64; }
+[[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Ungültiger Stack-Name: $STACK" >&2; exit 64; }
 
 START_TIME=$(date +%s)
 elapsed() { local t=$(( $(date +%s) - START_TIME )); printf '%02d:%02d' $((t / 60)) $((t % 60)); }
 say() { printf '[%s] %s\n' "$(elapsed)" "$*"; }
 STEP=0; STEPS=6
-step() { STEP=$((STEP + 1)); printf '\n[%s] == Step %d/%d: %s\n' "$(elapsed)" "$STEP" "$STEPS" "$*"; }
-die() { echo "[$(elapsed)] error: $*" >&2; exit 1; }
+step() { STEP=$((STEP + 1)); printf '\n[%s] == Schritt %d/%d: %s\n' "$(elapsed)" "$STEP" "$STEPS" "$*"; }
+die() { echo "[$(elapsed)] Fehler: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
 need curl
 [ "$DRY" = 1 ] || need docker
@@ -129,7 +131,7 @@ env_incomplete_report "$ENV_FILE" || exit 1
 if [ "$STACK_SET" = 0 ]; then
   env_stack="$(sed -n 's/^LABHUB_STACK=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")"
   if [ -n "$env_stack" ]; then STACK="$env_stack"; fi
-  [[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || die "invalid stack name: $STACK"
+  [[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || die "Ungültiger Stack-Name: $STACK"
 fi
 
 # Image repository: LABHUB_IMAGE_REPO from the env file or --image, else the default in stack.yaml.
@@ -156,13 +158,13 @@ if [ "$ROLLBACK" = 1 ]; then
   [ -n "$TAG" ] || die "Kein Vorgänger gemerkt (LABHUB_IMAGE_TAG_PREVIOUS fehlt in ${ENV_FILE}); Tag selbst angeben: --tag"
 fi
 
-step "Find the newest image tag"
+step "Neuesten Image-Stand suchen"
 TAG_FROM_LOOKUP=0
 if [ -z "$TAG" ]; then
   [[ "$IMAGE_BASE" == ghcr.io/* ]] || die "Den neuesten Tag gibt es nur für ghcr.io; für ${IMAGE_BASE} --tag angeben."
   find_newest_sha_tag; TAG_FROM_LOOKUP=1
 else
-  say "Using the tag from --tag/--rollback: ${TAG}"
+  say "Stand aus --tag/--rollback: ${TAG}"
 fi
 
 # PostgreSQL major upgrade due? Only for the database in the stack.
@@ -178,21 +180,21 @@ if [ "$(env_file_value "$ENV_FILE" DB_IN_STACK)" != false ] && [ "${PG_WANTED:-$
 fi
 NEW_IMAGE="${IMAGE_BASE}:${TAG}"
 echo "Stack:     ${STACK}"
-echo "Env file:  ${ENV_FILE}"
-echo "Current:   ${CURRENT_IMAGE}"
-echo "New:       ${NEW_IMAGE}"
-[ -z "$PG_UPGRADE" ] || echo "Database:  PostgreSQL ${PG_CURRENT} -> ${PG_UPGRADE} (Sicherung vorher, lab-hub ist währenddessen nicht erreichbar)"
+echo "Env-Datei: ${ENV_FILE}"
+echo "Bisher:    ${CURRENT_IMAGE}"
+echo "Neu:       ${NEW_IMAGE}"
+[ -z "$PG_UPGRADE" ] || echo "Datenbank: PostgreSQL ${PG_CURRENT} -> ${PG_UPGRADE} (Sicherung vorher, lab-hub ist währenddessen nicht erreichbar)"
 
 # Tag the backend runs now (empty in a dry run or without the service).
 LIVE_TAG=""
 if [ "$DRY" = 0 ]; then LIVE_TAG="$(running_backend_tag "${STACK}_backend")"; fi
-[ -z "$LIVE_TAG" ] || echo "Live:      ${STACK}_backend runs ${LIVE_TAG}"
+[ -z "$LIVE_TAG" ] || echo "Aktiv:     ${STACK}_backend läuft mit ${LIVE_TAG}"
 [ "$IMAGE_BASE" = "$CURRENT_BASE" ] || FORCE=1
 if [ "$TAG" = "$CURRENT_TAG" ] && [ "$FORCE" = 0 ]; then
   if [ -n "$LIVE_TAG" ] && [ "$LIVE_TAG" != "$TAG" ]; then
     echo "Die Env-Datei nennt schon ${TAG}, ${STACK}_backend läuft aber mit ${LIVE_TAG} (z. B. nach einem abgebrochenen Update). Das Update wird ausgeführt."
   else
-    echo "Already on the newest tag. Nothing to do (use --force to redeploy anyway)."
+    echo "Schon auf dem neuesten Stand, nichts zu tun (trotzdem ausrollen: --force)."
     exit 0
   fi
 elif [ "$LIVE_TAG" = "$TAG" ] && [ "$FORCE" = 0 ]; then
@@ -220,7 +222,7 @@ handle_existing_lock() {
       fi
     fi
   fi
-  echo "Aborted."
+  echo "Abgebrochen."
   exit 1
 }
 LOCK_HELD=0; LOCK_HANDED=0; TAG_WRITTEN=0; DEPLOYED=0
@@ -244,22 +246,45 @@ echo
 echo
 
 if [ "$DRY" = 1 ]; then
-  [ -z "$PG_UPGRADE" ] || echo "Dry run: would back up and upgrade PostgreSQL to ${PG_UPGRADE} first."
-  echo "Dry run: would set LABHUB_IMAGE_TAG=${TAG}, run the migration job, then roll ${STACK}_backend and ${STACK}_worker."
+  [ -z "$PG_UPGRADE" ] || echo "Probelauf: würde zuerst sichern und PostgreSQL auf ${PG_UPGRADE} heben."
+  echo "Probelauf: würde LABHUB_IMAGE_TAG=${TAG} setzen, migrieren und dann ${STACK}_backend und ${STACK}_worker aktualisieren."
   exit 0
 fi
 
-step "Confirm"
+step "Bestätigen"
 ASKED_AT=$(date +%s)
+# The backup service replaces the manual backup, as long as it runs and its last backup was good.
+backup_wanted() { # as db_defaults: without BACKUP_ENABLED, on exactly when the database runs in the stack
+  local enabled; enabled="$(env_file_value "$ENV_FILE" BACKUP_ENABLED)"
+  if [ -z "$enabled" ]; then [ "$(env_file_value "$ENV_FILE" DB_IN_STACK)" = false ] || enabled=true; fi
+  [ "$enabled" = true ]
+}
+question="Datenbank gesichert (deploy/backup.sh)? Update jetzt starten?"
+if backup_wanted; then
+  hours="$(env_file_value "$ENV_FILE" BACKUP_INTERVAL_HOURS)"
+  if ! backup_service_running; then
+    echo "Achtung: Der Sicherungsdienst ${STACK}_backup läuft nicht (docker service ps ${STACK}_backup). Vorher von Hand sichern: deploy/backup.sh"
+  else
+    last="$(db_backup_last)"
+    if [[ "$last" == *FEHLER* ]]; then
+      echo "Achtung: Die letzte Sicherung ist fehlgeschlagen: $last"
+      echo "Vorher von Hand sichern: deploy/backup.sh"
+    else
+      echo "Sicherung: Der Dienst ${STACK}_backup sichert alle ${hours:-24} h mit Test-Restore."
+      echo "Letzte Meldung: ${last:-noch keine}"
+      question="Update jetzt starten?"
+    fi
+  fi
+fi
 if [ "$YES" = 0 ]; then
-  printf 'Database backed up (deploy/backup.sh)? Continue with the update? [y/N] '
-  read -r answer
-  case "$answer" in y|Y|yes|j|J|ja) ;; *) echo "Aborted."; exit 1 ;; esac
+  printf '%s [j/N] ' "$question"
+  read -r answer || answer=""
+  case "$answer" in y|Y|yes|j|J|ja) ;; *) echo "Abgebrochen."; exit 1 ;; esac
 else
-  say "Confirmation skipped (--yes)."
+  say "Keine Rückfrage (--yes)."
 fi
 
-step "Take the deployment lock and check again"
+step "Deploy-Sperre nehmen und erneut prüfen"
 if ! lock_acquire update.sh "$TAG"; then
   lock_read || die "could not create the deployment lock $(lock_name): ${LOCK_ERR}"
   handle_existing_lock
@@ -290,7 +315,7 @@ if [ -n "$PG_UPGRADE" ]; then
   fi
 fi
 
-step "Write the new tag into ${ENV_FILE}"
+step "Neuen Stand in ${ENV_FILE} schreiben"
 cp "$ENV_FILE" "${ENV_FILE}.bak"
 TAG_WRITTEN=1
 TMP="$(mktemp "${ENV_FILE}.XXXXXX")"
@@ -305,9 +330,9 @@ if [ "$IMAGE_BASE" != "$CURRENT_BASE" ]; then
   { grep -v '^LABHUB_IMAGE_REPO=' "$TMP" || true; echo "LABHUB_IMAGE_REPO=$IMAGE_BASE"; } > "$TMP.repo"; mv "$TMP.repo" "$TMP"
 fi
 cat "$TMP" > "$ENV_FILE"; rm -f "$TMP"
-say "Wrote LABHUB_IMAGE_TAG=${TAG} (backup: ${ENV_FILE}.bak)."
+say "LABHUB_IMAGE_TAG=${TAG} geschrieben (vorherige Env-Datei: ${ENV_FILE}.bak)."
 
-step "Migrate and start the rolling update (scripts/swarm-deploy.sh)"
+step "Migrieren und rollend aktualisieren (scripts/swarm-deploy.sh)"
 # Only the env file counts for the public URL; a PUBLIC_BASE_URL exported in the caller's shell (e.g. for another app) must not leak in.
 unset PUBLIC_BASE_URL
 set -a
@@ -339,7 +364,7 @@ if ! "$SCRIPT_DIR/../../scripts/swarm-deploy.sh"; then
 fi
 DEPLOYED=1
 
-step "Watch the rollout and check the result"
+step "Rollout abwarten und Ergebnis prüfen"
 BACKEND="${STACK}_backend"
 # In einer Unter-Shell, damit ein gescheitertes Rollout hier aufgefangen wird.
 if ! (wait_for_rollout "$BACKEND" "$WAIT_SECONDS" && wait_for_pinned_rollout "${BACKEND}-pinned" "$WAIT_SECONDS" &&
@@ -356,10 +381,16 @@ docker service ps "$BACKEND" --filter desired-state=running --format 'table {{.N
 
 if ! check_ready "${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}" "${BACKEND_PORT:-8080}" "$STACK"; then
   echo
-  echo "error: ${TAG} ist ausgerollt, aber lab-hub meldet sich nicht bereit." >&2
+  echo "Fehler: ${TAG} ist ausgerollt, aber lab-hub meldet sich nicht bereit." >&2
   echo "Ursache ansehen:  docker service logs ${STACK}_backend --tail 50" >&2
   [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --rollback" >&2
   exit 2
 fi
 [ "$TAKEN_OVER" = 0 ] || say "Ab jetzt gelten deploy/swarm/update.sh und deploy/swarm/settings.sh mit ${ENV_FILE}."
-say "Done in $(elapsed)."
+if backup_wanted && ! backup_service_running; then
+  echo
+  # shellcheck disable=SC1090
+  (set -a; . "$ENV_FILE"; set +a; db_defaults; backup_service_warning) >&2
+  exit 3
+fi
+say "Fertig nach $(elapsed)."
