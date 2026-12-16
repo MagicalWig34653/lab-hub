@@ -10,6 +10,8 @@ Verbindungen zum Hub auf und öffnet keinen Port. Aufbau und Festlegungen: `SCAN
 - Scanner mit eSCL („AirScan“) oder WSD und **fester IP-Adresse** (im Router reservieren).
 - Hub per `https` erreichbar, mit einem Zertifikat, das öffentlich gültig ist (das Image kennt keine eigene Zertifizierungsstelle).
 - Im Hub ist das Modul „docs“ eingeschaltet; du bist Owner oder Buchhaltung.
+- **Platz:** rund 8 GB frei, denn das Image wird auf diesem Rechner selbst gebaut (Abschnitt 5). Das Swift-Baubild belegt entpackt 5 GB
+  (Download 1,2 GB), das fertige Image 0,6 GB.
 
 ## 2. Token anlegen
 
@@ -47,6 +49,11 @@ Pfad und Protokoll hängen vom Gerät ab (üblich: `/eSCL` mit `eSCL`, bei WSD d
     docker compose run --rm bridge devices           # zeigt die Geräte mit Quellen, Farben und Auflösungen
     docker compose up -d
     docker compose logs -f bridge
+
+**Bauzeit:** gemessen auf einem arm64-Rechner mit 2 Kernen und 4 GB RAM etwa 20 Sekunden ohne Zwischenspeicher, wenn die Basis-Images schon da
+sind; beim ersten Mal kommt ihr Download (1,2 GB) dazu. Auf einem Raspberry Pi ist die Zeit nicht gemessen, rechne mit deutlich länger. Reichen dort
+Platz oder Arbeitsspeicher nicht, baue auf einem anderen Rechner **derselben Architektur** (`docker compose build`), übertrage das Image mit
+`docker save lab-hub-bridge | ssh <Nutzer>@<Rechner> docker load` und starte dort mit `docker compose up -d --no-build`.
 
 Kurz darauf erscheinen die Scanner in der PWA unter „docs“ → „Scannen“.
 

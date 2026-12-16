@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { existsSync } from 'node:fs';
 import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
@@ -8,6 +9,9 @@ import { MOCK_SETUP_TOKEN } from '../mock/api';
 // The real hub and bridge are covered by e2e/scan.spec.ts. All data is synthetic.
 // SCAN_SHOT_DIR: pictures of the states at 390, 768 and 1280, light and dark.
 const shotDir = process.env.SCAN_SHOT_DIR;
+
+const GUIDE_PATH = 'docs/ANLEITUNG-SCAN-BRIDGE.md';
+const GUIDE_URL = `https://github.com/MagicalWig34653/lab-hub/blob/main/${GUIDE_PATH}`;
 
 const caps = { sources: ['flatbed', 'adf'], resolutions: [75, 300], color_modes: ['color', 'gray'], formats: ['a4'] };
 const scanner = (over: object = {}) => ({ id: 'dev-1', name: 'Büroscanner', bridge_name: 'Bridge Keller', online: true, busy: false, capabilities: caps, ...over });
@@ -143,13 +147,43 @@ test('B3 the empty state leads to setting up a Scan-Bridge', async ({ page, cont
 	const setup = page.getByTestId('scan-setup');
 	await expect(setup).toContainText('HUB_URL');
 	await expect(setup).toContainText('HUB_TENANT_ID');
-	await expect(setup).toContainText('HUB_TOKEN_FILE');
+	// same way as the operations guide (compose example): the token goes into a file, HUB_TOKEN_FILE is preset there
+	await expect(setup).toContainText('deploy/bridge/secrets/hub-token');
+	await expect(setup).not.toContainText('HUB_TOKEN_FILE');
+	await expect(setup).not.toContainText('SCAN-BRIDGE.md');
+	// one click to the guide that is valid for operators, and the linked file exists
+	const guide = page.getByTestId('scan-setup-guide');
+	await expect(guide).toHaveText('Anleitung zur Scan-Bridge öffnen');
+	await expect(guide).toHaveAttribute('href', GUIDE_URL);
+	await expect(guide).toHaveAttribute('target', '_blank');
+	expect(existsSync(new URL(`../../${GUIDE_PATH}`, import.meta.url))).toBe(true);
 	await expect(page.getByTestId('dms-nav-scanner')).toHaveText('Netzwerkscanner & Teilen');
 	await a11y(page);
 	await shots(page, 'kein-scanner');
 	await page.getByTestId('scan-setup-token').click();
 	await expect(page.getByTestId('tokens-title')).toBeVisible();
 	await expect(page.getByTestId('token-scope').locator('option')).toContainText(['Scan-Bridge']);
+});
+
+test('B3 the empty state in English, and without the right to set up: the guide stays one click away', async ({ page, context }) => {
+	await hub(page, { devices: [] });
+	await open(page, context);
+	await page.route('**/api/v1/tenants/*', async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		await route.fulfill({ response, json: { ...body, permissions: body.permissions.filter((p: string) => p !== 'dms.source.manage') } });
+	});
+	await page.reload();
+	await expect(page.getByTestId('scan-setup')).toContainText('Dafür fehlt dir das Recht');
+	await expect(page.getByTestId('scan-setup-token')).toHaveCount(0);
+	await expect(page.getByTestId('scan-setup-guide')).toHaveAttribute('href', GUIDE_URL);
+	await a11y(page);
+	await shots(page, 'kein-scanner-ohne-recht');
+	await page.evaluate(() => localStorage.setItem('lh.locale', 'en'));
+	await page.reload();
+	await expect(page.getByTestId('scan-setup-guide')).toHaveText('Open the Scan-Bridge instructions (German)');
+	await expect(page.getByTestId('scan-setup')).toContainText('deploy/bridge/secrets/hub-token');
+	await shots(page, 'kein-scanner-en');
 });
 
 test('B4 loading, waiting, reading, transferring and cancelling are shown', async ({ page, context }) => {
