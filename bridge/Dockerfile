@@ -1,5 +1,6 @@
 # WP-BR2: Image der Scan-Bridge (docs/SCAN-BRIDGE.md). Kontext ist der Ordner bridge/.
-#   Bridge:        docker build -t lab-hub-bridge bridge                      (linux/amd64 und linux/arm64, kein Push ohne Zielvorgabe des Nutzers)
+#   Bridge:        docker build --build-arg LABHUB_REVISION=$(git rev-parse HEAD) -t lab-hub-bridge bridge   (linux/amd64 und linux/arm64, kein Push ohne Zielvorgabe des Nutzers)
+#   Smoke:         scripts/bridge-image-smoke.sh   (Lizenzen/SBOM im Image, Compose-Beispiel deploy/bridge; docs/ANLEITUNG-SCAN-BRIDGE.md)
 #   Tests:         docker build --target test -t lab-hub-bridge-test bridge && docker run --rm lab-hub-bridge-test
 #   eSCL-Attrappe: docker build --target escl-fake -t lab-hub-bridge-escl bridge   (nur für Tests, scripts/e2e-scan-bridge-sane.sh)
 #
@@ -14,7 +15,8 @@ COPY Package.swift ./
 COPY Sources/ Sources/
 # Tests/ nur, damit SwiftPM das Testziel auflösen kann; gebaut wird allein das Produkt
 COPY Tests/ Tests/
-RUN swift build -c release --product lab-hub-bridge --static-swift-stdlib
+RUN swift build -c release --product lab-hub-bridge --static-swift-stdlib \
+ && swift --version 2>/dev/null | sed -n 's/^Swift version \([0-9.]*\).*/\1/p' > swift-version
 
 FROM ubuntu:24.04 AS bridge
 ARG SANE_PACKAGES
@@ -24,6 +26,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ${SANE_PACKAGES
  && useradd --system --uid 10001 --create-home labhub \
  && install -d -o labhub -g labhub -m 0750 /var/lib/lab-hub-bridge/spool
 COPY --from=build /src/.build/release/lab-hub-bridge /usr/local/bin/lab-hub-bridge
+# WP-BR4: Lizenztexte, Quellenhinweis, SBOM (aus den hier installierten Paketen erzeugt)
+COPY legal/ /usr/share/doc/lab-hub-bridge/
+COPY --from=build /usr/share/swift/LICENSE.txt /usr/share/doc/lab-hub-bridge/third-party/swift/LICENSE.txt
+COPY --from=build /src/swift-version /tmp/swift-version
+ARG LABHUB_REVISION=unbekannt
+COPY image-sbom.sh /tmp/image-sbom.sh
+RUN sh /tmp/image-sbom.sh "$LABHUB_REVISION" "$(cat /tmp/swift-version)" && rm /tmp/image-sbom.sh /tmp/swift-version
+LABEL org.opencontainers.image.source="https://github.com/MagicalWig34653/lab-hub" org.opencontainers.image.revision="$LABHUB_REVISION"
 USER labhub
 ENV HOME=/tmp TMPDIR=/tmp BRIDGE_SPOOL_DIR=/var/lib/lab-hub-bridge/spool
 VOLUME ["/var/lib/lab-hub-bridge/spool"]

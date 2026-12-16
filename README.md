@@ -19,7 +19,8 @@ Geplante Module: **Rechnung** (Nachfolge einer bestehenden Rechnungs-App) und **
 | `AGENTS.md` / `CLAUDE.md` | Arbeitsregeln für Coding-Agents: Lesereihenfolge, Build/Test, Stateless, Datenschutz, Git, Definition of Done |
 | `docs/ROADMAP.md` | Phasen und Arbeitspakete (WP) mit Abhängigkeiten, Akzeptanzkriterien, Teststrategie |
 | `docs/ARCHITEKTUR-ABGLEICH-TIMETRACK.md` | Struktur-Abgleich mit Timetrack/Chronolog, Umbau-WPs (Planung) |
-| `docs/SCAN-BRIDGE.md` | Netzwerkscanner über SANE als eigener Dienst, F-22, Lizenzen (Planung) |
+| `docs/SCAN-BRIDGE.md` | Netzwerkscanner über SANE als eigener Dienst, F-22, Lizenzen |
+| `docs/ANLEITUNG-SCAN-BRIDGE.md` | Scan-Bridge betreiben: Compose-Beispiel `deploy/bridge/`, feste Geräte, Host-Netz, Lizenzen im Image |
 | `docs/APP-DMS.md` | Native App „docs“ (DMS-Modul) für Apple-Geräte, gemeinsame App-Grundlage, Integrationen, Meilensteine (Planung) |
 | `docs/PAPERLESS-ABLOESUNG.md` | Was zur Ablösung von paperless-ngx fehlt, Reihenfolge, Probelauf |
 | `docs/ANLEITUNG-ZIELRECHNER.md` | Anleitung Zielrechner für den Probelauf (Docker, Bau, Einrichtung, erste Anmeldung, Sicherung und Restore, Platzbedarf, gemessene Zeiten) |

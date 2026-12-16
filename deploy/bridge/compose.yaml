@@ -1,0 +1,40 @@
+# WP-BR4: Scan-Bridge auf einem Linux-Rechner neben dem Scanner. Anleitung: docs/ANLEITUNG-SCAN-BRIDGE.md
+# Vorher anlegen: .env (aus .env.example), airscan.conf (aus airscan.conf.example), secrets/hub-token.
+#   docker compose run --rm bridge devices     # zeigt die gefundenen Geräte (ohne Hub)
+#   docker compose up -d --build
+name: labhub-bridge
+services:
+  bridge:
+    build:
+      context: ../../bridge
+      args:
+        LABHUB_REVISION: ${LABHUB_REVISION:-unbekannt}
+    image: ${BRIDGE_IMAGE:-lab-hub-bridge}
+    restart: unless-stopped
+    # Host-Netz: der Container erreicht den Scanner wie der Rechner selbst. Die Bridge öffnet keinen Port.
+    network_mode: host
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HUB_URL: ${HUB_URL:?HUB_URL setzen}
+      HUB_TENANT_ID: ${HUB_TENANT_ID:?HUB_TENANT_ID setzen}
+      HUB_TOKEN_FILE: /run/secrets/hub_token
+      BRIDGE_NAME: ${BRIDGE_NAME:-Scan-Bridge}
+    secrets: [hub_token]
+    volumes:
+      # feste Geräte statt Suche; fehlt die Datei, bricht der Start ab (sonst legte Docker einen Ordner an)
+      - type: bind
+        source: ./airscan.conf
+        target: /etc/sane.d/airscan.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      # fertige PDFs, die der Hub noch nicht angenommen hat
+      - spool:/var/lib/lab-hub-bridge/spool
+secrets:
+  hub_token:
+    file: ./secrets/hub-token
+volumes:
+  spool:

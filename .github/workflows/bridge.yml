@@ -1,6 +1,7 @@
 # WP-BR2: Scan-Bridge (bridge/). Je Architektur nativ: Tests mit echten SANE-Werkzeugen (Backend `test`, sane-airscan gegen die eSCL-Attrappe)
 # und Bau des Bridge-Images. amd64 zusätzlich E2E Hub + Bridge-Container + test-Gerät (scripts/e2e-scan-bridge-sane.sh),
 # einmal über die API und einmal über die PWA mit Playwright (WP-BR3, E2E_PWA=1).
+# Je Architektur außerdem Lizenzen/SBOM im Image und das Compose-Beispiel deploy/bridge (WP-BR4, scripts/bridge-image-smoke.sh).
 # Nur Leserechte, keine Secrets, kein Image-Push (für die Bridge hat der Nutzer kein Image-Ziel festgelegt), kein Release.
 name: Bridge
 
@@ -9,6 +10,9 @@ on:
     branches: [main]
     paths:
       - "bridge/**"
+      - "deploy/bridge/**"
+      - "scripts/bridge-image-smoke.sh"
+      - "LICENSE"
       - "scripts/e2e-scan-bridge-sane.sh"
       - "backend/Sources/HubModuleDMS/Scan/**"
       - "pwa/e2e/scan.spec.ts"
@@ -20,6 +24,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "bridge/**"
+      - "deploy/bridge/**"
+      - "scripts/bridge-image-smoke.sh"
+      - "LICENSE"
       - "scripts/e2e-scan-bridge-sane.sh"
       - "backend/Sources/HubModuleDMS/Scan/**"
       - "pwa/e2e/scan.spec.ts"
@@ -81,6 +88,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           tags: labhub-bridge:e2e
+          build-args: LABHUB_REVISION=${{ github.sha }}
           cache-from: type=gha,scope=bridge-${{ matrix.pair }}
           cache-to: type=gha,mode=max,scope=bridge-${{ matrix.pair }}
       - name: Bridge-Image prüfen (Version, SANE-Pakete, Nutzer)
@@ -89,7 +97,6 @@ jobs:
           docker run --rm --entrypoint dpkg-query labhub-bridge:e2e -W sane-utils libsane1 sane-airscan
           test "$(docker run --rm --entrypoint id labhub-bridge:e2e -u)" = 10001
       - name: eSCL-Attrappe bauen
-        if: matrix.e2e
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: bridge
@@ -97,6 +104,9 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           tags: labhub-bridge-escl:e2e
+      - name: Lizenzen, Quellenhinweis und SBOM im Image, Compose-Beispiel (WP-BR4)
+        timeout-minutes: 10
+        run: scripts/bridge-image-smoke.sh
       - name: Hub-Binary bauen (Stufe build des Backend-Images)
         if: matrix.e2e
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

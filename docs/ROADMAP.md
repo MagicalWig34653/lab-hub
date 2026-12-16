@@ -303,6 +303,8 @@ Grundlage: `docs/SCAN-BRIDGE.md`.
 
 **WP-BR4 Betrieb (M).** Akzeptanz: AK-BR4-1 Anleitung und Compose-Beispiel (feste Geräte, Host-Netz); BR4-2 Lizenztexte und Quellenhinweis im Image, SBOM; BR4-3 optionaler Ordner-Eingang: nur stabile Dateien, genau ein Dokument, Verschieben nach Erfolg (nur nach Entscheidung F-22).
 
+*Status 16.12.2026: BR4-1 und BR4-2 umgesetzt (Belege in `docs/handoff/WP-BR4.md`); BR4-3 offen bis zur Entscheidung F-22.*
+
 ## Phase 9 – Paperless-Ablösung
 
 Grundlage und Reihenfolge: `docs/PAPERLESS-ABLOESUNG.md`. Private Bestandsdaten gelangen nie in Repo oder Modellkontext.

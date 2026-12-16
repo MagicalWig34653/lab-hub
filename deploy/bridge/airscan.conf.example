@@ -1,0 +1,7 @@
+# Feste Geräte für sane-airscan; nach airscan.conf kopieren. Eine Zeile je Scanner: "Anzeigename" = Adresse, eSCL oder WSD
+# Statt scanner.example.org die feste IP-Adresse des Scanners eintragen.
+[devices]
+"Flur-Scanner" = http://scanner.example.org/eSCL, eSCL
+
+[options]
+discovery = disable
