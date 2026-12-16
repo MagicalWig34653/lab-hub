@@ -475,6 +475,17 @@ fake_reset
 if [ "$(mem 2G)" = "2048M 512MB 1536MB" ]; then ok "DB_MEMORY_LIMIT=2G"; else bad "2G: $(mem 2G)"; fi
 if [ "$(mem auto)" = "1024M 256MB 768MB" ]; then ok "auto ohne laufende Datenbank: 1G"; else bad "auto: $(mem auto)"; fi
 
+# Umschalten auf ein neues Volume. `docker service update` entfernt mit --mount-rm auch ein gleichzeitig angehängtes Volume mit
+# demselben Ziel: die Datenbank liefe dann auf einem leeren, namenlosen Volume.
+switch() { run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub
+  docker() { case "$1 $2" in "service update") echo "$*" >&2 ;; "service ls") echo "labhub_db 1/1" ;; "service inspect") echo "neu " ;; esac; }
+  db_switch postgres:18 neu "$2" "$3" 2>&1' _ "$ROOT" "$1" "$2" || true; }
+out="$(switch /var/lib/postgresql /var/lib/postgresql)"
+if [[ "$out" == *"--mount-add type=volume,source=neu,target=/var/lib/postgresql "* && "$out" != *--mount-rm* ]]; then
+  ok "Umschalten auf gleiches Ziel (Umzug): neues Volume ersetzt das alte"; else bad "gleiches Ziel: $out"; fi
+out="$(switch /var/lib/postgresql /var/lib/postgresql/data)"
+if [[ "$out" == *"--mount-rm /var/lib/postgresql/data "* ]]; then ok "Umschalten auf anderes Ziel (17 -> 18) entfernt das alte"; else bad "anderes Ziel: $out"; fi
+
 # ---- Deploy-Branch ----
 D="$T/export"
 if (cd "$ROOT" && LH_DEPLOY_SRC="${LH_DEPLOY_SRC:-HEAD}" scripts/sync-deploy-branch.sh --export "$D" >/dev/null 2>&1); then ok "Deploy-Inhalt exportierbar"; else bad "Export fehlgeschlagen"; fi

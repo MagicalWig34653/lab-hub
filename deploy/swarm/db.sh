@@ -219,8 +219,16 @@ db_switch() {
   docker service scale --detach "${STACK}_db=0" > /dev/null || return 1
   db_wait_stopped "${STACK}_db" || return 1
   [ $# = 0 ] || "$@" || return 1
-  docker service update --detach --no-resolve-image --image "$image" --mount-rm "$old" \
+  # --mount-add replaces a mount with the same target; --mount-rm would remove that new one as well and the database would
+  # start on an empty, nameless volume. So remove the old mount only when its target differs.
+  local drop=()
+  [ "$old" = "$dir" ] || drop=(--mount-rm "$old")
+  docker service update --detach --no-resolve-image --image "$image" ${drop[@]+"${drop[@]}"} \
     --mount-add "type=volume,source=$volume,target=$dir" --replicas 1 "${STACK}_db" > /dev/null || return 1
+  case " $(docker service inspect "${STACK}_db" --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{.Source}} {{end}}') " in
+    *" $volume "*) ;;
+    *) echo "Dienst ${STACK}_db hat das Volume $volume nicht eingebunden." >&2; return 1 ;;
+  esac
   db_wait_up "${STACK}_db"
 }
 
