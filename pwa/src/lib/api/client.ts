@@ -1,5 +1,5 @@
 import { ApiError, problemFromResponse } from './errors';
-import type { components } from './types';
+import type { components, paths } from './types';
 
 export { ApiError } from './errors';
 
@@ -180,6 +180,12 @@ export const meApi = {
 };
 
 export type InstalledModule = JsonOf<Ops['listModules']['responses'][200]>['items'][number];
+
+/** State of the scheduled backup (card 2EB68EE8); operator only. */
+export type BackupStatus = paths['/api/v1/system/backup']['get']['responses'][200]['content']['application/json'];
+export const systemApi = {
+	backup: () => request<BackupStatus>('GET', '/system/backup')
+};
 
 /** Installation-wide module switch (K3); `setInstalled` is allowed for the operator only. */
 export const operatorApi = {

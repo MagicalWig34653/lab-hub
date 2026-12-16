@@ -132,6 +132,8 @@ const PATH = /^\/api\//;
 export function createMockApi(): MockApi {
 	let users: MockUser[] = [];
 	const uninstalled = new Set<string>();
+	/** Test switch: what GET /system/backup answers. */
+	let backup: Record<string, unknown> = { state: 'off' };
 	let sessions = new Map<string, MockSession>();
 	let challenges = new Map<string, { purpose: string; handle?: string; displayName?: string; inviteToken?: string }>();
 	let tenants: MockTenant[] = [];
@@ -152,6 +154,7 @@ export function createMockApi(): MockApi {
 		devices = [];
 		oauthGrants = [];
 		users = [];
+		backup = { state: 'off' };
 		uninstalled.clear();
 		sessions = new Map();
 		challenges = new Map();
@@ -585,6 +588,14 @@ export function createMockApi(): MockApi {
 			return send(res, result.status, result.body);
 		}
 
+		// Card 2EB68EE8: state of the scheduled backup (operator only)
+		if (method === 'GET' && path === '/api/v1/system/backup') {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
+			if (backup.state === 'error') throw new ProblemError(500, 'internal_error', 'Interner Fehler');
+			return send(res, 200, backup);
+		}
+
 		if (method === 'GET' && path === '/api/v1/modules') {
 			auth();
 			return send(res, 200, { items: MOCK_MODULES.map((m) => ({ ...m, installed: installed(m.key) })) });
@@ -751,6 +762,12 @@ export function createMockApi(): MockApi {
 			if (path === '/api/__mock/invoice/no-sender' && req.method === 'POST') {
 				// Test helper: no sender data stored; the document detail names it before finalize (acceptance round 2, N6).
 				invoice.noSender();
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/backup' && req.method === 'POST') {
+				// Test helper: state of the backup service (`{ state: 'error' }`: the request itself fails).
+				backup = JSON.parse((await readRaw(req)).toString('utf8') || '{}') as Record<string, unknown>;
 				send(res, 204);
 				return true;
 			}

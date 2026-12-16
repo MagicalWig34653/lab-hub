@@ -39,6 +39,8 @@ final class AuthPermissionTests: AuthTestCase {
         // WP-K3: Modul-Katalog (jede normale Sitzung), Betreiberschalter, Mandantenschalter (Matrix in ModuleTests/TenantTests)
         ("GET", "/api/v1/modules", .normalSession), ("PUT", "/api/v1/modules/{module}", .operator),
         ("GET", "/api/v1/tenants/{tenant}/modules", .tenant), ("PUT", "/api/v1/tenants/{tenant}/modules/{module}", .tenant),
+        // Karte 2EB68EE8: Stand der Sicherung nur für den Betreiber
+        ("GET", "/api/v1/system/backup", .operator),
         // WP-K5: Kontakte und Links (Matrix in ContactTests)
         ("GET", "/api/v1/tenants/{tenant}/contacts", .tenant), ("POST", "/api/v1/tenants/{tenant}/contacts", .tenant),
         ("GET", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant), ("PATCH", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant),

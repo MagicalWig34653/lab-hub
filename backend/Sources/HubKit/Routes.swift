@@ -19,6 +19,7 @@ public func routes(_ app: Application) throws {
     registerDeviceLoginRoutes(app)  // WP-AB1
     registerMCPRoutes(app)
     registerOAuthRoutes(app)  // Karte 7D0C2DE4
+    registerBackupStatusRoute(app)  // Karte 2EB68EE8
 }
 
 public struct Readiness: Sendable {
@@ -39,6 +40,7 @@ extension Application {
 public func configure(_ app: Application, environment: [String: String] = ProcessInfo.processInfo.environment,
                       modules: [any HubModule] = InstalledModules.all) throws {
     app.hubModules = try ModuleRegistry(modules)
+    app.backupIntervalHours = environment["BACKUP_INTERVAL_HOURS"].flatMap { Int($0) }
     if let config = try HubConfig.fromEnvironment(environment) {
         try configureDatabase(app, config)
         app.hubReadiness = Readiness(check: { [unowned app] in await schemaIsCurrent(app) })

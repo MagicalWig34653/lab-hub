@@ -1,0 +1,143 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '../e2e/systemprotokolle';
+import type { BrowserContext, Page } from '@playwright/test';
+import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
+import { MOCK_SETUP_TOKEN } from '../mock/api';
+
+// Card 2EB68EE8: a failed or missing backup of the stack's backup service shows up in the app for the instance operator.
+// Pictures (light/dark, 390/1280 px) with SCREENSHOT_DIR set.
+const dir = process.env.SCREENSHOT_DIR;
+const HOUR = 3_600_000;
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+const failedVerify = { state: 'failed', failure: 'verify', interval_hours: 24, last_success_at: ago(30), last_failure_at: ago(1) };
+
+test.beforeEach(async ({ request }) => {
+	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
+});
+
+const setBackup = async (page: Page, status: object) => expect((await page.request.post('/api/__mock/backup', { data: status })).status()).toBe(204);
+
+async function bootstrap(page: Page, context: BrowserContext) {
+	await addVirtualAuthenticator(context, page);
+	await page.goto('/setup');
+	await page.getByLabel('Setup-Token').fill(MOCK_SETUP_TOKEN);
+	await page.getByLabel('Kennung').fill('root');
+	await page.getByLabel('Anzeigename').fill('Root');
+	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+async function expectNoSeriousA11y(page: Page) {
+	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+}
+
+test('AK-BS-4 the operator is warned on every page about a failed test restore, a failed or a missing backup', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const warning = page.getByTestId('backup-warning');
+	await expect(warning).toHaveCount(0);
+
+	await setBackup(page, failedVerify);
+	await page.reload();
+	await expect(warning).toContainText('Sicherung fehlgeschlagen');
+	await expect(warning).toContainText('ließ sich nicht zurückspielen');
+	await expect(warning).toContainText('Letzte gute Sicherung:');
+	await expect(warning).toContainText('„backup“');
+	await expectNoSeriousA11y(page);
+	await page.goto('/settings/modules');
+	await expect(warning).toBeVisible();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(warning).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+	await setBackup(page, { ...failedVerify, failure: 'backup', last_success_at: null });
+	await page.reload();
+	await expect(warning).toContainText('nicht geschrieben werden');
+	await expect(warning).toContainText('Es gibt noch keine gute Sicherung.');
+
+	await setBackup(page, { state: 'overdue', interval_hours: 24, last_success_at: ago(80) });
+	await page.reload();
+	await expect(warning).toContainText('Keine aktuelle Sicherung');
+	await expect(warning).toContainText('Die letzte gute Sicherung ist vom');
+
+	await setBackup(page, { state: 'overdue', interval_hours: 24 });
+	await page.reload();
+	await expect(warning).toContainText('Es wurde noch keine Sicherung geschrieben');
+
+	// The next good backup removes the warning when the tab becomes visible again (no reload).
+	await setBackup(page, { state: 'ok', interval_hours: 24, last_success_at: ago(0) });
+	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await expect(warning).toHaveCount(0);
+
+	// English.
+	await setBackup(page, failedVerify);
+	await page.evaluate(() => localStorage.setItem('lh.locale', 'en'));
+	await page.reload();
+	await expect(warning).toContainText('Backup failed');
+});
+
+test('AK-BS-5 without operator rights, without a backup service and when the request fails there is no warning', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const warning = page.getByTestId('backup-warning');
+	for (const status of [{ state: 'off' }, { state: 'error' }]) {
+		await setBackup(page, status);
+		await page.reload();
+		await expect(page.getByRole('main')).toBeVisible();
+		await page.waitForLoadState('networkidle');
+		await expect(warning).toHaveCount(0);
+	}
+
+	await setBackup(page, failedVerify);
+	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
+	const invite = await context.request.post(`/api/v1/tenants/${session.memberships[0].tenant_id}/invitations`, {
+		headers: { 'X-CSRF-Token': session.csrf_token },
+		data: { role: 'owner' }
+	});
+	const { token } = (await invite.json()) as { token: string };
+	await page.getByTestId('logout').click();
+	await page.goto(`/invite/${token}`);
+	await page.getByLabel('Kennung').fill('guest');
+	await page.getByLabel('Anzeigename').fill('Guest');
+	const asked: string[] = [];
+	page.on('request', (r) => r.url().endsWith('/api/v1/system/backup') && asked.push(r.url()));
+	await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await page.waitForLoadState('networkidle');
+	await expect(warning).toHaveCount(0);
+	expect(asked).toEqual([]);
+	expect((await context.request.get('/api/v1/system/backup')).status()).toBe(403);
+});
+
+test('pictures of the backup warning (light/dark, phone/desktop)', async ({ page, context }) => {
+	test.skip(!dir, 'SCREENSHOT_DIR not set');
+	mkdirSync(dir!, { recursive: true });
+	await bootstrap(page, context);
+	const cases = [
+		['1 Test-Restore fehlgeschlagen', failedVerify],
+		['2 Keine aktuelle Sicherung', { state: 'overdue', interval_hours: 24, last_success_at: ago(80) }],
+		['3 Alles gut: kein Hinweis', { state: 'ok', interval_hours: 24, last_success_at: ago(1) }]
+	] as const;
+	for (const [name, size] of [['390', { width: 390, height: 844 }], ['1280', { width: 1280, height: 640 }]] as const) {
+		for (const scheme of ['light', 'dark'] as const) {
+			const panels: string[] = [];
+			for (const [label, status] of cases) {
+				await page.emulateMedia({ colorScheme: scheme });
+				await page.setViewportSize(size);
+				await setBackup(page, status);
+				await page.goto('/dashboard');
+				await page.waitForLoadState('networkidle');
+				const png = await page.screenshot({ animations: 'disabled' });
+				panels.push(`<figure><figcaption>${label}</figcaption><img width="${name === '390' ? 390 : 900}" src="data:image/png;base64,${png.toString('base64')}"></figure>`);
+			}
+			const sheet = await context.newPage();
+			await sheet.setViewportSize({ width: name === '390' ? 1260 : 940, height: 200 });
+			await sheet.setContent(`<meta charset="utf-8"><style>body{margin:0;padding:16px;background:#e2e8f0;color:#0f172a;font:15px/1.4 -apple-system,sans-serif}
+				main{display:flex;gap:14px;flex-wrap:wrap}figure{margin:0}figcaption{font-weight:600;margin-bottom:6px}img{border:1px solid #94a3b8}</style>
+				<h2>Warnung bei fehlender Sicherung, ${name} px, ${scheme === 'light' ? 'hell' : 'dunkel'}</h2>
+				<p>Hier prüfen: Bild 1 und 2 zeigen oben den roten Hinweis mit Grund und nächstem Schritt, Bild 3 keinen.</p><main>${panels.join('')}</main>`);
+			writeFileSync(`${dir}/sicherung-warnung-${name}-${scheme}.png`, await sheet.screenshot({ fullPage: true }));
+			await sheet.close();
+		}
+	}
+});

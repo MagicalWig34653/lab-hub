@@ -636,6 +636,28 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/backup:
+    get:
+      operationId: getBackupStatus
+      summary: Stand der geplanten Sicherung (nur Betreiber)
+      description: "Stand des Sicherungsdienstes im Stack. off: keine geplante Sicherung eingerichtet. failed: der letzte Versuch ist gescheitert. overdue: seit mehr als zwei Intervallen (plus 1 h) keine geprüfte Sicherung."
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Stand
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: { type: string, enum: ["off", "ok", "failed", "overdue"] }
+                  failure: { type: string, enum: [backup, verify], description: "Nur bei state failed: Sicherung oder Test-Restore." }
+                  interval_hours: { type: integer }
+                  last_success_at: { type: string, format: date-time }
+                  last_failure_at: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
   /api/v1/modules:
     get:
       operationId: listModules
