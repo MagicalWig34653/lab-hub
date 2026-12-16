@@ -229,7 +229,8 @@ smoke_db_operations() {
     node="$LH_SMOKE_DB_NODE"
     say "== Umzug der Datenbank auf $node"
     docker node update --availability active "$node" >/dev/null # bis hier leer, damit alles auf diesem Knoten lief
-    run "move-db.sh $node" "$D/deploy/swarm/move-db.sh" "$node" --yes
+    refused "move-db.sh ohne geteilten Dateispeicher" "$D/deploy/swarm/move-db.sh" "$node" --yes
+    run "move-db.sh $node" "$D/deploy/swarm/move-db.sh" "$node" --yes --files-shared
     [ "$(docker service ps "${STACK}_db" --filter desired-state=running --format '{{.Node}}' | sed -n 1p)" = "$node" ] && ok "Datenbank läuft auf $node" || fail "Datenbank nicht auf $node"
     [ "$(docker node ls --filter node.label=labhub-db=true --format '{{.Hostname}}')" = "$node" ] && ok "Label labhub-db umgezogen" || fail "Label: $(docker node ls --filter node.label=labhub-db=true --format '{{.Hostname}}')"
     marker_ok "nach dem Umzug"

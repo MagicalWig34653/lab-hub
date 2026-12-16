@@ -139,8 +139,13 @@ Alles nur mit PostgreSQL im Stack; eine externe Datenbank pflegt ihr Betreiber.
 - **Neue Hauptversion:** `update.sh` hebt sie selbst an, wenn der Stand der Skripte eine neuere vorsieht (`--pg-major N` erzwingt sie):
   Anwendung anhalten, Sicherung mit Test-Restore, Dump und Restore in ein neues Volume, Vergleich der Zeilenzahl je Tabelle, umschalten.
   Scheitert etwas, läuft der alte Stand weiter. `--dry-run` sagt vorher, ob ein Upgrade ansteht.
-- **Anderer Knoten:** `deploy/swarm/move-db.sh KNOTEN` macht dasselbe auf den Zielknoten und setzt das Label `labhub-db` um. Das
+- **Anderer Knoten:** `deploy/swarm/move-db.sh KNOTEN` (bei Dateien im Volume, `OBJECT_STORE=fs`, mit `--files-shared` und nur, wenn
+  jeder Knoten dieselben Dateien sieht) macht dasselbe auf den Zielknoten und setzt das Label `labhub-db` um. Das
   Sicherungs-Volume zieht nicht mit; auf dem neuen Knoten beginnt ein neues.
+- **Abbruch:** Bei Fehler, Strg-C oder getrennter Verbindung stellt das Skript den alten Stand wieder her. Wurde es hart beendet
+  (Stromausfall), steht `DB_SWITCH=<alter Knoten>` in `.env` und kein Deploy läuft, bis das geklärt ist: Label zurücksetzen
+  (`docker node update --label-add labhub-db=true <Knoten>`, beim anderen Knoten `--label-rm labhub-db`), Zeile `DB_SWITCH` löschen,
+  `update.sh --force`.
 - **Rückweg und Aufräumen:** Das alte Volume bleibt liegen; die Meldung am Ende nennt den Befehl zum Löschen. lab-hub ist während
   Upgrade und Umzug nicht erreichbar.
 

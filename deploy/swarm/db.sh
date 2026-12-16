@@ -200,7 +200,7 @@ db_stop_writers() {
   DB_WRITERS=()
   for s in backend backend-pinned worker backup; do
     n="$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "${STACK}_$s" 2> /dev/null || echo 0)"
-    [ "${n:-0}" -gt 0 ] || continue
+    [ "${n:-0}" -gt 0 ] 2> /dev/null || continue
     DB_WRITERS+=("${STACK}_$s=$n")
     docker service scale --detach "${STACK}_$s=0" > /dev/null || return 1
   done
@@ -232,19 +232,50 @@ db_switch() {
   db_wait_up "${STACK}_db"
 }
 
-# Writes KEY=VALUE into the env file (replacing an existing line).
+# Writes KEY=VALUE into the env file (replacing an existing line). Fails when the file cannot be written.
 db_env_set() { # FILE KEY VALUE
-  local tmp
-  tmp="$(mktemp "$1.XXXXXX")"
-  awk -v k="$2" -v v="$3" 'BEGIN { done = 0 } index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next } { print } END { if (!done) print k "=" v }' "$1" > "$tmp"
-  cat "$tmp" > "$1"; rm -f "$tmp"
+  local tmp rc=0
+  [ -f "$1" ] && [ -w "$1" ] || { echo "$1 ist nicht schreibbar" >&2; return 1; }
+  tmp="$(mktemp "$1.XXXXXX")" || return 1
+  { awk -v k="$2" -v v="$3" 'BEGIN { done = 0 } index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next } { print } END { if (!done) print k "=" v }' "$1" > "$tmp" \
+    && cat "$tmp" > "$1"; } || rc=1
+  rm -f "$tmp"; return "$rc"
+}
+db_env_unset() { # FILE KEY
+  local tmp rc=0
+  tmp="$(mktemp "$1.XXXXXX")" || return 1
+  { awk -v k="$2" 'index($0, k "=") != 1' "$1" > "$tmp" && cat "$tmp" > "$1"; } || rc=1
+  rm -f "$tmp"; return "$rc"
+}
+# Moves the node label the services db and backup are bound to. Works also when FROM does not carry it (any more).
+db_label() { # FROM TO
+  docker node update --label-rm labhub-db "$1" > /dev/null 2>&1 || true
+  docker node update --label-add labhub-db=true "$2" > /dev/null
+}
+
+# Puts the old state back after a failure or an interruption (uses the locals of db_replace).
+db_undo() {
+  trap '' INT TERM HUP
+  docker service rm "${STACK}_db-next" > /dev/null 2>&1 || true
+  docker service rm "${STACK}_dbbackup" "${STACK}_dbcopy" > /dev/null 2>&1 || true
+  if [ "$switching" = 1 ]; then
+    echo "Zurück auf den alten Stand." >&2
+    if db_switch "postgres:$old_major" "$old_volume" "$old_dir" "$dir" ${on_rollback[@]+"${on_rollback[@]}"}; then
+      db_env_set "$env_file" PG_MAJOR "$old_major"; db_env_set "$env_file" DB_VOLUME "$old_volume"
+      db_env_unset "$env_file" DB_SWITCH
+    else
+      echo "Bitte prüfen: docker service ps ${STACK}_db. Die Marke DB_SWITCH in $env_file sperrt weitere Deploys." >&2
+    fi
+  fi
+  db_resume_writers
 }
 
 # db_replace ENV_FILE MAJOR TARGET_NODE: backup, copy, switch. Used for upgrade and move (empty node: stays where it is).
 # The caller may define db_on_switch and db_on_rollback; they run while db is stopped (move-db.sh moves the node label).
-# Leaves the old volume in place and prints the way back; on any failure the old state runs again.
+# Leaves the old volume in place and prints the way back; on failure, Ctrl-C or a lost connection the old state runs again.
+# While it switches, the env file carries DB_SWITCH=<old node>: after a kill or power loss, deploys refuse until it is resolved.
 db_replace() {
-  local env_file="$1" major="$2" node="$3" old_major old_volume old_dir volume dir current
+  local env_file="$1" major="$2" node="$3" old_major old_volume old_dir volume dir current switching=0
   local on_switch=() on_rollback=()
   if declare -F db_on_switch > /dev/null; then on_switch=(db_on_switch); on_rollback=(db_on_rollback); fi
   db_in_stack || { echo "Die Datenbank läuft nicht im Stack (DB_IN_STACK=false); Upgrade und Umzug macht ihr Betreiber." >&2; return 1; }
@@ -252,31 +283,36 @@ db_replace() {
   old_major="$PG_MAJOR"; old_volume="$DB_VOLUME"; old_dir="$DB_DATA_DIR"
   current="$(db_node_of "${STACK}_db")"
   [ -n "$current" ] || { echo "Die Datenbank (${STACK}_db) läuft nicht; erst beheben: docker service ps ${STACK}_db" >&2; return 1; }
+  [ -f "$env_file" ] && [ -w "$env_file" ] && [ -w "$(dirname "$env_file")" ] || { echo "$env_file ist nicht schreibbar; nichts geändert." >&2; return 1; }
   node="${node:-$current}"
   volume="${STACK}_labhub-db-pg${major}-$(date -u +%Y%m%d%H%M%S)"
   dir="$(db_data_dir "$major")"
+  trap 'db_undo; exit 130' INT TERM HUP
   db_say "Anwendung anhalten (bis die Datenbank umgeschaltet ist, ist lab-hub nicht erreichbar)"
-  db_stop_writers || { db_resume_writers; return 1; }
+  db_stop_writers || { db_undo; trap - INT TERM HUP; return 1; }
   db_say "Vorher sichern (Dump, Dateien, Test-Restore) nach $BACKUP_TARGET"
-  if ! db_backup_now; then db_resume_writers; echo "Sicherung fehlgeschlagen; nichts geändert." >&2; return 1; fi
+  if ! db_backup_now; then db_undo; trap - INT TERM HUP; echo "Sicherung fehlgeschlagen; nichts geändert." >&2; return 1; fi
   db_say "Kopie in postgres:$major auf Knoten $node (Volume $volume)"
   if ! db_copy "postgres:$major" "$volume" "$dir" "$node"; then
-    db_resume_writers; echo "Kopie fehlgeschlagen; die Datenbank läuft unverändert weiter." >&2; return 1
+    db_undo; trap - INT TERM HUP; echo "Kopie fehlgeschlagen; die Datenbank läuft unverändert weiter." >&2; return 1
   fi
   db_say "Umschalten"
-  if ! db_switch "postgres:$major" "$volume" "$dir" "$old_dir" ${on_switch[@]+"${on_switch[@]}"}; then
-    echo "Umschalten fehlgeschlagen; zurück auf den alten Stand." >&2
-    db_switch "postgres:$old_major" "$old_volume" "$old_dir" "$dir" ${on_rollback[@]+"${on_rollback[@]}"} || echo "Bitte prüfen: docker service ps ${STACK}_db" >&2
-    db_resume_writers; return 1
+  if ! db_env_set "$env_file" DB_SWITCH "$current"; then db_undo; trap - INT TERM HUP; return 1; fi
+  switching=1
+  if ! db_switch "postgres:$major" "$volume" "$dir" "$old_dir" ${on_switch[@]+"${on_switch[@]}"} \
+     || ! db_env_set "$env_file" PG_MAJOR "$major" || ! db_env_set "$env_file" DB_VOLUME "$volume"; then
+    echo "Umschalten fehlgeschlagen." >&2
+    db_undo; trap - INT TERM HUP; return 1
   fi
-  db_env_set "$env_file" PG_MAJOR "$major"
-  db_env_set "$env_file" DB_VOLUME "$volume"
+  switching=0
+  db_env_unset "$env_file" DB_SWITCH || db_say "WARNUNG: Zeile DB_SWITCH aus $env_file entfernen"
   export PG_MAJOR="$major" DB_VOLUME="$volume" DB_DATA_DIR="$dir"
   # pg_dump must not be older than the server, also if the deploy after an upgrade fails.
   if docker service inspect "${STACK}_backup" > /dev/null 2>&1; then
     docker service update --detach --no-resolve-image --image "postgres:$major" "${STACK}_backup" > /dev/null || db_say "WARNUNG: ${STACK}_backup läuft noch mit postgres:$old_major"
   fi
   db_resume_writers
+  trap - INT TERM HUP
   db_say "Datenbank umgeschaltet. Das alte Volume $old_volume bleibt auf Knoten $current als Rückweg liegen."
   db_say "Aufräumen, wenn alles geprüft ist (auf $current): docker volume rm $old_volume"
 }

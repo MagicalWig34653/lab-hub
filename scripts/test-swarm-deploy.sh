@@ -486,6 +486,72 @@ if [[ "$out" == *"--mount-add type=volume,source=neu,target=/var/lib/postgresql 
 out="$(switch /var/lib/postgresql /var/lib/postgresql/data)"
 if [[ "$out" == *"--mount-rm /var/lib/postgresql/data "* ]]; then ok "Umschalten auf anderes Ziel (17 -> 18) entfernt das alte"; else bad "anderes Ziel: $out"; fi
 
+# ---- Abbruch und Teilfehler bei Upgrade und Umzug ----
+dbsh() { local c="$1"; shift; run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub; R="$1"; shift; '"$c" _ "$ROOT" "$@" || true; }
+# Alle Schritte als Attrappen; $1 = env-Datei.
+stubs='db_node_of() { echo node1; }; db_defaults() { PG_MAJOR=17 DB_VOLUME=alt DB_DATA_DIR=/d BACKUP_TARGET=x; }
+  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_copy() { :; }
+  db_switch() { echo "SWITCH $1 $2 $(grep "^DB_SWITCH=" "$E" || echo ohne-Marke)"; }; E="$1"; docker() { return 1; }'
+renv="$T/renv"
+
+printf 'X=1\n' > "$renv"
+out="$(dbsh "$stubs"'; db_replace "$E" 18 node2' "$renv")"
+has "$out" "SWITCH postgres:18" "Umschalten läuft"
+has "$out" "DB_SWITCH=node1" "während des Umschaltens steht die Marke in der Env-Datei"
+if ! grep -q DB_SWITCH "$renv" && grep -qx PG_MAJOR=18 "$renv"; then ok "nach Erfolg: Marke weg, PG_MAJOR=18"; else bad "Env nach Erfolg: $(tr '\n' ' ' < "$renv")"; fi
+
+printf 'X=1\n' > "$renv"
+out="$(dbsh "$stubs"'; db_copy() { kill -TERM $$; sleep 1; }; db_replace "$E" 18 node2; echo DANACH' "$renv")"
+if [[ "$out" == *RESUME* && "$out" != *DANACH* && "$out" != *SWITCH* ]] && ! grep -q PG_MAJOR "$renv"; then
+  ok "Abbruch beim Kopieren: Anwendung läuft wieder, nichts umgestellt"; else bad "Abbruch beim Kopieren: $out"; fi
+
+printf 'X=1\n' > "$renv"
+out="$(dbsh "$stubs"'; db_switch() { echo "SWITCH $1 $2"; if [ "$1" = postgres:18 ]; then kill -HUP $$; sleep 1; fi; }; db_replace "$E" 18 node2' "$renv")"
+if [[ "$out" == *"SWITCH postgres:17 alt"*RESUME* ]] && grep -qx PG_MAJOR=17 "$renv" && ! grep -q DB_SWITCH "$renv"; then
+  ok "Abbruch beim Umschalten: zurück auf den alten Stand"; else bad "Abbruch beim Umschalten: $out | $(tr '\n' ' ' < "$renv")"; fi
+
+mkdir -p "$T/envdir"
+out="$(dbsh "$stubs"'; db_replace "$E" 18 node2' "$T/envdir")"
+if [[ "$out" != *STOP* && "$out" != *SWITCH* ]]; then ok "Env-Datei nicht schreibbar: nichts angehalten"; else bad "nicht schreibbar: $out"; fi
+if [ "$(dbsh 'db_env_set "$1" A 1 2>/dev/null && echo ja || echo nein' "$T/envdir")" = nein ]; then ok "db_env_set meldet Fehler"; else bad "db_env_set verschluckt Fehler"; fi
+
+out="$(dbsh 'docker() { echo "$*" >&2; case "$*" in *--label-rm*) return 1 ;; esac; }; db_label alt neu && echo FERTIG')"
+if [[ "$out" == *"--label-add labhub-db=true neu"* ]]; then ok "Label setzen auch ohne altes Label"; else bad "db_label: $out"; fi
+
+fresh; fake_reset
+rc=0; out="$(DB_SWITCH=node1 run "$T/w/scripts/swarm-deploy.sh")" || rc=$?
+if [ "$rc" != 0 ] && [[ "$out" == *unterbrochen*node1* ]] && ! grep -qE 'stack deploy|config create' "$T/fake/calls"; then
+  ok "Deploy lehnt nach unterbrochenem Umschalten ab"; else bad "Deploy trotz DB_SWITCH: $rc $out"; fi
+
+fresh; fake_reset; printf 'OBJECT_STORE=fs\nDB_IN_STACK=true\n' > "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/move-db.sh" knoten2 --yes || true)"
+has "$out" "--files-shared" "move-db.sh mit Dateien im Volume nur, wenn geteilt"
+
+# Sicherungsziel als Pfad: auf dem Zielknoten muss es ihn geben.
+mkdir -p "$T/bin2"
+cat > "$T/bin2/docker" <<'DOCKER'
+#!/usr/bin/env bash
+case "$*" in
+  *"{{.Description.Hostname}}"*) echo knoten2 ;;
+  *"{{.Status.State}}"*) echo "ready active" ;;
+  *"{{.Node}}"*) echo knoten1 ;;
+  "service ps labhub_pathcheck"*) echo "Rejected 1 second ago|invalid mount config" ;;
+  "service create"*|"service rm"*|"service logs"*) : ;;
+  "service update"*|"service scale"*|"node update"*|"config create"*) echo "$*" >> "$FAKE/changed" ;;
+  *) exit 1 ;;
+esac
+DOCKER
+chmod +x "$T/bin2/docker"
+fresh; fake_reset; printf 'DB_IN_STACK=true\nBACKUP_TARGET=/srv/sicherung\n' > "$T/w/.env"
+rc=0; out="$(DB_JOB_TIMEOUT=4 FAKE="$T/fake" PATH="$T/bin2:$PATH" "$T/w/deploy/swarm/move-db.sh" knoten2 --yes 2>&1)" || rc=$?
+if [ "$rc" != 0 ] && [[ "$out" == *"/srv/sicherung"*fehlt* ]] && [ ! -e "$T/fake/changed" ]; then
+  ok "move-db.sh prüft das Sicherungsziel auf dem Zielknoten"; else bad "Zielpfad: $rc $out"; fi
+
+# Ein laufendes Upgrade hält die Sperre, auch von einem anderen Manager aus gesehen.
+out="$(run bash -c '. "$1/deploy/swarm/lock.sh"; STACK=labhub; LOCK_CREATED=1 LOCK_HOST=anderer LOCK_PID=1
+  lock_migration_state() { echo "none -"; }; docker() { [ "$*" = "service inspect labhub_db-next" ]; }; lock_assess; echo "$LOCK_STATE"' _ "$ROOT" || true)"
+if [ "$out" = busy ]; then ok "Sperre gilt während Upgrade und Umzug"; else bad "Sperre während Umzug: $out"; fi
+
 # ---- Deploy-Branch ----
 D="$T/export"
 if (cd "$ROOT" && LH_DEPLOY_SRC="${LH_DEPLOY_SRC:-HEAD}" scripts/sync-deploy-branch.sh --export "$D" >/dev/null 2>&1); then ok "Deploy-Inhalt exportierbar"; else bad "Export fehlgeschlagen"; fi

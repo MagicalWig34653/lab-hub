@@ -7,6 +7,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../deploy/swarm"
 STACK=${STACK:-${LABHUB_STACK:-labhub}}
 [[ "$STACK" =~ ^[a-z][a-z0-9-]*$ ]] || exit 2
+# db.sh marks the env file while it switches the database (upgrade, move). Deploying now could start it on an empty volume.
+if [[ -n "${DB_SWITCH:-}" ]]; then
+  echo "Ein Upgrade oder Umzug der Datenbank wurde unterbrochen. Zurück auf den alten Stand: Label labhub-db auf $DB_SWITCH setzen (docker node update), Zeile DB_SWITCH aus .env löschen, dann update.sh --force (docs/DEPLOYMENT.md)." >&2
+  exit 2
+fi
 # shellcheck source=../deploy/swarm/lock.sh
 . ./lock.sh
 lock=$(lock_name)
