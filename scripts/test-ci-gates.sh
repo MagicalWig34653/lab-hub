@@ -226,7 +226,7 @@ case "$1" in
 esac
 EOF
 chmod +x "$W/bin/docker"
-backend_stub() { env PATH="$W/bin:$PATH" GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="" LH_CI_TEST_LOG="$W/backend.log" scripts/ci-backend.sh; }
+backend_stub() { env LH_TEST_S3_ENDPOINT=http://stub.invalid PATH="$W/bin:$PATH" GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="" LH_CI_TEST_LOG="$W/backend.log" scripts/ci-backend.sh; }
 expect 1 "3ADDF454 roter Test macht ci-backend rot" backend_stub
 tail -n 5 "$W/out" > "$W/tail"; cp "$W/tail" "$W/out"
 contains "ci-backend: ROT" "3ADDF454 letzte Zeilen nennen, dass der Lauf rot ist"

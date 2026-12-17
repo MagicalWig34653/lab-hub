@@ -183,7 +183,7 @@ valid_ident() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ ]] || bad "Name au
 valid_bool() { [[ "$1" == true || "$1" == false ]] || bad "true oder false"; }
 valid_target() { [[ "$1" = labhub-backups || "$1" =~ ^/[A-Za-z0-9_./-]+$ ]] || bad "labhub-backups oder ein absoluter Pfad ohne Leerzeichen"; }
 valid_count() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] || bad "Zahl von 1 bis 999"; }
-valid_storage() { [[ "$1" == fs || "$1" == db ]] || bad "fs (Volume, Standard) oder db (in PostgreSQL)"; }
+valid_storage() { [[ "$1" == fs || "$1" == db || "$1" == s3 ]] || bad "fs (Volume, Standard), db (in PostgreSQL) oder s3 (docs/ANLEITUNG-S3.md)"; }
 valid_dbtls() { [[ "$1" == require || "$1" == disable ]] || bad "require oder disable"; }
 
 # ---------------------------------------------------------------- docker helpers

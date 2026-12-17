@@ -33,7 +33,7 @@ done
 FILES_FROM="" # Container, aus dem die Dateien der erkannten Installation kopiert werden
 if lh_install_detect "$HERE"; then
   OUT="${OUT:-$HOME/labhub-backups/$(date +%Y-%m-%d_%H%M%S)}"
-  if [ -z "$OBJECTS" ] && [ "$LH_OBJECT_STORE" = fs ]; then
+  if [ -z "$OBJECTS" ] && { [ "$LH_OBJECT_STORE" = fs ] || [ "$LH_OBJECT_STORE" = s3 ]; }; then
     FILES_FROM="$(lh_container backend)"
     [ -n "$FILES_FROM" ] || FILES_FROM="$(lh_container worker)"
     [ -n "$FILES_FROM" ] || lh_die "Die Dateien liegen im Volume, aber auf diesem Rechner läuft weder ${LH_STACK}_backend noch ${LH_STACK}_worker."
@@ -58,6 +58,7 @@ OUT="$(cd "$OUT" && pwd)"
 if [ -n "$OBJECTS" ]; then
   case "$OUT/" in "$OBJECTS/"*) rm -rf "$OUT"; lh_die "Zielverzeichnis liegt im Objektspeicher" ;; esac
 fi
+[ "${LH_OBJECT_STORE:-}" != s3 ] || lh_info "Hinweis: Die Dateien im S3-Bucket sind NICHT Teil dieser Sicherung; den Bucket getrennt sichern (docs/ANLEITUNG-S3.md)."
 ok=0
 trap 'if [ "$ok" -ne 1 ]; then rm -rf "$OUT"; echo "FEHLER: Sicherung abgebrochen, unvollständiges Verzeichnis entfernt" >&2; fi' EXIT
 

@@ -58,6 +58,7 @@ swift run --scratch-path "$LH_SCRATCH" App serve     # /health, /ready
 - Paperless-Import (WP-PA1): `E2E_DB_CONTAINER=<postgres-container> TEST_DB_PORT=<port> scripts/e2e-paperless-import.sh` (startet eine lokale paperless-ngx-Instanz mit erfundenen Daten, braucht ein gebautes `App`-Binary; läuft nicht in der CI).
 - PWA-Importseiten (WP-PA2): `scripts/e2e-paperless-pwa.sh` (eigene Wegwerf-Container Postgres, Redis und paperless-ngx mit erfundenen Daten, Backend, Worker, Playwright `pwa/e2e/dms-import.spec.ts`; braucht ein gebautes `App`-Binary und Chromium, läuft nicht in der CI; `E2E_SCREENSHOT_DIR=<dir>` für Bilder hell/dunkel).
 - Zielrechner und Restore (WP-PA7): `docs/ANLEITUNG-ZIELRECHNER.md`; `scripts/pa7-restore-probe.sh` misst Backup und Restore mit erfundenem Bestand auf einem laufenden Compose-Stack (verlangt `DMS_OCR_ENABLED=false`, läuft nicht in der CI). Die Gate-Tests von `setup.sh` (Port in `PUBLIC_URL`, Secret-Modus) stehen in `scripts/test-ci-gates.sh`.
+- S3-Speicher: `eval "$(scripts/test-s3-server.sh start)"` (Garage, nur Testdaten), dann `swift test --filter S3`; ohne die Variablen überspringen sich die S3-Tests sichtbar.
 - Nur Befehle als „ausgeführt“ melden, die wirklich liefen. Nicht ausgeführte Prüfungen im Übergabevermerk als offen führen.
 
 ## 4. Stateless-Regeln (ADR 0003, verbindlich)

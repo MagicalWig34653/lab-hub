@@ -69,7 +69,7 @@ validate() { # validate NAME WERT -> Fehlertext oder leer
     WEBAUTHN_RP_ID|DB_HOST) [[ "$v" =~ ^[A-Za-z0-9.-]+$ ]] || echo "Host-Name ohne Schema und Port" ;;
     DB_TLS) [[ "$v" =~ ^(require|disable)$ ]] || echo "require oder disable" ;;
     *_ENABLED|*_VERIFY|DMS_ALLOW_INTERNAL_TARGETS) [[ "$v" =~ ^(true|false)$ ]] || echo "true oder false" ;;
-    OBJECT_STORE) [[ "$v" =~ ^(db|fs)$ ]] || echo "db oder fs" ;;
+    OBJECT_STORE) [[ "$v" =~ ^(db|fs|s3)$ ]] || echo "db, fs oder s3" ;;
     *_PORT|*_REPLICAS|*_BYTES|*_HOURS|*_DAYS|*_SECONDS|*_YEARS|*_MB|*_PAGES|PWA_HSTS_MAX_AGE) [[ "$v" =~ ^[0-9]+$ ]] || echo "ganze Zahl" ;;
     OCR_WORKER_CPUS) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] || echo "Zahl, z. B. 2.0" ;;
     OCR_WORKER_MEMORY) [[ "$v" =~ ^[0-9]+[kmgKMG]?$ ]] || echo "Größe, z. B. 6g" ;;
