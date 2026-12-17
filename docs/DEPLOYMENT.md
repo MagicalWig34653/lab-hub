@@ -185,10 +185,10 @@ oder als Volume mit NFS-Treiber) oder S3. Auf einem einzelnen Knoten ist `fs` oh
 
 **Offene Entscheidung für Lino (F-ST8-1):** Objektspeicher für den Swarm-Betrieb mit mehreren Knoten:
 1. `fs` auf NFS (TrueNAS) – vorhanden, keine Codeänderung; NFS wird zur gemeinsamen Abhängigkeit.
-2. S3 mit Garage oder MinIO – sauberste Lösung für mehrere Knoten; `OBJECT_STORE=s3` ist im Backend noch nicht umgesetzt (WP-D1 offen).
+2. S3 (z. B. Garage) – sauberste Lösung für mehrere Knoten; `OBJECT_STORE=s3` ist gebaut ([ANLEITUNG-S3.md](ANLEITUNG-S3.md)), offen ist nur, welcher S3-Server im Cluster läuft.
 3. `db` – Dateien in PostgreSQL; ohne geteiltes Volume, belastet aber Datenbank und Sicherung.
 
-`deploy/backup.sh` sichert die Dateien mit (Abschnitt 4, „Sicherung“); bei `OBJECT_STORE=db` stecken sie im Datenbank-Dump.
+`deploy/backup.sh` sichert die Dateien mit (Abschnitt 4, „Sicherung“); bei `OBJECT_STORE=db` stecken sie im Datenbank-Dump, bei `s3` wird der Bucket getrennt gesichert.
 
 ## 6. Compose (ein Host)
 

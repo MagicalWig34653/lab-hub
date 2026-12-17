@@ -101,6 +101,8 @@ wait_ready() {
 }
 
 COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml")
+# OBJECT_STORE=s3: the access data come from the secret files of compose.s3.yaml (docs/ANLEITUNG-S3.md)
+if grep -q '^OBJECT_STORE=s3[[:space:]]*$' "$ENV_FILE"; then COMPOSE+=(-f "$HERE/compose/compose.s3.yaml"); fi
 say "Image ziehen …"
 if ! "${COMPOSE[@]}" pull migrate backend; then
   docker image inspect "$TARGET" >/dev/null 2>&1 || die "Image $TARGET weder ladbar noch lokal vorhanden (.env ggf. aus $ENV_FILE.bak zurückholen)"

@@ -32,6 +32,9 @@ x-backend: &backend
     PWA_HSTS_MAX_AGE: ${PWA_HSTS_MAX_AGE:-}
     OBJECT_STORE: ${OBJECT_STORE:-db}
     OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
+    S3_ENDPOINT: ${S3_ENDPOINT:-}
+    S3_REGION: ${S3_REGION:-}
+    S3_BUCKET: ${S3_BUCKET:-}
     HUB_REPLICAS: ${BACKEND_REPLICAS:-2}
     DMS_MAX_UPLOAD_BYTES: ${DMS_MAX_UPLOAD_BYTES:-}
     DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
@@ -116,6 +119,9 @@ services:
       SECRET_KEY_FILE: /run/secrets/secret_key
       OBJECT_STORE: ${OBJECT_STORE:-db}
       OBJECT_STORE_FS_PATH: /var/lib/lab-hub/objects
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
       DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
       DMS_FOLDER_ROOT: /mnt/consume
       DMS_IMPORT_ROOT: /mnt/import

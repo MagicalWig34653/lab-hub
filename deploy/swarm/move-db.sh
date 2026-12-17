@@ -5,7 +5,7 @@
 #
 # Usage: deploy/swarm/move-db.sh NODE [--env-file FILE] [--yes] [--files-shared]
 #   NODE            hostname or id of the target node (docker node ls)
-#   --files-shared  the files (OBJECT_STORE=fs) are on storage every node sees; without it the move is refused
+#   --files-shared  the files (OBJECT_STORE=fs, or older files with s3) are on storage every node sees; without it the move is refused
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -41,7 +41,7 @@ STACK="${LABHUB_STACK:-labhub}"; export STACK
 db_in_stack || die "Die Datenbank läuft nicht im Stack (DB_IN_STACK=false); ein Umzug ist Sache ihres Betreibers."
 [ -z "${DB_SWITCH:-}" ] || die "Ein Upgrade oder Umzug wurde unterbrochen (DB_SWITCH=$DB_SWITCH in $ENV_FILE); zuerst beheben (docs/DEPLOYMENT.md)."
 # The backup service moves with the database; with files in a node-local volume it would back up an empty directory.
-[ "${OBJECT_STORE:-db}" != fs ] || [ "$SHARED" = 1 ] || die "OBJECT_STORE=fs: nur möglich, wenn die Dateien auf einem Speicher liegen, den jeder Knoten sieht (z. B. NFS); dann mit --files-shared."
+{ [ "${OBJECT_STORE:-db}" != fs ] && [ "${OBJECT_STORE:-db}" != s3 ]; } || [ "$SHARED" = 1 ] || die "OBJECT_STORE=${OBJECT_STORE:-db} (Dateien im Volume, bei s3 die älteren): nur möglich, wenn die Dateien auf einem Speicher liegen, den jeder Knoten sieht (z. B. NFS); dann mit --files-shared."
 
 NODE="$(docker node inspect "$TARGET" --format '{{.Description.Hostname}}' 2> /dev/null)" || die "Knoten $TARGET gibt es nicht (docker node ls)"
 [ "$(docker node inspect "$TARGET" --format '{{.Status.State}} {{.Spec.Availability}}')" = "ready active" ] || die "Knoten $NODE ist nicht bereit (docker node ls)"

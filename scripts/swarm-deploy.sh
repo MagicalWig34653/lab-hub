@@ -2,7 +2,7 @@
 # Run from a manager. A Swarm config provides a cross-host deployment mutex.
 # Übernommen von Todolino. Abweichungen: Namen; PostgreSQL im Stack (DB_IN_STACK, Entscheidung F2) mit Warten auf die
 # Datenbank; zweiter Dienst worker; der alte Migrations-Job (replicated-job) eines Bestands wird einmal ersetzt;
-# Todolinos Feature-Overlays (S3, Push, Mail, GitHub, KI-Schlüssel) gibt es hier nicht.
+# von Todolinos Feature-Overlays gibt es hier nur S3 (Push, Mail, GitHub, KI-Schlüssel nicht).
 set -euo pipefail
 cd "$(dirname "$0")/../deploy/swarm"
 STACK=${STACK:-${LABHUB_STACK:-labhub}}
@@ -61,6 +61,11 @@ case $rc in 0) compose_args+=(-c "$placement_overlay") ;; 1) ;; *) exit 2 ;; esa
 # one that still has replicas stops the deploy now, before anything has been changed.
 if [[ -n "${PINNED_NODE:-}" ]]; then compose_args+=(-c stack.pinned.yaml); else placement_pinned_guard "$STACK" || exit 2; fi
 pinned_replicas=$BACKEND_PINNED_EFFECTIVE_REPLICAS
+# S3 credentials (stack.s3.yaml): only with OBJECT_STORE=s3, the S3 server itself is never part of the stack.
+if [[ "${OBJECT_STORE:-db}" == s3 ]]; then
+  placement_overlay_copy stack.s3.yaml "$work_dir/s3.yaml"
+  compose_args+=(-c "$work_dir/s3.yaml")
+fi
 for f in ${STACK_EXTRA_FILES:-}; do compose_args+=(-c "$f"); done
 # The one-shot migration below fails (without retry) if the DB is unreachable; a database in the stack is waited for.
 # Required: DB_HOST and the external secrets (see .env.example).

@@ -72,9 +72,6 @@ Geprüft mit `regelwerk_pruefen.py`; jede Zeile nennt den Grund.
 - Abweichung VORLAGE-SECRET[smtp_password]: lab-hub versendet keine Mail; das Passwort für den Mail-Abruf (IMAP) wird in der Oberfläche eingegeben.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.push.yaml]: lab-hub versendet keine Push-Nachrichten.
 - Abweichung VORLAGE-SECRET[apns_key]: lab-hub versendet keine Push-Nachrichten.
-- Abweichung VORLAGE-DATEI[deploy/swarm/stack.s3.yaml]: S3 ist noch nicht gebaut (OBJECT_STORE=s3 bricht mit Meldung ab); kommt S3 dazu, entfallen diese Zeilen.
-- Abweichung VORLAGE-SECRET[s3_access_key]: S3 ist noch nicht gebaut (OBJECT_STORE=s3 bricht mit Meldung ab); kommt S3 dazu, entfallen diese Zeilen.
-- Abweichung VORLAGE-SECRET[s3_secret_key]: S3 ist noch nicht gebaut (OBJECT_STORE=s3 bricht mit Meldung ab); kommt S3 dazu, entfallen diese Zeilen.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings.yaml]: heißt in lab-hub secret_key (<stack>_secret_key) und steht fest in stack.yaml, gleiche Aufgabe.
 - Abweichung VORLAGE-SECRET[settings_key]: heißt in lab-hub secret_key (<stack>_secret_key) und steht fest in stack.yaml, gleiche Aufgabe.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings-previous.yaml]: lab-hub kann den Schlüssel noch nicht wechseln; SECRET_KEY wird nie ersetzt.
