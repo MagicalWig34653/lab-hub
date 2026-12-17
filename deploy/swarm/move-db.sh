@@ -55,7 +55,7 @@ Datenbank:  ${STACK}_db (PostgreSQL ${PG_MAJOR}) von $CURRENT nach $NODE
 Vorher:     Sicherung mit Test-Restore nach ${BACKUP_TARGET}
 Währenddessen ist lab-hub nicht erreichbar. Das Volume auf $CURRENT bleibt als Rückweg liegen.
 EOF
-case "$BACKUP_TARGET" in /*) ;; *) echo "Hinweis: Das Sicherungs-Volume ${BACKUP_TARGET} liegt auf $CURRENT; neue Sicherungen entstehen auf $NODE." ;; esac
+case "$BACKUP_TARGET" in /*) ;; *) echo "Hinweis: Das Sicherungs-Volume ${BACKUP_TARGET} liegt auf $CURRENT; neue Sicherungen entstehen auf $NODE. Die alten bleiben dort und werden nicht mehr aufgeräumt; wenn nicht mehr gebraucht, auf $CURRENT: docker volume rm ${STACK}_${BACKUP_TARGET}" ;; esac
 # Host paths the backup service needs must exist on the target node, or backups would stop there.
 for path in "$BACKUP_TARGET" "${OBJECT_STORE_SOURCE:-}"; do
   case "$path" in /*) ;; *) continue ;; esac

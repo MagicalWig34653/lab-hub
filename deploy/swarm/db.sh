@@ -131,6 +131,37 @@ db_memory() {
   db_say "Datenbank: Speichergrenze ${DB_MEMORY}${size:+ (Bestand ${size} MB)}"
 }
 
+# A host path as BACKUP_TARGET has to exist on the database node, which need not be the node these scripts run on.
+backup_target_ensure() {
+  case "$BACKUP_TARGET" in /*) ;; *) return 0 ;; esac
+  local out
+  # shellcheck disable=SC2016 # expands in the job
+  out="$(db_job backupdir "postgres:${PG_MAJOR}" 'if [ -d "/host$P" ]; then echo vorhanden; else mkdir -p "/host$P" && chmod 700 "/host$P" && echo angelegt; fi' \
+    --constraint "$BACKUP_CONSTRAINT" --mount type=bind,source=/,target=/host --env "P=$BACKUP_TARGET" 2>&1)" || { printf '%s\n' "$out" >&2; return 1; }
+  case "$out" in *angelegt*) db_say "Sicherungsziel $BACKUP_TARGET auf dem Datenbank-Knoten angelegt. Soll dort ein Netzlaufwerk liegen, muss es auf diesem Knoten eingehängt sein." ;; esac
+}
+backup_service_running() {
+  [[ "$(docker service ps "${STACK}_backup" --filter desired-state=running --format '{{.CurrentState}}' 2> /dev/null)" == Running* ]]
+}
+# Newest result line in the log of the backup service (empty: none yet or not readable).
+db_backup_last() { docker service logs --raw --tail 500 "${STACK}_backup" 2>&1 | grep -E 'Sicherung geprüft|FEHLER' | tail -n 1 || true; }
+backup_service_warning() {
+  local why
+  why="$(docker service ps "${STACK}_backup" --no-trunc --format '{{.CurrentState}} {{.Error}}' 2> /dev/null | sed -n 1p)"
+  printf '%s\n' "ACHTUNG: Die Sicherung läuft NICHT. Der Dienst ${STACK}_backup startet nicht${why:+: $why}" \
+    "  Ziel ${BACKUP_TARGET} auf dem Datenbank-Knoten prüfen (Verzeichnis vorhanden, Netzlaufwerk eingehängt?), dann: deploy/swarm/update.sh --force"
+}
+# After a deploy the backup service must actually run; a missing target or a failing start would otherwise go unnoticed.
+backup_service_check() {
+  local i
+  for ((i = 0; i < ${BACKUP_START_TIMEOUT:-120}; i += 3)); do
+    sleep 3
+    ! backup_service_running || return 0
+  done
+  backup_service_warning >&2
+  return 1
+}
+
 # Creates the configs of the backup scripts if the stack does not have them yet.
 backup_configs_ensure() {
   local key file

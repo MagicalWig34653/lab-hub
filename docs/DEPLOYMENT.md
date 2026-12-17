@@ -107,7 +107,8 @@ Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig lauf
 **Von selbst (Datenbank im Stack):** Der Dienst `<stack>_backup` sichert alle `BACKUP_INTERVAL_HOURS` (24) Datenbank und Dateien,
 spielt jede Sicherung zur Probe in eine Wegwerf-Datenbank zurück und behält die letzten `BACKUP_KEEP` (14) geprüften. Kein Cron, nichts
 von Hand. Ziel ist `BACKUP_TARGET`: Standard ist das Volume `<stack>_labhub-backups` auf dem Datenbank-Knoten, möglich ist auch ein
-absoluter Host-Pfad. Alle drei Werte fragt `setup.sh` ab, ändern mit `settings.sh`, danach `update.sh --force`; `BACKUP_ENABLED=false`
+absoluter Host-Pfad; er wird beim Deploy auf dem Datenbank-Knoten angelegt, falls er fehlt (ein Netzlaufwerk muss dort eingehängt
+sein). Alle drei Werte fragt `setup.sh` ab, ändern mit `settings.sh`, danach `update.sh --force`; `BACKUP_ENABLED=false`
 schaltet den Dienst ab. Ein Ziel auf derselben Platte schützt nicht vor deren Ausfall: dafür einen NFS-Pfad oder eine zweite Platte nehmen.
 
 ```
@@ -115,8 +116,12 @@ docker service logs labhub_backup --tail 20     # "Sicherung geprüft: …" oder
 docker volume inspect labhub_labhub-backups --format '{{.Mountpoint}}'   # dort liegen die Ordner <Datum_Uhrzeit>
 ```
 
-Schlägt Sicherung oder Test-Restore fehl, steht das im Log; der unbrauchbare Stand bleibt als `<Datum_Uhrzeit>.ungeprueft` liegen, die
-geprüften bleiben unangetastet, und der Dienst versucht es nach 15 Minuten erneut. Eine Benachrichtigung dazu gibt es noch nicht.
+**Fehlerfall:** Die App zeigt dem Betreiber (erster Nutzer) auf jeder Seite einen roten Hinweis, wenn der letzte Versuch gescheitert ist
+(Sicherung oder Test-Restore) oder seit mehr als zwei Abständen (plus 1 h) keine geprüfte Sicherung entstand; dazu meldet der Dienst
+seinen Stand in die Tabelle `backup_status`. Eine E-Mail gibt es nicht. Der unbrauchbare Stand bleibt als
+`<Datum_Uhrzeit>.ungeprueft` liegen, die geprüften bleiben unangetastet, und der Dienst versucht es nach 15 Minuten erneut.
+Startet der Dienst nach einem Deploy nicht, sagen `setup.sh` und `update.sh` das und enden mit Exit 3. `update.sh` verlangt eine
+Handsicherung nur, wenn der Dienst nicht läuft oder die letzte Sicherung gescheitert ist.
 Bei `OBJECT_STORE=fs` und mehreren Knoten muss der Dateispeicher geteilt sein (Abschnitt 5), sonst sieht der Dienst nicht alle Dateien.
 
 **Von Hand** (jederzeit zusätzlich, auch mit externer Datenbank):

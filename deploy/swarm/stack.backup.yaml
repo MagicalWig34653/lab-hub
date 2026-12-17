@@ -3,6 +3,10 @@ version: '3.8'
 # BACKUP_ENABLED=true (default with the database in the stack). The service runs deploy/swarm/backup-service.sh, which uses
 # deploy/backup.sh and deploy/restore.sh. Mounted files and names: the same list as in deploy/swarm/db.sh (backup_files).
 services:
+  # The app warns the operator about a failed or missing backup when it knows that one is scheduled.
+  backend:
+    environment:
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
   backup:
     image: postgres:${PG_MAJOR:-17}
     entrypoint: [bash, /lh/backup-service.sh]

@@ -122,6 +122,8 @@ for ((i=0; i<120; i++)); do
   sleep 2
 done
 [[ $i -lt 120 ]] || { echo 'Migration timeout' >&2; exit 1; }
+# A backup target given as a path is created on the database node (the job needs the stack network, so only now).
+if [[ "$BACKUP_ENABLED" == true ]]; then backup_target_ensure || echo "Sicherungsziel $BACKUP_TARGET auf dem Datenbank-Knoten nicht angelegt." >&2; fi
 BACKEND_REPLICAS=$replicas WORKER_REPLICAS=$workers BACKEND_PINNED_EFFECTIVE_REPLICAS=$pinned_replicas docker stack deploy --resolve-image never "${compose_args[@]}" "$STACK"
 # A changed limit or setting restarts the database; do not report success before it is up again.
 if [[ "$db_in_stack" == true ]] && docker service inspect "${STACK}_db" >/dev/null 2>&1; then db_wait_settled "${STACK}_db" || exit 1; fi
@@ -133,3 +135,5 @@ done
 # PINNED_NODE removed: drop the now empty backend-pinned service (stack deploy does not prune).
 placement_pinned_cleanup "$STACK" || exit 2
 echo "Migration complete; rollout started for $replicas replicas${PINNED_NODE:+ (+ $pinned_replicas pinned on $PINNED_NODE)}. Check health before accepting rollout."
+# Last, so that the warning is not lost above. The application is deployed either way; setup.sh and update.sh check again.
+if [[ "$BACKUP_ENABLED" == true ]]; then backup_service_check || true; fi
