@@ -194,6 +194,40 @@ smoke_backup_service() {
   [ "$(svc_image backup 2>/dev/null)" = postgres:17 ] && ok "Sicherung mit dem Werkzeug der Datenbank-Version" || fail "Image des Sicherungsdienstes: $(svc_image backup)"
 }
 
+# Lists a host directory on another node (the smoke itself only reaches the manager).
+node_ls() { # NODE DIR
+  docker service create --detach --quiet --no-resolve-image --name lhsmoke_ls --restart-condition none --constraint "node.hostname == $1" \
+    --mount "type=bind,source=$2,target=/b,readonly" postgres:17 ls -1 /b >/dev/null
+  for _ in $(seq 1 30); do [[ "$(docker service ps lhsmoke_ls --format '{{.CurrentState}}')" == Complete* ]] && break; sleep 2; done
+  docker service logs --raw lhsmoke_ls 2>&1 || true
+  docker service rm lhsmoke_ls >/dev/null
+}
+
+# A host path as backup target while the database is on a node other than the manager: created there, backed up there; a path
+# that cannot be created is reported by update.sh (exit 3).
+smoke_backup_host_path() { # NODE
+  local node="$1" dir=/srv/labhub-sicherung rc=0 i
+  say "== Sicherungsziel als Host-Pfad auf $node (nicht der Manager)"
+  svc_env backend | match -x 'BACKUP_INTERVAL_HOURS=12' && ok "Backend kennt den Abstand (Warnung in der App)" || fail "Backend ohne BACKUP_INTERVAL_HOURS"
+  run "settings.sh --set BACKUP_TARGET=$dir" "$D/deploy/swarm/settings.sh" --set "BACKUP_TARGET=$dir"
+  run "update.sh --force mit Host-Pfad" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  grep -q "Sicherungsziel $dir auf dem Datenbank-Knoten angelegt" "$W/last.log" && ok "Pfad auf $node angelegt" || { fail "Pfad nicht angelegt"; show "$W/last.log"; }
+  [ ! -e "$dir" ] && ok "auf dem Manager gibt es den Pfad nicht" || fail "Pfad liegt auf dem Manager"
+  for ((i = 0; i < 40; i++)); do docker service logs "${STACK}_backup" 2>&1 | match 'Sicherung geprüft' && break; sleep 3; done
+  node_ls "$node" "$dir" | match '^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}_[0-9]\{6\}$' && ok "Sicherung liegt in $dir auf $node" || { fail "keine Sicherung in $dir"; docker service logs --tail 20 "${STACK}_backup" >&2 || true; }
+  [ "$(psql_net "select (failure is null)::text || ' ' || (last_success_at > now() - interval '5 minutes')::text from backup_status")" = "true true" ] \
+    && ok "Stand in der Datenbank: letzte Sicherung gut" || fail "backup_status: $(psql_net 'select * from backup_status')"
+
+  say "== Sicherungsziel, das es auf $node nicht geben kann"
+  run "settings.sh --set BACKUP_TARGET=/etc/hostname/x" "$D/deploy/swarm/settings.sh" --set BACKUP_TARGET=/etc/hostname/x
+  "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes > "$W/last.log" 2>&1 < /dev/null || rc=$?
+  [ "$rc" = 3 ] && ok "update.sh endet mit Exit 3" || { fail "update.sh: Exit $rc statt 3"; show "$W/last.log"; }
+  grep -q 'Die Sicherung läuft NICHT' "$W/last.log" && ok "und meldet die stehende Sicherung" || { fail "keine Meldung"; show "$W/last.log"; }
+  grep 'ACHTUNG' -A1 "$W/last.log" | tail -n 2 >&2 || true
+  run "settings.sh --unset BACKUP_TARGET" "$D/deploy/swarm/settings.sh" --unset BACKUP_TARGET
+  run "update.sh --force: Volume-Ziel läuft wieder" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+}
+
 smoke_db_operations() {
   local before limit node
   say "== Aufbewahrung, Ziel und Abstand über settings.sh"
@@ -237,6 +271,7 @@ smoke_db_operations() {
     wait_ready && ok "/ready nach dem Umzug" || fail "/ready nach dem Umzug"
     run "update.sh --force nach dem Umzug" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
     marker_ok "auch nach einem weiteren Update"
+    smoke_backup_host_path "$node"
   fi
 }
 

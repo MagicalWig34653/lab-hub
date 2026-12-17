@@ -219,6 +219,8 @@ case "$1 $2" in
       *Replicated.Replicas*) echo 1 ;;
     esac ;;
   "service ls") for x in "$FAKE"/svc/*; do echo "$(basename "$x") 1/1"; done ;;
+  "service ps") case "$*" in *labhub_backup*) cat "$FAKE/backup-state" 2>/dev/null ;; esac ;;
+  "service logs") cat "$FAKE/backup-log" 2>/dev/null ;;
   "service rollback") cp "$d/prev" "$d/image"; echo rollback_completed > "$d/state" ;;
   "service update") image=""; while [ $# -gt 0 ]; do [ "$1" != --image ] || image="$2"; shift; done
                     [ -z "$image" ] || echo "$image" > "$d/image" ;;
@@ -238,6 +240,8 @@ installed() { # frische Installation auf abc1234, beide Dienste laufen
   for s in backend worker; do mkdir -p "$T/fake/svc/labhub_$s"; echo completed > "$T/fake/svc/labhub_$s/state"; done
   echo "$REPO_IMG:abc1234" > "$T/fake/svc/labhub_backend/image"
   echo "$REPO_IMG:abc1234-worker" > "$T/fake/svc/labhub_worker/image"
+  echo "Running 2 minutes ago" > "$T/fake/backup-state"
+  echo "[backup 01:00:00Z] Sicherung geprüft: 2026-12-16_010000" > "$T/fake/backup-log"
   cat > "$T/w/scripts/swarm-deploy.sh" <<'STUB'
 #!/usr/bin/env bash
 # gibtsnicht: Image nicht ladbar, die Migration scheitert, kein Dienst wird angefasst.
@@ -280,7 +284,7 @@ has "$out" "/ready -> 200" "gutes Update zeigt das Ergebnis der Bereitschaftspr�
 installed; echo 503 > "$T/fake/ready"; update --tag gut1234
 if [ "$rc" != 0 ]; then ok "nicht bereit: Exit ungleich 0"; else bad "nicht bereit: Exit 0"; fi
 has "$out" "/ready -> 503" "nicht bereit: Statuscode wird gezeigt"
-if grep -q 'Done in' <<< "$out"; then bad "nicht bereit: meldet trotzdem Done"; else ok "nicht bereit: kein Done"; fi
+if grep -q 'Fertig nach' <<< "$out"; then bad "nicht bereit: meldet trotzdem Done"; else ok "nicht bereit: kein Done"; fi
 
 # ---- Sicherung: genau `deploy/backup.sh`, ohne Angaben ----
 mkdir -p "$T/bin3"
@@ -469,11 +473,64 @@ have="$(for k in service backup restore common secrets; do
   echo "$k $f $t"; done | sort)"
 if [ -n "$want" ] && [ "$want" = "$have" ]; then ok "stack.backup.yaml und db.sh nennen dieselben Dateien"; else bad "Dateiliste weicht ab"; diff <(echo "$want") <(echo "$have") | sed 's/^/     /'; fi
 
+# Vor dem Update: läuft der Sicherungsdienst, wird keine Handsicherung verlangt.
+ask() { rc=0; out="$(printf '%s\n' "$1" | FAKE="$T/fake" PATH="$T/bin2:$PATH" LH_READY_PAUSE=0 "$T/w/deploy/swarm/update.sh" --tag def5678 2>&1)" || rc=$?; }
+installed; ask n
+has "$out" "sichert alle 24 h mit Test-Restore" "update.sh nennt den Sicherungsdienst"
+has "$out" "Letzte Meldung: [backup 01:00:00Z] Sicherung geprüft: 2026-12-16_010000" "update.sh zeigt die letzte Sicherung"
+has "$out" "Abgebrochen" "Nein bricht ab"
+if grep -q 'deploy/backup.sh' <<< "$out"; then bad "Handsicherung verlangt, obwohl der Dienst sichert"; else ok "keine Handsicherung verlangt"; fi
+installed; echo "[backup 01:00:00Z] FEHLER: Test-Restore fehlgeschlagen, x.ungeprueft zählt nicht als Sicherung" > "$T/fake/backup-log"; ask n
+has "$out" "letzte Sicherung ist fehlgeschlagen" "update.sh warnt nach gescheiterter Sicherung"
+has "$out" "deploy/backup.sh" "dann: vorher von Hand sichern"
+installed; : > "$T/fake/backup-state"; ask n
+has "$out" "labhub_backup läuft nicht" "update.sh meldet den stehenden Dienst"
+has "$out" "deploy/backup.sh" "dann: Handsicherung"
+installed; echo BACKUP_ENABLED=false >> "$T/w/.env"; ask n
+has "$out" "Datenbank gesichert (deploy/backup.sh)?" "ohne Sicherungsdienst bleibt die Frage"
+if grep -q 'Back up the database first' "$ROOT/deploy/swarm/update.sh"; then bad "Kopfkommentar verlangt noch die Handsicherung"; else ok "Kopfkommentar ohne Pflicht zur Handsicherung"; fi
+installed; update --tag gut1234
+if [ "$rc" = 0 ]; then ok "Update mit laufendem Sicherungsdienst: Exit 0"; else bad "Exit $rc: $out"; fi
+installed; echo "Rejected 1 second ago" > "$T/fake/backup-state"; update --tag gut1234
+if [ "$rc" = 3 ]; then ok "Update ohne laufende Sicherung: Exit 3"; else bad "Exit $rc statt 3"; fi
+has "$out" "Die Sicherung läuft NICHT" "und die Meldung sagt es"
+runs backend "$REPO_IMG:gut1234" "das Update selbst bleibt ausgerollt"
+
+# Sicherungsziel als Host-Pfad: angelegt auf dem Datenbank-Knoten; ein nicht startender Dienst wird gemeldet.
+bk() { J="$T/job" run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub PG_MAJOR=17 BACKUP_CONSTRAINT="node.labels.labhub-db == true" BACKUP_TARGET="$2"
+  db_job() { echo "JOB $*" > "$J"; echo angelegt; }; docker() { case "$*" in *CurrentState*Error*) echo "$STATE invalid mount config" ;; *CurrentState*) echo "$STATE" ;; esac; }
+  '"$2" _ "$ROOT" "$1" || true; }
+out="$(bk labhub-backups 'backup_target_ensure && echo FERTIG')"
+if [[ "$out" == FERTIG ]]; then ok "Volume als Ziel: kein Auftrag"; else bad "Volume: $out"; fi
+out="$(bk /srv/sicherung 'backup_target_ensure; cat "$J"')"
+if [[ "$out" == *"JOB backupdir postgres:17"*"node.labels.labhub-db == true"*"type=bind,source=/,target=/host"*"P=/srv/sicherung"* ]]; then
+  ok "Host-Pfad wird per Auftrag auf dem Datenbank-Knoten angelegt"; else bad "Auftrag: $out"; fi
+has "$out" "Sicherungsziel /srv/sicherung auf dem Datenbank-Knoten angelegt" "und das wird gesagt"
+out="$(STATE='Running 3 seconds ago' BACKUP_START_TIMEOUT=3 bk labhub-backups 'backup_service_check && echo LAEUFT')"
+if [ "$out" = LAEUFT ]; then ok "laufender Sicherungsdienst: ohne Meldung"; else bad "laufend: $out"; fi
+out="$(STATE='Rejected 2 seconds ago' BACKUP_START_TIMEOUT=3 bk /srv/sicherung 'backup_service_check && echo LAEUFT')"
+has "$out" "Die Sicherung läuft NICHT" "nicht startender Dienst wird gemeldet"
+has "$out" "invalid mount config" "mit dem Grund von Docker"
+if grep -q LAEUFT <<< "$out"; then bad "Prüfung meldet Erfolg"; else ok "Prüfung schlägt fehl"; fi
+for f in scripts/swarm-deploy.sh:backup_target_ensure scripts/swarm-deploy.sh:backup_service_check deploy/swarm/setup.sh:backup_service_running; do
+  if grep -q "${f#*:}" "$ROOT/${f%:*}"; then ok "${f%:*} ruft ${f#*:}"; else bad "${f%:*} ohne ${f#*:}"; fi
+done
+
 # Speichergrenze.
 mem() { run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub DB_MEMORY_LIMIT="$2"; db_memory >/dev/null && echo "$DB_MEMORY $DB_SHARED_BUFFERS $DB_CACHE_SIZE"' _ "$ROOT" "$1" || true; }
 fake_reset
 if [ "$(mem 2G)" = "2048M 512MB 1536MB" ]; then ok "DB_MEMORY_LIMIT=2G"; else bad "2G: $(mem 2G)"; fi
 if [ "$(mem auto)" = "1024M 256MB 768MB" ]; then ok "auto ohne laufende Datenbank: 1G"; else bad "auto: $(mem auto)"; fi
+# auto mit laufender Datenbank: Bestand in MB ($1) und Speicher des Knotens in GiB ($2), Stufen und Kappung auf den halben Knoten.
+stufe() { run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub DB_MEMORY_LIMIT=auto
+  db_node_of() { echo node1; }; db_size_mb() { echo "$MB"; }; docker() { case "$1 $2" in "node inspect") echo $(( GIB * 1073741824 )) ;; esac; }
+  db_memory >/dev/null && echo "$DB_MEMORY $DB_SHARED_BUFFERS $DB_CACHE_SIZE"' _ "$ROOT" || true; }
+for f in "1023 32 1024M 256MB 768MB" "1024 32 2048M 512MB 1536MB" "4095 32 2048M 512MB 1536MB" "4096 32 4096M 1024MB 3072MB" \
+         "16383 32 4096M 1024MB 3072MB" "16384 32 8192M 2048MB 6144MB" "16384 8 4096M 1024MB 3072MB" "4096 4 2048M 512MB 1536MB" "16384 1 1024M 256MB 768MB"; do
+  read -r mb gib want <<< "$f"
+  got="$(MB=$mb GIB=$gib stufe)"
+  if [ "$got" = "$want" ]; then ok "auto: Bestand $mb MB, Knoten $gib GiB -> ${want%% *}"; else bad "auto $mb MB / $gib GiB: $got statt $want"; fi
+done
 
 # Umschalten auf ein neues Volume. `docker service update` entfernt mit --mount-rm auch ein gleichzeitig angehängtes Volume mit
 # demselben Ziel: die Datenbank liefe dann auf einem leeren, namenlosen Volume.

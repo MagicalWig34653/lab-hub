@@ -27,7 +27,7 @@ OBJECT_STORE_SOURCE	Objektspeicher	text:free?				500		envOnly	0	Quelle des Volum
 BACKUP_ENABLED	Sicherung	bool	true					envOnly	0	Geplante Sicherung mit Test-Restore als Dienst im Stack (Standard: an, wenn die Datenbank im Stack läuft).
 BACKUP_TARGET	Sicherung	text:backuptarget	labhub-backups			500		envOnly	0	Ziel der Sicherungen: labhub-backups (Volume auf dem Datenbank-Knoten) oder ein absoluter Pfad, z. B. auf einem Netzlaufwerk.
 BACKUP_INTERVAL_HOURS	Sicherung	int	24	h	1	720		envOnly	0	Abstand zwischen zwei Sicherungen in Stunden.
-BACKUP_KEEP	Sicherung	int	14		1	1000		envOnly	0	So viele geprüfte Sicherungen bleiben, ältere werden gelöscht.
+BACKUP_KEEP	Sicherung	int	14		1	999		envOnly	0	So viele geprüfte Sicherungen bleiben, ältere werden gelöscht.
 DMS_OCR_ENABLED	Dokumente	bool	true					envOnly	0	Nur erster Start: wird einmal in die Oberfläche übernommen. Texterkennung im Worker.
 DMS_MAIL_TLS_VERIFY	Dokumente	bool	true					envOnly	0	Zertifikat des Mail-Servers prüfen.
 DMS_MAIL_CA_PATH	Dokumente	text:free?				500		envOnly	0	Eigene CA für den Mail-Abruf (Pfad im Container).

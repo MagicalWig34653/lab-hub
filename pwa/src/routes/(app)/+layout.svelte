@@ -11,6 +11,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import XIcon from '@lucide/svelte/icons/x';
 	import UserRound from '@lucide/svelte/icons/user-round';
+	import BackupWarning from '#lib/components/app/BackupWarning.svelte';
 	import LanguageSwitch from '#lib/components/app/LanguageSwitch.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
@@ -328,6 +329,9 @@
 		</div>
 	</header>
 	<main id="main" class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9">
+		{#if session.current?.user.is_operator && !session.isRecovery}
+			<BackupWarning />
+		{/if}
 		{#if workspace.error}
 			<div role="alert" class="mb-4">
 				<Alert.Root variant="destructive">

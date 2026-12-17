@@ -581,6 +581,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stand der geplanten Sicherung (nur Betreiber)
+         * @description Stand des Sicherungsdienstes im Stack. off: keine geplante Sicherung eingerichtet. failed: der letzte Versuch ist gescheitert. overdue: seit mehr als zwei Intervallen (plus 1 h) keine geprüfte Sicherung.
+         */
+        get: operations["getBackupStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules": {
         parameters: {
             query?: never;
@@ -7141,6 +7161,41 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    getBackupStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "off" | "ok" | "failed" | "overdue";
+                        /**
+                         * @description Nur bei state failed: Sicherung oder Test-Restore.
+                         * @enum {string}
+                         */
+                        failure?: "backup" | "verify";
+                        interval_hours?: number;
+                        /** Format: date-time */
+                        last_success_at?: string;
+                        /** Format: date-time */
+                        last_failure_at?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
         };
     };
     listModules: {
