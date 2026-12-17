@@ -609,6 +609,22 @@ out="$(run bash -c '. "$1/deploy/swarm/lock.sh"; STACK=labhub; LOCK_CREATED=1 LO
   lock_migration_state() { echo "none -"; }; docker() { [ "$*" = "service inspect labhub_db-next" ]; }; lock_assess; echo "$LOCK_STATE"' _ "$ROOT" || true)"
 if [ "$out" = busy ]; then ok "Sperre gilt während Upgrade und Umzug"; else bad "Sperre während Umzug: $out"; fi
 
+# S3: die Zugangsdaten kommen nur mit OBJECT_STORE=s3 dazu; ein S3-Server ist nie Teil des Stacks.
+ok_s3=1
+for f in "$ROOT/deploy/swarm/stack.s3.yaml" "$ROOT/deploy/compose/compose.s3.yaml"; do grep -q '^ *image:' "$f" && ok_s3=0; done
+if [ "$ok_s3" = 1 ]; then ok "S3-Overlays ohne eigenen S3-Server"; else bad "S3-Overlay bringt ein Image mit"; fi
+if [ "$(grep '^version:' "$ROOT/deploy/swarm/stack.s3.yaml")" = "$(grep '^version:' "$ROOT/deploy/swarm/stack.yaml")" ]; then ok "stack.s3.yaml: version wie stack.yaml"; else bad "stack.s3.yaml: version passt nicht (docker stack deploy lehnt ab)"; fi
+for mode in fs s3; do
+  fresh; fake_reset; printf 'OBJECT_STORE=%s\nDB_IN_STACK=true\n' "$mode" > "$T/w/.env"
+  run env OBJECT_STORE="$mode" "$T/w/scripts/swarm-deploy.sh" >/dev/null &
+  s3_pid=$!
+  for _ in $(seq 50); do grep -q 'stack deploy' "$T/fake/calls" && break; sleep 0.2; done
+  kill "$s3_pid" 2>/dev/null || true; wait "$s3_pid" 2>/dev/null || true
+  got=0; grep 'stack deploy' "$T/fake/calls" | grep -q 's3\.yaml' && got=1
+  want=0; [ "$mode" != s3 ] || want=1
+  if grep -q 'stack deploy' "$T/fake/calls" && [ "$got" = "$want" ]; then ok "swarm-deploy.sh mit OBJECT_STORE=$mode: S3-Overlay=$want"; else bad "swarm-deploy.sh mit OBJECT_STORE=$mode: S3-Overlay=$got"; fi
+done
+
 # ---- Deploy-Branch ----
 D="$T/export"
 if (cd "$ROOT" && LH_DEPLOY_SRC="${LH_DEPLOY_SRC:-HEAD}" scripts/sync-deploy-branch.sh --export "$D" >/dev/null 2>&1); then ok "Deploy-Inhalt exportierbar"; else bad "Export fehlgeschlagen"; fi

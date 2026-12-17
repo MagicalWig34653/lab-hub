@@ -22,7 +22,7 @@ db_defaults() {
   export BACKUP_ENABLED BACKUP_TARGET="${BACKUP_TARGET:-labhub-backups}"
   export BACKUP_KEEP="${BACKUP_KEEP:-14}" BACKUP_INTERVAL_HOURS="${BACKUP_INTERVAL_HOURS:-24}"
   if db_in_stack; then BACKUP_CONSTRAINT="node.labels.labhub-db == true"; else BACKUP_CONSTRAINT="node.role == manager"; fi
-  if [ "${OBJECT_STORE:-db}" = fs ]; then BACKUP_OBJECTS_PATH=/var/lib/lab-hub/objects; else BACKUP_OBJECTS_PATH=""; fi
+  if [ "${OBJECT_STORE:-db}" = fs ] || [ "${OBJECT_STORE:-db}" = s3 ]; then BACKUP_OBJECTS_PATH=/var/lib/lab-hub/objects; else BACKUP_OBJECTS_PATH=""; fi
   export BACKUP_CONSTRAINT BACKUP_OBJECTS_PATH
   # Swarm configs cannot change their content: a new version of the scripts gets new names.
   BACKUP_CONFIG_PREFIX="${STACK}_bk_$(backup_files | while read -r _ f; do cat "$DB_LIB_DIR/$f"; done | cksum | cut -d' ' -f1)"

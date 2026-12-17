@@ -16,7 +16,9 @@ let package = Package(
         .package(url: "https://github.com/swift-server/webauthn-swift.git", revision: "909cf4193cde7d64196553c4245ab647a68aaaca"),
         // Vom Wrapper direkt benutzt (Bindung der attestierten Credential-ID); gleicher Stand wie webauthn-swift.
         .package(url: "https://github.com/unrelentingtech/SwiftCBOR.git", revision: "fd929a6d8f7651ce0f63fc99397fd5762358cc29"),
-        .package(url: "https://github.com/apple/swift-crypto.git", "3.8.1"..<"5.0.0")
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.8.1"..<"5.0.0"),
+        // Karte 72787880: streaming HTTP for the S3 store (already in the tree through Vapor).
+        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.36.2")
     ],
     targets: [
         .target(name: "HubCore", dependencies: [
@@ -25,7 +27,8 @@ let package = Package(
             .product(name: "FluentPostgresDriver", package: "fluent-postgres-driver"),
             .product(name: "WebAuthn", package: "webauthn-swift"),
             .product(name: "SwiftCBOR", package: "SwiftCBOR"),
-            .product(name: "Crypto", package: "swift-crypto")
+            .product(name: "Crypto", package: "swift-crypto"),
+            .product(name: "AsyncHTTPClient", package: "async-http-client")
         ]),
         .target(name: "HubModuleDMS", dependencies: [
             "HubCore",

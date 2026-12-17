@@ -206,8 +206,23 @@ final class ObjectStoreConfigTests: XCTestCase {
         XCTAssertThrowsError(try ObjectStoreConfig.fromEnvironment(["HUB_REPLICAS": "0"]))
     }
 
-    func testS3NotYetAvailable() {
-        XCTAssertThrowsError(try ObjectStoreConfig(kind: .s3).validate())
+    // Karte 72787880: S3 comes only from the environment; missing values are named, secrets never appear in messages
+    func testS3FromEnvironment() throws {
+        let env = ["OBJECT_STORE": "s3", "S3_ENDPOINT": "https://s3.example.org", "S3_BUCKET": "hub", "S3_ACCESS_KEY": "AKID", "S3_SECRET_KEY": "very-secret"]
+        let c = try ObjectStoreConfig.fromEnvironment(env)
+        XCTAssertEqual(c.s3?.region, "us-east-1")
+        XCTAssertEqual(try c.validate(), [])
+        for name in ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"] {
+            var broken = env; broken[name] = nil
+            XCTAssertThrowsError(try ObjectStoreConfig.fromEnvironment(broken).validate()) { error in
+                XCTAssertTrue("\(error)".contains(name), "\(error)")
+                XCTAssertFalse("\(error)".contains("very-secret"))
+            }
+        }
+        for bad in ["s3.example.org", "ftp://s3.example.org", "https://s3.example.org/path", "https://user:pw@s3.example.org"] {
+            var broken = env; broken["S3_ENDPOINT"] = bad
+            XCTAssertThrowsError(try ObjectStoreConfig.fromEnvironment(broken).validate(), bad)
+        }
     }
 }
 

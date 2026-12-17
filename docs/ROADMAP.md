@@ -19,7 +19,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | K5 | Kontakte und `links` | K2, K4 | M | P K6, K7 | fertig (435ab05, 8dbdb3d; Übergabe `docs/handoff/WP-K5.md`) |
 | | K6 | Zähler-Erweiterung (transaktional, Schlüsselraum) | K0 | S | P K3, K5 | fertig (0c9af59; Übergabe `docs/handoff/WP-K6.md`) |
 | | K7 | Events/Outbox, Webhooks | K3 | M | P K5 | offen |
-| 1 DMS M1 | D1 | ObjectStore (FS, DB, S3), `files`, Hash | K0 | M | P K1, K4 | fertig bis auf S3 (235378a; Übergabe `docs/handoff/WP-D1.md`); S3-Backend offen |
+| 1 DMS M1 | D1 | ObjectStore (FS, DB, S3), `files`, Hash | K0 | M | P K1, K4 | fertig (235378a; S3 17.12., `docs/ANLEITUNG-S3.md`; Übergabe `docs/handoff/WP-D1.md`) |
 | | D2 | DMS-Kern: Dokumente, Upload, Stammdaten, Papierkorb | K3, K5, D1 | L | | fertig (d356350; Übergabe `docs/handoff/WP-D2.md`) |
 | 2 OCR/Suche | O1 | Job-Erweiterung, Ingest-Zustandsautomat, Worker-Befehl | D2 | M | | fertig (96cbed9; Übergabe `docs/handoff/WP-O1.md`) |
 | | O2 | OCR-Worker, Textspeicherung, Archivversion | O1 | L | P S1 (Teil) | fertig (689cda0; Übergabe `docs/handoff/WP-O2.md`) |
@@ -145,7 +145,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 ## Phase 1 – DMS M1
 
 **WP-D1 ObjectStore (M).** Ziel: Protokoll `ObjectStore`, Implementierungen FS und DB (`bytea`/Large Object), S3 (nach F-06 priorisieren), Tabelle `files`. Akzeptanz: AK-D1-1 Contract-Test gegen alle Backends (put/get/exists/delete, Hash-Prüfung, Streaming ohne Vollpuffern bei 1 GiB synthetisch, Speicherverbrauch begrenzt); D1-2 `put` mit falschem Hash scheitert; D1-3 gleiche Bytes → eine Speicherung (Dedup); D1-4 FS-Backend nur mit Konfigurationswarnung bei Replikas>1 (Test der Konfigurationsprüfung). Test: S3 gegen lokalen Garage/MinIO in Testprofil (Docker), sonst übersprungen mit Ausgabe. Abh.: K0. **P**.
-*Status WP-D1: Protokoll, FS, DB, `files` fertig und getestet (Branch wp-D1); S3 offen, siehe `docs/handoff/WP-D1.md`.*
+*Status WP-D1: Protokoll, FS, DB, `files` fertig und getestet (Branch wp-D1); S3 seit 17.12.2026 (Karte 72787880): `S3ObjectStore` gegen lokales Garage in `scripts/ci-backend.sh`, Einrichtung `docs/ANLEITUNG-S3.md`; welcher S3-Server im Cluster läuft, ist offen.*
 
 **WP-D2 DMS-Kern (L).** Ziel: Tabellen `dms_*` (Dokument, Dateien, Typ, Tag/Gruppe, Pfad, Felder, Papierkorb), Upload-Route, Audit, Events, Berechtigungen (`MODUL-DMS.md` Abschnitte 3, 4.1, 7, 9). Akzeptanz: AK-D1 (Modul gesamt, Upload), AK-D8, Papierkorb/Restore, ASN-Vergabe atomar (AK-D7), Original per DB-Constraint unveränderlich (AK-D-REV-1), Mandantentrennung. Test wie genannt, plus Zwei-Instanzen-Upload. Abh.: K3, K5, D1.
 *Status WP-D2: AK-D1 (Upload, ohne Event), AK-D7, AK-D8, AK-D-REV-1, Papierkorb/Restore, Mandantentrennung, Rechte je Route, Zwei-Instanzen-Upload umgesetzt und getestet (Branch wp-D2); offen: Events (K7), `purge`, Versionen, Archiv-/Thumbnail-Erzeugung (O2), siehe `docs/handoff/WP-D2.md`.*

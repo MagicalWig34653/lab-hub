@@ -21,7 +21,7 @@ esac
 SRC="$(git rev-parse --verify "${LH_DEPLOY_SRC:-main}^{commit}")"
 FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
-  .env.example deploy/README.md deploy/compose/compose.yaml
+  .env.example deploy/README.md deploy/compose/compose.yaml deploy/compose/compose.s3.yaml
   deploy/swarm scripts/swarm-deploy.sh
   docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )

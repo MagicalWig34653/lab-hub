@@ -1,0 +1,19 @@
+# OBJECT_STORE=s3 (added by scripts/swarm-deploy.sh): the access data of an S3 server that runs OUTSIDE this stack, as Docker secrets.
+# Endpoint, region and bucket come from .env (stack.yaml). Guide: docs/ANLEITUNG-S3.md.
+version: '3.8'
+x-s3: &s3
+  environment:
+    S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+    S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+  secrets: [s3_access_key, s3_secret_key]
+services:
+  backend: *s3
+  backend-pinned: *s3
+  worker: *s3
+secrets:
+  s3_access_key:
+    external: true
+    name: ${S3_ACCESS_KEY_SECRET:-labhub_s3_access_key}
+  s3_secret_key:
+    external: true
+    name: ${S3_SECRET_KEY_SECRET:-labhub_s3_secret_key}

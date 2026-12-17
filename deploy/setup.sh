@@ -106,7 +106,7 @@ WEBAUTHN_RP_ID="$DOMAIN"
 say "  Hinweis: Die Passkey-Domain ($WEBAUTHN_RP_ID) lässt sich später nicht ändern, ohne alle Passkeys zu entwerten."
 
 ask OBJECT_STORE "Objektspeicher (fs = Volume labhub-objects, db = in PostgreSQL)" "fs" LH_OBJECT_STORE
-case "$OBJECT_STORE" in fs|db) ;; *) die "Objektspeicher: fs oder db (s3 ist noch nicht umgesetzt)" ;; esac
+case "$OBJECT_STORE" in fs|db) ;; *) die "Objektspeicher: fs oder db (S3 wird danach eingestellt, docs/ANLEITUNG-S3.md)" ;; esac
 
 DB_NAME=labhub; DB_USER=labhub; DB_PORT=5432; DB_TLS=disable; DB_HOST=db
 ask DB_NAME "Datenbankname" "$DB_NAME" LH_DB_NAME; validate_name "Datenbankname" "$DB_NAME"
