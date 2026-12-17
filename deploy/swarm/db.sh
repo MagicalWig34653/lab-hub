@@ -181,7 +181,7 @@ db_backup_now() {
   fi
   db_job dbbackup "postgres:${PG_MAJOR}" 'exec bash /lh/backup-service.sh' "${args[@]}" \
     --env DB_HOST="${DB_HOST:-db}" --env DB_PORT="${DB_PORT:-5432}" --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" \
-    --env DB_PASSWORD_FILE=/run/secrets/db_password --env PGSSLMODE="${DB_TLS:-disable}" \
+    --env DB_PASSWORD_FILE=/run/secrets/db_password \
     --env BACKUP_ONCE=1 --env BACKUP_INTERVAL_HOURS=0 --env BACKUP_KEEP="$BACKUP_KEEP"
 }
 

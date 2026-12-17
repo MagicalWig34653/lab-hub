@@ -1,12 +1,40 @@
 import XCTVapor
 import Fluent
 import SQLKit
+import NIOCore
+import NIOPosix
 @testable import HubCore
 @testable import HubKit
 @testable import HubModuleDMS
 @testable import HubModuleInvoice
 
 /// Läuft gegen echtes Postgres (`DB_PASSWORD=… docker compose up -d db`); ohne erreichbare DB werden die Tests übersprungen.
+/// Karte 537C3024: Verbindung zur unverschlüsselten Test-Datenbank ohne TLS-Einstellung, auch mit alter `DB_TLS=require`-Zeile.
+final class DatabaseWithoutTLSTests: XCTestCase {
+    func testConnectsWithoutAnyTLSSetting() async throws {
+        let e = ProcessInfo.processInfo.environment
+        var env = ["DB_HOST": e["TEST_DB_HOST"] ?? "127.0.0.1", "DB_PORT": e["TEST_DB_PORT"] ?? "15432",
+                   "DB_NAME": e["TEST_DB_NAME"] ?? "labhub", "DB_USER": e["TEST_DB_USER"] ?? "labhub",
+                   "DB_PASSWORD": e["TEST_DB_PASSWORD"] ?? "devtest-pw"]
+        do {
+            let probe = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+                .connect(host: env["DB_HOST"]!, port: Int(env["DB_PORT"]!)!).get()
+            try await probe.close()
+        } catch { throw XCTSkip("Keine Postgres-Datenbank erreichbar") }
+        for legacy in [nil, "require"] {
+            env["DB_TLS"] = legacy
+            let app = try await Application.make(.testing)
+            var failure: (any Error)?
+            do {
+                try configure(app, environment: env)
+                _ = try await sql(app.db(.psql)).raw("SELECT 1").all()
+            } catch { failure = error }
+            try await app.asyncShutdown()
+            XCTAssertNil(failure.map { String(reflecting: $0) }, "DB_TLS=\(legacy ?? "unset")")
+        }
+    }
+}
+
 /// Umgebung: TEST_DB_HOST (127.0.0.1), TEST_DB_PORT (15432), TEST_DB_NAME/USER (labhub), TEST_DB_PASSWORD (devtest-pw). Nur synthetische Daten.
 final class PostgresTests: XCTestCase {
     var app: Application!
@@ -16,7 +44,7 @@ final class PostgresTests: XCTestCase {
         let e = ProcessInfo.processInfo.environment
         let env = ["DB_HOST": e["TEST_DB_HOST"] ?? "127.0.0.1", "DB_PORT": e["TEST_DB_PORT"] ?? "15432",
                    "DB_NAME": e["TEST_DB_NAME"] ?? "labhub", "DB_USER": e["TEST_DB_USER"] ?? "labhub",
-                   "DB_PASSWORD": e["TEST_DB_PASSWORD"] ?? "devtest-pw", "DB_TLS": "disable"]
+                   "DB_PASSWORD": e["TEST_DB_PASSWORD"] ?? "devtest-pw"]
         app = try await Application.make(.testing)
         try configure(app, environment: env)
         do {

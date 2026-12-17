@@ -55,7 +55,7 @@ DB_PORT="$(docker port "$RUN-db" 5432/tcp | head -1 | sed 's/.*://')"
 psql_db() { docker exec -i "$RUN-db" psql -U labhub -d labhub -Atq -v ON_ERROR_STOP=1; }
 
 # 2. Hub
-DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME=labhub DB_USER=labhub DB_PASSWORD="$DB_PASSWORD" DB_TLS=disable AUTO_MIGRATE=true \
+DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME=labhub DB_USER=labhub DB_PASSWORD="$DB_PASSWORD" AUTO_MIGRATE=true \
   PUBLIC_URL="$PUBLIC_URL" WEBAUTHN_RP_ID=localhost DMS_OCR_ENABLED=false \
   "$APP" serve --hostname "$BIND" --port "$PORT" > "$workdir/serve.log" 2>&1 &
 hub_pid=$!

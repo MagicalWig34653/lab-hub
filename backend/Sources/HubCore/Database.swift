@@ -1,7 +1,6 @@
 import Vapor
 import Fluent
 import FluentPostgresDriver
-import NIOSSL
 import SQLKit
 
 extension DatabaseID {
@@ -19,13 +18,9 @@ extension Application {
 }
 
 public func configureDatabase(_ app: Application, _ config: HubConfig) throws {
-    let tls: PostgresConnection.Configuration.TLS
-    switch config.dbTLS {
-    case .disable: tls = .disable
-    case .require: tls = .require(try NIOSSLContext(configuration: .makeClientConfiguration()))
-    }
+    // Die Datenbank läuft ohne TLS und steht nur im eigenen Netz (Karte 537C3024).
     var pg = SQLPostgresConfiguration(hostname: config.dbHost, port: config.dbPort, username: config.dbUser,
-                                      password: config.dbPassword, database: config.dbName, tls: tls)
+                                      password: config.dbPassword, database: config.dbName, tls: .disable)
     pg.coreConfiguration.options.connectTimeout = .seconds(5)
     // Frist für das Warten auf eine freie Verbindung (nicht für den Aufbau: der scheitert nach connectTimeout und weist Wartende sofort ab).
     // Lückenlose Nummern serialisieren Finalisierungen je Mandant; der Pool hat eine Verbindung je Event-Loop, also warten parallele Anfragen

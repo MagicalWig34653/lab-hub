@@ -4,7 +4,7 @@
 # BACKUP_KEEP checked backups. Only a checked backup gets the plain <date>_<time> name (UTC); `.ungeprueft` is one whose test
 # restore failed. The newest checked backup decides when the next one is due (also after a restart). Success and failure are
 # also written into the database table backup_status, from which the app warns the operator.
-# Environment: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD(_FILE), PGSSLMODE, OBJECT_STORE_FS_PATH (only with files),
+# Environment: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD(_FILE), OBJECT_STORE_FS_PATH (only with files),
 # BACKUP_DIR (/backups), BACKUP_INTERVAL_HOURS (24), BACKUP_KEEP (14), BACKUP_ONCE=1 (one cycle, then exit; tests and jobs).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

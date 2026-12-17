@@ -12,7 +12,6 @@ DB_HOST	Datenbank	text:dbhost	db			253		envOnly	0	Host der PostgreSQL (im Stack:
 DB_PORT	Datenbank	int	5432		1	65535		envOnly	0	Port der PostgreSQL.
 DB_NAME	Datenbank	text:dbident	labhub			64		envOnly	0	Name der Datenbank.
 DB_USER	Datenbank	text:dbuser	labhub			64		envOnly	0	Datenbank-Benutzer. Das Passwort liegt im Swarm-Secret, nie in dieser Datei.
-DB_TLS	Datenbank	choice	disable				require|disable	envOnly	0	Verschlüsselte Verbindung zur Datenbank (im Stack: disable, extern: require).
 DB_MEMORY_LIMIT	Datenbank	text:dbmemory	auto			16		envOnly	0	Speichergrenze der PostgreSQL im Stack: auto (folgt der Größe des Bestands, 1G bis 8G) oder z. B. 2G.
 PG_MAJOR	Datenbank	text:managed?				3		envOnly	0	Laufende PostgreSQL-Hauptversion; pflegt update.sh (--pg-major), nicht von Hand ändern.
 DB_VOLUME	Datenbank	text:managed?				128		envOnly	0	Volume der Datenbank; pflegen update.sh und move-db.sh, nicht von Hand ändern.
