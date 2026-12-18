@@ -199,7 +199,7 @@ public struct BackupUploadCommand: AsyncCommand {
 
     public func run(using context: CommandContext, signature: Signature) async throws {
         let app = context.application
-        guard app.hubConfig != nil else { context.console.error("Datenbank nicht konfiguriert (DB_HOST)"); exit(1) }
+        guard app.hubConfig != nil else { context.console.error("Database is not configured (DB_HOST)"); exit(1) }
         let env = ProcessInfo.processInfo.environment
         let secretKey = try HubConfig.value("SECRET_KEY", env)
         let uploader = BackupUploader(db: try sql(app.db(.psql)), directory: URL(fileURLWithPath: env["BACKUP_DIR"] ?? "/backups"),

@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 APP="${E2E_APP_BIN:-${LH_SCRATCH:-${TMPDIR:-/tmp}/labhub-build}/debug/App}"
-[ -x "$APP" ] || { echo "FEHLER: Binary fehlt: $APP (swift build --product App --scratch-path \"\$LH_SCRATCH\")" >&2; exit 2; }
+[ -x "$APP" ] || { echo "ERROR: binary missing: $APP (swift build --product App --scratch-path \"\$LH_SCRATCH\")" >&2; exit 2; }
 BACKEND_PORT="${E2E_BACKEND_PORT:-8097}"
 UI_PORT="${E2E_PORT:-5197}"
 DB_PORT="${E2E_DB_PORT:-15497}"
@@ -45,7 +45,7 @@ eval "$(bash scripts/test-s3-server.sh start "$ID-s3" "$S3_PORT")"
 serve_pid=$!
 for _ in $(seq 60); do
   curl -fsS "http://127.0.0.1:$BACKEND_PORT/health" >/dev/null 2>&1 && break
-  kill -0 "$serve_pid" 2>/dev/null || { echo "FEHLER: Backend beendet" >&2; tail -20 "$W/serve.log" >&2; exit 3; }
+  kill -0 "$serve_pid" 2>/dev/null || { echo "ERROR: backend stopped" >&2; tail -20 "$W/serve.log" >&2; exit 3; }
   sleep 1
 done
 

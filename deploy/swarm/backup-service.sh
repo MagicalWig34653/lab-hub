@@ -37,14 +37,14 @@ database_has_tables() {
 }
 # Keeps the newest $2 directories matching $1.
 prune() {
-  list "$1" | head -n "-$2" | while IFS= read -r old; do rm -rf "${DIR:?}/$old" "${DIR:?}/$old.ohne"; say "entfernt: $old"; done
+  list "$1" | head -n "-$2" | while IFS= read -r old; do rm -rf "${DIR:?}/$old" "${DIR:?}/$old.without"; say "removed: $old"; done
 }
 # Best effort: a database without the table (older image) does not stop backups.
 report() { lh_sql "$DB_NAME" "UPDATE backup_status SET $1" > /dev/null 2>&1; }
-# Name of a checked backup and what it was saved without (kept in <name>.ohne next to it, for restarts).
+# Name of a checked backup and what it was saved without (kept in <name>.without next to it, for restarts).
 report_latest() {
   local without=""
-  [ ! -f "$DIR/$1.ohne" ] || without="$(tr -cd 'a-z,' < "$DIR/$1.ohne")"
+  [ ! -f "$DIR/$1.without" ] || without="$(tr -cd 'a-z,' < "$DIR/$1.without")"
   report "latest_name = '$1', latest_excluded = '$without'"
 }
 # After a restart or a restored database: the newest checked backup on disk counts.
@@ -52,7 +52,7 @@ report_newest() {
   local newest; newest="$(list "$STAMP" | tail -n 1)"
   [ -n "$newest" ] || return 0
   report "last_success_at = greatest(coalesce(last_success_at, '-infinity'), to_timestamp($(stat -c %Y "$DIR/$newest")))" || return 1
-  report_latest "$newest" || say "Hinweis: Name der Sicherung nicht in der Datenbank vermerkt"
+  report_latest "$newest" || say "note: backup name not recorded in the database"
 }
 # Parts the operator switched off (csv of files, invoice, dms). Empty without the table or for jobs.
 excluded() {
@@ -80,7 +80,7 @@ run_once() {
   out="$DIR/$name.neu"
   rm -rf "${DIR:?}/.work"; mkdir -p "$DIR/.work"
   find "$DIR" -mindepth 1 -maxdepth 1 -type d -name '*.neu' -exec rm -rf {} +
-  if ! bash "$HERE/backup.sh" --out "$out" ${without:+--without "$without"}; then say "FEHLER: Sicherung fehlgeschlagen"; failed backup; return 1; fi
+  if ! bash "$HERE/backup.sh" --out "$out" ${without:+--without "$without"}; then say "ERROR: backup failed"; failed backup; return 1; fi
   lh_sql postgres "DROP DATABASE IF EXISTS $SCRATCH" > /dev/null 2>&1
   if ! TMPDIR="$DIR/.work" bash "$HERE/restore.sh" "$out" --verify-only --scratch-db "$SCRATCH"; then
     mv "$out" "$DIR/$name.ungeprueft"; prune "$STAMP\\.ungeprueft" 1
@@ -90,7 +90,7 @@ run_once() {
   fi
   rm -rf "${DIR:?}/.work"
   mv "$out" "$DIR/$name"
-  [ -z "$without" ] || printf '%s\n' "$without" > "$DIR/$name.ohne"
+  [ -z "$without" ] || printf '%s\n' "$without" > "$DIR/$name.without"
   say "Sicherung geprüft: $name"
   report "last_success_at = now(), failure = NULL" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
   report_latest "$name"
@@ -113,7 +113,7 @@ while :; do
       report "running_since = NULL"
       if [ "$ok" != 0 ]; then
         [ "${BACKUP_ONCE:-0}" != 1 ] || exit 1
-        say "nächster Versuch in $(( RETRY_SECONDS / 60 )) Minuten"; pause "$RETRY_SECONDS"; continue
+        say "next attempt in $(( RETRY_SECONDS / 60 )) minutes"; pause "$RETRY_SECONDS"; continue
       fi
     else
       [ "$waiting" = 1 ] || say "Datenbank nicht erreichbar oder noch leer, warte"

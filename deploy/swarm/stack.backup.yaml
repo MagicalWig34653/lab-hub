@@ -49,7 +49,7 @@ services:
     user: "0"
     cap_drop: [ALL]
     environment:
-      DB_HOST: ${DB_HOST:?DB_HOST fehlt}
+      DB_HOST: ${DB_HOST:?DB_HOST is missing}
       DB_PORT: ${DB_PORT:-5432}
       DB_NAME: ${DB_NAME:-labhub}
       DB_USER: ${DB_USER:-labhub}

@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="${2:?Wert für --out fehlt}"; shift 2 ;;
     --objects) OBJECTS="${2:?Wert für --objects fehlt}"; shift 2 ;;
-    --without) WITHOUT="${2:?Wert für --without fehlt}"; shift 2 ;;
+    --without) WITHOUT="${2:?--without needs a value}"; shift 2 ;;
     -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
@@ -39,7 +39,7 @@ for part in $(printf '%s' "$WITHOUT" | tr ',' ' '); do
   case "$part" in
     files) NO_FILES=1; SKIP+=(--exclude-table-data=public.object_chunks) ;;
     invoice | dms) SKIP+=("--exclude-table-data=public.${part}_*") ;;
-    *) echo "Unbekannter Inhalt für --without: $part (files, invoice, dms)" >&2; exit 64 ;;
+    *) echo "unknown part for --without: $part (files, invoice, dms)" >&2; exit 64 ;;
   esac
 done
 FILES_FROM="" # Container, aus dem die Dateien der erkannten Installation kopiert werden
@@ -97,7 +97,7 @@ elif [ -n "$FILES_FROM" ]; then
   rm -rf "$OUT/objects/.staging"
   lh_info "    $(find "$OUT/objects" -type f | wc -l | tr -d ' ') Dateien"
 else
-  if [ "$NO_FILES" = 1 ]; then lh_info "2/3 Dateien nicht gewählt"; else lh_info "2/3 kein Dateisystem-Speicher (Objekte, falls OBJECT_STORE=db, stecken im Dump)"; fi
+  if [ "$NO_FILES" = 1 ]; then lh_info "2/3 files not selected"; else lh_info "2/3 kein Dateisystem-Speicher (Objekte, falls OBJECT_STORE=db, stecken im Dump)"; fi
 fi
 
 lh_info "3/3 Manifest (SHA-256 je Objekt) schreiben"
