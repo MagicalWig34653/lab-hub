@@ -159,3 +159,100 @@ test('AK-BK-23 unsaved changes are named, a failed save says so next to the butt
 	await expect(page.getByTestId('backup-save-error')).toHaveCount(0);
 	await expect(page.getByTestId('backup-unsaved')).toHaveCount(0);
 });
+
+const sftpSaved = async (page: Page) => {
+	await page.goto('/settings/backup');
+	await page.getByTestId('backup-target').selectOption('sftp');
+	await page.getByTestId('backup-sftp-host').fill('nas.example.org');
+	await page.getByTestId('backup-sftp-user').fill('sicherung');
+	await page.getByTestId('backup-secret').fill('erfundenes-passwort');
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-saved')).toBeVisible();
+};
+
+test('AK-BK-24 the stored secret is offered for the same server only, otherwise it is asked for again', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setBackup(page, ok);
+	await sftpSaved(page);
+	const stored = page.getByTestId('backup-secret-stored');
+	const again = page.getByTestId('backup-secret-again');
+	await expect(stored).toBeVisible();
+	await expect(again).toHaveCount(0);
+	for (const [change, undo] of [
+		[() => page.getByTestId('backup-sftp-host').fill('other.example.org'), () => page.getByTestId('backup-sftp-host').fill('nas.example.org')],
+		[() => page.getByTestId('backup-sftp-port').fill('2222'), () => page.getByTestId('backup-sftp-port').fill('22')],
+		[() => page.getByTestId('backup-sftp-user').fill('admin'), () => page.getByTestId('backup-sftp-user').fill('sicherung')],
+		[() => page.getByTestId('backup-sftp-auth').selectOption('key'), () => page.getByTestId('backup-sftp-auth').selectOption('password')]
+	]) {
+		await change();
+		await expect(again).toContainText('neu eingeben');
+		await expect(stored).toHaveCount(0);
+		await undo();
+		await expect(stored).toBeVisible();
+		await expect(again).toHaveCount(0);
+	}
+	// The folder is not part of the login.
+	await page.getByTestId('backup-sftp-path').fill('woanders');
+	await expect(stored).toBeVisible();
+});
+
+test('AK-BK-25 unsaved changes block "back up now" and the reason stands at the button', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setBackup(page, ok);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/settings/backup');
+	const run = page.getByTestId('backup-run');
+	const reason = page.getByTestId('backup-run-blocked');
+	await expect(run).toBeEnabled();
+	await expect(reason).toHaveCount(0);
+	await page.getByTestId('backup-part-files').uncheck();
+	await expect(run).toBeDisabled();
+	await expect(reason).toContainText('speichern');
+	await expect(run).toHaveAttribute('aria-describedby', 'backup-run-blocked');
+	await page.getByTestId('backup-part-files').check();
+	await expect(run).toBeEnabled();
+	await expect(reason).toHaveCount(0);
+});
+
+test('AK-BK-26 settings that cannot be loaded offer to try again', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setBackup(page, ok);
+	await page.route('**/api/v1/system/backup/settings', (route) => route.abort());
+	await page.goto('/settings/backup');
+	const retry = page.getByTestId('backup-load-retry');
+	await expect(retry).toBeVisible();
+	await expect(page.getByTestId('backup-load-failed')).toContainText('nicht geladen');
+	await page.unroute('**/api/v1/system/backup/settings');
+	await retry.click();
+	await expect(page.getByTestId('backup-target')).toBeVisible();
+	await expect(retry).toHaveCount(0);
+});
+
+test('AK-BK-27 the warning follows the page without a reload and uses the same words', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setBackup(page, { ...ok, target: 'sftp', upload: { state: 'pending' } });
+	await page.goto('/settings/backup');
+	const warning = page.getByTestId('backup-warning');
+	await expect(page.getByTestId('backup-status')).toContainText('steht noch aus');
+	await expect(warning).toHaveCount(0);
+	await setBackup(page, { ...ok, state: 'failed', failure: 'upload', target: 'sftp', upload: { state: 'failed', failure: 'host_key', at: ago(0) } });
+	await expect(warning).toContainText('nicht zum Ziel kopiert');
+	await expect(warning).toContainText('Sicherung nicht kopiert');
+	await expect(warning).toContainText('Ziel und Anmeldung unten prüfen');
+	await expect(page.getByTestId('backup-status')).toContainText('Nicht zum SFTP-Server kopiert');
+	await expect(page.getByTestId('backup-status')).toContainText('Der Server meldet sich');
+});
+
+test('AK-BK-28 all missing fields are named at once; without a backup service the form says it has no effect yet', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setBackup(page, { state: 'off' });
+	await page.goto('/settings/backup');
+	await expect(page.getByTestId('backup-no-effect')).toBeVisible();
+	await page.getByTestId('backup-target').selectOption('s3');
+	await page.getByTestId('backup-save').click();
+	for (const field of ['s3.endpoint', 's3.bucket', 's3.access_key', 'secret']) {
+		await expect(page.getByTestId(`backup-error-${field}`)).toContainText('Bitte ausfüllen');
+	}
+	await page.setViewportSize({ width: 320, height: 640 });
+	await expectFitsAndAccessible(page);
+});

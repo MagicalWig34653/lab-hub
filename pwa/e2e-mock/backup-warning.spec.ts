@@ -43,7 +43,8 @@ test('AK-BS-4 the operator is warned on every page about a failed test restore, 
 	await expect(warning).toContainText('Sicherung fehlgeschlagen');
 	await expect(warning).toContainText('ließ sich nicht zurückspielen');
 	await expect(warning).toContainText('Letzte gute Sicherung:');
-	await expect(warning).toContainText('„backup“');
+	await expect(warning).toContainText('Protokollen des Servers');
+	await expect(warning).not.toContainText('„backup“');
 	await expectNoSeriousA11y(page);
 	await page.goto('/settings/modules');
 	await expect(warning).toBeVisible();
@@ -60,6 +61,7 @@ test('AK-BS-4 the operator is warned on every page about a failed test restore, 
 	await page.reload();
 	await expect(warning).toContainText('Keine aktuelle Sicherung');
 	await expect(warning).toContainText('Die letzte gute Sicherung ist vom');
+	await expect(warning).not.toContainText('„backup“');
 
 	await setBackup(page, { state: 'overdue', interval_hours: 24 });
 	await page.reload();
