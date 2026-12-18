@@ -4,6 +4,8 @@
 # BACKUP_KEEP checked backups. Only a checked backup gets the plain <date>_<time> name (UTC); `.ungeprueft` is one whose test
 # restore failed. The newest checked backup decides when the next one is due (also after a restart). Success and failure are
 # also written into the database table backup_status, from which the app warns the operator.
+# The app can ask for a backup now (backup_status.requested_at) and, with BACKUP_USE_SETTINGS=1, chooses its content
+# (backup_settings.excluded). Jobs before an upgrade or node move leave that variable unset and always save everything.
 # Environment: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD(_FILE), OBJECT_STORE_FS_PATH (only with files),
 # BACKUP_DIR (/backups), BACKUP_INTERVAL_HOURS (24), BACKUP_KEEP (14), BACKUP_ONCE=1 (one cycle, then exit; tests and jobs).
 set -uo pipefail
@@ -35,26 +37,50 @@ database_has_tables() {
 }
 # Keeps the newest $2 directories matching $1.
 prune() {
-  list "$1" | head -n "-$2" | while IFS= read -r old; do rm -rf "${DIR:?}/$old"; say "entfernt: $old"; done
+  list "$1" | head -n "-$2" | while IFS= read -r old; do rm -rf "${DIR:?}/$old" "${DIR:?}/$old.without"; say "removed: $old"; done
 }
 # Best effort: a database without the table (older image) does not stop backups.
 report() { lh_sql "$DB_NAME" "UPDATE backup_status SET $1" > /dev/null 2>&1; }
+# Name of a checked backup and what it was saved without (kept in <name>.without next to it, for restarts).
+report_latest() {
+  local without=""
+  [ ! -f "$DIR/$1.without" ] || without="$(tr -cd 'a-z,' < "$DIR/$1.without")"
+  report "latest_name = '$1', latest_excluded = '$without'"
+}
 # After a restart or a restored database: the newest checked backup on disk counts.
 report_newest() {
   local newest; newest="$(list "$STAMP" | tail -n 1)"
-  [ -z "$newest" ] || report "last_success_at = greatest(coalesce(last_success_at, '-infinity'), to_timestamp($(stat -c %Y "$DIR/$newest")))"
+  [ -n "$newest" ] || return 0
+  report "last_success_at = greatest(coalesce(last_success_at, '-infinity'), to_timestamp($(stat -c %Y "$DIR/$newest")))" || return 1
+  report_latest "$newest" || say "note: backup name not recorded in the database"
+}
+# Parts the operator switched off (csv of files, invoice, dms). Empty without the table or for jobs.
+excluded() {
+  [ "${BACKUP_USE_SETTINGS:-0}" = 1 ] || return 0
+  lh_sql "$DB_NAME" "SELECT excluded FROM backup_settings" 2>/dev/null | tr -cd 'a-z,'
+}
+requested() { [ "$(lh_sql "$DB_NAME" "SELECT requested_at IS NOT NULL FROM backup_status" 2>/dev/null)" = t ]; }
+# Sleeps up to $1 seconds, ending early when the app asks for a backup.
+pause() {
+  local left="$1"
+  while [ "$left" -gt 0 ]; do
+    nap 5; left=$(( left - 5 ))
+    ! requested || return 0
+  done
 }
 failed() { # backup|verify
   report "last_failure_at = now(), failure = '$1'" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
 }
 run_once() {
-  local name out
+  local name out without
+  report "requested_at = NULL, running_since = now()"
+  without="$(excluded)"
   name="$(date -u +%Y-%m-%d_%H%M%S)"
   while [ -e "$DIR/$name" ]; do sleep 1; name="$(date -u +%Y-%m-%d_%H%M%S)"; done
   out="$DIR/$name.neu"
   rm -rf "${DIR:?}/.work"; mkdir -p "$DIR/.work"
   find "$DIR" -mindepth 1 -maxdepth 1 -type d -name '*.neu' -exec rm -rf {} +
-  if ! bash "$HERE/backup.sh" --out "$out"; then say "FEHLER: Sicherung fehlgeschlagen"; failed backup; return 1; fi
+  if ! bash "$HERE/backup.sh" --out "$out" ${without:+--without "$without"}; then say "ERROR: backup failed"; failed backup; return 1; fi
   lh_sql postgres "DROP DATABASE IF EXISTS $SCRATCH" > /dev/null 2>&1
   if ! TMPDIR="$DIR/.work" bash "$HERE/restore.sh" "$out" --verify-only --scratch-db "$SCRATCH"; then
     mv "$out" "$DIR/$name.ungeprueft"; prune "$STAMP\\.ungeprueft" 1
@@ -64,8 +90,10 @@ run_once() {
   fi
   rm -rf "${DIR:?}/.work"
   mv "$out" "$DIR/$name"
+  [ -z "$without" ] || printf '%s\n' "$without" > "$DIR/$name.without"
   say "Sicherung geprüft: $name"
   report "last_success_at = now(), failure = NULL" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
+  report_latest "$name"
   prune "$STAMP" "$KEEP"
 }
 
@@ -74,14 +102,18 @@ mkdir -p "$DIR" && chmod 700 "$DIR"
 say "Ziel $DIR, alle $(( INTERVAL / 3600 )) h, behält $KEEP geprüfte Sicherungen"
 waiting=0
 reported=0
+# A run killed half way must not show as running for ever.
+[ "${BACKUP_ONCE:-0}" = 1 ] || report "running_since = NULL"
 while :; do
   [ "$reported" = 1 ] || ! report_newest || reported=1
-  if due; then
+  if due || requested; then
     if database_has_tables; then
       waiting=0
-      if ! run_once; then
+      ok=0; run_once || ok=1
+      report "running_since = NULL"
+      if [ "$ok" != 0 ]; then
         [ "${BACKUP_ONCE:-0}" != 1 ] || exit 1
-        say "nächster Versuch in $(( RETRY_SECONDS / 60 )) Minuten"; nap "$RETRY_SECONDS"; continue
+        say "next attempt in $(( RETRY_SECONDS / 60 )) minutes"; pause "$RETRY_SECONDS"; continue
       fi
     else
       [ "$waiting" = 1 ] || say "Datenbank nicht erreichbar oder noch leer, warte"
@@ -89,5 +121,5 @@ while :; do
     fi
   fi
   [ "${BACKUP_ONCE:-0}" != 1 ] || exit 0
-  nap 60
+  pause 60
 done

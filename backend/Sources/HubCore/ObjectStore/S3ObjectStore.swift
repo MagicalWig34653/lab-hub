@@ -168,6 +168,32 @@ public struct S3ObjectStore: ObjectStore {
         guard !xml.contains("<Error>") else { throw ObjectStoreError.io("s3 copy") }
     }
 
+    /// Copies one local file to `key` (backup target, card 2EB68EE8); larger than one part as multipart, at most one part in memory.
+    func upload(file: URL, to key: String) async throws {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        func part() throws -> ByteBuffer { ByteBuffer(data: try handle.read(upToCount: Self.partSize) ?? Data()) }
+        var pending = try part()
+        var next = try part()
+        if next.readableBytes == 0 {
+            _ = try await request(.PUT, key, body: pending, timeout: .hours(1)).expect(200)
+            return
+        }
+        let id = try await startUpload(key)
+        do {
+            var etags: [String] = []
+            while pending.readableBytes > 0 {
+                etags.append(try await uploadPart(key, id, etags.count + 1, pending))
+                pending = next
+                next = try part()
+            }
+            try await completeUpload(key, id, etags)
+        } catch {
+            _ = try? await request(.DELETE, key, query: [("uploadId", id)])
+            throw error
+        }
+    }
+
     // MARK: HTTP and SigV4
 
     struct Response {
@@ -183,7 +209,7 @@ public struct S3ObjectStore: ObjectStore {
     }
 
     /// `key == nil` addresses the bucket itself.
-    private func request(_ method: HTTPMethod, _ key: String?, query: [(String, String)] = [], headers extra: [(String, String)] = [],
+    func request(_ method: HTTPMethod, _ key: String?, query: [(String, String)] = [], headers extra: [(String, String)] = [],
                          body: ByteBuffer? = nil, timeout: TimeAmount = .minutes(5)) async throws -> Response {
         guard let origin = config.origin else { throw ObjectStoreError.io("s3 endpoint") }
         let path = "/" + config.bucket + (key.map { "/" + Self.encode($0, keepSlash: true) } ?? "")

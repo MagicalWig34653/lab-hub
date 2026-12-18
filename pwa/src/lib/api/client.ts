@@ -183,8 +183,13 @@ export type InstalledModule = JsonOf<Ops['listModules']['responses'][200]>['item
 
 /** State of the scheduled backup (card 2EB68EE8); operator only. */
 export type BackupStatus = paths['/api/v1/system/backup']['get']['responses'][200]['content']['application/json'];
+export type BackupSettings = components['schemas']['BackupSettings'];
+export type BackupSettingsInput = JsonOf<NonNullable<Ops['updateBackupSettings']['requestBody']>>;
 export const systemApi = {
-	backup: () => request<BackupStatus>('GET', '/system/backup')
+	backup: () => request<BackupStatus>('GET', '/system/backup'),
+	backupSettings: () => request<BackupSettings>('GET', '/system/backup/settings'),
+	saveBackupSettings: (body: BackupSettingsInput) => request<BackupSettings>('PUT', '/system/backup/settings', body),
+	runBackup: () => request<void>('POST', '/system/backup/run')
 };
 
 /** Installation-wide module switch (K3); `setInstalled` is allowed for the operator only. */

@@ -590,11 +590,52 @@ export interface paths {
         };
         /**
          * Stand der geplanten Sicherung (nur Betreiber)
-         * @description Stand des Sicherungsdienstes im Stack. off: keine geplante Sicherung eingerichtet. failed: der letzte Versuch ist gescheitert. overdue: seit mehr als zwei Intervallen (plus 1 h) keine geprüfte Sicherung.
+         * @description Stand des Sicherungsdienstes im Stack. off: keine geplante Sicherung eingerichtet. failed: der letzte Versuch oder die Kopie zum Ziel ist gescheitert. overdue: seit mehr als zwei Intervallen (plus 1 h) keine geprüfte Sicherung.
          */
         get: operations["getBackupStatus"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backup/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inhalt und Ziel der Sicherung (nur Betreiber) */
+        get: operations["getBackupSettings"];
+        /**
+         * Inhalt und Ziel der Sicherung speichern (nur Betreiber)
+         * @description Ändern sich Adresse, Benutzer, Zugangsschlüssel oder Anmeldeart, muss das Geheimnis neu mitgeschickt werden (422 validation_failed, Feld secret). Speichern lässt eine gescheiterte Kopie sofort erneut versuchen.
+         */
+        put: operations["updateBackupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backup/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Jetzt sichern (nur Betreiber)
+         * @description Der Sicherungsdienst beginnt wenige Sekunden später. Ohne Sicherungsdienst 409 backup_off.
+         */
+        post: operations["runBackup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3630,6 +3671,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Abwählbare Teile. Die Grunddaten sind immer enthalten.
+         * @enum {string}
+         */
+        BackupContent: "invoice" | "dms" | "files";
+        BackupS3Target: {
+            /** @description http(s)://name[:port] ohne Pfad */
+            endpoint: string;
+            region: string;
+            bucket: string;
+            prefix: string;
+            access_key: string;
+        };
+        BackupSFTPTarget: {
+            host: string;
+            port: number;
+            user: string;
+            path: string;
+            /** @enum {string} */
+            auth: "password" | "key";
+        };
+        BackupSettings: {
+            exclude: components["schemas"]["BackupContent"][];
+            /** @enum {string} */
+            target: "none" | "s3" | "sftp";
+            s3?: components["schemas"]["BackupS3Target"];
+            sftp?: components["schemas"]["BackupSFTPTarget"];
+            secret_set: boolean;
+        };
         DmsOperatorSettings: {
             /** @description null = Standard (an) */
             ocr_enabled: boolean | null;
@@ -3923,7 +3993,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -7182,20 +7252,119 @@ export interface operations {
                         /** @enum {string} */
                         state: "off" | "ok" | "failed" | "overdue";
                         /**
-                         * @description Nur bei state failed: Sicherung oder Test-Restore.
+                         * @description Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel.
                          * @enum {string}
                          */
-                        failure?: "backup" | "verify";
+                        failure?: "backup" | "verify" | "upload";
                         interval_hours?: number;
                         /** Format: date-time */
                         last_success_at?: string;
                         /** Format: date-time */
                         last_failure_at?: string;
+                        /** @description Eine in der App angeforderte Sicherung hat noch nicht begonnen. */
+                        requested: boolean;
+                        running: boolean;
+                        /** @description Was die letzte geprüfte Sicherung nicht enthält. */
+                        last_excluded: components["schemas"]["BackupContent"][];
+                        /** @enum {string} */
+                        target: "none" | "s3" | "sftp";
+                        upload: {
+                            /** @enum {string} */
+                            state: "none" | "pending" | "running" | "done" | "failed";
+                            /**
+                             * @description Nur bei state failed.
+                             * @enum {string}
+                             */
+                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "error";
+                            /**
+                             * Format: date-time
+                             * @description Zeit der Kopie (done) oder des Fehlschlags (failed).
+                             */
+                            at?: string;
+                        };
                     };
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+        };
+    };
+    getBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einstellungen, ohne das Geheimnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    updateBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    target: "none" | "s3" | "sftp";
+                    exclude: components["schemas"]["BackupContent"][];
+                    s3?: components["schemas"]["BackupS3Target"];
+                    sftp?: components["schemas"]["BackupSFTPTarget"];
+                    /** @description S3 Secret Key, SFTP-Passwort oder privater Schlüssel. Weglassen: das gespeicherte bleibt. */
+                    secret?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    runBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Angefordert */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
         };
     };
     listModules: {

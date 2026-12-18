@@ -40,6 +40,8 @@ out="$(service 2>&1)" && ok "empty database: service waits instead of failing" |
 
 # The status table the service reports into (migration 0xx_backup_status in the backend).
 psql_db "$(sed -n '/CREATE TABLE backup_status/,/"""/p' "$ROOT/backend/Sources/HubCore/System/BackupStatus.swift" | sed '$d'); INSERT INTO backup_status DEFAULT VALUES"
+# Card 2EB68EE8 (review 18.12.): content selection, start from the app, name of the latest checked backup.
+psql_db "$(sed -n '/--settings-begin/,/--settings-end/{p;/--settings-end/q;}' "$ROOT/backend/Sources/HubCore/System/BackupSettings.swift")"
 status() { psql_db "select coalesce(failure, '-') || ' ' || (last_success_at is not null) || ' ' || (coalesce(last_failure_at, '-infinity') > coalesce(last_success_at, '-infinity')) from backup_status"; }
 
 psql_db "create table beleg(id int primary key, text text); insert into beleg select g, 'zeile ' || g from generate_series(1, 500) g"
@@ -60,6 +62,46 @@ for _ in 1 2; do age; out="$(service 2>&1)" || { bad "due run"; echo "$out"; }; 
 now="$(verified)"
 [ "$(wc -w <<< "$now" | tr -d ' ')" = 2 ] && ! grep -qx "$first" <<< "$now" && ok "retention keeps the newest 2" || bad "retention: $now"
 in_target 'test -f /backups/fremd/datei' && ok "foreign directory untouched" || bad "foreign directory removed"
+
+# Start from the app: a request runs a backup although none is due; the service clears it and names the backup.
+psql_db "create table invoice_probe(id int primary key); insert into invoice_probe values (1); create table dms_probe(id int primary key references invoice_probe); insert into dms_probe values (1); delete from dms_probe; create table dms_solo(id int); insert into dms_solo values (7)"
+psql_db "update backup_status set requested_at = now()"
+sleep 1
+before="$(verified | tail -n 1)"
+out="$(service -e OBJECT_STORE_FS_PATH=/objects -e BACKUP_USE_SETTINGS=1 2>&1)" || { bad "requested run"; echo "$out"; }
+latest="$(verified | tail -n 1)"
+[ "$latest" != "$before" ] && ok "a request starts a backup that is not due" || { bad "request ignored"; echo "$out"; }
+[ "$(psql_db "select (requested_at is null)::text || ' ' || (running_since is null)::text || ' ' || latest_name || ' [' || latest_excluded || ']' from backup_status")" = "true true $latest []" ] \
+  && ok "request cleared, latest backup named" || bad "status after request: $(psql_db 'select * from backup_status')"
+
+# Content selection: files and one module left out; the others stay. Restore keeps the tables, without the excluded rows.
+contents() { in_target "cd /backups/$1 && ls; [ ! -d objects ] || echo HAS_OBJECTS"; }
+table_data() { docker run --rm -v "$ID-target:/backups:ro" "$PG" pg_restore --list "/backups/$1/db.dump" | grep -c "TABLE DATA public $2 " || true; }
+psql_db "update backup_settings set excluded = 'dms,files'; update backup_status set requested_at = now()"
+sleep 1
+out="$(service -e OBJECT_STORE_FS_PATH=/objects -e BACKUP_USE_SETTINGS=1 2>&1)" || { bad "run with selection"; echo "$out"; }
+part="$(verified | tail -n 1)"
+[ "$(table_data "$part" dms_solo)" = 0 ] && [ "$(table_data "$part" invoice_probe)" = 1 ] && [ "$(table_data "$part" beleg)" = 1 ] \
+  && ok "documents left out, invoices and base data stay" || { bad "selection: dms=$(table_data "$part" dms_solo) invoice=$(table_data "$part" invoice_probe)"; echo "$out"; }
+grep -q HAS_OBJECTS <<< "$(contents "$part")" && bad "files were copied although left out" || ok "files left out"
+[ "$(psql_db "select latest_excluded from backup_status")" = "dms,files" ] && ok "status names what is missing" || bad "latest_excluded"
+grep -q 'VERIFY OK' <<< "$out" && ok "partial backup passes the test restore" || bad "partial backup not verified"
+
+# Files in the database (OBJECT_STORE=db): leaving files out drops the rows of object_chunks, keeps the table.
+psql_db "create table object_chunks(id int); insert into object_chunks values (1); update backup_settings set excluded = 'files'; update backup_status set requested_at = now()"
+sleep 1
+out="$(service -e BACKUP_USE_SETTINGS=1 2>&1)" || { bad "run without database files"; echo "$out"; }
+part="$(verified | tail -n 1)"
+[ "$(table_data "$part" object_chunks)" = 0 ] && [ "$(table_data "$part" dms_solo)" = 1 ] && ok "files stored in the database left out" || bad "object_chunks: $(table_data "$part" object_chunks)"
+
+# Without BACKUP_USE_SETTINGS (backup before an upgrade or node move) everything is always included.
+age
+out="$(service -e OBJECT_STORE_FS_PATH=/objects 2>&1)" || { bad "full run"; echo "$out"; }
+full="$(verified | tail -n 1)"
+[ "$(table_data "$full" dms_solo)" = 1 ] && [ "$(table_data "$full" object_chunks)" = 1 ] && grep -q HAS_OBJECTS <<< "$(contents "$full")" \
+  && ok "backup before upgrade or move is always complete" || bad "upgrade backup incomplete"
+psql_db "update backup_settings set excluded = ''; drop table object_chunks, dms_solo, dms_probe, invoice_probe"
+now="$(verified)"
 
 # A test restore that fails (role without CREATEDB) must not count as a backup and must not push out good ones.
 psql_db "create role nurlesen login password 'test-only'; grant pg_read_all_data to nurlesen; grant update on backup_status to nurlesen"

@@ -25,6 +25,7 @@
 
 	const time = (iso: string) => new Date(iso).toLocaleString(i18n.locale === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 	const failed = $derived(status?.state === 'failed');
+	const upload = $derived(failed && status?.failure === 'upload');
 </script>
 
 {#if status && (status.state === 'failed' || status.state === 'overdue')}
@@ -33,7 +34,10 @@
 			<TriangleAlert aria-hidden="true" />
 			<Alert.Title>{t(failed ? 'backup.failedTitle' : 'backup.overdueTitle')}</Alert.Title>
 			<Alert.Description>
-				{#if failed}
+				{#if upload}
+					<p>{t('backup.failedUpload', { time: status.upload?.at ? time(status.upload.at) : '?' })}</p>
+					<p>{t('backup.failedUploadTodo')}</p>
+				{:else if failed}
 					<p>
 						{#if status.last_failure_at}{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: time(status.last_failure_at) })}{/if}
 						{status.last_success_at ? t('backup.lastGood', { time: time(status.last_success_at) }) : t('backup.noneGood')}

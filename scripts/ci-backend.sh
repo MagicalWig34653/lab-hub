@@ -22,11 +22,21 @@ if [ "$(uname -s)" = Linux ]; then
   docker_args=(-v /var/run/docker.sock:/var/run/docker.sock -v "$(command -v docker):/usr/local/bin/docker:ro")
 fi
 
+# The test servers started below (and only those) are stopped at the end.
+started=""
+# shellcheck disable=SC2154 # s is the loop variable inside the trap
+trap 'for s in $started; do "scripts/test-$s-server.sh" stop; done' EXIT
 # Karte 72787880: throwaway S3 server for the S3 store tests (unless one is given).
 if [ -z "${LH_TEST_S3_ENDPOINT:-}" ]; then
   s3_env="$(scripts/test-s3-server.sh start)"
   eval "$s3_env"
-  trap 'scripts/test-s3-server.sh stop' EXIT
+  started="s3"
+fi
+# Card 2EB68EE8: throwaway SFTP server for the backup upload tests.
+if [ -z "${LH_TEST_SFTP_HOST:-}" ]; then
+  sftp_env="$(scripts/test-sftp-server.sh start)"
+  eval "$sftp_env"
+  started="$started sftp"
 fi
 
 status=0
@@ -34,6 +44,7 @@ status=0
 docker run --rm --network host ${docker_args[@]+"${docker_args[@]}"} \
   -e TEST_DB_HOST -e TEST_DB_PORT -e TEST_DB_NAME -e TEST_DB_USER -e TEST_DB_PASSWORD \
   -e LH_TEST_S3_ENDPOINT -e LH_TEST_S3_REGION -e LH_TEST_S3_BUCKET -e LH_TEST_S3_ACCESS_KEY -e LH_TEST_S3_SECRET_KEY \
+  -e LH_TEST_SFTP_HOST -e LH_TEST_SFTP_PORT -e LH_TEST_SFTP_USER -e LH_TEST_SFTP_PASSWORD -e LH_TEST_SFTP_KEY_BASE64 -e LH_TEST_SFTP_PATH \
   -e LH_RENDER_OUT=/build/render-out -e LH_EINVOICE_OUT=/build/einvoice-out \
   -v "$PWD:/repo:ro" -v "$VOLUME:/build" \
   "$IMAGE" sh -c 'rm -rf /build/src /build/render-out /build/einvoice-out && mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend \
