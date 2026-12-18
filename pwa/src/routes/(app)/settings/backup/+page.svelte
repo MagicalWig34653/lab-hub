@@ -16,6 +16,7 @@
 	let loaded = $state(false);
 	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
+	let saveError = $state<string | null>(null);
 	let fieldErrors = $state<{ field: string; code: string }[]>([]);
 	let saving = $state(false);
 	let saved = $state(false);
@@ -28,6 +29,10 @@
 	let secret = $state('');
 	/** The target whose secret is stored on the server. */
 	let storedFor = $state<string | null>(null);
+	/** The form as last loaded or saved; anything else is not in effect yet. */
+	let kept = $state('');
+	const current = () => JSON.stringify([include, target, target === 's3' ? s3 : null, target === 'sftp' ? sftp : null, secret]);
+	const dirty = $derived(loaded && current() !== kept);
 
 	function fill(s: BackupSettings) {
 		include = { invoice: !s.exclude.includes('invoice'), dms: !s.exclude.includes('dms'), files: !s.exclude.includes('files') };
@@ -36,6 +41,7 @@
 		if (s.sftp) sftp = { ...s.sftp };
 		storedFor = s.secret_set ? s.target : null;
 		secret = '';
+		kept = current();
 	}
 
 	const busy = $derived(
@@ -89,7 +95,7 @@
 		event.preventDefault();
 		saving = true;
 		saved = false;
-		error = null;
+		saveError = null;
 		fieldErrors = [];
 		const body: BackupSettingsInput = { target, exclude: PARTS.filter((p) => !include[p]) };
 		if (target === 's3') body.s3 = s3;
@@ -101,7 +107,7 @@
 			await refresh();
 		} catch (e) {
 			if (e instanceof ApiError && e.fieldErrors.length > 0) fieldErrors = e.fieldErrors;
-			else error = errorMessage(e);
+			else saveError = errorMessage(e);
 		} finally {
 			saving = false;
 		}
@@ -147,7 +153,12 @@
 {:else if loadError}
 	<ErrorBanner message={loadError} />
 {:else if !loaded || !status}
-	<p class="text-muted-foreground text-sm" role="status">{t('bkset.loading')}</p>
+	<div class="space-y-4" role="status">
+		<span class="sr-only">{t('bkset.loading')}</span>
+		{#each ['h-40', 'h-96'] as height (height)}
+			<div class="bg-muted animate-pulse rounded-xl motion-reduce:animate-none {height}" aria-hidden="true"></div>
+		{/each}
+	</div>
 {:else}
 	<div class="space-y-4">
 		<Card.Root>
@@ -178,7 +189,7 @@
 							<p>{t(`bkset.copy.${status.upload.state}`, { target: targetName, time: status.upload.at ? time(status.upload.at) : '' })}</p>
 						{/if}
 					</div>
-					<Button class="mt-4" type="button" onclick={run} disabled={asking || status.requested || status.running} data-testid="backup-run">{t('bkset.run')}</Button>
+					<Button class="mt-4" type="button" variant={dirty ? 'outline' : 'default'} onclick={run} disabled={asking || status.requested || status.running} data-testid="backup-run">{t('bkset.run')}</Button>
 				{/if}
 			</Card.Content>
 		</Card.Root>
@@ -189,12 +200,12 @@
 				<form class="space-y-5" novalidate onsubmit={save}>
 					<fieldset class="space-y-2 text-sm">
 						<legend class="mb-1 font-medium">{t('bkset.content')}</legend>
-						<label class="flex items-start gap-2">
+						<label class="flex min-h-6 items-start gap-2">
 							<input type="checkbox" class="mt-0.5 size-4 shrink-0" checked disabled data-testid="backup-part-base" />
 							<span>{t('bkset.part.base')}</span>
 						</label>
 						{#each PARTS as part (part)}
-							<label class="flex items-start gap-2">
+							<label class="flex min-h-6 items-start gap-2">
 								<input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={include[part]} data-testid="backup-part-{part}" />
 								<span>{t(`bkset.part.${part}`)}</span>
 							</label>
@@ -251,9 +262,14 @@
 					{/if}
 
 					<p class="text-muted-foreground text-xs">{t('bkset.note')}</p>
+					{#if saveError}<p role="alert" class="text-destructive text-sm" data-testid="backup-save-error">{saveError}</p>{/if}
 					<div class="flex flex-wrap items-center gap-3">
-						<Button type="submit" disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>
-						{#if saved}<span role="status" class="text-sm" data-testid="backup-saved">{t('bkset.saved')}</span>{/if}
+						<Button type="submit" variant={dirty ? 'default' : 'outline'} disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>
+						{#if dirty}
+							<span role="status" class="text-sm" data-testid="backup-unsaved">{t('bkset.unsaved')}</span>
+						{:else if saved}
+							<span role="status" class="text-sm" data-testid="backup-saved">{t('bkset.saved')}</span>
+						{/if}
 					</div>
 				</form>
 			</Card.Content>

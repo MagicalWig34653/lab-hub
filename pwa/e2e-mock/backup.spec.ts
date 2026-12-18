@@ -27,6 +27,8 @@ async function bootstrap(page: Page, context: BrowserContext) {
 }
 
 async function expectFitsAndAccessible(page: Page) {
+	// Buttons fade between variants; measure the colours they end in.
+	await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).length)).toBe(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 	expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
@@ -130,4 +132,30 @@ test('AK-BK-22 without operator rights there is no entry and no page', async ({ 
 	await expect(page.getByTestId('backup-forbidden')).toBeVisible();
 	await expect(page.getByTestId('settings-tab-backup')).toHaveCount(0);
 	expect((await context.request.get('/api/v1/system/backup/settings')).status()).toBe(403);
+});
+
+test('AK-BK-23 unsaved changes are named, a failed save says so next to the button', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setBackup(page, ok);
+	await page.goto('/settings/backup');
+	await expect(page.getByTestId('backup-unsaved')).toHaveCount(0);
+	await page.getByTestId('backup-part-files').uncheck();
+	await expect(page.getByTestId('backup-unsaved')).toContainText('noch nicht gespeichert');
+	await page.getByTestId('backup-part-files').check();
+	await expect(page.getByTestId('backup-unsaved')).toHaveCount(0);
+
+	await page.getByTestId('backup-part-files').uncheck();
+	await page.route('**/api/v1/system/backup/settings', (route) =>
+		route.request().method() === 'PUT'
+			? route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ status: 500, code: 'internal_error', title: 'x' }) })
+			: route.fallback()
+	);
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-save-error')).toBeVisible();
+	await expect(page.getByTestId('backup-save-error')).toBeInViewport();
+	await page.unroute('**/api/v1/system/backup/settings');
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-saved')).toBeVisible();
+	await expect(page.getByTestId('backup-save-error')).toHaveCount(0);
+	await expect(page.getByTestId('backup-unsaved')).toHaveCount(0);
 });
