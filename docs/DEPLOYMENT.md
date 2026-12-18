@@ -127,6 +127,24 @@ Startet der Dienst nach einem Deploy nicht, sagen `setup.sh` und `update.sh` das
 Handsicherung nur, wenn der Dienst nicht läuft oder die letzte Sicherung gescheitert ist.
 Bei `OBJECT_STORE=fs` und mehreren Knoten muss der Dateispeicher geteilt sein (Abschnitt 5), sonst sieht der Dienst nicht alle Dateien.
 
+**In der App** (Einstellungen → Sicherung, nur der Betreiber):
+
+- **Jetzt sichern:** der Dienst `<stack>_backup` beginnt nach wenigen Sekunden, mit Test-Restore wie sonst.
+- **Inhalt:** Rechnungen, Dokumente und Dateien lassen sich abwählen; die Grunddaten (Konten, Firmen, Kontakte, Einstellungen)
+  sind immer dabei. Abgewählte Tabellen bleiben leer erhalten. Die Wahl gilt für die Sicherungen des Dienstes, nicht für die
+  Sicherung vor einem Datenbank-Upgrade oder Umzug und nicht für `deploy/backup.sh` von Hand (dort `--without`).
+- **Ziel:** SFTP oder S3. Der Dienst `<stack>_backup-upload` (App-Image) kopiert jede geprüfte Sicherung dorthin, je Sicherung
+  in einen Ordner `<Datum_Uhrzeit>`; `manifest.sha256` und `manifest.hash` kommen zuletzt, erst damit ist die Kopie vollständig.
+  Am Ziel wird nichts gelöscht: dort selbst aufräumen (Lebenszyklus-Regel oder Cron). Ein Fehlschlag erscheint als roter Hinweis,
+  der nächste Versuch folgt nach 15 Minuten oder gleich nach dem Speichern.
+- **Zugangsdaten** liegen verschlüsselt in der Datenbank (`SECRET_KEY`) und werden nie wieder angezeigt. Ändert sich Server oder
+  Benutzer, müssen sie neu eingegeben werden. Bei SFTP merkt sich der Hub beim ersten Mal den Schlüssel des Servers und bricht
+  ab, wenn er sich ändert (Server erneut eintragen, wenn die Änderung gewollt ist).
+- **Vom Ziel zurückholen:** den Ordner mit einem eigenen Programm (sftp, S3-Werkzeug) herunterladen, dann
+  `deploy/restore.sh <Ordner> --verify-only` und wie unten wiederherstellen.
+- Wer als Betreiber angemeldet ist, kann die ganze Datenbank an das eingetragene Ziel schicken lassen. Jede Änderung steht im
+  Protokoll (`backup.settings.update`, `backup.run.request`).
+
 **Von Hand** (jederzeit zusätzlich, auch mit externer Datenbank):
 
 ```
