@@ -21,8 +21,10 @@ async function capture(page: Page, name: string) {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: scheme });
+			// As tall as the page, so the sticky sidebar and header sit where a reader expects them.
+			await page.setViewportSize({ width, height: await page.evaluate((min) => Math.max(min, document.documentElement.scrollHeight), height) });
 			await page.evaluate(() => window.scrollTo(0, 0));
-			await page.screenshot({ path: `${shots}/${name}-${device}-${scheme}.png`, fullPage: true, animations: 'disabled' });
+			await page.screenshot({ path: `${shots}/${name}-${device}-${scheme}.png`, animations: 'disabled' });
 		}
 	}
 	await page.setViewportSize({ width: 1280, height: 900 });
