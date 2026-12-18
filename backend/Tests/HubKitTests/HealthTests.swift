@@ -31,12 +31,12 @@ final class ConfigTests: XCTestCase {
         let path = NSTemporaryDirectory() + "lh-test-secret-\(UUID().uuidString)"
         try "synthetic-secret\n".write(toFile: path, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(atPath: path) }
-        let c = try XCTUnwrap(HubConfig.fromEnvironment(["DB_HOST": "h", "DB_PASSWORD": "plain", "DB_PASSWORD_FILE": path, "DB_TLS": "disable", "AUTO_MIGRATE": "true"]))
+        let c = try XCTUnwrap(HubConfig.fromEnvironment(["DB_HOST": "h", "DB_PASSWORD": "plain", "DB_PASSWORD_FILE": path, "AUTO_MIGRATE": "true"]))
         XCTAssertEqual(c.dbPassword, "synthetic-secret")
-        XCTAssertEqual(c.dbTLS, .disable)
         XCTAssertTrue(c.autoMigrate)
         XCTAssertEqual(c.dbPort, 5432)
     }
     func testMissingHostMeansNoDatabase() throws { XCTAssertNil(try HubConfig.fromEnvironment([:])) }
-    func testBadTLSFails() { XCTAssertThrowsError(try HubConfig.fromEnvironment(["DB_HOST": "h", "DB_PASSWORD": "p", "DB_TLS": "x"])) }
+    /// Die Datenbank läuft ohne TLS (Karte 537C3024): eine alte DB_TLS-Zeile wird nicht mehr gelesen.
+    func testLeftoverDBTLSIsIgnored() { XCTAssertNoThrow(try HubConfig.fromEnvironment(["DB_HOST": "h", "DB_PASSWORD": "p", "DB_TLS": "x"])) }
 }

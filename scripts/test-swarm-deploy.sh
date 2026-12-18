@@ -197,6 +197,27 @@ fresh; fake_reset
 out="$(run "$T/w/deploy/swarm/setup.sh" --non-interactive --dry-run --skip-checks --tag abc1234 || true)"
 has "$out" "--save-generated" "schon die Zusammenfassung nennt, dass der Schlüssel gesichert werden muss"
 
+# ---- Datenbank ohne TLS (Karte 537C3024): keine Einstellung, alte Zeilen fallen weg ----
+left="$(cd "$ROOT" && grep -lE 'DB_TLS|PGSSLMODE' .env.example deploy/swarm/config-extra.tsv deploy/swarm/db.sh deploy/swarm/stack.backup.yaml deploy/backup-common.sh deploy/settings.sh scripts/swarm-deploy.sh 2>/dev/null | tr '\n' ' ' || true)"
+if [ -z "$left" ]; then ok "keine TLS-Einstellung in Vorlage, Tabelle und Skripten"; else bad "TLS-Einstellung noch in: $left"; fi
+left="$(cd "$ROOT" && grep -h 'DB_TLS:' deploy/compose/compose.yaml deploy/swarm/stack*.yaml | grep -vE '^ *DB_TLS: disable$' || true)"
+if [ -z "$left" ]; then ok "Stacks: Datenbank fest ohne TLS"; else bad "Stacks mit einstellbarem TLS: $left"; fi
+fresh; fake_reset
+run env SETUP_DB_IN_STACK=false SETUP_DB_HOST=pg.example.org SETUP_DB_PASSWORD=x SETUP_DB_TLS=require "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --tag abc1234 >/dev/null || true
+if [ -f "$T/w/.env" ] && ! grep -q '^DB_TLS=' "$T/w/.env"; then ok "externe Datenbank: kein DB_TLS in der Env-Datei"; else bad "externe Datenbank: DB_TLS in der Env-Datei (oder keine Datei)"; fi
+has "$(cat "$T/fake/calls")" "-e PGSSLMODE=disable" "Anmeldetest prüft wie die Anwendung ohne TLS"
+echo DB_TLS=require >> "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set DMS_OCR_ENABLED=false || true)"
+has "$out" "DB_TLS=require wird nicht mehr gelesen" "alte Zeile DB_TLS=require: Warnung"
+if grep -q '^DB_TLS=' "$T/w/.env"; then bad "DB_TLS steht noch in .env"; else ok "alte Zeile DB_TLS entfernt"; fi
+echo DB_TLS=disable >> "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set DMS_OCR_ENABLED=true || true)"
+if grep -q '^DB_TLS=' "$T/w/.env" || grep -q 'DB_TLS=disable wird' <<< "$out"; then bad "DB_TLS=disable: Warnung oder Zeile bleibt"; else ok "DB_TLS=disable fällt still weg"; fi
+fresh; fake_reset; legacy 2; existing_secrets; sed 's/^DB_TLS=disable$/DB_TLS=require/' "$T/w/deploy/.env" > "$T/tls"; cp "$T/tls" "$T/w/deploy/.env"
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/takeover.sh; takeover_env deploy/.env .env' || true)"
+has "$out" "DB_TLS=require wird nicht mehr gelesen" "Übernahme externer Datenbank mit TLS: Warnung"
+if [ -f "$T/w/.env" ] && ! grep -q '^DB_TLS=' "$T/w/.env"; then ok "Übernahme ohne DB_TLS"; else bad "Übernahme schreibt DB_TLS"; fi
+
 # ---- Update: gescheitertes Rollout und Bereitschaft ----
 # Falsches docker mit Zustand je Dienst (image, prev, state); swarm-deploy.sh ist durch einen Stub ersetzt.
 mkdir -p "$T/bin2"

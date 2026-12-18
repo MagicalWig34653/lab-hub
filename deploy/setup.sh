@@ -13,7 +13,7 @@
 #   --save-generated   erzeugte Geheimnisse zus채tzlich in dieses Verzeichnis schreiben (Modus 0600), z. B. f체r den Passwortmanager
 #
 # Umgebungsvariablen f체r --non-interactive: LH_MODE (1|2|3), LH_STACK, LH_IMAGE, LH_DOMAIN, LH_HTTPS (yes|no),
-#   LH_DB_HOST, LH_DB_PORT, LH_DB_NAME, LH_DB_USER, LH_DB_TLS (require|disable), LH_DB_PASSWORD_FILE (externe DB),
+#   LH_DB_HOST, LH_DB_PORT, LH_DB_NAME, LH_DB_USER, LH_DB_PASSWORD_FILE (externe DB),
 #   LH_BACKEND_PORT, LH_BACKEND_BIND (nur Betriebsart 3), LH_OBJECT_STORE (fs|db, Standard fs auf dem
 #   Volume labhub-objects), LH_LABEL_DB_NODE (yes|no), LH_START (yes|no).
 # Geheimnisse werden nie ausgegeben und nie als Kommandozeilenargument 체bergeben.
@@ -73,7 +73,7 @@ if [ "$MODE" != 3 ]; then
   pass() { [ -z "${!1:-}" ] || export "SETUP_$2=${!1}"; }
   pass LH_STACK LABHUB_STACK; pass LH_DOMAIN PUBLIC_DOMAIN
   pass LH_BACKEND_PORT BACKEND_PORT; pass LH_OBJECT_STORE OBJECT_STORE; pass LH_DB_HOST DB_HOST; pass LH_DB_PORT DB_PORT
-  pass LH_DB_NAME DB_NAME; pass LH_DB_USER DB_USER; pass LH_DB_TLS DB_TLS; pass LH_DB_PASSWORD_FILE DB_PASSWORD_FILE
+  pass LH_DB_NAME DB_NAME; pass LH_DB_USER DB_USER; pass LH_DB_PASSWORD_FILE DB_PASSWORD_FILE
   pass LH_LABEL_DB_NODE LABEL_DB_NODE
   if [ "$MODE" = 1 ]; then export SETUP_DB_IN_STACK=true; else export SETUP_DB_IN_STACK=false; fi
   if [ -n "${LH_IMAGE:-}" ]; then
@@ -108,7 +108,7 @@ say "  Hinweis: Die Passkey-Domain ($WEBAUTHN_RP_ID) l채sst sich sp채ter nicht �
 ask OBJECT_STORE "Objektspeicher (fs = Volume labhub-objects, db = in PostgreSQL)" "fs" LH_OBJECT_STORE
 case "$OBJECT_STORE" in fs|db) ;; *) die "Objektspeicher: fs oder db (S3 wird danach eingestellt, docs/ANLEITUNG-S3.md)" ;; esac
 
-DB_NAME=labhub; DB_USER=labhub; DB_PORT=5432; DB_TLS=disable; DB_HOST=db
+DB_NAME=labhub; DB_USER=labhub; DB_PORT=5432; DB_HOST=db
 ask DB_NAME "Datenbankname" "$DB_NAME" LH_DB_NAME; validate_name "Datenbankname" "$DB_NAME"
 ask DB_USER "Datenbankbenutzer" "$DB_USER" LH_DB_USER; validate_name "Datenbankbenutzer" "$DB_USER"
 
@@ -124,7 +124,7 @@ say "Zusammenfassung"
 say "  Betriebsart:      $MODE   Stack: $STACK   Image: $IMAGE"
 say "  Adresse:          $PUBLIC_URL   (Passkey-Domain: $WEBAUTHN_RP_ID)"
 say "  Port:             $BACKEND_PORT   Objektspeicher: $OBJECT_STORE"
-say "  Datenbank:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME   TLS: $DB_TLS   Passwort: erzeugt"
+say "  Datenbank:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME   Passwort: erzeugt"
 say "  Dateien:          $ENV_FILE, $HERE/compose/secrets/"
 [ "$DRY" = 1 ] && { say ""; say "Trockenlauf: nichts geschrieben, nichts gestartet."; exit 0; }
 for f in "$ENV_FILE" "$HERE/.env"; do
@@ -163,7 +163,6 @@ DB_HOST=$DB_HOST
 DB_PORT=$DB_PORT
 DB_NAME=$DB_NAME
 DB_USER=$DB_USER
-DB_TLS=$DB_TLS
 BACKEND_BIND=$BACKEND_BIND
 EOF
 chmod 600 "$ENV_FILE"

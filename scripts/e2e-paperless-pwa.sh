@@ -65,7 +65,7 @@ python3 -I scripts/paperless-e2e/slowproxy.py "$SLOW_PORT" "$PA_PORT" 0 "$SLOW_D
 pids+=($!)
 
 for _ in $(seq 1 60); do docker exec "$NAME-db" pg_isready -h 127.0.0.1 -U labhub -d labhub > /dev/null 2>&1 && break; sleep 1; done
-export DB_HOST=127.0.0.1 DB_PORT="$DB_PORT_HOST" DB_NAME=labhub DB_USER=labhub DB_TLS=disable
+export DB_HOST=127.0.0.1 DB_PORT="$DB_PORT_HOST" DB_NAME=labhub DB_USER=labhub
 export PUBLIC_URL="http://localhost:$PWA_PORT" WEBAUTHN_RP_ID=localhost DMS_OCR_ENABLED=false OBJECT_STORE=db DMS_IMPORT_INSECURE_DEV=true
 SECRET_KEY="$(openssl rand -base64 32)"; export SECRET_KEY
 SETUP_TOKEN="$(openssl rand -hex 24)"; export SETUP_TOKEN

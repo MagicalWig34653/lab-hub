@@ -1,7 +1,5 @@
 import Foundation
 
-public enum DBTLS: String, Sendable { case disable, require }
-
 public struct ConfigError: Error, CustomStringConvertible {
     public let description: String
     package init(description: String) { self.description = description }
@@ -15,7 +13,6 @@ public struct HubConfig: Sendable {
     public var dbName: String
     public var dbUser: String
     public var dbPassword: String
-    public var dbTLS: DBTLS
     public var secretKey: String?
     public var autoMigrate: Bool
     public var publicURL: String?
@@ -43,13 +40,6 @@ public struct HubConfig: Sendable {
         let port = try value("DB_PORT", env).map { Int($0) } ?? 5432
         guard let port, (1...65535).contains(port) else { throw ConfigError(description: "DB_PORT ungültig") }
         guard let password = try value("DB_PASSWORD", env) else { throw ConfigError(description: "DB_PASSWORD oder DB_PASSWORD_FILE fehlt") }
-        let tlsRaw = try value("DB_TLS", env) ?? "require"
-        let tls: DBTLS
-        switch tlsRaw.lowercased() {
-        case "disable", "off": tls = .disable
-        case "require", "required": tls = .require
-        default: throw ConfigError(description: "DB_TLS muss disable oder require sein")
-        }
         let auto = (try value("AUTO_MIGRATE", env) ?? "false").lowercased()
         // WP-H10 (Befund 7): ein gesetzter, aber zu kurzer Schlüssel verhindert den Start (kein stiller Betrieb ohne Mail-/Import-Zugangsdaten, kein schwacher Schlüssel)
         if SecretKeyRule.isTooShort(try value("SECRET_KEY", env)) { throw ConfigError(description: SecretKeyRule.tooShortMessage) }
@@ -57,7 +47,7 @@ public struct HubConfig: Sendable {
             dbHost: host, dbPort: port,
             dbName: try value("DB_NAME", env) ?? "labhub",
             dbUser: try value("DB_USER", env) ?? "labhub",
-            dbPassword: password, dbTLS: tls,
+            dbPassword: password,
             secretKey: try value("SECRET_KEY", env),
             autoMigrate: ["1", "true", "yes"].contains(auto),
             publicURL: try value("PUBLIC_URL", env),

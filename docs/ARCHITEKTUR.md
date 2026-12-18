@@ -236,7 +236,7 @@ Konsolidiert aus `PLATTFORM-VISION.md` Abschnitt 9 (dort bleibt der ausführlich
 | --- | --- |
 | Trennung Kunde | Stack + DB je Kunde (ADR 0002); keine gemeinsamen Schlüssel/Speicher |
 | Trennung Mandant | `tenant_id` in jeder Abfrage; Mandantentrennungs-Tests je Route; optional RLS (F-15) |
-| Transport | TLS am Reverse Proxy; `DB_TLS=require` als Standard (vorhanden) |
+| Transport | TLS am Reverse Proxy; Datenbank ohne TLS, nur im eigenen Netz (`docs/entscheidungen.md`, 18.12.2026) |
 | Ruhende Daten | Volume-Verschlüsselung Pflicht (Betriebsdoku); optionale App-Verschlüsselung der Dateien, Schlüssel nur per Secret (`_FILE`) |
 | Geheimnisse | nur Env/Docker-Secrets; Werte nie in Logs/Fehlern (vorhanden in `HubConfig`) |
 | Zugriff | Passkey, Rate-Limits, Sitzungsverwaltung, Rollen/Berechtigungen, Audit |

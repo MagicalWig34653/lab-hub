@@ -14,6 +14,7 @@ TAKEOVER_DEFAULT_REPO=ghcr.io/magicalwig34653/lab-hub
 fixed_value() {
   case "$1" in
     LABHUB_MODE) echo "Compose" ;;
+    DB_TLS) echo "disable: die Datenbank muss Verbindungen ohne TLS annehmen" ;;
     BACKEND_REPLICAS) echo "2 (Swarm) bzw. 1 (Compose)" ;;
     WORKER_REPLICAS) echo 1 ;;
     BACKEND_CPU_LIMIT) echo 1.0 ;;
@@ -28,7 +29,7 @@ fixed_value() {
   esac
 }
 warn_fixed() { # NAME WERT
-  [ -n "$2" ] && [ "$1" != LABHUB_MODE ] || return 0
+  [ -n "$2" ] && [ "$1" != LABHUB_MODE ] && [ "$1=$2" != DB_TLS=disable ] || return 0
   echo "Warnung: $1=$2 wird nicht mehr gelesen, fest eingestellt ist $(fixed_value "$1")." >&2
 }
 
@@ -102,7 +103,6 @@ takeover_env() {
     if [ "$in_stack" = true ] && [ -z "$(env_file_value "$old" DB_HOST)" ]; then echo "DB_HOST=db"; fi
     # Was die alten Skripte als Standard ließen, ausdrücklich festhalten (die Vorlage hat andere Vorschläge).
     [ -n "$(env_file_value "$old" OBJECT_STORE)" ] || echo "OBJECT_STORE=db"
-    if [ "$in_stack" = true ] && [ -z "$(env_file_value "$old" DB_TLS)" ]; then echo "DB_TLS=disable"; fi
     while IFS= read -r line || [ -n "$line" ]; do
       line="${line%$'\r'}"
       [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=(.+)$ ]] || continue

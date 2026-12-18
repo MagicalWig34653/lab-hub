@@ -119,7 +119,7 @@ docker exec "$NAME-paperless" document_exporter ../export --no-progress-bar > /d
 
 # 2. Hub: Datenbank, zwei Instanzen, zwei Worker
 echo "CREATE DATABASE $DB" | psql_db postgres > /dev/null
-export DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME="$DB" DB_USER DB_PASSWORD DB_TLS=disable
+export DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME="$DB" DB_USER DB_PASSWORD
 export PUBLIC_URL="http://localhost:$PORT_A" WEBAUTHN_RP_ID=localhost DMS_OCR_ENABLED=false OBJECT_STORE=db
 SECRET_KEY="$(openssl rand -base64 32)"; export SECRET_KEY
 export DMS_IMPORT_ROOT="$workdir/import-root"

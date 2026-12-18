@@ -34,7 +34,7 @@ trap cleanup EXIT
 
 docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -Atc "CREATE DATABASE $DB" >/dev/null
 
-export DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME="$DB" DB_USER DB_PASSWORD DB_TLS=disable AUTO_MIGRATE=true
+export DB_HOST=127.0.0.1 DB_PORT="$DB_PORT" DB_NAME="$DB" DB_USER DB_PASSWORD AUTO_MIGRATE=true
 export SETUP_TOKEN="$TOKEN" PUBLIC_URL="http://localhost:$UI_PORT" WEBAUTHN_RP_ID=localhost
 export OCR_TMPDIR="${TMPDIR:-/tmp}"
 

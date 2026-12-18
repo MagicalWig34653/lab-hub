@@ -27,7 +27,7 @@ service() { # extra docker args...
     -v "$ROOT/deploy/backup-common.sh:/lh/backup-common.sh:ro" -v "$ROOT/deploy/swarm/secrets.sh:/lh/swarm/secrets.sh:ro" \
     -v "$ROOT/deploy/swarm/backup-service.sh:/lh/backup-service.sh:ro" \
     -v "${TARGET_MOUNT:-$ID-target:/backups}" -v "$ID-objects:/objects" \
-    -e DB_HOST=db -e DB_PORT=5432 -e DB_NAME=labhub -e DB_USER=labhub -e DB_PASSWORD=test-only -e PGSSLMODE=disable \
+    -e DB_HOST=db -e DB_PORT=5432 -e DB_NAME=labhub -e DB_USER=labhub -e DB_PASSWORD=test-only \
     -e BACKUP_ONCE=1 -e BACKUP_INTERVAL_HOURS=24 -e BACKUP_KEEP=2 "$@" "$PG" bash /lh/backup-service.sh
 }
 in_target() { docker run --rm -v "$ID-target:/backups" "$PG" bash -c "$1"; }

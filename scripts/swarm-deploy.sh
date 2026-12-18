@@ -46,7 +46,7 @@ compose_args=(-c stack.yaml)
 # shellcheck source=../deploy/swarm/placement.sh
 . ./placement.sh
 db_in_stack=${DB_IN_STACK:-true}
-if [[ "$db_in_stack" == true ]]; then compose_args+=(-c stack.db.yaml); export DB_HOST=${DB_HOST:-db} DB_TLS=${DB_TLS:-disable}; fi
+if [[ "$db_in_stack" == true ]]; then compose_args+=(-c stack.db.yaml); export DB_HOST=${DB_HOST:-db}; fi
 # Datenbank-Version, Volume, Speichergrenze und die geplante Sicherung (Dienst backup, stack.backup.yaml).
 # shellcheck source=../deploy/swarm/db.sh
 . ./db.sh

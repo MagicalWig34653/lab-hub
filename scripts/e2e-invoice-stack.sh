@@ -28,7 +28,7 @@ start_stack() {
   docker run -d --name "$TAG-db" --network "$TAG" -e POSTGRES_DB=labhub -e POSTGRES_USER=labhub -e POSTGRES_PASSWORD="$DB_PASSWORD" postgres:17 >/dev/null
   for _ in $(seq 1 60); do docker exec "$TAG-db" pg_isready -U labhub -d labhub >/dev/null 2>&1 && break; sleep 1; done
 
-  DBENV=(-e DB_HOST="$TAG-db" -e DB_PORT=5432 -e DB_NAME=labhub -e DB_USER=labhub -e DB_PASSWORD="$DB_PASSWORD" -e DB_TLS=disable -e AUTO_MIGRATE=false)
+  DBENV=(-e DB_HOST="$TAG-db" -e DB_PORT=5432 -e DB_NAME=labhub -e DB_USER=labhub -e DB_PASSWORD="$DB_PASSWORD" -e AUTO_MIGRATE=false)
   # pg_isready meldet sich vor dem letzten Neustart des Postgres-Entrypoints: Migration notfalls wiederholen
   for attempt in 1 2 3 4 5; do
     docker run --rm --network "$TAG" "${DBENV[@]}" "$IMAGE" migrate --env production >/dev/null && break

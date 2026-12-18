@@ -236,7 +236,7 @@ final class PostgresObjectStoreTests: XCTestCase {
         let e = ProcessInfo.processInfo.environment
         let env = ["DB_HOST": e["TEST_DB_HOST"] ?? "127.0.0.1", "DB_PORT": e["TEST_DB_PORT"] ?? "15432",
                    "DB_NAME": e["TEST_DB_NAME"] ?? "labhub", "DB_USER": e["TEST_DB_USER"] ?? "labhub",
-                   "DB_PASSWORD": e["TEST_DB_PASSWORD"] ?? "devtest-pw", "DB_TLS": "disable"]
+                   "DB_PASSWORD": e["TEST_DB_PASSWORD"] ?? "devtest-pw"]
         app = try await Application.make(.testing)
         try configure(app, environment: env)
         do { _ = try await (app.db(.psql) as! any SQLDatabase).raw("SELECT 1").all() }

@@ -3,7 +3,7 @@
 Stand 2026-12-13. Quelle: `deploy/.env.example` (C, Compose) und `deploy/swarm/stack.env.example` (S, Swarm); seit dem 15.12. ist beides die eine `.env.example` in der Wurzel.
 `PUBLIC_DOMAIN` steht zusätzlich in `config-extra.tsv` (Eingabe von `setup.sh`), in keiner der beiden Vorlagen.
 
-Ergebnis (55 Variablen): bleibt in .env: 36, fest im Code: 11, ableitbar: 4, Oberfläche: 4 (umgesetzt, Karte 22D52A15), Altlast: 0.
+Ergebnis (55 Variablen): bleibt in .env: 36, fest im Code: 12, ableitbar: 3, Oberfläche: 4 (umgesetzt, Karte 22D52A15), Altlast: 0.
 
 - Regel: `.env`/`stack.env` nur für das, was vor dem Start feststehen muss; interne Stellschrauben stehen fest im Code, Ableitbares wird abgeleitet, Inhalte gehören in die Oberfläche.
 - Altlast: keine; jede Variable wurde von Code, Stack-Datei oder Skript gelesen.
@@ -52,7 +52,7 @@ Ausnahme mit Absicht: `PWA_ENABLED=false` liefert 404.
 | `DB_PORT` | C, S | bleibt in .env | Externe Datenbank. |
 | `DB_NAME` | C, S | bleibt in .env | Bestehende Datenbank, nicht ableitbar. |
 | `DB_USER` | C, S | bleibt in .env | Bestehender Benutzer, nicht ableitbar. |
-| `DB_TLS` | C, S | ableitbar | Im Stack `disable`, extern `require`; bleibt als ausdrückliche Sicherheitsangabe. |
+| `DB_TLS` | C, S | fest im Code | Die Datenbank läuft ohne TLS (Karte 537C3024); eine alte Zeile wird gemeldet und entfernt. |
 | `OBJECT_STORE` | C, S | bleibt in .env | Wechsel verschiebt keine Dateien, deshalb ausdrücklich. |
 | `OBJECT_STORE_SOURCE` | C, S | bleibt in .env | Volume oder Host-Pfad. |
 | `DMS_OCR_ENABLED` | C, S | Oberfläche | Schalter für Texterkennung. Seit Karte 22D52A15 in der Oberfläche; die Zeile wird nur einmal beim ersten Start übernommen (Abschnitt „Dokument-Einstellungen in der Oberfläche“ oben). |

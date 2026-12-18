@@ -16,7 +16,6 @@ services:
       DB_NAME: ${DB_NAME:-labhub}
       DB_USER: ${DB_USER:-labhub}
       DB_PASSWORD_FILE: /run/secrets/db_password
-      PGSSLMODE: ${DB_TLS:-require}
       OBJECT_STORE_FS_PATH: ${BACKUP_OBJECTS_PATH:-}
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
