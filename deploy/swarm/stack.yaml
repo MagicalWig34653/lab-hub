@@ -16,7 +16,8 @@ x-database: &database
   DB_NAME: ${DB_NAME:-labhub}
   DB_USER: ${DB_USER:-labhub}
   DB_PASSWORD_FILE: /run/secrets/db_password
-  DB_TLS: ${DB_TLS:-require}
+  # Fest (Karte 537C3024): die Datenbank läuft ohne TLS. Die Zeile braucht nur noch ein älteres Image (--rollback).
+  DB_TLS: disable
   AUTO_MIGRATE: "false"
 x-backend: &backend
   image: ${LABHUB_IMAGE_REPO:-ghcr.io/magicalwig34653/lab-hub}:${LABHUB_IMAGE_TAG:-latest}

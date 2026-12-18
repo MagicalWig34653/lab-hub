@@ -52,6 +52,9 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   `docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) sh -c 'cat "$SECRET_KEY_FILE"'; echo`
 - **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack auf dem Knoten mit Label `labhub-db=true` (setzt das Skript
   auf Wunsch). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
+  Die Verbindung zur Datenbank ist **ohne TLS** (keine Einstellung): eine externe PostgreSQL muss unverschlüsselte Verbindungen
+  annehmen und gehört in ein eigenes, nicht öffentliches Netz. Wer bisher `DB_TLS=require` hatte, muss das vor dem Update an der
+  Datenbank umstellen; die Zeile wird beim Update mit Warnung entfernt.
 - **Netz:** eigenes Overlay-Netz `<stack>_labhub`. Das Backend veröffentlicht `BACKEND_PORT` über das Routing-Mesh auf jedem Knoten;
   den Port per Firewall nur für den Reverse Proxy öffnen und `TRUSTED_PROXIES` auf das Subnetz des Ingress-Netzes setzen
   (`docker network inspect ingress --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'`), sonst teilen sich alle Clients einen

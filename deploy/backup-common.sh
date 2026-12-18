@@ -52,8 +52,6 @@ lh_install_detect() {
     # shellcheck disable=SC2016
     DB_PASSWORD="$(docker exec "$backend" sh -c 'cat "$DB_PASSWORD_FILE"')" || lh_die "Datenbank-Passwort aus ${LH_STACK}_backend nicht lesbar"
     LH_PG_IMAGE=postgres:17
-    if [ "$(lh_env_value "$env" DB_TLS)" = disable ]; then PGSSLMODE=disable; else PGSSLMODE=require; fi
-    export PGSSLMODE
   fi
 }
 
@@ -76,7 +74,7 @@ lh_pg() {
   if [ -n "${LH_PG_CONTAINER:-}" ]; then
     docker exec -i -e PGPASSWORD "$LH_PG_CONTAINER" "$tool" -U "$PG_USER" "$@"
   elif [ -n "${LH_PG_IMAGE:-}" ]; then
-    docker run --rm -i --network host -e PGPASSWORD -e PGSSLMODE "$LH_PG_IMAGE" "$tool" -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$@"
+    docker run --rm -i --network host -e PGPASSWORD "$LH_PG_IMAGE" "$tool" -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$@"
   else
     command -v "$tool" > /dev/null 2>&1 || lh_die "$tool nicht gefunden (PostgreSQL-Client installieren oder LH_PG_CONTAINER setzen)"
     "$tool" -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$@"
