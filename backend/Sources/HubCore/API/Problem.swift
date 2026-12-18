@@ -46,6 +46,7 @@ public enum ProblemCatalog {
         "not_found": "Die angeforderte Ressource wurde nicht gefunden.",
         "method_not_allowed": "Diese Methode ist hier nicht erlaubt.",
         "conflict": "Die Anfrage steht im Konflikt mit dem aktuellen Stand.",
+        "backup_off": "Auf diesem Server läuft keine Sicherung.",
         "precondition_failed": "Das Objekt wurde zwischenzeitlich geändert.",
         "payload_too_large": "Die Anfrage ist zu groß.",
         "export_too_large": "Der Export überschreitet die zulässige Größe.",

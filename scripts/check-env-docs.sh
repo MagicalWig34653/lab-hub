@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IGNORE=" LC_ALL OMP_THREAD_LIMIT XDG_CACHE_HOME XDG_CONFIG_HOME "
+IGNORE=" LC_ALL OMP_THREAD_LIMIT XDG_CACHE_HOME XDG_CONFIG_HOME LH_SSH_SECRET SSH_ASKPASS SSH_ASKPASS_REQUIRE "
 docs=".env.example deploy/README.md"
 
 names="$(grep -rhoE '"[A-Z][A-Z0-9]*_[A-Z0-9_]+"' backend/Sources | tr -d '"' | sort -u)"

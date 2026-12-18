@@ -229,7 +229,7 @@ declare -a DB_WRITERS=()
 db_stop_writers() {
   local s n
   DB_WRITERS=()
-  for s in backend backend-pinned worker backup; do
+  for s in backend backend-pinned worker backup backup-upload; do
     n="$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "${STACK}_$s" 2> /dev/null || echo 0)"
     [ "${n:-0}" -gt 0 ] 2> /dev/null || continue
     DB_WRITERS+=("${STACK}_$s=$n")

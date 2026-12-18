@@ -11,6 +11,24 @@ import { createInvoiceMock } from './invoice.ts';
  * Fixtures are synthetic. State lives in this object, so each test run starts from `createMockApi()`.
  */
 
+type BackupSettings = { exclude: string[]; target: string; secret_set: boolean; s3?: Record<string, unknown>; sftp?: Record<string, unknown> };
+
+/** Card 2EB68EE8: the rules of PUT /system/backup/settings the page depends on (required fields, secret bound to the destination). */
+function saveBackupSettings(old: BackupSettings, body: Record<string, unknown>): BackupSettings | string {
+	const target = body.target as string;
+	const chosen = (target === 'none' ? {} : (body[target] ?? {})) as Record<string, unknown>;
+	const required = target === 's3' ? ['endpoint', 'bucket', 'access_key'] : target === 'sftp' ? ['host', 'user'] : [];
+	const missing = required.find((key) => !chosen[key]);
+	if (missing) return `${target}.${missing}`;
+	const keys = target === 's3' ? ['endpoint', 'access_key'] : ['host', 'port', 'user', 'auth'];
+	const moved = old.target !== target || keys.some((k) => (old as never as Record<string, Record<string, unknown>>)[target]?.[k] !== chosen[k]);
+	if (target !== 'none' && !body.secret && (moved || !old.secret_set)) return 'secret';
+	const next: BackupSettings = { exclude: body.exclude as string[], target, secret_set: target !== 'none' };
+	if (target === 's3') next.s3 = chosen;
+	if (target === 'sftp') next.sftp = chosen;
+	return next;
+}
+
 export const MOCK_SETUP_TOKEN = 'mock-setup-token';
 export const MOCK_INVITE_TOKEN = 'mock-invite-token';
 export const MOCK_RECOVERY_CODE = 'AAAA-BBBB-CCCC';
@@ -134,6 +152,8 @@ export function createMockApi(): MockApi {
 	const uninstalled = new Set<string>();
 	/** Test switch: what GET /system/backup answers. */
 	let backup: Record<string, unknown> = { state: 'off' };
+	const noBackupTarget = () => ({ exclude: [] as string[], target: 'none', secret_set: false }) as BackupSettings;
+	let backupSettings = noBackupTarget();
 	let sessions = new Map<string, MockSession>();
 	let challenges = new Map<string, { purpose: string; handle?: string; displayName?: string; inviteToken?: string }>();
 	let tenants: MockTenant[] = [];
@@ -155,6 +175,7 @@ export function createMockApi(): MockApi {
 		oauthGrants = [];
 		users = [];
 		backup = { state: 'off' };
+		backupSettings = noBackupTarget();
 		uninstalled.clear();
 		sessions = new Map();
 		challenges = new Map();
@@ -593,7 +614,24 @@ export function createMockApi(): MockApi {
 			const { user } = auth();
 			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
 			if (backup.state === 'error') throw new ProblemError(500, 'internal_error', 'Interner Fehler');
-			return send(res, 200, backup);
+			return send(res, 200, { requested: false, running: false, last_excluded: [], target: backupSettings.target, upload: { state: 'none' }, ...backup });
+		}
+		if (path === '/api/v1/system/backup/settings' || path === '/api/v1/system/backup/run') {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
+			if (method === 'GET') return send(res, 200, backupSettings);
+			if (method === 'POST') {
+				if (backup.state === 'off') throw new ProblemError(409, 'backup_off', 'Keine Sicherung');
+				backup = { ...backup, requested: true };
+				return send(res, 202);
+			}
+			const next = saveBackupSettings(backupSettings, body);
+			if (typeof next === 'string') {
+				const problem = { type: 'https://hub.example.org/errors/validation_failed', title: 'Eingabe ungueltig', status: 422, code: 'validation_failed', request_id: 'mock' };
+				return send(res, 422, { ...problem, errors: [{ field: next, code: 'required' }] }, { 'Content-Type': 'application/problem+json' });
+			}
+			backupSettings = next;
+			return send(res, 200, backupSettings);
 		}
 
 		if (method === 'GET' && path === '/api/v1/modules') {

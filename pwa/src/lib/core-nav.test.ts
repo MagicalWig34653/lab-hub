@@ -11,3 +11,10 @@ describe('AK-ST5-3 settings entry for the module page', () => {
 		expect(ids(false, true)).not.toContain('core.members');
 	});
 });
+
+describe('card 2EB68EE8 settings entry for the backup page', () => {
+	it('is there for the instance operator only', () => {
+		expect(ids(false, true)).toContain('core.backup');
+		expect(ids(true, false)).not.toContain('core.backup');
+	});
+});

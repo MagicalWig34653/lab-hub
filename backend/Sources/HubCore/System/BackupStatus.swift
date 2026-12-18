@@ -34,28 +34,69 @@ enum BackupState: String, Codable, Sendable {
 
 struct BackupStatusResponse: Content {
     let state: BackupState
-    /// Which step failed last (only with `state: failed`): `backup` or `verify` (test restore).
+    /// Which step failed last (only with `state: failed`): `backup`, `verify` (test restore) or `upload` (copy to the target).
     let failure: String?
     let interval_hours: Int?
     let last_success_at: String?
     let last_failure_at: String?
+    /// A backup asked for in the app and not started yet.
+    var requested = false
+    var running = false
+    /// What the latest checked backup was saved without (`files` or module keys).
+    var last_excluded: [String] = []
+    var target = "none"
+    var upload = BackupUploadState()
+}
+
+struct BackupUploadState: Content {
+    /// `none` (no target or nothing to copy), `pending`, `running`, `done`, `failed`.
+    var state = "none"
+    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `error`.
+    var failure: String?
+    /// When the latest backup arrived (`done`) or the copy failed.
+    var at: String?
 }
 
 /// `GET /api/v1/system/backup`, instance operator only. No paths or error texts of the server: those stay in the service log.
 public func registerBackupStatusRoute(_ app: Application) {
     app.grouped("api", "v1", "system").grouped(SessionMiddleware(), RequireSession(operator: true)).get("backup") { req async throws -> BackupStatusResponse in
         let hours = req.application.backupIntervalHours
-        guard hours != nil, let db = req.db(.psql) as? any SQLDatabase,
-              let row = try await db.raw("SELECT since, last_success_at, last_failure_at, failure FROM backup_status").first() else {
+        // Ages are judged by the database clock, the same for every instance. A run or copy older than six hours counts as dead.
+        guard hours != nil, let db = req.db(.psql) as? any SQLDatabase, let row = try await db.raw("""
+            SELECT since, last_success_at, last_failure_at, failure, requested_at IS NOT NULL AS requested,
+              coalesce(running_since > now() - interval '6 hours', false) AS running, latest_name, latest_excluded,
+              coalesce(upload_running_since > now() - interval '2 minutes', false) AS uploading,
+              coalesce(upload_name = latest_name AND upload_revision = s.revision, false) AS copied, uploaded_at, upload_failed_at, upload_failure, s.target
+            FROM backup_status, backup_settings s
+            """).first() else {
             return BackupStatusResponse(state: .off, failure: nil, interval_hours: nil, last_success_at: nil, last_failure_at: nil)
         }
-        let success = try row.decode(column: "last_success_at", as: Date?.self)
-        let failed = try row.decode(column: "last_failure_at", as: Date?.self)
-        let state = BackupState.of(intervalHours: hours, since: try row.decode(column: "since", as: Date.self),
+        func date(_ column: String) throws -> Date? { try row.decode(column: column, as: Date?.self) }
+        func flag(_ column: String) throws -> Bool { try row.decode(column: column, as: Bool.self) }
+        let success = try date("last_success_at")
+        let failed = try date("last_failure_at")
+        var state = BackupState.of(intervalHours: hours, since: try row.decode(column: "since", as: Date.self),
                                    lastSuccess: success, lastFailure: failed, now: Date())
+        var failure = state == .failed ? try row.decode(column: "failure", as: String?.self) : nil
         let format = ISO8601DateFormatter()
-        return BackupStatusResponse(state: state, failure: state == .failed ? try row.decode(column: "failure", as: String?.self) : nil,
-                                    interval_hours: hours, last_success_at: success.map(format.string(from:)), last_failure_at: failed.map(format.string(from:)))
+        let target = try row.decode(column: "target", as: String.self)
+        var upload = BackupUploadState()
+        if target != "none", try row.decode(column: "latest_name", as: String?.self) != nil {
+            if try flag("uploading") {
+                upload.state = "running"
+            } else if let at = try date("upload_failed_at") {
+                upload = BackupUploadState(state: "failed", failure: try row.decode(column: "upload_failure", as: String?.self), at: format.string(from: at))
+                if state == .ok { state = .failed; failure = "upload" }
+            } else if try flag("copied") {
+                upload = BackupUploadState(state: "done", failure: nil, at: try date("uploaded_at").map(format.string(from:)))
+            } else {
+                upload.state = "pending"
+            }
+        }
+        return BackupStatusResponse(state: state, failure: failure, interval_hours: hours, last_success_at: success.map(format.string(from:)),
+                                    last_failure_at: failed.map(format.string(from:)), requested: try flag("requested"), running: try flag("running"),
+                                    last_excluded: try row.decode(column: "latest_excluded", as: String.self).split(separator: ",").map(String.init),
+                                    target: target, upload: upload)
     }
 }
 

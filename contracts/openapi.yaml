@@ -640,7 +640,7 @@ paths:
     get:
       operationId: getBackupStatus
       summary: Stand der geplanten Sicherung (nur Betreiber)
-      description: "Stand des Sicherungsdienstes im Stack. off: keine geplante Sicherung eingerichtet. failed: der letzte Versuch ist gescheitert. overdue: seit mehr als zwei Intervallen (plus 1 h) keine geprüfte Sicherung."
+      description: "Stand des Sicherungsdienstes im Stack. off: keine geplante Sicherung eingerichtet. failed: der letzte Versuch oder die Kopie zum Ziel ist gescheitert. overdue: seit mehr als zwei Intervallen (plus 1 h) keine geprüfte Sicherung."
       security: [{ bearer: [] }, { cookie: [] }]
       responses:
         "200":
@@ -649,15 +649,80 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [state]
+                required: [state, requested, running, last_excluded, target, upload]
                 properties:
                   state: { type: string, enum: ["off", "ok", "failed", "overdue"] }
-                  failure: { type: string, enum: [backup, verify], description: "Nur bei state failed: Sicherung oder Test-Restore." }
+                  failure: { type: string, enum: [backup, verify, upload], description: "Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel." }
                   interval_hours: { type: integer }
                   last_success_at: { type: string, format: date-time }
                   last_failure_at: { type: string, format: date-time }
+                  requested: { type: boolean, description: "Eine in der App angeforderte Sicherung hat noch nicht begonnen." }
+                  running: { type: boolean }
+                  last_excluded:
+                    type: array
+                    description: Was die letzte geprüfte Sicherung nicht enthält.
+                    items: { $ref: "#/components/schemas/BackupContent" }
+                  target: { type: string, enum: ["none", "s3", "sftp"] }
+                  upload:
+                    type: object
+                    required: [state]
+                    properties:
+                      state: { type: string, enum: ["none", "pending", "running", "done", "failed"] }
+                      failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, error], description: "Nur bei state failed." }
+                      at: { type: string, format: date-time, description: "Zeit der Kopie (done) oder des Fehlschlags (failed)." }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/backup/settings:
+    get:
+      operationId: getBackupSettings
+      summary: Inhalt und Ziel der Sicherung (nur Betreiber)
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Einstellungen, ohne das Geheimnis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackupSettings" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: updateBackupSettings
+      summary: Inhalt und Ziel der Sicherung speichern (nur Betreiber)
+      description: "Ändern sich Adresse, Benutzer, Zugangsschlüssel oder Anmeldeart, muss das Geheimnis neu mitgeschickt werden (422 validation_failed, Feld secret). Speichern lässt eine gescheiterte Kopie sofort erneut versuchen."
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, exclude]
+              properties:
+                target: { type: string, enum: ["none", "s3", "sftp"] }
+                exclude: { type: array, items: { $ref: "#/components/schemas/BackupContent" } }
+                s3: { $ref: "#/components/schemas/BackupS3Target" }
+                sftp: { $ref: "#/components/schemas/BackupSFTPTarget" }
+                secret: { type: string, writeOnly: true, description: "S3 Secret Key, SFTP-Passwort oder privater Schlüssel. Weglassen: das gespeicherte bleibt." }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackupSettings" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/backup/run:
+    post:
+      operationId: runBackup
+      summary: Jetzt sichern (nur Betreiber)
+      description: "Der Sicherungsdienst beginnt wenige Sekunden später. Ohne Sicherungsdienst 409 backup_off."
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "202": { description: Angefordert }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/modules:
     get:
       operationId: listModules
@@ -5349,6 +5414,34 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    BackupContent: { type: string, enum: [invoice, dms, files], description: "Abwählbare Teile. Die Grunddaten sind immer enthalten." }
+    BackupS3Target:
+      type: object
+      required: [endpoint, region, bucket, prefix, access_key]
+      properties:
+        endpoint: { type: string, description: "http(s)://name[:port] ohne Pfad" }
+        region: { type: string }
+        bucket: { type: string }
+        prefix: { type: string }
+        access_key: { type: string }
+    BackupSFTPTarget:
+      type: object
+      required: [host, port, user, path, auth]
+      properties:
+        host: { type: string }
+        port: { type: integer }
+        user: { type: string }
+        path: { type: string }
+        auth: { type: string, enum: [password, key] }
+    BackupSettings:
+      type: object
+      required: [exclude, target, secret_set]
+      properties:
+        exclude: { type: array, items: { $ref: "#/components/schemas/BackupContent" } }
+        target: { type: string, enum: ["none", "s3", "sftp"] }
+        s3: { $ref: "#/components/schemas/BackupS3Target" }
+        sftp: { $ref: "#/components/schemas/BackupSFTPTarget" }
+        secret_set: { type: boolean }
     DmsOperatorSettings:
       type: object
       required: [ocr_enabled, max_upload_bytes, default_quota_bytes, default_retention_years, defaults, env_import, tenants]
@@ -5708,6 +5801,7 @@ components:
             - sync_original_missing
             - number_conflict
             - passkey_invalid
+            - backup_off
             - payload_too_large
             - export_too_large
             - payment_allocated

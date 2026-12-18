@@ -4,10 +4,12 @@
 # Aufruf auf dem Server (Swarm, auch vor der Umstellung auf die neuen Befehle):   deploy/backup.sh
 #   Liest Stack und Datenbank aus der .env in der Wurzel (alt: deploy/swarm/stack.env, deploy/.env), sichert Datenbank und Dateien nach
 #   ~/labhub-backups/<Datum_Uhrzeit>/.
-# Sonst: deploy/backup.sh --out VERZEICHNIS [--objects PFAD]
+# Sonst: deploy/backup.sh --out VERZEICHNIS [--objects PFAD] [--without LISTE]
 #   --out DIR       Zielverzeichnis der Sicherung; muss neu sein oder leer (es wird nie etwas überschrieben)
 #   --objects PFAD  Dateisystem-Objektspeicher (Standard: OBJECT_STORE_FS_PATH). Ohne Pfad: reiner Datenbank-Dump
 #                   (OBJECT_STORE=db: die Objekte stecken im Dump)
+#   --without LISTE Inhalte weglassen, durch Komma getrennt: files (Dateien), invoice (Rechnungen), dms (Dokumente).
+#                   Die Tabellen bleiben erhalten, nur ihre Zeilen fehlen. Grunddaten sind immer dabei.
 # Umgebung (nur ohne erkannte Installation): DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD oder DB_PASSWORD_FILE,
 #   optional LH_PG_CONTAINER (siehe deploy/README.md).
 #
@@ -21,13 +23,23 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=deploy/backup-common.sh
 . "$HERE/backup-common.sh"
 
-OUT=""; OBJECTS="${OBJECT_STORE_FS_PATH:-}"
+OUT=""; OBJECTS="${OBJECT_STORE_FS_PATH:-}"; WITHOUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="${2:?Wert für --out fehlt}"; shift 2 ;;
     --objects) OBJECTS="${2:?Wert für --objects fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --without) WITHOUT="${2:?Wert für --without fehlt}"; shift 2 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
+  esac
+done
+SKIP=() # pg_dump: rows left out
+NO_FILES=0
+for part in $(printf '%s' "$WITHOUT" | tr ',' ' '); do
+  case "$part" in
+    files) NO_FILES=1; SKIP+=(--exclude-table-data=public.object_chunks) ;;
+    invoice | dms) SKIP+=("--exclude-table-data=public.${part}_*") ;;
+    *) echo "Unbekannter Inhalt für --without: $part (files, invoice, dms)" >&2; exit 64 ;;
   esac
 done
 FILES_FROM="" # Container, aus dem die Dateien der erkannten Installation kopiert werden
@@ -47,6 +59,7 @@ fi
 [ -n "$OUT" ] || { echo "--out fehlt (siehe --help)" >&2; exit 64; }
 lh_check_ident "${DB_NAME:-}"
 lh_db_init
+if [ "$NO_FILES" = 1 ]; then OBJECTS=""; FILES_FROM=""; fi
 
 if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2> /dev/null)" ]; then lh_die "Zielverzeichnis ist nicht leer: $OUT"; fi
 if [ -n "$OBJECTS" ]; then
@@ -63,7 +76,7 @@ ok=0
 trap 'if [ "$ok" -ne 1 ]; then rm -rf "$OUT"; echo "FEHLER: Sicherung abgebrochen, unvollständiges Verzeichnis entfernt" >&2; fi' EXIT
 
 lh_info "1/3 Datenbank $DB_NAME sichern (pg_dump, konsistenter Snapshot)"
-lh_pg pg_dump -Fc --no-owner -d "$DB_NAME" > "$OUT/db.dump"
+lh_pg pg_dump -Fc --no-owner ${SKIP[@]+"${SKIP[@]}"} -d "$DB_NAME" > "$OUT/db.dump"
 [ -s "$OUT/db.dump" ] || lh_die "Dump ist leer"
 
 if [ -n "$OBJECTS" ]; then
@@ -84,7 +97,7 @@ elif [ -n "$FILES_FROM" ]; then
   rm -rf "$OUT/objects/.staging"
   lh_info "    $(find "$OUT/objects" -type f | wc -l | tr -d ' ') Dateien"
 else
-  lh_info "2/3 kein Dateisystem-Speicher (Objekte, falls OBJECT_STORE=db, stecken im Dump)"
+  if [ "$NO_FILES" = 1 ]; then lh_info "2/3 Dateien nicht gewählt"; else lh_info "2/3 kein Dateisystem-Speicher (Objekte, falls OBJECT_STORE=db, stecken im Dump)"; fi
 fi
 
 lh_info "3/3 Manifest (SHA-256 je Objekt) schreiben"

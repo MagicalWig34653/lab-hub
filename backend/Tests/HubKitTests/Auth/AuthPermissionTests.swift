@@ -41,6 +41,8 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/tenants/{tenant}/modules", .tenant), ("PUT", "/api/v1/tenants/{tenant}/modules/{module}", .tenant),
         // Karte 2EB68EE8: Stand der Sicherung nur für den Betreiber
         ("GET", "/api/v1/system/backup", .operator),
+        ("GET", "/api/v1/system/backup/settings", .operator), ("PUT", "/api/v1/system/backup/settings", .operator),
+        ("POST", "/api/v1/system/backup/run", .operator),
         // WP-K5: Kontakte und Links (Matrix in ContactTests)
         ("GET", "/api/v1/tenants/{tenant}/contacts", .tenant), ("POST", "/api/v1/tenants/{tenant}/contacts", .tenant),
         ("GET", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant), ("PATCH", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant),

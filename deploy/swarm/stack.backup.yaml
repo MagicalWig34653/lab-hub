@@ -2,6 +2,7 @@ version: '3.8'
 # Overlay: scheduled backup with test restore as a service of the stack (no cron). scripts/swarm-deploy.sh adds it when
 # BACKUP_ENABLED=true (default with the database in the stack). The service runs deploy/swarm/backup-service.sh, which uses
 # deploy/backup.sh and deploy/restore.sh. Mounted files and names: the same list as in deploy/swarm/db.sh (backup_files).
+# backup-upload copies checked backups to the target the operator sets in the app (S3 or SFTP); without one it idles.
 services:
   # The app warns the operator about a failed or missing backup when it knows that one is scheduled.
   backend:
@@ -19,6 +20,8 @@ services:
       OBJECT_STORE_FS_PATH: ${BACKUP_OBJECTS_PATH:-}
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      # Content as chosen in the app. The jobs before an upgrade or node move (db.sh) do not set it: they save everything.
+      BACKUP_USE_SETTINGS: "1"
     secrets: [db_password]
     networks: [labhub]
     volumes:
@@ -38,6 +41,33 @@ services:
       update_config: { order: stop-first }
       restart_policy: { condition: any, delay: 30s }
       resources: { limits: { cpus: "1.0", memory: 512M } }
+  # App image (ssh client included), on the node of the backup volume. Root without capabilities: the backup directory is
+  # private to root (postgres image), the mount is read only.
+  backup-upload:
+    image: ${LABHUB_IMAGE_REPO:-ghcr.io/magicalwig34653/lab-hub}:${LABHUB_IMAGE_TAG:-latest}
+    command: [backup-upload, --env, production]
+    user: "0"
+    cap_drop: [ALL]
+    environment:
+      DB_HOST: ${DB_HOST:?DB_HOST fehlt}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-labhub}
+      DB_USER: ${DB_USER:-labhub}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      AUTO_MIGRATE: "false"
+      SECRET_KEY_FILE: /run/secrets/secret_key
+    secrets: [db_password, secret_key]
+    networks: [labhub]
+    volumes:
+      - ${BACKUP_TARGET:-labhub-backups}:/backups:ro
+    read_only: true
+    tmpfs: [/tmp]
+    deploy:
+      replicas: ${BACKUP_REPLICAS:-1}
+      placement: { constraints: ["${BACKUP_CONSTRAINT:-node.role == manager}"] }
+      update_config: { order: stop-first }
+      restart_policy: { condition: any, delay: 30s }
+      resources: { limits: { cpus: "0.5", memory: 512M } }
 volumes:
   labhub-backups:
 configs:

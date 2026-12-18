@@ -133,7 +133,9 @@ BACKEND_REPLICAS=$replicas WORKER_REPLICAS=$workers BACKEND_PINNED_EFFECTIVE_REP
 # A changed limit or setting restarts the database; do not report success before it is up again.
 if [[ "$db_in_stack" == true ]] && docker service inspect "${STACK}_db" >/dev/null 2>&1; then db_wait_settled "${STACK}_db" || exit 1; fi
 # stack deploy does not prune: a switched-off backup service and the configs of older scripts are removed here.
-if [[ "$BACKUP_ENABLED" != true ]]; then docker service rm "${STACK}_backup" >/dev/null 2>&1 || true; fi
+if [[ "$BACKUP_ENABLED" != true ]]; then
+  for s in backup backup-upload; do docker service rm "${STACK}_$s" >/dev/null 2>&1 || true; done
+fi
 for old_config in $(docker config ls --format '{{.Name}}' 2>/dev/null | grep "^${STACK}_bk_" | grep -v "^${BACKUP_CONFIG_PREFIX}_" || true); do
   docker config rm "$old_config" >/dev/null 2>&1 || true # still used by a task that is being replaced: next deploy
 done

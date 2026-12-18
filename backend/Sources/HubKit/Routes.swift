@@ -20,6 +20,7 @@ public func routes(_ app: Application) throws {
     registerMCPRoutes(app)
     registerOAuthRoutes(app)  // Karte 7D0C2DE4
     registerBackupStatusRoute(app)  // Karte 2EB68EE8
+    registerBackupSettingsRoutes(app)
 }
 
 public struct Readiness: Sendable {
@@ -41,6 +42,7 @@ public func configure(_ app: Application, environment: [String: String] = Proces
                       modules: [any HubModule] = InstalledModules.all) throws {
     app.hubModules = try ModuleRegistry(modules)
     app.backupIntervalHours = environment["BACKUP_INTERVAL_HOURS"].flatMap { Int($0) }
+    configureBackupSecret(app, environment: environment)
     if let config = try HubConfig.fromEnvironment(environment) {
         try configureDatabase(app, config)
         app.hubReadiness = Readiness(check: { [unowned app] in await schemaIsCurrent(app) })
@@ -50,6 +52,7 @@ public func configure(_ app: Application, environment: [String: String] = Proces
     }
     app.asyncCommands.use(MigrateCommand(), as: "migrate")
     app.asyncCommands.use(WorkerCommand(), as: "worker")  // WP-O1
+    app.asyncCommands.use(BackupUploadCommand(), as: "backup-upload")
     for module in modules { for (name, command) in module.commands.sorted(by: { $0.key < $1.key }) { app.asyncCommands.use(command, as: name) } }
     // WP-K4: X-Request-Id außen, Problem-Details-Fehler statt Vapors Standard-ErrorMiddleware
     ContentConfiguration.global.use(decoder: JSONDecoder(), for: HTTPMediaType(type: "application", subType: "problem+json"))

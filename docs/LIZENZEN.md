@@ -108,6 +108,12 @@ Geprüft anhand der Paketangaben (`dpkg-query`, `/usr/share/doc/<paket>/copyrigh
 
 Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0), Poppler (GPL) und die übrigen Pakete werden als Binärpakete der Distribution ausgeliefert; die Quellen stammen aus den Ubuntu-Quellpaketen (`apt-get source <paket>`), der Lizenztext liegt im Image unter `/usr/share/doc/<paket>/copyright`. Bei eigenem Hosting ohne Weitergabe entsteht keine zusätzliche Pflicht über die AGPL-Netzwerkklausel des Hubs hinaus. **Offen:** Bestätigung durch den Nutzer/Juristen, SBOM mit WP-H1, Quellangebot-Text für ein veröffentlichtes Image.
 
+## `openssh-client` im API-Image (Karte 2EB68EE8, 18.12.2026, keine Rechtsberatung)
+
+Paket der Distribution (Ubuntu 22.04), Lizenzen BSD-artig (`/usr/share/doc/openssh-client/copyright` im Image). Nur als eigenes
+Programm aufgerufen (`sftp`, Kopie der Sicherungen), nichts gelinkt. Quellen: Ubuntu-Quellpaket (`apt-get source openssh`).
+S3 nutzt die vorhandene eigene Anbindung, keine neue Bibliothek.
+
 ## E-Rechnungs-Prüfwerkzeuge (WP-R5, 29.11.2026, keine Rechtsberatung)
 
 **Keine neue Abhängigkeit im Produkt:** das CII-XML schreibt eigener Code (nur Foundation). Die folgenden Werkzeuge laufen nur in Tests und CI (`scripts/einvoice-validate.sh`); sie werden zur Laufzeit in festen Versionen mit Prüfsumme geladen, liegen nicht im Repository und in keinem Image des Hubs.
