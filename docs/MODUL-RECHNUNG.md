@@ -189,6 +189,7 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 
 **Invarianten in der Datenbank:** Zuordnungen ≤ Zahlbetrag; über Rechnung abzüglich Gutschriften nur mit Kennzeichen `overpayment`; nur finale Rechnungen gleicher Währung und gleichen Mandanten; Zahlungen und Zuordnungen nie ändern oder löschen (nur Storno/Rücknahme); Systemverknüpfungen zu finalen Belegen nie ändern oder löschen. Parallele Zuordnungen serialisieren über Zeilensperren (Zahlung, dann Beleg). Annahmen und offene Punkte: `docs/handoff/WP-R3.md`.
 
+**Offene Posten (Karte 3388EE4C, 19.12.2026):** `GET invoice/open-items/summary` zählt finale Rechnungen mit Restbetrag (offen, überfällig, bald fällig = 7 Tage), `GET invoice/open-items?filter=open|overdue|due_soon` listet sie; beide mit `invoice.payment.read`, gleicher Saldo wie oben. Die PWA kann noch kein Fälligkeitsdatum erfassen (es kommt aus Import, App oder API).
 
 ## 16. R6c – PDF-Erzeugung als Job, Speicherung, Download (WP-R6c, 27.11.2026)
 
