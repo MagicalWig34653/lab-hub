@@ -72,6 +72,7 @@ export const de = {
 	'dashboard.open.error': 'Die offenen Rechnungen konnten nicht geladen werden.',
 	'dashboard.recent.title': 'Zuletzt bearbeitet',
 	'dashboard.recent.empty': 'Noch keine Belege. Mit „Neuer Beleg“ legst du den ersten an.',
+	'dashboard.recent.emptyReadonly': 'Noch keine Belege.',
 	'dashboard.recent.error': 'Die Belege konnten nicht geladen werden.',
 	'dashboard.recent.all': 'Alle Belege anzeigen',
 	'shell.tab.invoices': 'Belege',

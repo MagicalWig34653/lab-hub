@@ -76,7 +76,7 @@ test('start page: warning at zero codes, quick actions, open invoices and both c
 	await expect(page.getByTestId('invoice-new-quote')).toBeVisible();
 	await page.goto('/dashboard');
 	await page.getByTestId('quick-upload').click();
-	await expect(page.getByTestId('upload-panel')).toBeInViewport();
+	await expect(page.getByTestId('dms-upload')).toBeInViewport();
 	await page.goto('/dashboard');
 	await page.getByTestId('fo-card-link').click();
 	await expect(page).toHaveURL(/\/invoice\/foreign-orders$/);

@@ -5,6 +5,7 @@
 	import * as Card from '#lib/components/ui/card';
 	import { formatDate } from '#lib/format';
 	import { i18n, t, tx } from '#lib/i18n/index.svelte';
+	import { workspace } from '#lib/workspace.svelte';
 
 	/** Start page card (card 3388EE4C): the five documents changed last. */
 	let { tenant }: { tenant: string } = $props();
@@ -34,7 +35,7 @@
 		{:else if items === null}
 			{#each [1, 2, 3] as row (row)}<p class="bg-muted mb-3 h-6 animate-pulse rounded" aria-hidden="true"></p>{/each}
 		{:else if items.length === 0}
-			<p class="text-muted-foreground text-sm">{t('dashboard.recent.empty')}</p>
+			<p class="text-muted-foreground text-sm">{t(workspace.can('invoice.document.create') ? 'dashboard.recent.empty' : 'dashboard.recent.emptyReadonly')}</p>
 		{:else}
 			<ul class="divide-y">
 				{#each items as doc (doc.id)}

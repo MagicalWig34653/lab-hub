@@ -131,7 +131,7 @@ test('quick actions, open items and both cards, each one click away', async ({ p
 	await page.goto('/dashboard');
 	await page.getByTestId('quick-upload').click();
 	await expect(page).toHaveURL(/\/dms$/);
-	await expect(page.getByTestId('upload-panel')).toBeInViewport();
+	await expect(page.getByTestId('dms-upload')).toBeInViewport();
 });
 
 test('empty hub and a failing open-items request are said in words', async ({ page, context }) => {

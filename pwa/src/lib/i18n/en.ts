@@ -74,6 +74,7 @@ export const en: Record<MessageKey, string> = {
 	'dashboard.open.error': 'The open invoices could not be loaded.',
 	'dashboard.recent.title': 'Recently edited',
 	'dashboard.recent.empty': 'No documents yet. Create the first one with “New document”.',
+	'dashboard.recent.emptyReadonly': 'No documents yet.',
 	'dashboard.recent.error': 'The documents could not be loaded.',
 	'dashboard.recent.all': 'Show all documents',
 	'shell.tab.invoices': 'Invoices',
