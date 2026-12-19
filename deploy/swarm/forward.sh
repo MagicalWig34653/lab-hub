@@ -21,6 +21,7 @@ is_swarm_install() {
 forward_settings() {
   local here="$1" root="" env_file="" apply=0 dry=0 rp=0 token="" mutate=0 tmp="" rc=0 value
   local -a args=()
+  local -a secrets=()
   shift
   # shellcheck source=takeover.sh
   . "$here/swarm/takeover.sh"
@@ -33,6 +34,7 @@ forward_settings() {
       --unset) args+=(--unset "${2:?Name für --unset fehlt}"); mutate=1; shift 2 ;;
       --setup-token) token="${2:?new oder off}"; mutate=1; shift 2 ;;
       --allow-rp-id-change) rp=1; shift ;;
+      --secret) secrets+=("${2:?Name für --secret fehlt}"); mutate=1; shift 2 ;;
       --apply) apply=1; mutate=1; shift ;;
       --dry-run) dry=1; shift ;;
       --env-file) env_file="${2:?Wert für --env-file fehlt}"; shift 2 ;;
@@ -69,9 +71,10 @@ forward_settings() {
     else echo "Einrichtungs-Token durch einen unbekannten Zufallswert ersetzt (abgeschaltet)."; fi
     value=""
   fi
+  for value in ${secrets[@]+"${secrets[@]}"}; do "$here/swarm/settings.sh" --env "$env_file" --secret "$value" || return $?; done
   if [ "${#args[@]}" -gt 0 ]; then
     "$here/swarm/settings.sh" --env "$env_file" "${args[@]}" || rc=$?
-  elif [ -z "$token" ] && [ "$apply" = 0 ]; then
+  elif [ -z "$token" ] && [ "${#secrets[@]}" = 0 ] && [ "$apply" = 0 ]; then
     if [ -t 0 ] && [ -t 1 ]; then "$here/swarm/settings.sh" --env "$env_file" || rc=$?
     else "$here/swarm/settings.sh" --env "$env_file" --list || rc=$?; fi
   fi

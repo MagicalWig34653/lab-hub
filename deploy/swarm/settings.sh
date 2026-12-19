@@ -48,7 +48,7 @@ UPDATE_SCRIPT="$SCRIPT_DIR/update.sh"
 ENV_FILE=""
 BACKTITLE="lab-hub (Swarm): Einstellungen"
 # Geheimnisse, die nie in der Datei stehen dürfen (Tabellen-Einträge mit secret=1 kommen dazu).
-SECRET_ENV_KEYS=" DB_PASSWORD SECRET_KEY SETUP_TOKEN "
+SECRET_ENV_KEYS=" DB_PASSWORD SECRET_KEY SETUP_TOKEN S3_ACCESS_KEY S3_SECRET_KEY "
 # Stack-Standard der Image-Variable (stack.yaml), wenn die Datei keinen Tag nennt.
 STACK_DEFAULT_TAG=latest
 
@@ -129,6 +129,7 @@ effect_text() { echo "nur über die Datei, wirkt nach dem nächsten Rollout"; }
 secret_ref() { # KEY -> Variable, die den Secret-Namen trägt
   case "$1" in
     DB_PASSWORD) echo DB_PASSWORD_SECRET ;; SECRET_KEY) echo SECRET_KEY_SECRET ;; SETUP_TOKEN) echo SETUP_TOKEN_SECRET ;;
+    S3_ACCESS_KEY) echo S3_ACCESS_KEY_SECRET ;; S3_SECRET_KEY) echo S3_SECRET_KEY_SECRET ;;
     *) echo "" ;;
   esac
 }
@@ -241,6 +242,9 @@ validate_text() { # KEY WERT REGEL; Rückgabe 0 = gültig, sonst V_ERR
   case "$rule" in
     free) ;;
     hostaddr) [[ $val =~ ^[A-Za-z0-9.:_-]+$ && $val != -* ]] || { V_ERR="Hostname oder IP-Adresse (Buchstaben, Ziffern, . : _ -)"; return 1; } ;;
+    s3endpoint) s3_valid_endpoint "$val" || { V_ERR="$S3_ENDPOINT_HINT"; return 1; } ;;
+    s3bucket) s3_valid_bucket "$val" || { V_ERR="$S3_BUCKET_HINT"; return 1; } ;;
+    s3region) s3_valid_region "$val" || { V_ERR="Buchstaben, Ziffern, _ -"; return 1; } ;;
     backuptarget) [[ $val = labhub-backups || $val =~ ^/[A-Za-z0-9_./-]+$ ]] || { V_ERR="labhub-backups (Volume) oder ein absoluter Pfad ohne Leerzeichen"; return 1; } ;;
     dbmemory) [[ $val =~ ^(auto|[1-9][0-9]*[GgMm])$ ]] || { V_ERR="auto oder eine Größe wie 2G"; return 1; } ;;
     managed) ;; # von update.sh und move-db.sh gepflegt; --set lehnt ab
@@ -374,6 +378,9 @@ check_all() {
   if [ "$(file_val DB_IN_STACK)" = false ] && [ "$(file_val DB_HOST)" = db ]; then
     chk_err "DB_IN_STACK=false braucht in DB_HOST den Namen der externen PostgreSQL (db ist der Dienst im Stack)."
   fi
+  if [ "$(file_val OBJECT_STORE)" = s3 ]; then
+    for k in S3_ENDPOINT S3_BUCKET; do [ -n "$(file_val "$k")" ] || chk_err "$k fehlt (OBJECT_STORE=s3)."; done
+  fi
   v="$(file_val PUBLIC_URL)"; k="$(file_val WEBAUTHN_RP_ID)"
   if [[ $v =~ ^https?://([A-Za-z0-9][A-Za-z0-9.-]*)(:[0-9]{1,5})?(/.*)?$ ]]; then
     host="${BASH_REMATCH[1],,}"
@@ -497,7 +504,7 @@ secret_state() { # Name -> SS_STATE=exists|missing|error (SS_ERR bei error); än
   return 0
 }
 # Geheimnisse, die per --secret (stdin) oder im Menü eingegeben werden können.
-SECRET_INPUT_KEYS="DB_PASSWORD SETUP_TOKEN SECRET_KEY"
+SECRET_INPUT_KEYS="DB_PASSWORD SETUP_TOKEN SECRET_KEY S3_ACCESS_KEY S3_SECRET_KEY"
 SEC_VALUE=""
 # Prüft SEC_VALUE für KEY; setzt GEN_ERR bei Fehler.
 secret_value_ok() { # KEY
@@ -522,6 +529,11 @@ secret_apply() { # KEY
   msg="$(env_incomplete_report "$ENV_FILE" 2>&1)" || { GEN_ERR="$msg Es wurde nichts angelegt."; return 2; }
   secret_value_ok "$k" || { GEN_ERR="$GEN_ERR Es wurde nichts angelegt."; return 2; }
   name="$(eff_value "$ref")"
+  local unnamed=0 stack
+  if [[ $k == S3_* ]] && [ -z "$(file_val "$ref")" ]; then
+    unnamed=1; stack="$(eff_value LABHUB_STACK)"
+    name="$(s3_secret_default "$stack" "$(file_val OBJECT_STORE)" "$(printf '%s' "${k#S3_}" | tr '[:upper:]' '[:lower:]')")"
+  fi
   if ! validate "$ref" "$name"; then GEN_ERR="$ref ($name): $V_ERR"; return 2; fi
   command -v docker >/dev/null 2>&1 || { GEN_ERR="docker fehlt; auf einem Swarm-Manager ausführen. Es wurde nichts angelegt."; return 2; }
   secret_state "$name"
@@ -535,6 +547,7 @@ secret_apply() { # KEY
   err="$(printf '%s' "$SEC_VALUE" | docker secret create "$new" - 2>&1 >/dev/null)" || rc=$?
   SEC_VALUE=""
   if [ "$rc" != 0 ]; then GEN_ERR="docker secret create '$new' schlug fehl (${err%%$'\n'*}). Es wurde nichts geändert."; return 2; fi
+  [ "$unnamed" = 0 ] || queue_set "$ref" "$new"
   if [ "$new" = "$name" ]; then
     GEN_MSG="Secret '$name' angelegt. Der Wert wird nicht angezeigt. Wirksam wird es beim nächsten Rollout (Menü \"Anwenden\" oder update.sh)."
   else
