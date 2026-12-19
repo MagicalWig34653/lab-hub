@@ -23,7 +23,7 @@ FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
   .env.example deploy/README.md deploy/compose/compose.yaml deploy/compose/compose.s3.yaml
   deploy/swarm scripts/swarm-deploy.sh
-  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
+  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-S3.md docs/ENV-INVENTUR.md docs/LIZENZEN.md docs/PAPERLESS-ABLOESUNG.md docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )
 
 TMP="$(mktemp -d)"; IDX="$(mktemp -u)"; trap 'rm -rf "$TMP" "$IDX" "$IDX.lock"' EXIT
