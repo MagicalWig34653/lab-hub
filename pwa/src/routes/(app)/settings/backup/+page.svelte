@@ -227,8 +227,9 @@
 				{t('bkset.aiClient')}
 				{#if workspace.moduleEffective('dms')}<a class="text-ui-accent-ink underline" href="/dms/tokens">{t('bkset.aiClients')}</a>{/if}
 			</p>
-			{#if !workspace.moduleEffective('dms')}<ConnectedClients />{/if}
 		{/if}
+		<!-- Also with the backup off: an access given earlier must stay revocable. -->
+		{#if !workspace.moduleEffective('dms')}<ConnectedClients />{/if}
 
 		<Card.Root>
 			<Card.Header><Card.Title><h2 class="panel-title">{t('bkset.formTitle')}</h2></Card.Title></Card.Header>

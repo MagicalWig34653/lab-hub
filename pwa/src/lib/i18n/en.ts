@@ -235,6 +235,7 @@ export const en: Record<MessageKey, string> = {
 	'oauthConsent.tenantHint': 'The client only sees data of this tenant, with the rights of your role there.',
 	'oauthConsent.scopes': 'Allowed access',
 	'oauthConsent.startsBackup': 'Starts a backup. Target and credentials stay in the app only.',
+	'oauthConsent.nothing': 'The client only asks for access that the operator of this instance alone can give. Sign in with the operator account or cancel.',
 	'oauthConsent.instance': 'Operator access: applies to the whole instance, not only to the tenant above.',
 	'bkset.aiClient': 'Your AI client can read the state and start a backup too: tick the backup access when connecting it.',
 	'bkset.aiClients': 'Address and connected AI clients',

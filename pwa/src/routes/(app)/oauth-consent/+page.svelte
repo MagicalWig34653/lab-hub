@@ -89,7 +89,8 @@
 					</label>
 				{/each}
 			</fieldset>
-			{#if selected.length === 0}<p class="text-destructive text-xs" role="status">{t('oauthConsent.noScope')}</p>{/if}
+			{#if consent.scopes.length === 0}<p class="text-sm" role="status" data-testid="oauth-nothing">{t('oauthConsent.nothing')}</p>
+			{:else if selected.length === 0}<p class="text-destructive text-xs" role="status">{t('oauthConsent.noScope')}</p>{/if}
 			<div class="flex flex-wrap gap-2">
 				<Button onclick={() => decide(true)} disabled={phase === 'busy' || !tenant || selected.length === 0} data-testid="oauth-allow">{t('oauthConsent.allow')}</Button>
 				<Button variant="outline" onclick={() => decide(false)} disabled={phase === 'busy'} data-testid="oauth-deny">{t('oauthConsent.deny')}</Button>

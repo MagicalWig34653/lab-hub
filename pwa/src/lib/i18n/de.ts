@@ -233,6 +233,7 @@ export const de = {
 	'oauthConsent.tenantHint': 'Der Client sieht nur Daten dieses Mandanten, mit den Rechten deiner Rolle dort.',
 	'oauthConsent.scopes': 'Erlaubte Zugriffe',
 	'oauthConsent.startsBackup': 'Startet eine Sicherung. Ziel und Zugangsdaten bleiben nur in der App.',
+	'oauthConsent.nothing': 'Der Client bittet nur um Zugriffe, die ausschließlich der Betreiber dieser Instanz vergeben kann. Melde dich mit dem Betreiber-Konto an oder brich ab.',
 	'oauthConsent.instance': 'Betreiber-Zugriff: gilt für die ganze Instanz, nicht nur für den Mandanten oben.',
 	'bkset.aiClient': 'Auch dein KI-Client kann den Stand lesen und eine Sicherung anstoßen: dazu beim Verbinden den Zugriff auf die Sicherung anhaken.',
 	'bkset.aiClients': 'Adresse und verbundene KI-Clients',
