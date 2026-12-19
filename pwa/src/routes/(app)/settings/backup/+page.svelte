@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { ApiError, systemApi, type BackupSettings, type BackupSettingsInput } from '#lib/api/client';
 	import { backup, refreshBackup } from '#lib/backup-status.svelte';
+	import ConnectedClients from '#lib/modules-impl/dms/ConnectedClients.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, i18n, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import { session } from '#lib/session.svelte';
+	import { workspace } from '#lib/workspace.svelte';
 	import { onMount } from 'svelte';
 
 	// Card 2EB68EE8 (review 18.12.): content and target of the backup, "back up now", and what became of it. Operator only.
@@ -219,6 +221,14 @@
 				{/if}
 			</Card.Content>
 		</Card.Root>
+
+		{#if status.state !== 'off'}
+			<p class="text-muted-foreground text-sm" data-testid="backup-ai-hint">
+				{t('bkset.aiClient')}
+				{#if workspace.moduleEffective('dms')}<a class="text-ui-accent-ink underline" href="/dms/tokens">{t('bkset.aiClients')}</a>{/if}
+			</p>
+			{#if !workspace.moduleEffective('dms')}<ConnectedClients />{/if}
+		{/if}
 
 		<Card.Root>
 			<Card.Header><Card.Title><h2 class="panel-title">{t('bkset.formTitle')}</h2></Card.Title></Card.Header>

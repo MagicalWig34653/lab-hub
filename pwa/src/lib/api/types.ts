@@ -3755,6 +3755,8 @@ export interface components {
                 name: string;
                 selected: boolean;
                 writes: boolean;
+                /** @description Instance-wide access of the operator (backup), not limited to the tenant; never preselected. */
+                instance: boolean;
                 tools: string[];
             }[];
         };
@@ -4774,7 +4776,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -10314,7 +10316,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat

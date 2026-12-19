@@ -82,7 +82,8 @@
 						<input type="checkbox" class="mt-1" bind:checked={chosen[scope.name]} data-testid={`oauth-scope-${scope.name}`} />
 						<span>
 							<span class="font-mono text-xs">{scope.name}</span>
-							<span class="text-muted-foreground block text-xs">{t(scope.writes ? 'oauthConsent.writes' : 'oauthConsent.reads')}</span>
+							<span class="text-muted-foreground block text-xs">{t(!scope.writes ? 'oauthConsent.reads' : scope.instance ? 'oauthConsent.startsBackup' : 'oauthConsent.writes')}</span>
+							{#if scope.instance}<span class="text-muted-foreground block text-xs">{t('oauthConsent.instance')}</span>{/if}
 							<span class="text-muted-foreground block text-xs">{t('oauthConsent.tools', { tools: scope.tools.join(', ') })}</span>
 						</span>
 					</label>

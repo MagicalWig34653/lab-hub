@@ -64,7 +64,8 @@ final class OAuthTests: DMSTestBase {
         let request = params(a.headers.first(name: .location))["request"] ?? ""
         let consent = try await call(app1, .GET, "api/v1/auth/oauth/requests/\(request)", token: s.token)
         XCTAssertEqual(consent.status, .ok, "\(consent.json)")
-        let offered = (consent.json["scopes"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        // Like a person who clicks "allow" without changing a tick.
+        let offered = (consent.json["scopes"] as? [[String: Any]] ?? []).filter { $0["selected"] as? Bool == true }.compactMap { $0["name"] as? String }
         let d = try await call(app1, .POST, "api/v1/auth/oauth/requests/\(request)/decision",
                                json: ["approve": true, "tenant_id": tenant, "scopes": chosen ?? offered], token: s.token)
         XCTAssertEqual(d.status, .ok, "\(d.json)")
@@ -105,7 +106,7 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(pr.status, .ok)
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
-        XCTAssertEqual(pr.json["scopes_supported"] as? [String], ["dms.read", "dms.suggest"])
+        XCTAssertEqual(pr.json["scopes_supported"] as? [String], ["backup.read", "backup.run", "dms.read", "dms.suggest"])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")
         XCTAssertEqual(plain.json["resource"] as? String, origin + "/mcp")
         let asm = try await call(app1, .GET, ".well-known/oauth-authorization-server")
@@ -256,6 +257,37 @@ final class OAuthTests: DMSTestBase {
         let twice = try await call(app1, .POST, "api/v1/auth/oauth/requests/\(request)/decision", json: ["approve": false], token: w.alice.token)
         XCTAssertEqual(twice.status, .notFound)
         eq(try await call(app1, .GET, "api/v1/auth/oauth/requests/\(request)").status, .unauthorized)   // ohne Sitzung
+    }
+
+    // Card CFEFB4A7: the backup scopes are offered to the instance operator only and are never ticked for them.
+    func testBackupScopesAreForTheOperatorAndTickedByHand() async throws {
+        let w = try await world()
+        let bob = try await addUser("owner", handle: "bobby", tenant: w.tenantA, by: w.alice)
+        func consent(_ s: TestSession, scope: String?) async throws -> (request: String, scopes: [[String: Any]]) {
+            let client = try await register()
+            let a = try await call(app1, .GET, authorizeQuery(client, pkce(), scope: scope))
+            let request = params(a.headers.first(name: .location))["request"] ?? ""
+            let r = try await call(app1, .GET, "api/v1/auth/oauth/requests/\(request)", token: s.token)
+            XCTAssertEqual(r.status, .ok, "\(r.json)")
+            return (request, r.json["scopes"] as? [[String: Any]] ?? [])
+        }
+        for scope in [nil, "backup.read backup.run dms.read"] as [String?] {
+            let offered = try await consent(w.alice, scope: scope).scopes
+            let system = offered.filter { ($0["name"] as? String ?? "").hasPrefix("backup.") }
+            eq(system.compactMap { $0["name"] as? String }, ["backup.read", "backup.run"])
+            eq(system.compactMap { $0["selected"] as? Bool }, [false, false])
+            eq(system.compactMap { $0["instance"] as? Bool }, [true, true])
+            eq(system.compactMap { $0["writes"] as? Bool }, [false, true])
+        }
+        let other = try await consent(bob, scope: "backup.run dms.read")
+        eq(other.scopes.compactMap { $0["name"] as? String }, ["dms.read"])
+        let forced = try await call(app1, .POST, "api/v1/auth/oauth/requests/\(other.request)/decision",
+                                    json: ["approve": true, "tenant_id": w.tenantA, "scopes": ["backup.run"]], token: bob.token)
+        XCTAssertEqual(forced.status, .unprocessableEntity, "\(forced.json)")
+
+        // Granted by the operator, the access token of the AI client carries the tools.
+        let c = try await connect(w, scope: "backup.read backup.run", chosen: ["backup.read", "backup.run"])
+        eq(try await toolNames(c.access), ["backup_run", "backup_status"])
     }
 
     // MARK: AK-OA-4 Scopes, Mandant, Widerruf
