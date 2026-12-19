@@ -299,7 +299,7 @@ case "$PUBLIC_URL" in http://localhost*) ;; http://*) warn "Adresse ohne https: 
 
 # ---------------------------------------------------------------- Step 4: resources
 step "Replikate, Ressourcen und Speicher"
-ask OBJECT_STORE "Dateien speichern in: fs (Volume) oder db (PostgreSQL)" "fs" valid_storage \
+ask OBJECT_STORE "Dateien speichern in: fs (Volume), db (PostgreSQL) oder s3 (S3-Server)" "fs" valid_storage \
   "fs bei mehreren Knoten braucht ein geteiltes Volume (NFS), siehe docs/DEPLOYMENT.md."
 if [ "$OBJECT_STORE" = s3 ]; then
   ask S3_ENDPOINT "Adresse des S3-Servers" "" valid_s3_endpoint \
