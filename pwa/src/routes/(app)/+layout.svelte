@@ -379,7 +379,7 @@
 				<Icon class="size-5" aria-hidden="true" />{t(tab.label)}
 			</a>
 		{/each}
-		<button type="button" class="text-muted-foreground flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium" aria-label={t('shell.openMenu')} aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
+		<button type="button" class="text-muted-foreground flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium" aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
 			<MenuIcon class="size-5" aria-hidden="true" />{t('shell.tab.more')}
 		</button>
 	</nav>

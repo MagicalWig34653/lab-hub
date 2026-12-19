@@ -94,7 +94,7 @@ const DMS_READ = [
 	'contact.contact.read',
 	'contact.link.read'
 ];
-const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.document.create', 'invoice.document.update'];
+const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.payment.read', 'invoice.document.create', 'invoice.document.update'];
 const OWNER_PERMISSIONS = [
 	...DMS_READ,
 	...INVOICE_WRITE,
