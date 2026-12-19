@@ -115,7 +115,7 @@ enum DMSUpload {
     static func requestHash(sha256: String, params: DMSUploadParams) -> String {
         var h = SHA256()
         h.update(data: Data("dms-upload\n\(sha256)\n\(params.originalName ?? "")\n\(params.title)\n\(params.docDate ?? "")\n\(params.typeID?.uuidString ?? "")\n\(params.archive)".utf8))
-        return h.finalize().map { String(format: "%02x", $0) }.joined()
+        return h.finalize().hexString
     }
 
     // MARK: Blob-Lebenszyklus und Quota (WP-H6)
@@ -190,7 +190,7 @@ enum DMSUpload {
         let tenant = context.tenantID
         let limits = try await module.limits(req)
         let hash: @Sendable (String) -> String = { sha in
-            SHA256.hash(data: Data("dms-derivative\n\(id.uuidString)\n\(sha)\n\(name ?? "")".utf8)).map { String(format: "%02x", $0) }.joined()
+            SHA256.hash(data: Data("dms-derivative\n\(id.uuidString)\n\(sha)\n\(name ?? "")".utf8)).hexString
         }
         return try await receive(req, module: module, limits: limits, key: key, keyPrefix: "", requestHash: hash) { tx, kind, stored, store, config in
             try await DMSDocuments.addDerivative(id, tenant: tenant, actor: actor, requestID: requestID, name: name, kind: kind, stored: stored, backend: store.kind,

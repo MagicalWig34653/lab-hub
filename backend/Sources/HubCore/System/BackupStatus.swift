@@ -78,23 +78,22 @@ public func registerBackupStatusRoute(_ app: Application) {
         var state = BackupState.of(intervalHours: hours, since: try row.decode(column: "since", as: Date.self),
                                    lastSuccess: success, lastFailure: failed, now: Date())
         var failure = state == .failed ? try row.decode(column: "failure", as: String?.self) : nil
-        let format = ISO8601DateFormatter()
         let target = try row.decode(column: "target", as: String.self)
         var upload = BackupUploadState()
         if target != "none", try row.decode(column: "latest_name", as: String?.self) != nil {
             if try flag("uploading") {
                 upload.state = "running"
             } else if let at = try date("upload_failed_at") {
-                upload = BackupUploadState(state: "failed", failure: try row.decode(column: "upload_failure", as: String?.self), at: format.string(from: at))
+                upload = BackupUploadState(state: "failed", failure: try row.decode(column: "upload_failure", as: String?.self), at: iso(at))
                 if state == .ok { state = .failed; failure = "upload" }
             } else if try flag("copied") {
-                upload = BackupUploadState(state: "done", failure: nil, at: try date("uploaded_at").map(format.string(from:)))
+                upload = BackupUploadState(state: "done", failure: nil, at: try date("uploaded_at").map(iso))
             } else {
                 upload.state = "pending"
             }
         }
-        return BackupStatusResponse(state: state, failure: failure, interval_hours: hours, last_success_at: success.map(format.string(from:)),
-                                    last_failure_at: failed.map(format.string(from:)), requested: try flag("requested"), running: try flag("running"),
+        return BackupStatusResponse(state: state, failure: failure, interval_hours: hours, last_success_at: success.map(iso),
+                                    last_failure_at: failed.map(iso), requested: try flag("requested"), running: try flag("running"),
                                     last_excluded: try row.decode(column: "latest_excluded", as: String.self).split(separator: ",").map(String.init),
                                     target: target, upload: upload)
     }

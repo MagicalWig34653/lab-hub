@@ -217,17 +217,17 @@ public struct S3ObjectStore: ObjectStore {
 
         let now = Self.timestamp(Date())
         let day = String(now.prefix(8))
-        let payload = Self.hex(body.map { SHA256.hash(data: Data($0.readableBytesView)) } ?? SHA256.hash(data: Data()))
+        let payload = (body.map { SHA256.hash(data: Data($0.readableBytesView)) } ?? SHA256.hash(data: Data())).hexString
         let signed = ([("host", origin.host), ("x-amz-content-sha256", payload), ("x-amz-date", now)] + extra).sorted { $0.0 < $1.0 }
         let names = signed.map(\.0).joined(separator: ";")
         let canonical = [method.rawValue, path, queryString, signed.map { "\($0.0):\($0.1)\n" }.joined(), names, payload].joined(separator: "\n")
         let scope = "\(day)/\(config.region)/s3/aws4_request"
-        let toSign = ["AWS4-HMAC-SHA256", now, scope, Self.hex(SHA256.hash(data: Data(canonical.utf8)))].joined(separator: "\n")
+        let toSign = ["AWS4-HMAC-SHA256", now, scope, SHA256.hash(data: Data(canonical.utf8)).hexString].joined(separator: "\n")
         var signingKey = SymmetricKey(data: Data("AWS4\(config.secretKey)".utf8))
         for part in [day, config.region, "s3", "aws4_request"] {
             signingKey = SymmetricKey(data: Data(HMAC<SHA256>.authenticationCode(for: Data(part.utf8), using: signingKey)))
         }
-        let signature = Self.hex(HMAC<SHA256>.authenticationCode(for: Data(toSign.utf8), using: signingKey))
+        let signature = HMAC<SHA256>.authenticationCode(for: Data(toSign.utf8), using: signingKey).hexString
 
         var request = HTTPClientRequest(url: "\(origin.scheme)://\(origin.host)\(path)" + (queryString.isEmpty ? "" : "?" + queryString))
         request.method = method
@@ -249,7 +249,6 @@ public struct S3ObjectStore: ObjectStore {
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
-    private static func hex<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 { bytes.map { String(format: "%02x", $0) }.joined() }
 
     private static func timestamp(_ date: Date) -> String {
         let format = DateFormatter()

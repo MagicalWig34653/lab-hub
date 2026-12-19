@@ -87,7 +87,7 @@ enum InvoiceValidation {
     static func sha256(_ parts: [Data]) -> String {
         var h = SHA256()
         for p in parts { h.update(data: p) }
-        return h.finalize().map { String(format: "%02x", $0) }.joined()
+        return h.finalize().hexString
     }
 }
 

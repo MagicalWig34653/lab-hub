@@ -63,7 +63,7 @@ public struct PWAStaticMiddleware: AsyncMiddleware {
         realRoot = real
         guard let data = FileManager.default.contents(atPath: realRoot + "/index.html") else { throw ConfigError(description: "index.html nicht lesbar") }
         index = ByteBuffer(data: data)
-        indexETag = "\"" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined().prefix(32) + "\""
+        indexETag = "\"" + SHA256.hash(data: data).hexString.prefix(32) + "\""
         var headers: [(String, String)] = [
             ("Content-Security-Policy", Self.contentSecurityPolicy(indexHTML: String(decoding: data, as: UTF8.self))),
             ("X-Content-Type-Options", "nosniff"),

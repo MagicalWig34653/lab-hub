@@ -65,7 +65,7 @@ final class ZIPWriter {
         }
         try write(u32(0x08074b50) + u32(crc) + u32(UInt32(size)) + u32(UInt32(size)))
         entries.append(Entry(name: nameBytes, crc: crc, size: UInt32(size), offset: start))
-        return (sha.finalize().map { String(format: "%02x", $0) }.joined(), Int64(size))
+        return (sha.finalize().hexString, Int64(size))
     }
 
     @discardableResult

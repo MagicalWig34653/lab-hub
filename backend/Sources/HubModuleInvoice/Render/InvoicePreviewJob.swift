@@ -114,7 +114,7 @@ enum InvoicePreviewJob {
                 VALUES (\(bind: previewID), \(bind: tenant), \(bind: id), \(bind: version), \(bind: input), \(bind: job), \(bind: actor), now() + make_interval(secs => \(bind: ttlSeconds)))
                 RETURNING expires_at
                 """).first() else { throw InvoiceError.notFound }
-            let expires = ISO8601DateFormatter().string(from: try row.decode(column: "expires_at", as: Date.self))
+            let expires = iso(try row.decode(column: "expires_at", as: Date.self))
             return String(decoding: try JSONSerialization.data(withJSONObject: ["id": previewID.uuidString, "document_id": id.uuidString, "status": "pending", "expires_at": expires],
                                                                options: [.sortedKeys]), as: UTF8.self)
         }

@@ -35,7 +35,7 @@ enum SourceIngestOutcome: Sendable, Equatable {
 
 enum DMSSourceIngest {
     static func itemKey(_ parts: String...) -> String {
-        SHA256.hash(data: Data(parts.joined(separator: "\u{1F}").utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data(parts.joined(separator: "\u{1F}").utf8)).hexString
     }
 
     static func title(fromFilename name: String?, fallback: String) -> String {
