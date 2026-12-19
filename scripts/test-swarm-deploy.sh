@@ -729,5 +729,26 @@ missing=""
 for f in $(grep -rhv 'VORLAGE-DATEI\[' "$D" | grep -oE 'docs/[A-Za-z0-9_-]+\.md' | sort -u); do [ -f "$D/$f" ] || missing+=" $f"; done
 if [ -z "$missing" ]; then ok "every referenced guide is in the branch deploy"; else bad "branch deploy without:$missing"; fi
 
+# Acceptance f-4d318e30: the S3 guide points only at files the branch has, the README lists it, the hidden prompt names the key.
+if grep -qE 'scripts/test-s3-server\.sh|cd backend' "$D/docs/ANLEITUNG-S3.md"; then bad "S3 guide points at files the branch does not have"; else ok "S3 guide without pointers into the source repository"; fi
+has "$(cat "$D/README.md")" docs/ANLEITUNG-S3.md "README of the branch lists the S3 guide"
+fresh; fake_reset
+run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 >/dev/null || true
+out="$(FAKE="$T/fake" PATH="$T/bin:$PATH" python3 -I -c '
+import os, pty, sys, time
+pid, fd = pty.fork()
+if pid == 0: os.execv(sys.argv[1], [sys.argv[1], "--secret", "S3_ACCESS_KEY"])
+seen = b""
+while True:
+    try: chunk = os.read(fd, 4096)
+    except OSError: break
+    if not chunk: break
+    seen += chunk
+    if seen.endswith(b": "): time.sleep(0.5); os.write(fd, b"AKIA-TTY\n"); seen += b"\n"
+print(seen.decode())
+' "$T/w/deploy/swarm/settings.sh" 2>&1 || true)"
+has "$out" "S3-Zugangsschlüssel (S3_ACCESS_KEY) (Eingabe wird nicht angezeigt)" "settings --secret names the key in words"
+silent "$out" "typed key is not echoed"
+
 [ "$fail" = 0 ] && echo "test-swarm-deploy: ok" || echo "test-swarm-deploy: Fehler"
 exit $fail

@@ -55,6 +55,10 @@ s3_secret_default() { # STACK OBJECT_STORE_IN_FILE access_key|secret_key
     printf 'labhub_s3_%s' "$3"
   else printf '%s_s3_%s' "$1" "$3"; fi
 }
+# What a person is asked for; other names stay as they are.
+sec_prompt_label() {
+  case "$1" in S3_ACCESS_KEY) printf 'S3-Zugangsschlüssel (%s)' "$1" ;; S3_SECRET_KEY) printf 'S3-Geheimschlüssel (%s)' "$1" ;; *) printf '%s' "$1" ;; esac
+}
 # Hidden input, typed twice -> SECRET_VALUE. With a second argument "keep", an empty first entry means "leave unchanged".
 # shellcheck disable=SC2034 # SECRET_VALUE is the result
 sec_read_hidden() { # LABEL [keep]

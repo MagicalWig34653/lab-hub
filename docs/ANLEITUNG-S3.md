@@ -62,11 +62,3 @@ Ein Dokument hochladen und wieder öffnen, dann ein altes öffnen. Im Bucket lie
 
 `deploy/backup.sh` sichert Datenbank und die alten Dateien vom Volume, **nicht den Bucket**. Den Bucket getrennt sichern
 (Versionierung oder Spiegelung am S3-Server). Datenbank zuerst, Bucket danach: so fehlt im Bucket nichts, was die Datenbank kennt.
-
-## Lokal testen
-
-```
-eval "$(scripts/test-s3-server.sh start)"      # Garage auf 127.0.0.1:13900, nur Testdaten
-cd backend && swift test --filter S3           # braucht zusätzlich die Test-Datenbank
-scripts/test-s3-server.sh stop
-```
