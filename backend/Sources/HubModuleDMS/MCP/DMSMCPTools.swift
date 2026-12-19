@@ -193,7 +193,7 @@ extension DMSSuggestions {
             }
             guard let doc = try await s.raw("SELECT trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first() else { throw DMSError.notFound }
             if try doc.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
-            let valueKey = kind == "amount" ? "\(value["field"] ?? ""):\(raw)" : kind == "note" ? "sha256:" + SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined() : (stored[key] ?? raw)
+            let valueKey = kind == "amount" ? "\(value["field"] ?? ""):\(raw)" : kind == "note" ? "sha256:" + SHA256.hash(data: Data(raw.utf8)).hexString : (stored[key] ?? raw)
             let valueJSON = String(data: try JSONEncoder().encode(stored), encoding: .utf8) ?? "{}"
             let inserted = try await s.raw("""
                 INSERT INTO dms_suggestions (tenant_id, document_id, kind, value, value_key, source, confidence, reason, evidence)

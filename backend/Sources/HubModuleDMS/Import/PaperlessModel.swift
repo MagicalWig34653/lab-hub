@@ -164,8 +164,8 @@ struct LocalFile: Sendable {
             if size > maxBytes { throw ImportError("file_too_large") }
             sha.update(data: chunk); md5.update(data: chunk)
         }
-        return LocalFile(url: url, size: size, sha256: sha.finalize().map { String(format: "%02x", $0) }.joined(),
-                         md5: md5.finalize().map { String(format: "%02x", $0) }.joined(), temporary: temporary)
+        return LocalFile(url: url, size: size, sha256: sha.finalize().hexString,
+                         md5: md5.finalize().hexString, temporary: temporary)
     }
 }
 

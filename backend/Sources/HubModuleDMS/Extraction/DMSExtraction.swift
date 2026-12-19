@@ -214,7 +214,7 @@ enum DMSExtraction {
                          trashed: try d.decode(column: "trashed_at", as: Date?.self) != nil)
         let result = DocumentExtractor.extract(ExtractionInput(text: text, subject: subject, sender: row.sender, filename: row.filename))
         let sum = summary(result)
-        let textHash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        let textHash = SHA256.hash(data: Data(text.utf8)).hexString
         let scores = result.scores.map { ["kind": $0.kind.rawValue, "score": String($0.score)] }
         try await s.raw("""
             INSERT INTO dms_extractions (document_id, tenant_id, extractor_version, text_sha256, kind, kind_score, kind_certain, kind_reasons, scores, facts, amount, currency, extracted_date, due_date, reference)

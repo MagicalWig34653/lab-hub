@@ -66,7 +66,7 @@ package struct StreamHasher {
         buffer.withUnsafeReadableBytes { hasher.update(bufferPointer: $0) }
         size += Int64(buffer.readableBytes)
     }
-    package mutating func finish() -> String { hasher.finalize().map { String(format: "%02x", $0) }.joined() }
+    package mutating func finish() -> String { hasher.finalize().hexString }
 }
 
 /// Reference-boxed mutable state for `unfolding` closures (access is strictly sequential).

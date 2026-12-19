@@ -51,7 +51,7 @@ package struct AuthContext: Sendable {
 
 enum AuthSecrets {
     static func token(bytes: Int = 32) -> String { Data((0..<bytes).map { _ in UInt8.random(in: 0...255) }).base64URL }
-    static func hash(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+    static func hash(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).hexString }
     /// Zeitkonstanter Vergleich.
     static func equal(_ a: String, _ b: String) -> Bool {
         let x = Array(a.utf8), y = Array(b.utf8)
