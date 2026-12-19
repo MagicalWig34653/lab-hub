@@ -38,7 +38,7 @@ enum InvoiceReportPDF {
                         now() + make_interval(secs => \(bind: InvoicePreviewJob.ttlSeconds)), \(bind: filename))
                 RETURNING expires_at
                 """).first() else { throw Abort(.internalServerError) }
-            return Ticket(id: id, status: "pending", expires_at: ISO8601DateFormatter().string(from: try row.decode(column: "expires_at", as: Date.self)))
+            return Ticket(id: id, status: "pending", expires_at: iso(try row.decode(column: "expires_at", as: Date.self)))
         }
         let response = Response(status: .accepted)
         try response.content.encode(ticket)

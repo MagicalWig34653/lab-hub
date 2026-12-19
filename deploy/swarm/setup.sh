@@ -7,7 +7,9 @@
 #   --env-file FILE      env file to write and, when it exists, to read as defaults (default: .env in the project root)
 #   --answers-file FILE  KEY=VALUE answers (same names as in the env file, plus the secret values DB_PASSWORD (or
 #                        DB_PASSWORD_FILE), SECRET_KEY, SETUP_TOKEN, and PUBLIC_DOMAIN, CHECK_NETWORK, LABEL_DB_NODE,
-#                        SWARM_ADVERTISE_ADDR); the file is parsed, never executed
+#                        SWARM_ADVERTISE_ADDR); the file is parsed, never executed. With OBJECT_STORE=s3 also S3_ENDPOINT,
+#                        S3_BUCKET, S3_REGION and S3_ACCESS_KEY, S3_SECRET_KEY (or *_FILE). A key given for an existing
+#                        secret replaces it under a new name (rotation).
 #   --non-interactive    never prompt; take answers (file, SETUP_<KEY> env vars, existing env file, defaults)
 #   --reconfigure        prompt again for every value, existing env values are the defaults
 #                        (without it an existing env file is reused as is: idempotent re-run)
@@ -24,7 +26,8 @@
 # An installation of the old deploy/setup.sh (deploy/.env) is not set up again: deploy/swarm/update.sh takes it over.
 #
 # Abweichungen von Todolino (Karte 612327B0): PostgreSQL, wahlweise im Stack (Entscheidung F2); Worker und Objektspeicher;
-# keine Apple-/Push-/Mail-/S3-Fragen (gibt es in lab-hub nicht); --save-generated, weil man den Schlüssel SECRET_KEY zum
+# keine Apple-/Push-/Mail-Fragen (gibt es in lab-hub nicht; S3 wird
+# bei OBJECT_STORE=s3 abgefragt); --save-generated, weil man den Schlüssel SECRET_KEY zum
 # Wiederherstellen eines Backups braucht und Docker ihn nicht mehr herausgibt.
 set -euo pipefail
 
@@ -64,7 +67,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1; shift ;;
     --save-generated) need_value "$@"; SAVE_DIR="$2"; shift 2 ;;
     -y|--yes) YES=1; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
@@ -185,6 +188,10 @@ valid_target() { [[ "$1" = labhub-backups || "$1" =~ ^/[A-Za-z0-9_./-]+$ ]] || b
 valid_count() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] || bad "Zahl von 1 bis 999"; }
 valid_storage() { [[ "$1" == fs || "$1" == db || "$1" == s3 ]] || bad "fs (Volume, Standard), db (in PostgreSQL) oder s3 (docs/ANLEITUNG-S3.md)"; }
 
+valid_s3_endpoint() { s3_valid_endpoint "$1" || bad "S3_ENDPOINT: $S3_ENDPOINT_HINT"; }
+valid_s3_bucket() { s3_valid_bucket "$1" || bad "S3_BUCKET: $S3_BUCKET_HINT"; }
+valid_s3_region() { s3_valid_region "$1" || bad "S3_REGION: Buchstaben, Ziffern, _ -"; }
+
 # ---------------------------------------------------------------- docker helpers
 docker_ok() { [ "$DRY" = 1 ] && return 1; docker "$@" >/dev/null 2>&1; }
 secret_exists() { docker_ok secret inspect "$1"; }
@@ -198,17 +205,11 @@ provided_secret() {
 }
 # prompt_secret KEY label -> value in SECRET_VALUE (hidden input; empty = none)
 prompt_secret() {
-  local label="$2" a b
+  local label="$2"
   SECRET_VALUE="$(provided_secret "$1")"
   [ -z "$SECRET_VALUE" ] || return 0
   [ "$NONINTERACTIVE" = 0 ] || return 0
-  while :; do
-    printf '%s (Eingabe wird nicht angezeigt): ' "$label"; IFS= read -rs a || die "Eingabe abgebrochen"; echo
-    [ -n "$a" ] || { echo "  darf nicht leer sein" >&2; continue; }
-    printf '%s (Wiederholung): ' "$label"; IFS= read -rs b || die "Eingabe abgebrochen"; echo
-    [ "$a" = "$b" ] && { SECRET_VALUE="$a"; return 0; }
-    echo "  Eingaben stimmen nicht überein" >&2
-  done
+  sec_read_hidden "$label" || die "Eingabe abgebrochen"
 }
 
 # ---------------------------------------------------------------- Step 1: preflight
@@ -298,8 +299,14 @@ case "$PUBLIC_URL" in http://localhost*) ;; http://*) warn "Adresse ohne https: 
 
 # ---------------------------------------------------------------- Step 4: resources
 step "Replikate, Ressourcen und Speicher"
-ask OBJECT_STORE "Dateien speichern in: fs (Volume) oder db (PostgreSQL)" "fs" valid_storage \
+ask OBJECT_STORE "Dateien speichern in: fs (Volume), db (PostgreSQL) oder s3 (S3-Server)" "fs" valid_storage \
   "fs bei mehreren Knoten braucht ein geteiltes Volume (NFS), siehe docs/DEPLOYMENT.md."
+if [ "$OBJECT_STORE" = s3 ]; then
+  ask S3_ENDPOINT "Adresse des S3-Servers" "" valid_s3_endpoint \
+    "Der S3-Server läuft außerhalb des Stacks; Bucket und Zugangsschlüssel legen Sie dort an (docs/ANLEITUNG-S3.md)."
+  ask S3_BUCKET "Name des vorhandenen Buckets" "" valid_s3_bucket
+  ask S3_REGION "Region (leer = us-east-1)" "" valid_s3_region
+fi
 
 # ---------------------------------------------------------------- Step 5: PostgreSQL
 step "PostgreSQL"
@@ -317,6 +324,12 @@ fi
 DB_PASSWORD_SECRET="$(get DB_PASSWORD_SECRET "${LABHUB_STACK}_db_password")"
 SECRET_KEY_SECRET="$(get SECRET_KEY_SECRET "${LABHUB_STACK}_secret_key")"
 SETUP_TOKEN_SECRET="$(get SETUP_TOKEN_SECRET "${LABHUB_STACK}_setup_token")"
+
+if [ "$OBJECT_STORE" = s3 ]; then
+  S3_ACCESS_KEY_SECRET="$(get S3_ACCESS_KEY_SECRET '')"; S3_SECRET_KEY_SECRET="$(get S3_SECRET_KEY_SECRET '')"
+  [ -n "$S3_ACCESS_KEY_SECRET" ] || S3_ACCESS_KEY_SECRET="$(s3_secret_default "$LABHUB_STACK" "${E_OBJECT_STORE:-}" access_key)"
+  [ -n "$S3_SECRET_KEY_SECRET" ] || S3_SECRET_KEY_SECRET="$(s3_secret_default "$LABHUB_STACK" "${E_OBJECT_STORE:-}" secret_key)"
+fi
 
 # ---------------------------------------------------------------- Sicherung
 step "Sicherung"
@@ -337,18 +350,37 @@ if [ -z "$PG_MAJOR" ] && [ "$HAVE_ENV" = 0 ] && [ "$DB_IN_STACK" = true ] && ! d
 
 # ---------------------------------------------------------------- Step 6: secrets
 step "Secrets"
-# Per secret: status exists | create; value in SV_<KEY> (never printed).
+# Per secret: status exists | create | rotate (S3 keys only); value in SV_<KEY> (never printed).
 SECRET_KEYS="DB_PASSWORD SECRET_KEY SETUP_TOKEN"
+[ "$OBJECT_STORE" != s3 ] || SECRET_KEYS="$SECRET_KEYS S3_ACCESS_KEY S3_SECRET_KEY"
 secret_name() {
-  case "$1" in DB_PASSWORD) echo "$DB_PASSWORD_SECRET" ;; SECRET_KEY) echo "$SECRET_KEY_SECRET" ;; SETUP_TOKEN) echo "$SETUP_TOKEN_SECRET" ;; esac
+  case "$1" in DB_PASSWORD) echo "$DB_PASSWORD_SECRET" ;; SECRET_KEY) echo "$SECRET_KEY_SECRET" ;; SETUP_TOKEN) echo "$SETUP_TOKEN_SECRET" ;; S3_ACCESS_KEY) echo "$S3_ACCESS_KEY_SECRET" ;; S3_SECRET_KEY) echo "$S3_SECRET_KEY_SECRET" ;; esac
 }
 secret_label() {
-  case "$1" in DB_PASSWORD) echo "Datenbank-Passwort" ;; SECRET_KEY) echo "Schlüssel für verschlüsselte Daten" ;; SETUP_TOKEN) echo "Einrichtungs-Token" ;; esac
+  case "$1" in DB_PASSWORD) echo "Datenbank-Passwort" ;; SECRET_KEY) echo "Schlüssel für verschlüsselte Daten" ;; SETUP_TOKEN) echo "Einrichtungs-Token" ;; S3_ACCESS_KEY) echo "S3-Zugangsschlüssel" ;; S3_SECRET_KEY) echo "S3-Geheimschlüssel" ;; esac
 }
 GENERATED_TOKEN=0
 GENERATED_KEYS=""
 for key in $SECRET_KEYS; do
   name="$(secret_name "$key")"
+  if secret_exists "$name" && [[ $key == S3_* ]]; then
+    # A given key (answers file, SETUP_…, …_FILE, or typed with --reconfigure) replaces the secret under a new name.
+    SECRET_VALUE="$(provided_secret "$key")"
+    if [ -z "$SECRET_VALUE" ] && [ "$RECONFIGURE" = 1 ] && interactive; then
+      sec_read_hidden "Neuer $(secret_label "$key") für Secret '$name'" keep || die "Eingabe abgebrochen"
+    fi
+    if [ -n "$SECRET_VALUE" ]; then
+      new="$(sec_next_name "$name")"
+      printf -v "SS_$key" '%s' rotate
+      printf -v "OLD_$key" '%s' "$name"
+      printf -v "${key}_SECRET" '%s' "$new"
+      printf -v "SV_$key" '%s' "$SECRET_VALUE"
+    else
+      printf -v "SS_$key" '%s' exists
+      say "Secret '$name' ($(secret_label "$key")) existiert bereits und bleibt unverändert."
+    fi
+    continue
+  fi
   if secret_exists "$name"; then
     printf -v "SS_$key" '%s' exists
     say "Secret '$name' ($(secret_label "$key")) existiert bereits und bleibt unverändert."
@@ -366,6 +398,12 @@ for key in $SECRET_KEYS; do
       DB_PASSWORD)
         if [ "$DB_IN_STACK" = true ]; then SECRET_VALUE="$(sec_random_hex)"; GENERATED_KEYS+=" $key"
         elif [ "$DRY" = 1 ]; then SECRET_VALUE="dry-run-placeholder"
+        else
+          prompt_secret "$key" "$(secret_label "$key") für Secret '$name'"
+          [ -n "$SECRET_VALUE" ] || die "kein Wert für $key angegeben (${key} oder ${key}_FILE in der Antwortdatei)"
+        fi ;;
+      S3_*)
+        if [ "$DRY" = 1 ]; then SECRET_VALUE="dry-run-placeholder"
         else
           prompt_secret "$key" "$(secret_label "$key") für Secret '$name'"
           [ -n "$SECRET_VALUE" ] || die "kein Wert für $key angegeben (${key} oder ${key}_FILE in der Antwortdatei)"
@@ -413,7 +451,7 @@ Image:             ${IMAGE_BASE}:${LABHUB_IMAGE_TAG}
 Adresse:           $PUBLIC_URL (Passkey-Domain $WEBAUTHN_RP_ID)
 Port:              $BACKEND_PORT
 PostgreSQL:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME ($([ "$DB_IN_STACK" = true ] && echo "im Stack" || echo "extern, ohne TLS"))
-Dateien:           $OBJECT_STORE
+Dateien:           $OBJECT_STORE$([ "$OBJECT_STORE" != s3 ] || printf ' (%s, Bucket %s, Region %s)' "$S3_ENDPOINT" "$S3_BUCKET" "${S3_REGION:-us-east-1}")
 Sicherung:         $([ "$BACKUP_ENABLED" = true ] && echo "alle $BACKUP_INTERVAL_HOURS h nach $BACKUP_TARGET, $BACKUP_KEEP behalten, mit Test-Restore" || echo "kein Dienst (selbst sichern: deploy/backup.sh)")
 Env-Datei:         $OUT_ENV (Modus 600)
 EOF
@@ -421,6 +459,7 @@ for key in $SECRET_KEYS; do
   status="SS_$key"
   case "${!status}" in
     exists) st="vorhanden, bleibt unverändert" ;;
+    rotate) st="neuer Wert, wird angelegt (ersetzt das bisherige Secret)" ;;
     *) st="wird angelegt"
        if [ "$key" = SETUP_TOKEN ] && [ "$GENERATED_TOKEN" = 1 ]; then st="$st (zufällig erzeugt, wird einmal angezeigt)"; fi ;;
   esac
@@ -451,6 +490,9 @@ write_env() {
              DB_PASSWORD_SECRET SECRET_KEY_SECRET SETUP_TOKEN_SECRET BACKUP_ENABLED BACKUP_TARGET BACKUP_INTERVAL_HOURS BACKUP_KEEP; do
       printf '%s=%s\n' "$k" "${!k}"
     done
+    if [ "$OBJECT_STORE" = s3 ]; then
+      for k in S3_ENDPOINT S3_BUCKET S3_REGION S3_ACCESS_KEY_SECRET S3_SECRET_KEY_SECRET; do printf '%s=%s\n' "$k" "${!k}"; done
+    fi
     [ -z "$PG_MAJOR" ] || printf 'PG_MAJOR=%s\n' "$PG_MAJOR"
     # Eigenes Image-Verzeichnis (Antwort, SETUP_… oder vorhandene Datei); das Standard-Image steht in stack.yaml.
     [ "$IMAGE_BASE" = "$DEFAULT_BASE" ] || printf 'LABHUB_IMAGE_REPO=%s\n' "$IMAGE_BASE"
@@ -462,6 +504,8 @@ write_env() {
           LABHUB_STACK|LABHUB_IMAGE_TAG|PUBLIC_DOMAIN|PUBLIC_URL|WEBAUTHN_RP_ID|BACKEND_PORT) ;;
           OBJECT_STORE|DB_IN_STACK|DB_HOST|DB_PORT|DB_NAME|DB_USER) ;;
           BACKUP_ENABLED|BACKUP_TARGET|BACKUP_INTERVAL_HOURS|BACKUP_KEEP|PG_MAJOR) ;;
+          S3_ACCESS_KEY|S3_SECRET_KEY) ;;
+          S3_ENDPOINT|S3_BUCKET|S3_REGION|S3_ACCESS_KEY_SECRET|S3_SECRET_KEY_SECRET) [ "$OBJECT_STORE" = s3 ] || printf '%s\n' "$line" ;;
           DB_PASSWORD_SECRET|SECRET_KEY_SECRET|SETUP_TOKEN_SECRET|DB_PASSWORD|SECRET_KEY|SETUP_TOKEN|LABHUB_IMAGE_REPO) ;;
           *) if fixed_value "${BASH_REMATCH[1]}" >/dev/null; then warn_fixed "${BASH_REMATCH[1]}" "${line#*=}"; else printf '%s\n' "$line"; fi ;;
         esac
@@ -499,12 +543,17 @@ for key in $SECRET_KEYS; do
   status="SS_$key"; value="SV_$key"
   if [ "${!status}" = exists ]; then continue; fi
   if secret_exists "$name"; then say "Secret '$name' wurde inzwischen angelegt, unverändert gelassen."; continue; fi
+  old="OLD_$key"
   if [ -n "$SAVE_DIR" ] && [[ " $GENERATED_KEYS " == *" $key "* ]]; then
     [ ! -e "$SAVE_DIR/$name" ] || die "$SAVE_DIR/$name existiert bereits"
     (umask 077; printf '%s' "${!value}" > "$SAVE_DIR/$name")
   fi
   printf '%s' "${!value}" | docker secret create "$name" - >/dev/null
   say "Secret '$name' angelegt."
+  if [ "${!status}" = rotate ]; then
+    sec_retire_add "$ENV_FILE" "${!old}"
+    say "Das alte Secret '${!old}' wird nach dem nächsten erfolgreichen Rollout entfernt."
+  fi
 done
 if [ -n "$SAVE_DIR" ]; then
   say "Erzeugte Geheimnisse liegen auch in $SAVE_DIR (Modus 0600)."
@@ -557,6 +606,7 @@ step "Rollout abwarten"
 wait_for_rollout "${LABHUB_STACK}_backend" 600
 wait_for_pinned_rollout "${LABHUB_STACK}_backend-pinned" 600
 wait_for_pinned_rollout "${LABHUB_STACK}_worker" 600
+sec_retire_run "$ENV_FILE" "$LABHUB_STACK"
 docker service ps "${LABHUB_STACK}_backend" --filter desired-state=running --format 'table {{.Name}}\t{{.Node}}\t{{.Image}}\t{{.CurrentState}}'
 
 # ---------------------------------------------------------------- Step 12: verify

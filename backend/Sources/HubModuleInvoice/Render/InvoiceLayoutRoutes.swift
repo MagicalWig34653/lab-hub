@@ -76,7 +76,6 @@ enum InvoiceLayouts {
         FROM invoice_layouts l JOIN invoice_layout_versions v ON v.layout_id = l.id AND v.tenant_id = l.tenant_id
         """
 
-    private static func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
 
     private static func object(_ r: any SQLRow) throws -> [String: Any] {
         let params = try JSONSerialization.jsonObject(with: Data(try r.decode(column: "params", as: String.self).utf8))

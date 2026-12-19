@@ -1,6 +1,6 @@
 # Anleitung: Zielrechner für den Probelauf aufsetzen (WP-PA7, Teil 1)
 
-Stand 28.11.2026. Gehört zu WP-PA7 (`docs/ROADMAP.md`, AK-PA7-1 und AK-PA7-2) und zu `docs/PAPERLESS-ABLOESUNG.md`, Abschnitt 4, Schritt 3. Der Nutzer richtet den Rechner selbst ein; Agents deployen nichts. Ergebnis: Der Hub läuft auf einem eigenen Rechner (Docker, Betriebsart 3 aus `deploy/README.md`), Sicherung und Wiederherstellung sind mit einem großen Bestand erprobt, danach kann der Probelauf PA3 (`docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`) beginnen.
+Stand 28.11.2026. Gehört zu WP-PA7 (Roadmap, AK-PA7-1 und AK-PA7-2) und zu `docs/PAPERLESS-ABLOESUNG.md`, Abschnitt 4, Schritt 3. Der Nutzer richtet den Rechner selbst ein; Agents deployen nichts. Ergebnis: Der Hub läuft auf einem eigenen Rechner (Docker, Betriebsart 3 aus `deploy/README.md`), Sicherung und Wiederherstellung sind mit einem großen Bestand erprobt, danach kann der Probelauf PA3 (`docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`) beginnen.
 
 **Geprüft auf:** frische VM mit Ubuntu 24.04.5 LTS (arm64, 6 CPU, 8 GiB RAM, 50 GiB Platte, nur Basissystem), Docker 29.1.3 und Compose 2.40.3 aus den Ubuntu-Paketen. Jeder Schritt unten wurde dort in dieser Reihenfolge ausgeführt; Abweichungen und Fehler sind in Abschnitt 9 aufgeführt. Nicht geprüft: x86-64-Hardware (die Images sind für die Architektur zu bauen, auf der sie laufen; Bau-Dauer dort unbekannt), Docker Desktop oder Colima auf macOS (früher in WP-H9 benutzt), Docker Swarm, ein Reverse Proxy mit echtem Zertifikat.
 

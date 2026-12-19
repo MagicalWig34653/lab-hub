@@ -1,6 +1,6 @@
 # Anleitung PA3: Probelauf des Paperless-Imports (Trockenlauf)
 
-Stand 28.11.2026, geprüft gegen paperless-ngx 3.5.1 (API-Version 10) und den Hub-Stand nach WP-PA1R. Gehört zu WP-PA3 (`docs/ROADMAP.md`, Akzeptanz AK-PA3-1) und zu `docs/PAPERLESS-ABLOESUNG.md`, Abschnitt 5. Der Probelauf läuft auf der Hardware des Nutzers; weder Token noch Dateien, Titel oder Namen gehen an Agents, Board oder Repository. Der Trockenlauf (`dry_run`) schreibt nichts ins DMS; weitergegeben werden nur Zahlen und Befundcodes.
+Stand 28.11.2026, geprüft gegen paperless-ngx 3.5.1 (API-Version 10) und den Hub-Stand nach WP-PA1R. Gehört zu WP-PA3 (Roadmap, Akzeptanz AK-PA3-1) und zu `docs/PAPERLESS-ABLOESUNG.md`, Abschnitt 5. Der Probelauf läuft auf der Hardware des Nutzers; weder Token noch Dateien, Titel oder Namen gehen an Agents, Board oder Repository. Der Trockenlauf (`dry_run`) schreibt nichts ins DMS; weitergegeben werden nur Zahlen und Befundcodes.
 
 Diese Fassung enthält die Netzvoraussetzungen (öffentlicher Name, Zertifikat, **interne Ziele und Allowlist**) und das Aufräumen. Die Eingabeseite ist in der PWA unter **docs → Verwaltung → Import** (WP-PA2); sie braucht das Recht `dms.import.manage` (Rollen Besitzer und Buchhaltung).
 

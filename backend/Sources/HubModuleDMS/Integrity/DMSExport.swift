@@ -219,7 +219,7 @@ enum DMSExport {
                 supplements.append((name, entry.sha256, entry.size))
             }
             let manifest = try manifestJSON(tenant: tenant, createdAt: createdAt, files: written, index: idx, supplements: supplements, chain: chain)
-            manifestSHA = hex(manifest)
+            manifestSHA = SHA256.hash(data: manifest).hexString
             try await zip.add(name: "manifest.json", data: manifest)
             try zip.finish()
         } catch is ZIPTooLarge {
@@ -296,6 +296,5 @@ enum DMSExport {
         return try e.encode(m)
     }
 
-    private static func hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
 }

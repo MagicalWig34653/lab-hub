@@ -60,6 +60,7 @@ case "$1 $2" in
 esac
 DOCKER
 chmod +x "$T/bin/docker"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/curl"; chmod +x "$T/bin/curl" # no network: every probe answers
 fake_reset() { rm -rf "$T/fake"; mkdir -p "$T/fake/secrets"; : > "$T/fake/calls"; }
 run() { FAKE="$T/fake" PATH="$T/bin:$PATH" "$@" 2>&1; }
 
@@ -646,12 +647,87 @@ for mode in fs s3; do
   if grep -q 'stack deploy' "$T/fake/calls" && [ "$got" = "$want" ]; then ok "swarm-deploy.sh mit OBJECT_STORE=$mode: S3-Overlay=$want"; else bad "swarm-deploy.sh mit OBJECT_STORE=$mode: S3-Overlay=$got"; fi
 done
 
+# ---- Cards D028238B / 632E142A: OBJECT_STORE=s3 is asked for, both keys become secrets and are rotated when changed ----
+s3_answers() { # FILE ACCESS SECRET
+  printf 'OBJECT_STORE=s3\nS3_ENDPOINT=https://s3.example.org\nS3_BUCKET=labhub\nS3_REGION=garage\nS3_ACCESS_KEY=%s\nS3_SECRET_KEY=%s\n' "$2" "$3" > "$1"
+}
+s3_setup() { run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 "$@"; }
+is() { if [ "$(cat "$1" 2>/dev/null)" = "$2" ]; then ok "$3"; else bad "$3"; fi; }
+silent() { if grep -qF -e AKIA- -e SECRET- <<< "$1" || grep -qF -e AKIA- -e SECRET- "$T/w/.env" "$T/fake/calls"; then bad "$2"; else ok "$2"; fi; }
+
+fresh; fake_reset
+if out="$(run env SETUP_OBJECT_STORE=s3 "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234)"; then bad "s3 without endpoint is refused"; else has "$out" S3_ENDPOINT "s3 without endpoint is refused"; fi
+if out="$(run env SETUP_OBJECT_STORE=s3 SETUP_S3_ENDPOINT=https://s3.example.org SETUP_S3_BUCKET=labhub "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234)"; then bad "s3 without keys is refused"; else has "$out" S3_ACCESS_KEY "s3 without keys is refused"; fi
+
+fresh; fake_reset; E="$T/w/.env"
+s3_answers "$T/s3.answers" AKIA-ONE SECRET-ONE
+out="$(s3_setup --answers-file "$T/s3.answers" || true)"
+is "$T/fake/secrets/labhub_s3_access_key" AKIA-ONE "setup: access key is a secret"
+is "$T/fake/secrets/labhub_s3_secret_key" SECRET-ONE "setup: secret key is a secret"
+for l in OBJECT_STORE=s3 S3_ENDPOINT=https://s3.example.org S3_BUCKET=labhub S3_REGION=garage S3_ACCESS_KEY_SECRET=labhub_s3_access_key S3_SECRET_KEY_SECRET=labhub_s3_secret_key; do
+  line "$E" "$l" "setup: $l"
+done
+silent "$out" "setup: key values only in the secrets"
+out="$(s3_setup || true)"
+if [ -s "$E" ] && [ ! -e "$T/fake/secrets/labhub_s3_access_key_v2" ]; then ok "second run without keys changes nothing"; else bad "second run without keys rotated"; fi
+s3_answers "$T/s3.answers" AKIA-TWO SECRET-TWO
+out="$(s3_setup --reconfigure --answers-file "$T/s3.answers" || true)"
+is "$T/fake/secrets/labhub_s3_access_key_v2" AKIA-TWO "second run with new keys rotates the access key"
+is "$T/fake/secrets/labhub_s3_secret_key_v2" SECRET-TWO "second run with new keys rotates the secret key"
+line "$E" S3_ACCESS_KEY_SECRET=labhub_s3_access_key_v2 "env file names the new secret"
+line "$E.retire" labhub_s3_access_key "old secret is marked for removal"
+silent "$out" "rotation: key values only in the secrets"
+
+out="$(printf 'AKIA-THREE\n' | run "$T/w/deploy/swarm/settings.sh" --secret S3_ACCESS_KEY || true)"
+is "$T/fake/secrets/labhub_s3_access_key_v3" AKIA-THREE "settings --secret rotates the access key"
+line "$E" S3_ACCESS_KEY_SECRET=labhub_s3_access_key_v3 "settings: env file names the new secret"
+silent "$out" "settings: key value only in the secret"
+
+fresh; fake_reset
+run "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 --stack lab2 >/dev/null || true
+if run "$T/w/deploy/swarm/settings.sh" --set OBJECT_STORE=s3 >/dev/null; then bad "settings: s3 without endpoint and bucket refused"; else ok "settings: s3 without endpoint and bucket refused"; fi
+if run "$T/w/deploy/swarm/settings.sh" --set S3_ENDPOINT=https://s3.example.org/path >/dev/null; then bad "settings: endpoint with path refused"; else ok "settings: endpoint with path refused"; fi
+run "$T/w/deploy/swarm/settings.sh" --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub >/dev/null || true
+line "$E" OBJECT_STORE=s3 "settings: switch to s3"
+printf 'AKIA-ONE\n' | run "$T/w/deploy/swarm/settings.sh" --secret S3_ACCESS_KEY >/dev/null || true
+is "$T/fake/secrets/lab2_s3_access_key" AKIA-ONE "settings: first key gets the stack's secret name"
+line "$E" S3_ACCESS_KEY_SECRET=lab2_s3_access_key "settings: env file names that secret"
+# shellcheck disable=SC1091
+out="$(cd "$T/w" && run bash -c '. deploy/swarm/secrets.sh; env_missing_secrets_report .env' || true)"
+has "$out" labhub_s3_secret_key "update check names the missing S3 secret"
+
+# Compose: files in compose/secrets (directory 0700; the files must be readable for the container user 10001)
+fresh; fake_reset; E="$T/w/.env"; S="$T/w/deploy/compose/secrets"
+printf 'AKIA-ONE\n' > "$T/ak"; printf 'SECRET-ONE\n' > "$T/sk"
+out="$(run env LH_MODE=3 LH_IMAGE=lab-hub:test LH_OBJECT_STORE=s3 LH_S3_ENDPOINT=https://s3.example.org LH_S3_BUCKET=labhub LH_S3_ACCESS_KEY_FILE="$T/ak" LH_S3_SECRET_KEY_FILE="$T/sk" "$T/w/deploy/setup.sh" --non-interactive || true)"
+is "$S/lh_s3_access_key" AKIA-ONE "compose setup: access key file"
+is "$S/lh_s3_secret_key" SECRET-ONE "compose setup: secret key file"
+# shellcheck disable=SC2012
+if [ "$(ls -ld "$S" 2>/dev/null | cut -c1-10)" = drwx------ ]; then ok "compose: secrets directory 0700"; else bad "compose: secrets directory not 0700"; fi
+for l in OBJECT_STORE=s3 S3_ENDPOINT=https://s3.example.org S3_BUCKET=labhub; do line "$E" "$l" "compose setup: $l"; done
+has "$(cat "$T/fake/calls")" compose.s3.yaml "compose setup starts with compose.s3.yaml"
+silent "$out" "compose setup: key values only in the files"
+: > "$T/fake/calls"
+printf 'AKIA-TWO\n' > "$T/in"
+out="$(run "$T/w/deploy/settings.sh" --secret S3_ACCESS_KEY --apply < "$T/in" || true)"
+is "$S/lh_s3_access_key" AKIA-TWO "compose settings --secret replaces the access key"
+has "$(cat "$T/fake/calls")" compose.s3.yaml "compose apply uses compose.s3.yaml"
+has "$(cat "$T/fake/calls")" "--force-recreate --no-deps backend worker" "compose apply recreates the services that read the keys"
+silent "$out" "compose settings: key value only in the file"
+if run "$T/w/deploy/settings.sh" --set S3_ACCESS_KEY=x >/dev/null; then bad "compose: key refused in .env"; else ok "compose: key refused in .env"; fi
+
 # ---- Deploy-Branch ----
 D="$T/export"
 if (cd "$ROOT" && LH_DEPLOY_SRC="${LH_DEPLOY_SRC:-HEAD}" scripts/sync-deploy-branch.sh --export "$D" >/dev/null 2>&1); then ok "Deploy-Inhalt exportierbar"; else bad "Export fehlgeschlagen"; fi
 for f in scripts/swarm-deploy.sh deploy/swarm/setup.sh deploy/swarm/update.sh deploy/swarm/move-db.sh deploy/swarm/backup-service.sh deploy/swarm/settings.sh deploy/swarm/takeover.sh deploy/swarm/changes.sh deploy/setup.sh deploy/update.sh; do
   if [ -x "$D/$f" ]; then ok "Deploy-Branch enthält $f"; else bad "Deploy-Branch ohne $f"; fi
 done
+
+# Card D028238B: every docs/*.md named in a file of the branch deploy is part of the branch
+missing=""
+# VORLAGE-DATEI[...] in docs/BETRIEB.md marks a file of the server template that lab-hub deliberately does not have.
+for f in $(grep -rhv 'VORLAGE-DATEI\[' "$D" | grep -oE 'docs/[A-Za-z0-9_-]+\.md' | sort -u); do [ -f "$D/$f" ] || missing+=" $f"; done
+if [ -z "$missing" ]; then ok "every referenced guide is in the branch deploy"; else bad "branch deploy without:$missing"; fi
 
 [ "$fail" = 0 ] && echo "test-swarm-deploy: ok" || echo "test-swarm-deploy: Fehler"
 exit $fail

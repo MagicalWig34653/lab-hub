@@ -59,7 +59,7 @@ enum DMSDuplicates {
         let normalized = DMSContactMatch.normalize(text)
         let words = normalized.split(separator: " ")
         guard words.count >= minWords else { return nil }
-        let hash = SHA256.hash(data: Data(normalized.utf8)).map { String(format: "%02x", $0) }.joined()
+        let hash = SHA256.hash(data: Data(normalized.utf8)).hexString
         var hashes = Set<UInt64>()
         for i in 0...(words.count - shingleWords) {
             let digest = SHA256.hash(data: Data((words[i] + " " + words[i + 1] + " " + words[i + 2]).utf8))

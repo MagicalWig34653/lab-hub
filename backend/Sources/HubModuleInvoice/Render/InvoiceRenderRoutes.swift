@@ -52,7 +52,6 @@ enum InvoiceRenderRoutes {
             """).first()?.decode(column: "state", as: String.self)
     }
 
-    private static func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
 
     static func out(_ id: UUID, _ st: State?) -> InvoiceRenderStatusOut {
         InvoiceRenderStatusOut(document_id: id, status: st == nil ? "pending" : "ready", pdf_sha256: st?.fileSHA, layout_key: st?.layoutKey, layout_version: st?.layoutVersion,
