@@ -113,6 +113,7 @@ say "  Hinweis: Die Passkey-Domain ($WEBAUTHN_RP_ID) lässt sich später nicht �
 
 ask OBJECT_STORE "Objektspeicher (fs = Volume labhub-objects, db = in PostgreSQL, s3 = S3-Server außerhalb)" "fs" LH_OBJECT_STORE
 case "$OBJECT_STORE" in fs|db|s3) ;; *) die "Objektspeicher: fs, db oder s3 (docs/ANLEITUNG-S3.md)" ;; esac
+# shellcheck disable=SC2034 # filled by key_value, written through ${!var}
 S3_ACCESS_KEY=""; S3_SECRET_KEY=""
 if [ "$OBJECT_STORE" = s3 ]; then
   say "  Der S3-Server läuft außerhalb; Bucket und Zugangsschlüssel legen Sie dort an (docs/ANLEITUNG-S3.md)."

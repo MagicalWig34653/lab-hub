@@ -4,7 +4,7 @@ Stand: 04.12.2026 (WP-H1: F-03 als offene Rechtsfrage, Inventar, Lizenzprüfung 
 
 ## F-03 BoringSSL: offene Rechtsfrage (WP-H1, Stand 04.12.2026)
 
-> **Offene Rechtsfrage, keine Rechtsberatung, keine rechtliche Freigabe.** Dieser Abschnitt hält nur technische Befunde und ihre Quellen fest. Ob die Lizenzlage für Betrieb und Weitergabe des Hubs (AGPL-3.0-only) ausreicht, ist **nicht abschließend bewertet**; das entscheidet der Nutzer, im Zweifel nach Rücksprache mit einer Fachperson (`docs/OFFENE-FRAGEN.md` F-03).
+> **Offene Rechtsfrage, keine Rechtsberatung, keine rechtliche Freigabe.** Dieser Abschnitt hält nur technische Befunde und ihre Quellen fest. Ob die Lizenzlage für Betrieb und Weitergabe des Hubs (AGPL-3.0-only) ausreicht, ist **nicht abschließend bewertet**; das entscheidet der Nutzer, im Zweifel nach Rücksprache mit einer Fachperson (`OFFENE-FRAGEN.md` im Quell-Repository F-03).
 
 **Technischer Befund** (Checkouts der in `backend/Package.resolved` aufgelösten Revisionen, Zählung über `*.c *.cc *.h *.S *.inc`, Befehle wie im nächsten Abschnitt):
 

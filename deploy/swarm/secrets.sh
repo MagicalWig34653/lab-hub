@@ -44,7 +44,9 @@ sec_random_b64() { openssl rand -base64 32 | tr -d '\n'; }
 s3_valid_endpoint() { [[ "$1" =~ ^https?://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?/?$ ]]; }
 s3_valid_bucket() { [[ "$1" =~ ^[A-Za-z0-9.-]+$ ]]; }
 s3_valid_region() { [[ "$1" =~ ^[A-Za-z0-9_-]*$ ]]; }
+# shellcheck disable=SC2034 # read by the scripts that source this file
 S3_ENDPOINT_HINT="Adresse wie https://s3.example.org oder http://nas:9000 (ohne Pfad)"
+# shellcheck disable=SC2034
 S3_BUCKET_HINT="Bucket-Name: Buchstaben, Ziffern, . -"
 # Secret name for a key whose *_SECRET line is missing: <stack>_s3_…; a stack already on S3 whose keys were created by hand
 # under the default of stack.s3.yaml (labhub_s3_…) keeps that name.
@@ -54,6 +56,7 @@ s3_secret_default() { # STACK OBJECT_STORE_IN_FILE access_key|secret_key
   else printf '%s_s3_%s' "$1" "$3"; fi
 }
 # Hidden input, typed twice -> SECRET_VALUE. With a second argument "keep", an empty first entry means "leave unchanged".
+# shellcheck disable=SC2034 # SECRET_VALUE is the result
 sec_read_hidden() { # LABEL [keep]
   local a b
   SECRET_VALUE=""
