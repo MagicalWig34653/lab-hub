@@ -21,33 +21,35 @@ lab-hub spricht die allgemeine S3-API (Signatur v4, Path-Style: `https://server/
 
 ## Einstellen
 
-In `.env`:
+Beim Einrichten fragen die Skripte alles ab: bei „Dateien speichern in“ `s3` eingeben, dann Adresse, Bucket, Region und beide
+Schlüssel (die Schlüssel werden beim Tippen nicht angezeigt).
+
+**Swarm, neu einrichten:** `deploy/swarm/setup.sh`
+
+**Swarm, bestehende Installation umstellen:**
 
 ```
-OBJECT_STORE=s3
-S3_ENDPOINT=https://s3.example.org
-S3_BUCKET=labhub
-S3_REGION=            # leer = us-east-1; Garage: meist garage
-```
-
-**Swarm:** Zugangsdaten als Docker-Secrets anlegen (Wert per Tastatur, danach Strg-D, ohne Zeilenumbruch), dann ausrollen:
-
-```
-printf '%s' 'ZUGANGSSCHLUESSEL' | docker secret create labhub_s3_access_key -
-printf '%s' 'GEHEIMER_SCHLUESSEL' | docker secret create labhub_s3_secret_key -
+deploy/swarm/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub
+deploy/swarm/settings.sh --secret S3_ACCESS_KEY     # Wert verdeckt eingeben
+deploy/swarm/settings.sh --secret S3_SECRET_KEY
 deploy/swarm/update.sh --force
 ```
 
-Andere Namen (z. B. nach einem Schlüsselwechsel): `S3_ACCESS_KEY_SECRET` und `S3_SECRET_KEY_SECRET` in `.env`.
+Oder alles im Menü von `deploy/swarm/settings.sh` (Gruppe „Objektspeicher“, dann „Geheimnis“).
 
-**Compose (ein Host):** beide Werte in `deploy/compose/secrets/lh_s3_access_key` und `lh_s3_secret_key` schreiben (Rechte wie bei den
-anderen Secrets) und `compose.s3.yaml` dazunehmen:
+**Schlüssel wechseln (Swarm):** `--secret` erneut ausführen, dann `deploy/swarm/update.sh --force`. Es entsteht ein neues
+Docker-Secret (`…_v2`), `.env` nennt dann dessen Namen, das alte wird nach dem Ausrollen entfernt.
+
+**Compose (ein Host), neu einrichten:** `deploy/setup.sh`, Betriebsart 3. **Umstellen oder Schlüssel wechseln:**
+`deploy/settings.sh` (fragt alles ab), danach `deploy/settings.sh --apply`. Ohne Fragen:
 
 ```
-docker compose --env-file .env -f deploy/compose/compose.yaml -f deploy/compose/compose.s3.yaml up -d
+deploy/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub \
+  --secret S3_ACCESS_KEY --secret S3_SECRET_KEY --apply < schluessel.txt   # je Zeile ein Wert, Datei danach löschen
 ```
 
-`deploy/update.sh` nimmt `compose.s3.yaml` bei `OBJECT_STORE=s3` selbst dazu.
+Die Schlüssel liegen dann in `deploy/compose/secrets/` (Verzeichnis nur für den Besitzer; die Dateien darin müssen für den
+Nutzer im Container lesbar sein). Sie stehen nie in `.env`.
 
 Fehlt eine Angabe, startet der Dienst nicht und nennt die fehlende Variable.
 

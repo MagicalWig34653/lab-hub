@@ -8,6 +8,7 @@
 #   --check                .env und Secrets prüfen (Pflichtwerte, Format, Schlüssellänge); Exit-Code 1 bei Fehlern
 #   --set NAME=WERT        Einstellung setzen (mehrfach möglich); erlaubt sind nur Variablen, die Compose/Stack lesen
 #   --unset NAME           Einstellung entfernen (Standardwert aus Compose/Stack gilt wieder)
+#   --secret NAME          S3_ACCESS_KEY oder S3_SECRET_KEY ersetzen (Wert über stdin, am Terminal verdeckt)
 #   --setup-token new|off  Einrichtungs-Token für den ersten Owner erzeugen (einmal angezeigt) bzw. entfernen
 #   --allow-rp-id-change   nötig, um WEBAUTHN_RP_ID zu ändern (entwertet alle Passkeys)
 #   --apply                Änderungen anwenden (docker compose up -d)
@@ -27,19 +28,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 if is_swarm_install "$HERE" "$@"; then forward_settings "$HERE" "$@"; exit $?; fi
 ROOT="$(cd "$HERE/.." && pwd)"
 ENV_FILE=""; DRY=0; APPLY=0; SHOW=0; CHECK=0; RP_CHANGE=0; TOKEN=""
-SETS=(); UNSETS=()
+SETS=(); UNSETS=(); SECRETS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --show) SHOW=1; shift ;;
     --check) CHECK=1; shift ;;
     --set) SETS+=("${2:?Wert für --set fehlt (NAME=WERT)}"); shift 2 ;;
     --unset) UNSETS+=("${2:?Name für --unset fehlt}"); shift 2 ;;
+    --secret) SECRETS+=("${2:?Name für --secret fehlt}"); shift 2 ;;
     --setup-token) TOKEN="${2:?new oder off}"; shift 2 ;;
     --allow-rp-id-change) RP_CHANGE=1; shift ;;
     --apply) APPLY=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --env-file) ENV_FILE="${2:?Wert für --env-file fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
@@ -69,6 +71,9 @@ validate() { # validate NAME WERT -> Fehlertext oder leer
     WEBAUTHN_RP_ID|DB_HOST) [[ "$v" =~ ^[A-Za-z0-9.-]+$ ]] || echo "Host-Name ohne Schema und Port" ;;
     *_ENABLED|*_VERIFY|DMS_ALLOW_INTERNAL_TARGETS) [[ "$v" =~ ^(true|false)$ ]] || echo "true oder false" ;;
     OBJECT_STORE) [[ "$v" =~ ^(db|fs|s3)$ ]] || echo "db, fs oder s3" ;;
+    S3_ENDPOINT) s3_valid_endpoint "$v" || echo "$S3_ENDPOINT_HINT" ;;
+    S3_BUCKET) s3_valid_bucket "$v" || echo "$S3_BUCKET_HINT" ;;
+    S3_REGION) s3_valid_region "$v" || echo "Buchstaben, Ziffern, _ -" ;;
     *_PORT|*_REPLICAS|*_BYTES|*_HOURS|*_DAYS|*_SECONDS|*_YEARS|*_MB|*_PAGES|PWA_HSTS_MAX_AGE) [[ "$v" =~ ^[0-9]+$ ]] || echo "ganze Zahl" ;;
     OCR_WORKER_CPUS) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] || echo "Zahl, z. B. 2.0" ;;
     OCR_WORKER_MEMORY) [[ "$v" =~ ^[0-9]+[kmgKMG]?$ ]] || echo "Größe, z. B. 6g" ;;
@@ -81,6 +86,7 @@ errors=0
 for kv in ${SETS[@]+"${SETS[@]}"}; do
   [[ "$kv" == *=* ]] || { echo "--set $kv: Form NAME=WERT" >&2; errors=1; continue; }
   n="${kv%%=*}"; v="${kv#*=}"
+  case "$n" in S3_ACCESS_KEY|S3_SECRET_KEY) echo "$n ist ein Geheimnis und steht nie in .env: deploy/settings.sh --secret $n" >&2; errors=1; continue ;; esac
   if [[ "$n" =~ $SECRETISH ]]; then echo "$n: Passwörter und Schlüssel gehören nicht in .env (Docker-Secrets, siehe docs/DEPLOYMENT.md)" >&2; errors=1; continue; fi
   case "$LOCKED" in *" $n "*) echo "$n: hier nicht änderbar (Image: deploy/update.sh --image; Betriebsart/Stack: neue Einrichtung)" >&2; errors=1; continue ;; esac
   case " $ALLOWED " in *" $n "*) ;; *) echo "$n: unbekannte Einstellung (erlaubt: $ALLOWED)" >&2; errors=1; continue ;; esac
@@ -99,21 +105,42 @@ for n in ${UNSETS[@]+"${UNSETS[@]}"}; do
 done
 [ "$errors" = 0 ] || exit 1
 
+# ---- S3 keys: files next to compose.s3.yaml (directory 0700; 0644 so that the container user 10001 can read them) ----
+NEW_ACCESS_KEY=""; NEW_SECRET_KEY=""
+for n in ${SECRETS[@]+"${SECRETS[@]}"}; do
+  case "$n" in S3_ACCESS_KEY|S3_SECRET_KEY) ;; *) echo "--secret $n: nur S3_ACCESS_KEY oder S3_SECRET_KEY" >&2; exit 64 ;; esac
+  if [ -t 0 ]; then sec_read_hidden "$n" || die "Eingabe abgebrochen"; v="$SECRET_VALUE"
+  else v=""; IFS= read -r v || true; v="${v%$'\r'}"; fi
+  [ -n "$v" ] || die "$n: der Wert ist leer"
+  if [ "$n" = S3_ACCESS_KEY ]; then NEW_ACCESS_KEY="$v"; else NEW_SECRET_KEY="$v"; fi
+done
+
 NEW_TOKEN=""
 case "$TOKEN" in
   new) NEW_TOKEN="$(openssl rand -hex 24)"; CHANGES+=("SETUP_TOKEN=$NEW_TOKEN") ;;
   off) CHANGES+=("-SETUP_TOKEN") ;;
 esac
 
+# Value after the collected changes.
+effective() {
+  local v c; v="$(get "$1")"
+  for c in ${CHANGES[@]+"${CHANGES[@]}"}; do
+    case "$c" in "$1="*) v="${c#*=}" ;; "-$1") v="" ;; esac
+  done
+  printf '%s' "$v"
+}
+s3_file() { printf '%s/compose/secrets/lh_%s' "$HERE" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"; }
+
 # ---- Abfrage am Terminal (ohne Optionen) ----
 INTERACTIVE=0
-if [ "${#CHANGES[@]}" = 0 ] && [ "$SHOW" = 0 ] && [ "$CHECK" = 0 ] && [ "$APPLY" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
+if [ "${#CHANGES[@]}" = 0 ] && [ "${#SECRETS[@]}" = 0 ] && [ "$SHOW" = 0 ] && [ "$CHECK" = 0 ] && [ "$APPLY" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
   INTERACTIVE=1
   say "LAB hub – Einstellungen ($ENV_FILE)"
   say "Eingabe leer lassen = Wert behalten, '-' = Wert entfernen (Standard gilt)."
-  for n in PUBLIC_URL TRUSTED_PROXIES DMS_OCR_ENABLED DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST \
+  for n in OBJECT_STORE S3_ENDPOINT S3_BUCKET S3_REGION PUBLIC_URL TRUSTED_PROXIES DMS_OCR_ENABLED DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST \
            DMS_IMPORT_HOST_ALLOWLIST DMS_FOLDER_SOURCE DMS_IMPORT_SOURCE DMS_TENANT_QUOTA_BYTES PWA_HSTS_MAX_AGE; do
     case " $ALLOWED " in *" $n "*) ;; *) continue ;; esac
+    case "$n" in S3_*) [ "$(effective OBJECT_STORE)" = s3 ] || continue ;; esac
     cur="$(get "$n")"
     while :; do
       read -r -p "  $n${cur:+ [$cur]}: " v || v=""
@@ -123,6 +150,10 @@ if [ "${#CHANGES[@]}" = 0 ] && [ "$SHOW" = 0 ] && [ "$CHECK" = 0 ] && [ "$APPLY"
       [ "$v" = "$cur" ] || CHANGES+=("$n=$v"); break
     done
   done
+  if [ "$(effective OBJECT_STORE)" = s3 ]; then
+    sec_read_hidden "  S3-Zugangsschlüssel" keep || die "Eingabe abgebrochen"; NEW_ACCESS_KEY="$SECRET_VALUE"
+    sec_read_hidden "  S3-Geheimschlüssel" keep || die "Eingabe abgebrochen"; NEW_SECRET_KEY="$SECRET_VALUE"
+  fi
   read -r -p "  Einrichtungs-Token für den ersten Owner erzeugen? [j/N]: " v || v=""
   case "$v" in j|J|y|Y) NEW_TOKEN="$(openssl rand -hex 24)"; CHANGES+=("SETUP_TOKEN=$NEW_TOKEN") ;; esac
 fi
@@ -140,7 +171,9 @@ show() {
     printf '  %-28s %s\n' "$n" "$v"
   done
   say "Secrets (Werte werden nie angezeigt):"
-  for s in lh_db_password lh_secret_key; do printf '  %-28s %s\n' "$s" "$(secret_state "$s")"; done
+  local names="lh_db_password lh_secret_key"
+  [ "$(get OBJECT_STORE)" != s3 ] || names="$names lh_s3_access_key lh_s3_secret_key"
+  for s in $names; do printf '  %-28s %s\n' "$s" "$(secret_state "$s")"; done
 }
 
 check() {
@@ -159,15 +192,43 @@ check() {
   if [ -s "$HERE/compose/secrets/lh_secret_key" ] && [ "$(wc -c < "$HERE/compose/secrets/lh_secret_key" | tr -d ' ')" -lt 32 ]; then
     echo "  lh_secret_key ist kürzer als 32 Byte (Backend startet nicht)" >&2; bad=1
   fi
+  if [ "$(get OBJECT_STORE)" = s3 ]; then
+    for n in S3_ENDPOINT S3_BUCKET; do [ -n "$(get "$n")" ] || { echo "  $n fehlt (OBJECT_STORE=s3)" >&2; bad=1; }; done
+    for s in lh_s3_access_key lh_s3_secret_key; do [ -s "$HERE/compose/secrets/$s" ] || { echo "  Secret-Datei $s fehlt oder ist leer" >&2; bad=1; }; done
+  fi
   [ -z "$(get SETUP_TOKEN)" ] || say "  Hinweis: SETUP_TOKEN ist gesetzt; nach der Einrichtung des ersten Owners entfernen (--setup-token off)"
   if [ "$bad" = 0 ]; then say "Prüfung: ok"; else say "Prüfung: Fehler (siehe oben)"; fi
   return "$bad"
 }
 
+KEYS_CHANGED=0
+[ -z "$NEW_ACCESS_KEY$NEW_SECRET_KEY" ] || KEYS_CHANGED=1
+# A switch to (or a change on) S3 must leave a complete configuration, otherwise the services would not start.
+if [ "$(effective OBJECT_STORE)" = s3 ] && { [ "$KEYS_CHANGED" = 1 ] || [[ " ${CHANGES[*]-} " == *" OBJECT_STORE="* || " ${CHANGES[*]-} " == *"S3_"* ]]; }; then
+  for n in S3_ENDPOINT S3_BUCKET; do [ -n "$(effective "$n")" ] || die "$n fehlt (OBJECT_STORE=s3); zusammen setzen: --set $n=…"; done
+  for n in S3_ACCESS_KEY S3_SECRET_KEY; do
+    new="$NEW_ACCESS_KEY"; [ "$n" = S3_ACCESS_KEY ] || new="$NEW_SECRET_KEY"
+    [ -n "$new" ] || [ -s "$(s3_file "$n")" ] || die "$n fehlt (OBJECT_STORE=s3); mit --secret $n eingeben"
+  done
+fi
+if [ "$KEYS_CHANGED" = 1 ] && [ "$DRY" = 0 ]; then
+  mkdir -p "$HERE/compose/secrets"; chmod 700 "$HERE/compose/secrets"
+  for n in S3_ACCESS_KEY S3_SECRET_KEY; do
+    new="$NEW_ACCESS_KEY"; [ "$n" = S3_ACCESS_KEY ] || new="$NEW_SECRET_KEY"
+    [ -n "$new" ] || continue
+    f="$(s3_file "$n")"; printf '%s' "$new" > "$f.new"; chmod 644 "$f.new"; mv "$f.new" "$f"
+    say "$n gespeichert (wird nicht angezeigt)."
+  done
+  NEW_ACCESS_KEY=""; NEW_SECRET_KEY=""
+fi
+
 if [ "${#CHANGES[@]}" = 0 ]; then
   if [ "$CHECK" = 1 ]; then check; exit $?; fi
-  [ "$INTERACTIVE" = 1 ] && say "Keine Änderung."
-  [ "$APPLY" = 1 ] || { show; exit 0; }
+  [ "$INTERACTIVE" = 1 ] && [ "$KEYS_CHANGED" = 0 ] && say "Keine Änderung."
+  if [ "$APPLY" = 0 ]; then
+    if [ "$KEYS_CHANGED" = 0 ]; then show; else say "Anwenden: deploy/settings.sh --apply"; fi
+    exit 0
+  fi
 fi
 
 # ---- Schreiben ----
@@ -210,7 +271,11 @@ set -a
 set +a
 case "$MODE" in ""|3) ;; *) false ;; esac || die "LABHUB_MODE in $ENV_FILE ungültig"
 # Compose erstellt nur Dienste mit geänderter Konfiguration neu; migrate läuft dabei erneut (idempotent, Advisory Lock)
-docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" up -d
+COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml")
+[ "${OBJECT_STORE:-}" != s3 ] || COMPOSE+=(-f "$HERE/compose/compose.s3.yaml")
+"${COMPOSE[@]}" up -d
+# Changed key files alone do not make Compose recreate a container: do it for the services that read them.
+[ "${OBJECT_STORE:-}" != s3 ] || "${COMPOSE[@]}" up -d --force-recreate --no-deps backend worker
 url="http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}/ready"
 for _ in $(seq 1 60); do curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { say "Angewendet, /ready antwortet."; exit 0; }; sleep 2; done
 die "Backend meldet nicht /ready: docker compose -f $HERE/compose/compose.yaml logs backend"

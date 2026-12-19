@@ -15,7 +15,9 @@
 # Umgebungsvariablen für --non-interactive: LH_MODE (1|2|3), LH_STACK, LH_IMAGE, LH_DOMAIN, LH_HTTPS (yes|no),
 #   LH_DB_HOST, LH_DB_PORT, LH_DB_NAME, LH_DB_USER, LH_DB_PASSWORD_FILE (externe DB),
 #   LH_BACKEND_PORT, LH_BACKEND_BIND (nur Betriebsart 3), LH_OBJECT_STORE (fs|db, Standard fs auf dem
-#   Volume labhub-objects), LH_LABEL_DB_NODE (yes|no), LH_START (yes|no).
+#   Volume labhub-objects; s3 = S3-Server außerhalb), LH_LABEL_DB_NODE (yes|no), LH_START (yes|no).
+#   Bei s3: LH_S3_ENDPOINT, LH_S3_BUCKET, LH_S3_REGION, LH_S3_ACCESS_KEY_FILE, LH_S3_SECRET_KEY_FILE
+#   (Betriebsart 1 und 2: SETUP_S3_…, siehe deploy/swarm/setup.sh --help).
 # Geheimnisse werden nie ausgegeben und nie als Kommandozeilenargument übergeben.
 set -euo pipefail
 umask 077
@@ -26,12 +28,14 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1; shift ;;
     --non-interactive) NONINT=1; shift ;;
     --save-generated) SAVE_DIR="${2:?Wert für --save-generated fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
   esac
 done
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=swarm/secrets.sh
+. "$HERE/swarm/secrets.sh"
 ENV_FILE="$(cd "$HERE/.." && pwd)/.env"
 die() { echo "Fehler: $*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
@@ -75,6 +79,8 @@ if [ "$MODE" != 3 ]; then
   pass LH_BACKEND_PORT BACKEND_PORT; pass LH_OBJECT_STORE OBJECT_STORE; pass LH_DB_HOST DB_HOST; pass LH_DB_PORT DB_PORT
   pass LH_DB_NAME DB_NAME; pass LH_DB_USER DB_USER; pass LH_DB_PASSWORD_FILE DB_PASSWORD_FILE
   pass LH_LABEL_DB_NODE LABEL_DB_NODE
+  pass LH_S3_ENDPOINT S3_ENDPOINT; pass LH_S3_BUCKET S3_BUCKET; pass LH_S3_REGION S3_REGION
+  pass LH_S3_ACCESS_KEY_FILE S3_ACCESS_KEY_FILE; pass LH_S3_SECRET_KEY_FILE S3_SECRET_KEY_FILE
   if [ "$MODE" = 1 ]; then export SETUP_DB_IN_STACK=true; else export SETUP_DB_IN_STACK=false; fi
   if [ -n "${LH_IMAGE:-}" ]; then
     img="$LH_IMAGE"
@@ -105,8 +111,27 @@ PUBLIC_URL="$SCHEME://$DOMAIN"
 WEBAUTHN_RP_ID="$DOMAIN"
 say "  Hinweis: Die Passkey-Domain ($WEBAUTHN_RP_ID) lässt sich später nicht ändern, ohne alle Passkeys zu entwerten."
 
-ask OBJECT_STORE "Objektspeicher (fs = Volume labhub-objects, db = in PostgreSQL)" "fs" LH_OBJECT_STORE
-case "$OBJECT_STORE" in fs|db) ;; *) die "Objektspeicher: fs oder db (S3 wird danach eingestellt, docs/ANLEITUNG-S3.md)" ;; esac
+ask OBJECT_STORE "Objektspeicher (fs = Volume labhub-objects, db = in PostgreSQL, s3 = S3-Server außerhalb)" "fs" LH_OBJECT_STORE
+case "$OBJECT_STORE" in fs|db|s3) ;; *) die "Objektspeicher: fs, db oder s3 (docs/ANLEITUNG-S3.md)" ;; esac
+S3_ACCESS_KEY=""; S3_SECRET_KEY=""
+if [ "$OBJECT_STORE" = s3 ]; then
+  say "  Der S3-Server läuft außerhalb; Bucket und Zugangsschlüssel legen Sie dort an (docs/ANLEITUNG-S3.md)."
+  ask S3_ENDPOINT "Adresse des S3-Servers" "" LH_S3_ENDPOINT; s3_valid_endpoint "$S3_ENDPOINT" || die "S3_ENDPOINT: $S3_ENDPOINT_HINT"
+  ask S3_BUCKET "Name des vorhandenen Buckets" "" LH_S3_BUCKET; s3_valid_bucket "$S3_BUCKET" || die "S3_BUCKET: $S3_BUCKET_HINT"
+  ask S3_REGION "Region (leer = us-east-1)" "" LH_S3_REGION; s3_valid_region "$S3_REGION" || die "S3_REGION: Buchstaben, Ziffern, _ -"
+  # key_value VAR "Label": from LH_<VAR>_FILE, else typed (hidden); never from an argument or the .env
+  key_value() {
+    local var="$1" file="LH_$1_FILE" value=""
+    if [ -n "${!file:-}" ]; then [ -r "${!file}" ] || die "$file nicht lesbar"; value="$(tr -d '\r\n' < "${!file}")"
+    elif [ "$DRY" = 1 ]; then value=dry-run
+    elif [ "$NONINT" = 0 ]; then sec_read_hidden "$2" || die "Eingabe abgebrochen"; value="$SECRET_VALUE"
+    fi
+    [ -n "$value" ] || die "$var fehlt ($file angeben)"
+    printf -v "$var" '%s' "$value"
+  }
+  key_value S3_ACCESS_KEY "S3-Zugangsschlüssel"
+  key_value S3_SECRET_KEY "S3-Geheimschlüssel"
+fi
 
 DB_NAME=labhub; DB_USER=labhub; DB_PORT=5432; DB_HOST=db
 ask DB_NAME "Datenbankname" "$DB_NAME" LH_DB_NAME; validate_name "Datenbankname" "$DB_NAME"
@@ -124,6 +149,7 @@ say "Zusammenfassung"
 say "  Betriebsart:      $MODE   Stack: $STACK   Image: $IMAGE"
 say "  Adresse:          $PUBLIC_URL   (Passkey-Domain: $WEBAUTHN_RP_ID)"
 say "  Port:             $BACKEND_PORT   Objektspeicher: $OBJECT_STORE"
+[ "$OBJECT_STORE" != s3 ] || say "  S3:               $S3_ENDPOINT   Bucket: $S3_BUCKET   Schlüssel: als Secret-Dateien"
 say "  Datenbank:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME   Passwort: erzeugt"
 say "  Dateien:          $ENV_FILE, $HERE/compose/secrets/"
 [ "$DRY" = 1 ] && { say ""; say "Trockenlauf: nichts geschrieben, nichts gestartet."; exit 0; }
@@ -150,6 +176,13 @@ mkdir -p "$HERE/compose/secrets"; chmod 700 "$HERE/compose/secrets"
 # des Host-Nutzers nicht lesen ("Secret-Datei … nicht lesbar"). Deshalb 0644 in einem Verzeichnis, das nur der Besitzer betreten darf (0700).
 for f in lh_db_password lh_secret_key; do [ ! -e "$HERE/compose/secrets/$f" ] || die "compose/secrets/$f existiert bereits"; cp "$TMP/$f" "$HERE/compose/secrets/$f"; chmod 644 "$HERE/compose/secrets/$f"; done
 
+if [ "$OBJECT_STORE" = s3 ]; then
+  for f in lh_s3_access_key lh_s3_secret_key; do
+    var="S3_${f#lh_s3_}"; var="$(printf '%s' "$var" | tr '[:lower:]' '[:upper:]')"
+    printf '%s' "${!var}" > "$HERE/compose/secrets/$f"; chmod 644 "$HERE/compose/secrets/$f"
+  done
+fi
+
 cat > "$ENV_FILE" <<EOF
 # Von deploy/setup.sh erzeugt. Enthält keine Passwörter (die liegen in compose/secrets/).
 LABHUB_STACK=$STACK
@@ -165,6 +198,11 @@ DB_NAME=$DB_NAME
 DB_USER=$DB_USER
 BACKEND_BIND=$BACKEND_BIND
 EOF
+COMPOSE_FILES=(-f "$HERE/compose/compose.yaml")
+if [ "$OBJECT_STORE" = s3 ]; then
+  printf 'S3_ENDPOINT=%s\nS3_BUCKET=%s\nS3_REGION=%s\n' "$S3_ENDPOINT" "$S3_BUCKET" "$S3_REGION" >> "$ENV_FILE"
+  COMPOSE_FILES+=(-f "$HERE/compose/compose.s3.yaml")
+fi
 chmod 600 "$ENV_FILE"
 say "Konfiguration geschrieben: $ENV_FILE"
 
@@ -173,5 +211,5 @@ set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
-docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" up -d
+docker compose --env-file "$ENV_FILE" "${COMPOSE_FILES[@]}" up -d
 say "Gestartet: $PUBLIC_URL (lokal ${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}); Reverse Proxy mit TLS davorschalten."

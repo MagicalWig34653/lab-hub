@@ -40,6 +40,32 @@ sec_next_name() {
 sec_random_hex() { openssl rand -hex 32; }
 sec_random_b64() { openssl rand -base64 32 | tr -d '\n'; }
 
+# S3 settings (OBJECT_STORE=s3): the same rules as the backend (S3Config) for both setup scripts and both settings scripts.
+s3_valid_endpoint() { [[ "$1" =~ ^https?://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?/?$ ]]; }
+s3_valid_bucket() { [[ "$1" =~ ^[A-Za-z0-9.-]+$ ]]; }
+s3_valid_region() { [[ "$1" =~ ^[A-Za-z0-9_-]*$ ]]; }
+S3_ENDPOINT_HINT="Adresse wie https://s3.example.org oder http://nas:9000 (ohne Pfad)"
+S3_BUCKET_HINT="Bucket-Name: Buchstaben, Ziffern, . -"
+# Secret name for a key whose *_SECRET line is missing: <stack>_s3_…; a stack already on S3 whose keys were created by hand
+# under the default of stack.s3.yaml (labhub_s3_…) keeps that name.
+s3_secret_default() { # STACK OBJECT_STORE_IN_FILE access_key|secret_key
+  if [ "$2" = s3 ] && ! docker secret inspect "${1}_s3_$3" >/dev/null 2>&1 && docker secret inspect "labhub_s3_$3" >/dev/null 2>&1; then
+    printf 'labhub_s3_%s' "$3"
+  else printf '%s_s3_%s' "$1" "$3"; fi
+}
+# Hidden input, typed twice -> SECRET_VALUE. With a second argument "keep", an empty first entry means "leave unchanged".
+sec_read_hidden() { # LABEL [keep]
+  local a b
+  SECRET_VALUE=""
+  while :; do
+    printf '%s (Eingabe wird nicht angezeigt%s): ' "$1" "${2:+, leer = unverändert}"; IFS= read -rs a || return 1; echo
+    if [ -z "$a" ]; then [ -n "${2:-}" ] && return 0; echo "  darf nicht leer sein" >&2; continue; fi
+    printf '%s (Wiederholung): ' "$1"; IFS= read -rs b || return 1; echo
+    [ "$a" = "$b" ] && { SECRET_VALUE="$a"; return 0; }
+    echo "  Eingaben stimmen nicht überein" >&2
+  done
+}
+
 # Liste der Secrets, die nach einem erfolgreichen Rollout entfernt werden (nur Namen, nie Werte), neben der Env-Datei.
 sec_retire_add() { # ENV_FILE NAME
   local list="$1.retire"
@@ -106,6 +132,12 @@ env_missing_secrets_report() { # DATEI
     var="${pair%%:*}"; def="${stack}_${pair#*:}"; name="$(env_file_value "$f" "$var")"; name="${name:-$def}"
     docker secret inspect "$name" >/dev/null 2>&1 || missing+="${missing:+, }$name"
   done
+  if [ "$(env_file_value "$f" OBJECT_STORE)" = s3 ]; then
+    for pair in S3_ACCESS_KEY_SECRET:labhub_s3_access_key S3_SECRET_KEY_SECRET:labhub_s3_secret_key; do
+      name="$(env_file_value "$f" "${pair%%:*}")"; name="${name:-${pair#*:}}" # default as in stack.s3.yaml
+      docker secret inspect "$name" >/dev/null 2>&1 || missing+="${missing:+, }$name"
+    done
+  fi
   [ -z "$missing" ] && return 0
   printf 'Einrichtung unvollständig (Swarm-Secret %s fehlt): zuerst deploy/swarm/setup.sh ausführen, es legt fehlende Secrets an (Werte werden verdeckt abgefragt, Zufallsschlüssel entstehen selbst).\n' "$missing" >&2
   return 1

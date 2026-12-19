@@ -23,9 +23,9 @@ PWA_ENABLED	Anwendung	bool	true					envOnly	0	Weboberfläche ausliefern.
 PWA_HSTS_MAX_AGE	Anwendung	int			0	63072000		envOnly	0	Sekunden für Strict-Transport-Security; nur hinter einem TLS-Proxy setzen.
 OBJECT_STORE	Objektspeicher	choice	db				fs|db|s3	envOnly	0	Dateien auf dem Volume labhub-objects (fs), in PostgreSQL (db) oder auf einem S3-Server (s3, docs/ANLEITUNG-S3.md). Ein Wechsel verschiebt keine Dateien.
 OBJECT_STORE_SOURCE	Objektspeicher	text:free?				500		envOnly	0	Quelle des Volumes bei fs: Volume-Name oder absoluter Host-Pfad (für UID 10001 schreibbar).
-S3_ENDPOINT	Objektspeicher	text:free?				500		envOnly	0	Adresse des S3-Servers, http(s)://name[:port] ohne Pfad (nur OBJECT_STORE=s3).
-S3_BUCKET	Objektspeicher	text:free?				500		envOnly	0	Vorhandener Bucket (nur OBJECT_STORE=s3).
-S3_REGION	Objektspeicher	text:free?				500		envOnly	0	Region des S3-Servers; leer = us-east-1.
+S3_ENDPOINT	Objektspeicher	text:s3endpoint?				500		envOnly	0	Adresse des S3-Servers, http(s)://name[:port] ohne Pfad (nur OBJECT_STORE=s3).
+S3_BUCKET	Objektspeicher	text:s3bucket?				500		envOnly	0	Vorhandener Bucket (nur OBJECT_STORE=s3).
+S3_REGION	Objektspeicher	text:s3region?				500		envOnly	0	Region des S3-Servers; leer = us-east-1.
 BACKUP_ENABLED	Sicherung	bool	true					envOnly	0	Geplante Sicherung mit Test-Restore als Dienst im Stack (Standard: an, wenn die Datenbank im Stack läuft).
 BACKUP_TARGET	Sicherung	text:backuptarget	labhub-backups			500		envOnly	0	Ziel der Sicherungen: labhub-backups (Volume auf dem Datenbank-Knoten) oder ein absoluter Pfad, z. B. auf einem Netzlaufwerk.
 BACKUP_INTERVAL_HOURS	Sicherung	int	24	h	1	720		envOnly	0	Abstand zwischen zwei Sicherungen in Stunden.
@@ -45,6 +45,8 @@ DMS_DEFAULT_RETENTION_YEARS	Dokumente	int			0	100		envOnly	0	Nur erster Start: w
 DB_PASSWORD_SECRET	Secret-Namen	text:secretname	labhub_db_password			64		envOnly	0	Name des Swarm-Secrets mit dem Datenbank-Passwort.
 SECRET_KEY_SECRET	Secret-Namen	text:secretname	labhub_secret_key			64		envOnly	0	Name des Swarm-Secrets mit dem Schlüssel für verschlüsselte Daten.
 SETUP_TOKEN_SECRET	Secret-Namen	text:secretname	labhub_setup_token			64		envOnly	0	Name des Swarm-Secrets mit dem Einrichtungs-Token für den ersten Owner.
+S3_ACCESS_KEY_SECRET	Secret-Namen	text:secretname	labhub_s3_access_key			64		envOnly	0	Name des Swarm-Secrets mit dem S3-Zugangsschlüssel (nur OBJECT_STORE=s3).
+S3_SECRET_KEY_SECRET	Secret-Namen	text:secretname	labhub_s3_secret_key			64		envOnly	0	Name des Swarm-Secrets mit dem S3-Geheimschlüssel (nur OBJECT_STORE=s3).
 PLACEMENT_CONSTRAINTS	Platzierung	text:free?				500		envOnly	0	Platzierungsbedingungen der Backend-Replikate (docs/DEPLOYMENT.md).
 PLACEMENT_PREFERENCES	Platzierung	text:free?				500		envOnly	0	Verteilung der Replikate über Knoten-Labels.
 EXCLUDE_LABEL	Platzierung	text:free?				64		envOnly	0	Knoten mit diesem Label bekommen kein Backend.
