@@ -3278,6 +3278,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/open-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unbezahlte Rechnungen (Berechtigung invoice.payment.read)
+         * @description Finale Rechnungen mit Restbetrag groesser 0, nach Faelligkeit sortiert (ohne Faelligkeit zuletzt), hoechstens 1000. filter: open (alle), overdue (Faelligkeit vor heute), due_soon (heute bis warn_days Tage voraus).
+         */
+        get: operations["listInvoiceOpenItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/open-items/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anzahl offener, ueberfaelliger und bald faelliger Rechnungen (Berechtigung invoice.payment.read) */
+        get: operations["getInvoiceOpenItemsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/payments": {
         parameters: {
             query?: never;
@@ -5564,6 +5601,12 @@ export interface components {
             status: "pending";
             /** Format: date-time */
             expires_at: string;
+        };
+        InvoiceOpenItemsSummary: {
+            open: number;
+            overdue: number;
+            due_soon: number;
+            warn_days: number;
         };
         InvoiceBalance: {
             /** Format: uuid */
@@ -13041,6 +13084,63 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+        };
+    };
+    listInvoiceOpenItems: {
+        parameters: {
+            query?: {
+                filter?: "open" | "overdue" | "due_soon";
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rechnungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["InvoiceDocument"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceOpenItemsSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zaehler */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceOpenItemsSummary"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     listInvoicePayments: {

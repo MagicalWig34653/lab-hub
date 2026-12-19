@@ -25,6 +25,19 @@ export const invoiceManifest: ModuleManifest = {
 		de: {
 			...mastersDe,
 			'nav.invoice': 'invoice',
+			'invoice.open.open.title': 'Offene Rechnungen',
+			'invoice.open.open.lead': 'Fertige Rechnungen, die noch nicht vollständig bezahlt sind.',
+			'invoice.open.open.empty': 'Keine offenen Rechnungen.',
+			'invoice.open.overdue.title': 'Überfällige Rechnungen',
+			'invoice.open.overdue.lead': 'Unbezahlt, und der Fälligkeitstag ist vorbei.',
+			'invoice.open.overdue.empty': 'Keine überfälligen Rechnungen.',
+			'invoice.open.due_soon.title': 'Bald fällige Rechnungen',
+			'invoice.open.due_soon.lead': 'Unbezahlt und in den nächsten 7 Tagen fällig.',
+			'invoice.open.due_soon.empty': 'In den nächsten 7 Tagen wird nichts fällig.',
+			'invoice.open.clear': 'Alle Belege anzeigen',
+			'invoice.col.due': 'Fällig am',
+			'invoice.new.choose': 'Neuer Beleg',
+			'invoice.new.chooseLead': 'Was möchtest du anlegen?',
 			'invoice.title': 'Belege',
 			'invoice.lead': 'Angebote und Aufträge anlegen, abschließen und in Lieferschein oder Rechnung umwandeln.',
 			'invoice.noPermission': 'Für die Belege fehlt die Berechtigung.',
@@ -220,11 +233,25 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.fo.card.open': 'Offen',
 			'invoice.fo.card.overdue': 'Überfällig',
 			'invoice.fo.card.dueSoon': 'Bald fällig',
-			'invoice.fo.card.link': 'Zum Brett'
+			'invoice.fo.card.link': 'Alle Fremdaufträge anzeigen',
+			'invoice.fo.card.error': 'Die Fremdaufträge konnten nicht geladen werden.'
 		},
 		en: {
 			...mastersEn,
 			'nav.invoice': 'invoice',
+			'invoice.open.open.title': 'Open invoices',
+			'invoice.open.open.lead': 'Final invoices that are not fully paid yet.',
+			'invoice.open.open.empty': 'No open invoices.',
+			'invoice.open.overdue.title': 'Overdue invoices',
+			'invoice.open.overdue.lead': 'Unpaid and past the due date.',
+			'invoice.open.overdue.empty': 'No overdue invoices.',
+			'invoice.open.due_soon.title': 'Invoices due soon',
+			'invoice.open.due_soon.lead': 'Unpaid and due within the next 7 days.',
+			'invoice.open.due_soon.empty': 'Nothing is due within the next 7 days.',
+			'invoice.open.clear': 'Show all documents',
+			'invoice.col.due': 'Due',
+			'invoice.new.choose': 'New document',
+			'invoice.new.chooseLead': 'What would you like to create?',
 			'invoice.title': 'Documents',
 			'invoice.lead': 'Create quotes and orders, finalize them and turn them into a delivery note or an invoice.',
 			'invoice.noPermission': 'You lack the permission to view documents.',
@@ -420,7 +447,8 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.fo.card.open': 'Open',
 			'invoice.fo.card.overdue': 'Overdue',
 			'invoice.fo.card.dueSoon': 'Due soon',
-			'invoice.fo.card.link': 'To the board'
+			'invoice.fo.card.link': 'Show all outsourced jobs',
+			'invoice.fo.card.error': 'The outsourced jobs could not be loaded.'
 		}
 	}
 };

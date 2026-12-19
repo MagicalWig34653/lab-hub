@@ -1,18 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Building from '@lucide/svelte/icons/building-2';
-	import KeyRound from '@lucide/svelte/icons/key-round';
-	import Puzzle from '@lucide/svelte/icons/puzzle';
+	import FilePlus from '@lucide/svelte/icons/file-plus-2';
+	import Upload from '@lucide/svelte/icons/upload';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-	import UserCheck from '@lucide/svelte/icons/user-check';
-	import KpiCard from '#lib/components/app/KpiCard.svelte';
 	import { meApi } from '#lib/api/client';
 	import * as Alert from '#lib/components/ui/alert';
-	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
-	import { errorMessage, t, type MessageKey } from '#lib/i18n/index.svelte';
+	import { errorMessage, t } from '#lib/i18n/index.svelte';
 	import ProcessingCard from '#lib/modules-impl/dms/ProcessingCard.svelte';
 	import ForeignOrderCard from '#lib/modules-impl/invoice/ForeignOrderCard.svelte';
+	import OpenItems from '#lib/modules-impl/invoice/OpenItems.svelte';
+	import RecentDocumentsCard from '#lib/modules-impl/invoice/RecentDocumentsCard.svelte';
 	import { session } from '#lib/session.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 
@@ -24,7 +22,10 @@
 	let recoveryRemaining = $state<number | null>(null);
 
 	const tenants = $derived(session.current?.memberships ?? []);
-	const activeModules = $derived((workspace.modules?.items ?? []).filter((m) => workspace.moduleEffective(m.key)).length);
+	const invoices = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
+	const documents = $derived(workspace.moduleEffective('dms') && workspace.can('dms.document.read'));
+	const canCreate = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.create'));
+	const canUpload = $derived(workspace.moduleEffective('dms') && workspace.can('dms.document.create'));
 
 	async function loadRecoveryStatus() {
 		try {
@@ -81,52 +82,56 @@
 	</Alert.Root>
 {:else}
 	{#if recoveryRemaining !== null && recoveryRemaining < RECOVERY_LOW}
-		<div class="bg-card mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border p-4 shadow-(--shadow-card) md:px-6" role="status" data-testid="recovery-hint">
-			<TriangleAlert class="text-ui-accent-ink size-5 shrink-0" aria-hidden="true" />
+		{@const none = recoveryRemaining === 0}
+		<div
+			class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border-2 p-4 md:px-6 {none
+				? 'border-red-600 bg-red-50 dark:border-red-500 dark:bg-red-950'
+				: 'border-amber-500 bg-amber-50 dark:border-amber-400 dark:bg-amber-950'}"
+			role={none ? 'alert' : 'status'}
+			data-testid="recovery-hint"
+			data-level={none ? 'none' : 'low'}
+		>
+			<TriangleAlert class="size-5 shrink-0 {none ? 'text-red-700 dark:text-red-300' : 'text-amber-700 dark:text-amber-300'}" aria-hidden="true" />
 			<div class="min-w-0 flex-1 basis-60">
-				<p class="font-semibold">{t('dashboard.recoveryHint.title')}</p>
-				<p class="text-muted-foreground text-sm">
-					{recoveryRemaining === 1 ? t('dashboard.recoveryHint.textOne') : t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
+				<p class="font-semibold">{t(none ? 'dashboard.recoveryHint.titleNone' : 'dashboard.recoveryHint.title')}</p>
+				<p class="text-sm">
+					{none
+						? t('dashboard.recoveryHint.textNone')
+						: recoveryRemaining === 1
+							? t('dashboard.recoveryHint.textOne')
+							: t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
 				</p>
 			</div>
-			<Button variant="outline" class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
+			<Button class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
 		</div>
 	{/if}
-	<div class="mb-5 grid grid-cols-2 gap-3 md:gap-4 min-[1101px]:grid-cols-4" data-testid="kpis">
-		<KpiCard label={t('dashboard.kpi.tenants')} value={String(tenants.length)} hint={t('dashboard.kpi.tenantsHint')} icon={Building} testid="kpi-tenants" />
-		<KpiCard
-			label={t('dashboard.kpi.role')}
-			value={workspace.detail ? t(`role.${workspace.detail.role}` as MessageKey) : '–'}
-			hint={workspace.detail?.name}
-			icon={UserCheck}
-			testid="kpi-role"
-		/>
-		<KpiCard label={t('dashboard.kpi.modules')} value={workspace.detail ? String(activeModules) : '–'} hint={t('dashboard.kpi.modulesHint')} icon={Puzzle} testid="kpi-modules" />
-		<KpiCard label={t('dashboard.kpi.recovery')} value={recoveryRemaining === null ? '–' : String(recoveryRemaining)} hint={t('dashboard.kpi.recoveryHint')} icon={KeyRound} testid="kpi-recovery" />
-	</div>
-	<div class="grid items-start gap-4 min-[1101px]:grid-cols-2">
-		<Card.Root>
-			<Card.Header><Card.Title><h2 class="panel-title">{t('dashboard.tenants')}</h2></Card.Title></Card.Header>
-			<Card.Content>
-				{#if tenants.length === 0}
-					<p class="text-muted-foreground text-sm">{t('dashboard.noTenants')}</p>
-				{:else}
-					<ul class="divide-y" data-testid="tenant-list">
-						{#each tenants as tenant (tenant.tenant_id)}
-							<li class="flex min-h-11 items-center justify-between gap-3 text-sm">
-								<span class="min-w-0 font-medium break-words">{tenant.name}</span>
-								<span class="bg-muted shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium">{t(`role.${tenant.role}` as MessageKey)}</span>
-							</li>
-						{/each}
-					</ul>
+	{#if tenants.length === 0}
+		<p class="text-muted-foreground mb-5 text-sm">{t('dashboard.noTenants')}</p>
+	{/if}
+	{#if canCreate || canUpload}
+		<nav class="mb-5 flex flex-wrap gap-3 max-sm:flex-col" aria-label={t('dashboard.quick.title')} data-testid="quick-actions">
+			{#if canCreate}
+				<Button size="lg" href="/invoice/new" data-testid="quick-new-document"><FilePlus class="size-4" aria-hidden="true" />{t('dashboard.quick.newDocument')}</Button>
+			{/if}
+			{#if canUpload}
+				<Button size="lg" variant="outline" href="/dms" data-testid="quick-upload"><Upload class="size-4" aria-hidden="true" />{t('dashboard.quick.upload')}</Button>
+			{/if}
+		</nav>
+	{/if}
+	{#if workspace.activeId}
+		{#key workspace.activeId}
+			{#if invoices && workspace.can('invoice.payment.read')}
+				<OpenItems tenant={workspace.activeId} />
+			{/if}
+			<div class="grid gap-4 min-[1101px]:grid-cols-2">
+				{#if invoices}
+					<RecentDocumentsCard tenant={workspace.activeId} />
+					<ForeignOrderCard tenant={workspace.activeId} />
 				{/if}
-			</Card.Content>
-		</Card.Root>
-		{#if workspace.activeId && workspace.moduleEffective('dms') && workspace.can('dms.document.read')}
-			{#key workspace.activeId}<ProcessingCard tenant={workspace.activeId} />{/key}
-		{/if}
-		{#if workspace.activeId && workspace.moduleEffective('invoice') && workspace.can('invoice.document.read')}
-			{#key workspace.activeId}<ForeignOrderCard tenant={workspace.activeId} />{/key}
-		{/if}
-	</div>
+				{#if documents}
+					<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
+				{/if}
+			</div>
+		{/key}
+	{/if}
 {/if}

@@ -809,6 +809,20 @@ export function createMockApi(): MockApi {
 				send(res, 204);
 				return true;
 			}
+			if (path === '/api/__mock/invoice/open-items' && req.method === 'POST') {
+				// Test helper: final invoices with due dates in the first tenant (start page, card 3388EE4C).
+				const { due_in_days } = JSON.parse((await readRaw(req)).toString('utf8')) as { due_in_days: (number | null)[] };
+				invoice.seedOpenItems(tenants[0].id, due_in_days);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/recovery-codes' && req.method === 'POST') {
+				// Test helper: the number of unused recovery codes of every user (card 150CC483: none left).
+				const { remaining } = JSON.parse((await readRaw(req)).toString('utf8')) as { remaining: number };
+				for (const user of users) user.recoveryCodes = new Set(Array.from({ length: remaining }, (_, i) => `code-${i}`));
+				send(res, 204);
+				return true;
+			}
 			if (path === '/api/__mock/invoice/fresh' && req.method === 'POST') {
 				// Test helper: tenants start without invoice document types and series, like a real fresh tenant (card 3E3CDA78).
 				invoice.fresh();

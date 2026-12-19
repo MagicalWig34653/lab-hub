@@ -326,6 +326,42 @@ enum InvoicePayments {
         return invoiceJSONResponse(out, status: .ok)
     }
 
+    // MARK: Open items (card 3388EE4C)
+
+    /// Days before the due date from which an unpaid invoice counts as "due soon".
+    static let openItemWarnDays = 7
+
+    /// Conditions on `balances` (alias `b`); the start page counts and the filtered list share them.
+    private static let openItemFilters = [
+        "open": "TRUE",
+        "overdue": "b.due_date < current_date",
+        "due_soon": "b.due_date >= current_date AND b.due_date - current_date <= \(openItemWarnDays)",
+    ]
+    private static let openItemBase = "b.status = 'final' AND b.kind = 'invoice' AND b.remaining > 0"
+
+    static func openItemsSummary(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID
+        let counts = openItemFilters.map { "'\($0.key)', count(*) FILTER (WHERE \($0.value))" }.joined(separator: ", ")
+        guard let row = try await sql(req.db).raw("""
+            SELECT jsonb_build_object(\(unsafeRaw: counts), 'warn_days', \(unsafeRaw: String(openItemWarnDays)))::text AS j
+            FROM (\(unsafeRaw: balances)) b WHERE b.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase)
+            """).first() else { throw Abort(.internalServerError) }
+        return invoiceJSONResponse(try row.decode(column: "j", as: String.self), status: .ok)
+    }
+
+    static func openItems(_ req: Request) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID
+        let name: String = req.query["filter"] ?? "open"
+        guard let condition = openItemFilters[name] else { throw InvoiceError.invalid("filter") }
+        let rows = try await sql(req.db).raw("""
+            SELECT \(unsafeRaw: InvoiceDocuments.listJSON) AS j FROM invoice_documents r
+            WHERE r.tenant_id = \(bind: tenant) AND r.id IN (SELECT b.id FROM (\(unsafeRaw: balances)) b
+              WHERE b.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase) AND \(unsafeRaw: condition))
+            ORDER BY r.due_date NULLS LAST, r.created_at, r.id LIMIT 1000
+            """).all().map { try $0.decode(column: "j", as: String.self) }
+        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+    }
+
     /// Saldo einer finalen Rechnung.
     static func balance(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req), s = try sql(req.db)

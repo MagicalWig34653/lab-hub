@@ -51,7 +51,7 @@ for (const device of devices) {
 			await seed({ title: 'Brief der Beispielstelle', extraction: { kind: 'letter', kind_certain: false } });
 
 			await page.goto('/dashboard');
-			await expect(page.getByTestId('kpi-recovery')).toBeVisible();
+			await expect(page.getByTestId('recovery-hint')).toBeVisible();
 			await shot(page, name('dashboard'));
 
 			await page.goto('/dms');
@@ -77,7 +77,7 @@ for (const device of devices) {
 			await page.getByTestId('accent-violet').click();
 			await expect(page.getByTestId('accent-violet')).toHaveAttribute('aria-checked', 'true');
 			await page.goto('/dashboard');
-			await expect(page.getByTestId('kpi-recovery')).toBeVisible();
+			await expect(page.getByTestId('recovery-hint')).toBeVisible();
 			await shot(page, name('dashboard-violet'));
 
 			if (device.name === 'phone') {

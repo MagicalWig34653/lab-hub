@@ -51,6 +51,7 @@ interface Doc {
 	from: string | null; // conversion source
 	counter: number | null;
 	series_id?: string | null; // set at finalize
+	due_date?: string | null;
 }
 
 interface Series {
@@ -297,7 +298,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			number: doc.number,
 			counter_value: doc.counter,
 			issue_date: doc.issue_date,
-			due_date: null,
+			due_date: doc.due_date ?? null,
 			delivery_date: doc.delivery_date,
 			currency: doc.currency,
 			price_mode: 'net',
@@ -326,6 +327,32 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		return full ? { ...base, lines: doc.lines, charges: [], tax_totals: [] } : base;
 	}
 
+	const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+	/** Card 3388EE4C: unpaid final invoices; the mock knows no payments, so every final invoice is open. */
+	function handleOpenItems(ctx: DmsContext, s: TenantState, id: string | undefined): boolean {
+		if (ctx.method !== 'GET') return false;
+		if (!ctx.permissions.includes('invoice.payment.read')) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
+		const open = s.docs.filter((d) => d.kind === 'invoice' && d.status === 'final');
+		const filters: Record<string, (d: Doc) => boolean> = {
+			open: () => true,
+			overdue: (d) => Boolean(d.due_date) && d.due_date! < isoDay(0),
+			due_soon: (d) => Boolean(d.due_date) && d.due_date! >= isoDay(0) && d.due_date! <= isoDay(7)
+		};
+		if (id === 'summary') {
+			ctx.send(200, { open: open.length, overdue: open.filter(filters.overdue).length, due_soon: open.filter(filters.due_soon).length, warn_days: 7 });
+			return true;
+		}
+		const filter = filters[ctx.query.get('filter') ?? 'open'];
+		if (!filter) ctx.fail(422, 'validation_failed', 'Ungültige Eingabe');
+		const items = open
+			.filter(filter)
+			.sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
+			.map((d) => view(s, d, false));
+		ctx.send(200, { items });
+		return true;
+	}
+
 	function handle(ctx: DmsContext): boolean {
 		if (ctx.parts[0] !== 'invoice') return false;
 		const s = state(ctx.tenantId);
@@ -347,6 +374,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		}
 		if (handleMasters(ctx, s, resource, id)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
+		if (resource === 'open-items') return handleOpenItems(ctx, s, id);
 		if (resource !== 'documents') return false;
 
 		if (ctx.method === 'GET' && !id) {
@@ -641,6 +669,30 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			foreign.clear();
 			seedMasters = true;
 			senderMissing = false;
+		},
+		/** Test helper: one final invoice per entry, due that many days from today (null: no due date). */
+		seedOpenItems: (tenantId: string, dueInDays: (number | null)[]) => {
+			const s = state(tenantId);
+			dueInDays.forEach((days, i) => {
+				const stamp = new Date(Date.now() - i * 60_000).toISOString();
+				s.docs.push({
+					id: randomUUID(),
+					document_type_id: s.types.find((t) => t.kind === 'invoice')!.id,
+					kind: 'invoice',
+					contact_id: null,
+					status: 'final',
+					number: `RE-${String(i + 1).padStart(4, '0')}`,
+					counter: i + 1,
+					issue_date: isoDay(-20),
+					due_date: days === null ? null : isoDay(days),
+					delivery_date: null,
+					note: null,
+					currency: 'EUR',
+					lines: [{ id: randomUUID(), position: 1, kind: 'item', item_id: null, description: 'Flyer A5, 500 Stück', unit: null, quantity: '1', second_quantity: null, unit_price: String(100 + i * 25), tax_rate: '19', discount_kind: null, discount_value: null }],
+					created_at: stamp,
+					from: null
+				});
+			});
 		},
 		/** Test helper: the tenant has no sender data stored. */
 		noSender: () => {
