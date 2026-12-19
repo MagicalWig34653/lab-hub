@@ -57,7 +57,7 @@ test('review 3+4: dashboard rows are full-height links and the recovery banner h
 	const hint = page.getByTestId('recovery-hint');
 	await expect(hint).toContainText('Nur noch wenige Recovery-Codes');
 	await expect(hint).toContainText('Es ist nur noch 1 unbenutzter Recovery-Code vorhanden.');
-	await expect(hint.getByRole('link', { name: 'Recovery-Codes erzeugen' })).toHaveAttribute('data-slot', 'button');
+	await expect(hint.getByRole('link', { name: 'Neue Codes erzeugen' })).toHaveAttribute('data-slot', 'button');
 });
 
 test('review 5: on a phone every button, field and list link is at least 40 px high', async ({ page, context, request }) => {

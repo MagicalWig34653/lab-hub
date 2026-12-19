@@ -108,7 +108,7 @@ test('recovery code gives an emergency session that is upgraded by a new passkey
 
 	await page.getByTestId('recovery-add-passkey').click();
 	await expect(page.getByTestId('recovery-banner')).toBeHidden();
-	await expect(page.getByTestId('tenant-name')).toContainText('Hauptmandant');
+	await expect(page.getByRole('banner')).toContainText('Hauptmandant');
 });
 
 test('language switch changes the UI text', async ({ page }) => {
