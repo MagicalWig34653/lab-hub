@@ -22,7 +22,7 @@
 
 {#if mismatch}
 	<!-- Floats above shell and sign-in pages alike, so neither layout has to make room for it. -->
-	<div role="status" class="bg-background fixed inset-x-4 bottom-4 z-50 mx-auto max-w-xl rounded-lg shadow-lg" data-testid="api-version-notice">
+	<div role="status" class="bg-background fixed inset-x-4 bottom-4 max-md:bottom-18 z-50 mx-auto max-w-xl rounded-lg shadow-lg" data-testid="api-version-notice">
 		<Alert.Root>
 			<Alert.Description>
 				<p>{t('version.mismatch')}</p>

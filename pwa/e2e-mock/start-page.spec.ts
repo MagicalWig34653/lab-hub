@@ -1,0 +1,183 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '../e2e/systemprotokolle';
+import type { Page } from '@playwright/test';
+import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
+import { MOCK_SETUP_TOKEN } from '../mock/api';
+
+// Card 3388EE4C / 150CC483: start page with warning strip, quick actions, open items, two cards and the phone bar.
+// E2E_SCREENSHOT_DIR=<dir> writes pictures in light and dark. Synthetic data only.
+const shotDir = process.env.E2E_SCREENSHOT_DIR;
+
+test.beforeEach(async ({ request }) => {
+	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
+});
+
+async function bootstrap(page: Page, context: Parameters<typeof addVirtualAuthenticator>[0]) {
+	await addVirtualAuthenticator(context, page);
+	await page.goto('/setup');
+	await page.getByLabel('Setup-Token').fill(MOCK_SETUP_TOKEN);
+	await page.getByLabel('Kennung').fill('root');
+	await page.getByLabel('Anzeigename').fill('Robin Beispiel');
+	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+async function enableModules(page: Page) {
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toBeAttached();
+	await page.getByTestId('module-toggle-invoice').click();
+	await expect(page.getByTestId('nav-invoice')).toBeAttached();
+}
+
+const setCodes = async (page: Page, remaining: number) =>
+	expect((await page.request.post('/api/__mock/recovery-codes', { data: { remaining } })).status()).toBe(204);
+
+/** One final invoice per due date, created through the mock's own helper. */
+const seedInvoices = async (page: Page, dueInDays: (number | null)[]) =>
+	expect((await page.request.post('/api/__mock/invoice/open-items', { data: { due_in_days: dueInDays } })).status()).toBe(204);
+
+async function expectNoSeriousA11y(page: Page) {
+	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const bad = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
+}
+
+async function shots(page: Page, name: string, fullPage = true) {
+	if (!shotDir) return;
+	for (const scheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: scheme });
+		await page.waitForLoadState('networkidle');
+		await page.evaluate(() => document.fonts.ready);
+		await page.mouse.move(0, 0);
+		await page.screenshot({ path: `${shotDir}/${name}-${scheme}.png`, fullPage, animations: 'disabled' });
+	}
+	await page.emulateMedia({ colorScheme: 'light' });
+}
+
+test('warning strip: yellow with few codes, red with its own text at zero, button leads to the codes', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const hint = page.getByTestId('recovery-hint');
+	await setCodes(page, 2);
+	await page.reload();
+	await expect(hint).toHaveAttribute('data-level', 'low');
+	await expect(hint).toContainText('Nur noch wenige Recovery-Codes');
+	await expectNoSeriousA11y(page);
+	await shots(page, 'start-desktop-few-codes', false);
+
+	await setCodes(page, 0);
+	await page.reload();
+	await expect(hint).toHaveAttribute('data-level', 'none');
+	await expect(hint).toContainText('Keine Recovery-Codes mehr übrig');
+	await expect(hint).not.toContainText('wenige');
+	await expectNoSeriousA11y(page);
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await expectNoSeriousA11y(page);
+	await page.emulateMedia({ colorScheme: 'light' });
+	await shots(page, 'start-desktop-no-codes', false);
+	await hint.getByRole('link', { name: 'Neue Codes erzeugen' }).click();
+	await expect(page).toHaveURL(/\/settings\/security$/);
+
+	await setCodes(page, 8);
+	await page.goto('/dashboard');
+	await expect(page.getByTestId('dashboard-heading')).toBeVisible();
+	await expect(hint).toHaveCount(0);
+});
+
+test('quick actions, open items and both cards, each one click away', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await setCodes(page, 0);
+	await seedInvoices(page, [-12, -3, 4, 30, null]);
+	await page.goto('/dashboard');
+
+	await expect(page.getByTestId('kpis')).toHaveCount(0);
+	await expect(page.getByTestId('open-items-open')).toContainText('5');
+	await expect(page.getByTestId('open-items-overdue')).toContainText('2');
+	await expect(page.getByTestId('open-items-due-soon')).toContainText('1');
+	await expect(page.getByTestId('recent-documents').getByRole('listitem')).toHaveCount(5);
+	await expect(page.getByTestId('fo-card-link')).toHaveText('Alle Fremdaufträge anzeigen');
+
+	// Order on the page: greeting, strip, quick actions, open items, cards.
+	const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+	const order = ['dashboard-heading', 'recovery-hint', 'quick-actions', 'open-items', 'recent-documents'];
+	const positions = [];
+	for (const id of order) positions.push(await top(id));
+	expect(positions).toEqual([...positions].sort((a, b) => a - b));
+	const left = (await page.getByTestId('recent-documents').boundingBox())!;
+	const right = (await page.getByTestId('fo-card-dashboard').boundingBox())!;
+	expect(right.y).toBe(left.y);
+	expect(Math.abs(right.height - left.height)).toBeLessThanOrEqual(1);
+	await expectNoSeriousA11y(page);
+	await shots(page, 'start-desktop');
+
+	await page.getByTestId('open-items-overdue').click();
+	await expect(page).toHaveURL(/\/invoice\?open=overdue$/);
+	await expect(page.getByTestId('invoice-title')).toHaveText('Überfällige Rechnungen');
+	await expect(page.getByTestId('invoice-row')).toHaveCount(2);
+	await shots(page, 'invoices-overdue', false);
+	await page.getByTestId('invoice-filter-clear').click();
+	await expect(page.getByTestId('invoice-title')).toHaveText('Belege');
+
+	await page.goto('/dashboard');
+	await page.getByTestId('quick-new-document').click();
+	await expect(page).toHaveURL(/\/invoice\/new$/);
+	await expect(page.getByTestId('invoice-new-quote')).toBeVisible();
+	await shots(page, 'new-document', false);
+	await page.getByTestId('invoice-new-order_confirmation').click();
+	await expect(page).toHaveURL(/\/invoice\/new\?kind=order_confirmation$/);
+	await expect(page.getByTestId('invoice-contact')).toBeVisible();
+
+	await page.goto('/dashboard');
+	await page.getByTestId('quick-upload').click();
+	await expect(page).toHaveURL(/\/dms$/);
+	await expect(page.getByTestId('dms-upload')).toBeInViewport();
+});
+
+test('empty hub and a failing open-items request are said in words', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await setCodes(page, 8);
+	await page.goto('/dashboard');
+	await expect(page.getByTestId('recent-documents')).toContainText('Noch keine Belege');
+	await expect(page.getByTestId('open-items-open')).toContainText('0');
+	await shots(page, 'start-desktop-empty', false);
+
+	await page.route('**/invoice/open-items/summary', (route) => route.fulfill({ status: 500, body: '' }));
+	await page.reload();
+	await expect(page.getByTestId('open-items')).toContainText('konnten nicht geladen werden');
+	await shots(page, 'start-desktop-error', false);
+	await page.unroute('**/invoice/open-items/summary');
+	await page.getByTestId('open-items-retry').click();
+	await expect(page.getByTestId('open-items-open')).toContainText('0');
+});
+
+test('phone: bar at the bottom replaces the menu button in the header', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await setCodes(page, 0);
+	await seedInvoices(page, [-12, 4, 30]);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dashboard');
+	const bar = page.getByTestId('tab-bar');
+	await expect(bar).toBeVisible();
+	const box = (await bar.boundingBox())!;
+	expect(Math.round(box.y + box.height)).toBe(844);
+	await expect(page.locator('header').getByTestId('menu-toggle')).toHaveCount(0);
+	await expect(page.getByTestId('open-items-overdue')).toContainText('1');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await expectNoSeriousA11y(page);
+	await shots(page, 'start-phone');
+	await shots(page, 'start-phone-first-screen', false);
+
+	await bar.getByRole('link', { name: 'Belege' }).click();
+	await expect(page).toHaveURL(/\/invoice$/);
+	await bar.getByRole('link', { name: 'Dokumente' }).click();
+	await expect(page).toHaveURL(/\/dms$/);
+	await bar.getByRole('link', { name: 'Start' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await bar.getByTestId('menu-toggle').click();
+	await expect(page.getByTestId('menu-close')).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(bar.getByTestId('menu-toggle')).toBeFocused();
+});
