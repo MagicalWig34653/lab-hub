@@ -81,12 +81,17 @@
 	</Alert.Root>
 {:else}
 	{#if recoveryRemaining !== null && recoveryRemaining < RECOVERY_LOW}
-		<div class="bg-card mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border p-4 shadow-(--shadow-card) md:px-6" role="status" data-testid="recovery-hint">
-			<TriangleAlert class="text-ui-accent-ink size-5 shrink-0" aria-hidden="true" />
+		{@const none = recoveryRemaining === 0}
+		<div class={['bg-card mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border p-4 shadow-(--shadow-card) md:px-6', none && 'border-destructive']} role="status" data-testid="recovery-hint">
+			<TriangleAlert class={['size-5 shrink-0', none ? 'text-destructive' : 'text-ui-accent-ink']} aria-hidden="true" />
 			<div class="min-w-0 flex-1 basis-60">
-				<p class="font-semibold">{t('dashboard.recoveryHint.title')}</p>
+				<p class={['font-semibold', none && 'text-destructive']}>{t(none ? 'dashboard.recoveryHint.titleNone' : 'dashboard.recoveryHint.title')}</p>
 				<p class="text-muted-foreground text-sm">
-					{recoveryRemaining === 1 ? t('dashboard.recoveryHint.textOne') : t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
+					{none
+						? t('dashboard.recoveryHint.textNone')
+						: recoveryRemaining === 1
+							? t('dashboard.recoveryHint.textOne')
+							: t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
 				</p>
 			</div>
 			<Button variant="outline" class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>

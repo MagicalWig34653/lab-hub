@@ -60,6 +60,8 @@ export const de = {
 	'module.disabled.text': 'Dieses Modul ist für den aktuellen Mandanten nicht aktiviert. Ein Inhaber kann es unter Einstellungen > Module einschalten.',
 	'dashboard.recoveryHint.title': 'Nur noch wenige Recovery-Codes',
 	'dashboard.recoveryHint.text': 'Es sind nur noch {count} unbenutzte Recovery-Codes vorhanden. Ohne sie ist die Anmeldung bei Verlust aller Passkeys nicht möglich.',
+	'dashboard.recoveryHint.titleNone': 'Keine Recovery-Codes mehr übrig',
+	'dashboard.recoveryHint.textNone': 'Ohne Code ist die Anmeldung bei Verlust aller Passkeys nicht möglich. Erzeuge jetzt neue Codes.',
 	'dashboard.recoveryHint.link': 'Recovery-Codes erzeugen',
 	'settings.title': 'Einstellungen',
 	'settings.appearance': 'Darstellung',

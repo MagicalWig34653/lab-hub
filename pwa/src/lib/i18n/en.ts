@@ -62,6 +62,8 @@ export const en: Record<MessageKey, string> = {
 	'module.disabled.text': 'This module is not enabled for the current tenant. An owner can switch it on under Settings > Modules.',
 	'dashboard.recoveryHint.title': 'Few recovery codes left',
 	'dashboard.recoveryHint.text': 'Only {count} unused recovery codes are left. Without them you cannot sign in if you lose all passkeys.',
+	'dashboard.recoveryHint.titleNone': 'No recovery codes left',
+	'dashboard.recoveryHint.textNone': 'Without a code you cannot sign in if you lose all passkeys. Create new codes now.',
 	'dashboard.recoveryHint.link': 'Create recovery codes',
 	'settings.title': 'Settings',
 	'settings.appearance': 'Appearance',
