@@ -46,7 +46,8 @@ export default defineConfig({
 	],
 	server: {
 		// Single origin in development so the HttpOnly session cookie works (RP-ID `localhost`).
-		proxy: useMock ? undefined : { '/api': { target: backendUrl, changeOrigin: false } }
+		// The MCP and OAuth endpoints are the backend's too (`^/oauth/` leaves the PWA page `/oauth-consent` alone).
+		proxy: useMock ? undefined : Object.fromEntries(['/api', '/mcp', '/.well-known', '^/oauth/'].map((path) => [path, { target: backendUrl, changeOrigin: false }]))
 	},
 	resolve: {
 		// `#lib` as extensionless alias (package.json `imports` stays for the shadcn CLI; tsconfig `paths` mirrors this).

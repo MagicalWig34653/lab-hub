@@ -94,7 +94,7 @@ const DMS_READ = [
 	'contact.contact.read',
 	'contact.link.read'
 ];
-const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.document.create', 'invoice.document.update'];
+const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.payment.read', 'invoice.document.create', 'invoice.document.update'];
 const OWNER_PERMISSIONS = [
 	...DMS_READ,
 	...INVOICE_WRITE,
@@ -582,8 +582,8 @@ export function createMockApi(): MockApi {
 				return send(res, 200, {
 					id: parts[3], client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
 					scopes: [
-						{ name: 'dms.read', selected: true, writes: false, tools: ['Search documents', 'Read a document', 'Read the OCR text', 'List the clarification queue'] },
-						{ name: 'dms.suggest', selected: true, writes: true, tools: ['Propose a change for a document'] }
+						{ name: 'dms.read', selected: true, writes: false, instance: false, tools: ['Search documents', 'Read a document', 'Read the OCR text', 'List the clarification queue'] },
+						{ name: 'dms.suggest', selected: true, writes: true, instance: false, tools: ['Propose a change for a document'] }
 					]
 				});
 			}
@@ -806,6 +806,20 @@ export function createMockApi(): MockApi {
 			if (path === '/api/__mock/backup' && req.method === 'POST') {
 				// Test helper: state of the backup service (`{ state: 'error' }`: the request itself fails).
 				backup = JSON.parse((await readRaw(req)).toString('utf8') || '{}') as Record<string, unknown>;
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/invoice/open-items' && req.method === 'POST') {
+				// Test helper: final invoices with due dates in the first tenant (start page, card 3388EE4C).
+				const { due_in_days } = JSON.parse((await readRaw(req)).toString('utf8')) as { due_in_days: (number | null)[] };
+				invoice.seedOpenItems(tenants[0].id, due_in_days);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/recovery-codes' && req.method === 'POST') {
+				// Test helper: the number of unused recovery codes of every user (card 150CC483: none left).
+				const { remaining } = JSON.parse((await readRaw(req)).toString('utf8')) as { remaining: number };
+				for (const user of users) user.recoveryCodes = new Set(Array.from({ length: remaining }, (_, i) => `code-${i}`));
 				send(res, 204);
 				return true;
 			}

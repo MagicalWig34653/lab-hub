@@ -19,7 +19,7 @@ test('AK-F1-2 invitation -> passkey -> dashboard, then logout and passkey login'
 
 	await expect(page).toHaveURL(/\/dashboard$/);
 	await expect(page.getByTestId('dashboard-heading')).toContainText('Ada Test');
-	await expect(page.getByTestId('tenant-list')).toContainText('Hauptmandant');
+	await expect(page.getByTestId('tenant-name')).toContainText('Hauptmandant');
 	expect(await authenticator.credentialCount()).toBe(1);
 
 	// Reload keeps the session (cookie), so the guard lets us through.
@@ -108,7 +108,7 @@ test('recovery code gives an emergency session that is upgraded by a new passkey
 
 	await page.getByTestId('recovery-add-passkey').click();
 	await expect(page.getByTestId('recovery-banner')).toBeHidden();
-	await expect(page.getByTestId('tenant-list')).toContainText('Hauptmandant');
+	await expect(page.getByRole('banner')).toContainText('Hauptmandant');
 });
 
 test('language switch changes the UI text', async ({ page }) => {

@@ -82,13 +82,15 @@
 						<input type="checkbox" class="mt-1" bind:checked={chosen[scope.name]} data-testid={`oauth-scope-${scope.name}`} />
 						<span>
 							<span class="font-mono text-xs">{scope.name}</span>
-							<span class="text-muted-foreground block text-xs">{t(scope.writes ? 'oauthConsent.writes' : 'oauthConsent.reads')}</span>
+							<span class="text-muted-foreground block text-xs">{t(!scope.writes ? 'oauthConsent.reads' : scope.instance ? 'oauthConsent.startsBackup' : 'oauthConsent.writes')}</span>
+							{#if scope.instance}<span class="text-muted-foreground block text-xs">{t('oauthConsent.instance')}</span>{/if}
 							<span class="text-muted-foreground block text-xs">{t('oauthConsent.tools', { tools: scope.tools.join(', ') })}</span>
 						</span>
 					</label>
 				{/each}
 			</fieldset>
-			{#if selected.length === 0}<p class="text-destructive text-xs" role="status">{t('oauthConsent.noScope')}</p>{/if}
+			{#if consent.scopes.length === 0}<p class="text-sm" role="status" data-testid="oauth-nothing">{t('oauthConsent.nothing')}</p>
+			{:else if selected.length === 0}<p class="text-destructive text-xs" role="status">{t('oauthConsent.noScope')}</p>{/if}
 			<div class="flex flex-wrap gap-2">
 				<Button onclick={() => decide(true)} disabled={phase === 'busy' || !tenant || selected.length === 0} data-testid="oauth-allow">{t('oauthConsent.allow')}</Button>
 				<Button variant="outline" onclick={() => decide(false)} disabled={phase === 'busy'} data-testid="oauth-deny">{t('oauthConsent.deny')}</Button>

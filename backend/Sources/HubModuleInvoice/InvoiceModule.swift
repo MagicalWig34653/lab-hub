@@ -130,6 +130,8 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "documents", ":id", "links", permission: "invoice.document.update") { req in try await InvoiceLinks.create(req) }
         routes.on(.DELETE, "documents", ":id", "links", ":link", permission: "invoice.document.update") { req in try await InvoiceLinks.delete(req) }
         routes.on(.GET, "documents", ":id", "balance", permission: "invoice.payment.read") { req in try await InvoicePayments.balance(req) }
+        routes.on(.GET, "open-items", permission: "invoice.payment.read") { req in try await InvoicePayments.openItems(req) }
+        routes.on(.GET, "open-items", "summary", permission: "invoice.payment.read") { req in try await InvoicePayments.openItemsSummary(req) }
         routes.on(.GET, "payments", permission: "invoice.payment.read") { req in try await InvoicePayments.list(req) }
         routes.on(.POST, "payments", permission: "invoice.payment.write") { req in try await InvoicePayments.create(req) }
         routes.on(.GET, "payments", ":id", permission: "invoice.payment.read") { req in try await InvoicePayments.get(req) }

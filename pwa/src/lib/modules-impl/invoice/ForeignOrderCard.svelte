@@ -1,19 +1,22 @@
 <script lang="ts">
 	import { foreignOrderApi, type InvoiceForeignOrderSummary } from '#lib/api/client';
+	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
-	import { tx } from '#lib/i18n/index.svelte';
+	import { t, tx } from '#lib/i18n/index.svelte';
 
-	/** Dashboard card "Fremdaufträge" (WP-FA1): open, overdue and soon due, linking to the board. A failing route only hides the card. */
+	/** Dashboard card "Fremdaufträge" (WP-FA1): open, overdue and soon due, linking to the board. A failing route is named, with a retry. */
 	let { tenant }: { tenant: string } = $props();
 	// svelte-ignore state_referenced_locally
 	const tenantId = tenant;
 
 	let summary = $state<InvoiceForeignOrderSummary | null>(null);
+	let failed = $state(false);
 	async function load() {
+		failed = false;
 		try {
 			summary = await foreignOrderApi.summary(tenantId);
 		} catch {
-			summary = null;
+			failed = true;
 		}
 	}
 	void load();
@@ -29,11 +32,16 @@
 	);
 </script>
 
-{#if summary}
-	<Card.Root data-testid="fo-card-dashboard">
-		<Card.Header><Card.Title><h2 class="panel-title">{tx('invoice.fo.card.title')}</h2></Card.Title></Card.Header>
-		<Card.Content>
-			<ul class="divide-y">
+<Card.Root class="h-full" data-testid="fo-card-dashboard">
+	<Card.Header><Card.Title><h2 class="panel-title">{tx('invoice.fo.card.title')}</h2></Card.Title></Card.Header>
+	<Card.Content class="flex flex-1 flex-col">
+		{#if failed}
+			<p class="text-sm" role="alert">{tx('invoice.fo.card.error')}</p>
+			<Button variant="outline" size="sm" class="mt-2 self-start" onclick={load}>{t('common.retry')}</Button>
+		{:else if !summary}
+			{#each [1, 2, 3] as row (row)}<p class="bg-muted mb-3 h-6 animate-pulse rounded" aria-hidden="true"></p>{/each}
+		{:else}
+			<ul class="mb-3 divide-y">
 				{#each rows as row (row.id)}
 					<li class="flex min-h-11 items-center justify-between gap-3 text-sm" data-testid={`fo-card-${row.id}`}>
 						<span>{tx(row.label)}</span>
@@ -41,7 +49,7 @@
 					</li>
 				{/each}
 			</ul>
-			<a class="text-primary mt-3 inline-block text-sm underline-offset-2 hover:underline" href="/invoice/foreign-orders" data-testid="fo-card-link">{tx('invoice.fo.card.link')}</a>
-		</Card.Content>
-	</Card.Root>
-{/if}
+			<Button variant="outline" class="mt-auto self-start max-sm:w-full" href="/invoice/foreign-orders" data-testid="fo-card-link">{tx('invoice.fo.card.link')}</Button>
+		{/if}
+	</Card.Content>
+</Card.Root>

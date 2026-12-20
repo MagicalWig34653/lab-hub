@@ -52,6 +52,8 @@ export type InvoiceForeignOrderInput = Schemas['InvoiceForeignOrderInput'];
 export type InvoiceForeignOrderPatch = Schemas['InvoiceForeignOrderPatch'];
 export type InvoiceForeignOrderStatus = Schemas['InvoiceForeignOrderStatus'];
 export type InvoiceForeignOrderSummary = Schemas['InvoiceForeignOrderSummary'];
+export type InvoiceOpenItemsSummary = Schemas['InvoiceOpenItemsSummary'];
+export type OpenItemFilter = 'open' | 'overdue' | 'due_soon';
 export type DmsRule = Schemas['DmsRule'];
 export type DmsRuleInput = Schemas['DmsRuleInput'];
 export type DmsRulePreview = Schemas['DmsRulePreview'];
@@ -560,6 +562,8 @@ export interface InvoiceDocumentInput {
 }
 
 export const invoiceApi = {
+	openItemsSummary: (tenant: string) => request<InvoiceOpenItemsSummary>('GET', `/tenants/${tenant}/invoice/open-items/summary`),
+	openItems: (tenant: string, filter: OpenItemFilter) => request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/open-items`, { filter })),
 	types: (tenant: string) => request<{ items: InvoiceDocumentType[] }>('GET', `/tenants/${tenant}/invoice/document-types`),
 	list: (tenant: string, query: { kind?: string; status?: string } = {}) =>
 		request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),

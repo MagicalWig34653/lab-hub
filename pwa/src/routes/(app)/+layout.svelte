@@ -4,6 +4,9 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+	import ReceiptText from '@lucide/svelte/icons/receipt-text';
 	import Layers from '@lucide/svelte/icons/layers';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import MenuIcon from '@lucide/svelte/icons/menu';
@@ -111,6 +114,19 @@
 		writeChoices(choices);
 	}
 
+	// Phone bar at the bottom (card 3388EE4C): the main places, shown only if the sidebar offers them; "More" opens the menu.
+	const tabs = $derived.by(() => {
+		const offered = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
+		return (
+			[
+				{ path: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
+				{ path: '/invoice', label: 'shell.tab.invoices', icon: ReceiptText },
+				{ path: '/dms', label: 'shell.tab.documents', icon: FileText }
+			] as const
+		).filter((tab) => offered.has(tab.path));
+	});
+
+	let phone = $state(false);
 	let drawer = $state(false);
 	let mobile = $state(false);
 	let navEl = $state<HTMLElement | null>(null);
@@ -141,12 +157,17 @@
 		};
 		update();
 		media.addEventListener('change', update);
+		const narrow = window.matchMedia('(max-width: 767px)');
+		const updatePhone = () => (phone = narrow.matches);
+		updatePhone();
+		narrow.addEventListener('change', updatePhone);
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && drawer) void closeDrawer();
 		};
 		window.addEventListener('keydown', onKey);
 		return () => {
 			media.removeEventListener('change', update);
+			narrow.removeEventListener('change', updatePhone);
 			window.removeEventListener('keydown', onKey);
 		};
 	});
@@ -258,7 +279,7 @@
 	<header class="glass-header sticky top-0 z-20 border-b">
 		<div class="flex min-h-[60px] items-center justify-between gap-2 px-4 py-2 sm:gap-3 min-[1101px]:px-10">
 			<div class="flex min-w-0 flex-auto items-center gap-2">
-				{#if !session.isRecovery}
+				{#if !session.isRecovery && !phone}
 					<Button variant="ghost" size="icon" class="lg:hidden" aria-label={t('shell.openMenu')} aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
 						<MenuIcon class="size-[18px]" aria-hidden="true" />
 					</Button>
@@ -328,7 +349,7 @@
 			</div>
 		</div>
 	</header>
-	<main id="main" class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9">
+	<main id="main" class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9 {phone && !session.isRecovery ? 'pb-24' : ''}">
 		{#if session.current?.user.is_operator && !session.isRecovery}
 			<BackupWarning />
 		{/if}
@@ -348,3 +369,18 @@
 		{/key}
 	</main>
 </div>
+
+{#if phone && !session.isRecovery}
+	<nav aria-label={t('shell.tabs')} class="bg-card fixed inset-x-0 bottom-0 z-20 flex border-t pb-[env(safe-area-inset-bottom)]" inert={drawer} data-testid="tab-bar">
+		{#each tabs as tab (tab.path)}
+			{@const Icon = tab.icon}
+			{@const active = currentItem?.path === tab.path}
+			<a href={tab.path} class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium {active ? 'text-ui-accent-ink font-semibold' : 'text-muted-foreground'}" aria-current={active ? 'page' : undefined}>
+				<Icon class="size-5" aria-hidden="true" />{t(tab.label)}
+			</a>
+		{/each}
+		<button type="button" class="text-muted-foreground flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium" aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
+			<MenuIcon class="size-5" aria-hidden="true" />{t('shell.tab.more')}
+		</button>
+	</nav>
+{/if}

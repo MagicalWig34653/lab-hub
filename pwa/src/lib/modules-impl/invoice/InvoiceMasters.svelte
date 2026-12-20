@@ -545,7 +545,7 @@
 {/if}
 
 <!-- confirmation stays in view wherever the saved row is (fixed at the bottom, WP-F6m acceptance B7) -->
-<div role="status" class="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 lg:pl-68">
+<div role="status" class="pointer-events-none fixed inset-x-0 bottom-4 max-md:bottom-18 z-30 flex justify-center px-4 lg:pl-68">
 	{#if status}
 		<p class="bg-background pointer-events-auto flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2 text-sm shadow-lg">
 			<span data-testid="invoice-masters-status">{status}</span>

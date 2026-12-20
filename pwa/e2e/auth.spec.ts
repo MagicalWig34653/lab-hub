@@ -18,7 +18,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	await owner.getByLabel('Anzeigename').fill('Owner Test');
 	await owner.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
 	await expect(owner).toHaveURL(/\/dashboard$/);
-	await expect(owner.getByTestId('tenant-list')).toBeVisible();
+	await expect(owner.getByTestId('tenant-name').or(owner.getByTestId('tenant-switch'))).toBeVisible();
 	// AK-ST6-1/2: product name and module names as the real backend lists them.
 	await expect(owner).toHaveTitle(/· LAB hub$/);
 	await owner.getByTestId('nav-settings').click();
