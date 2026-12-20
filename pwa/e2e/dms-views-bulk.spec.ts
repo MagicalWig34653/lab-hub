@@ -142,6 +142,8 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await page.getByTestId('dms-row-select').nth(1).check();
 	const firstLink = page.getByTestId('dms-row').nth(0).locator('a[data-row-link]');
 	const firstId = (await firstLink.getAttribute('href'))!.split('/').pop()!;
+	// the order of equally ranked search hits is not fixed, so take the title of whichever row is first
+	const firstTitle = (await firstLink.innerText()).trim();
 	const changed = await context.request.patch(`/api/v1/tenants/${a.tenant}/dms/documents/${firstId}`, {
 		headers: { 'X-CSRF-Token': ((await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token },
 		data: { title: 'Stromrechnung Januar 2026 (korrigiert)' }
@@ -149,7 +151,7 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	expect(changed.status()).toBe(200);
 	await page.getByTestId('dms-bulk-remove-tag').selectOption({ label: 'Steuer 2026' });
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toContainText(/1 von 2 geändert\. Übersprungen: „Stromrechnung (Januar|Februar) 2026“ \(inzwischen geändert\)/, { timeout: 20_000 });
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText(`1 von 2 geändert. Übersprungen: „${firstTitle}“ (inzwischen geändert)`, { timeout: 20_000 });
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('1 ausgewählt');
 	await shots(page, 'mehrfachauswahl-konflikt');
 	await page.getByTestId('dms-bulk-clear').click();
