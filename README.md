@@ -21,6 +21,7 @@ Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3
 
 - Einstellungen liegen in `.env` im Projektordner; die früheren `deploy/swarm/stack.env` und `deploy/.env` gelten noch eine Version lang (mit Hinweis)
 - Betrieb in Kurzform: `docs/BETRIEB.md`
+- Dateien auf einem S3-Server speichern: `docs/ANLEITUNG-S3.md`
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
 - Vorlage aller Einstellungen: `.env.example`; Passwörter und Schlüssel stehen nie darin
 - Neueste Fassung der Skripte: `git pull --ff-only` in diesem Klon
