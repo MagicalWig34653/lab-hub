@@ -1,0 +1,90 @@
+# Card 7CC67733: real backend, real Postgres, real `App worker`, Chromium. Shows at once when a finally failed OCR job no longer
+# ends in a visible, retryable error state (scripts/e2e-dms-ocr-failure.sh), and runs the saved views / bulk edit E2E on the same binary.
+# Read-only, no secrets, no image push, no release.
+name: DMS OCR failure E2E
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "backend/Package.*"
+      - "backend/Sources/**"
+      - "pwa/**"
+      - "Dockerfile"
+      - "scripts/e2e-dms-ocr-failure.sh"
+      - "scripts/e2e-dms-views-bulk.sh"
+      - ".github/workflows/dms-ocr-failure.yml"
+  pull_request:
+    # Draft PRs skip the job; "Ready for review" starts it.
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dms-ocr-failure-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: OCR error path against the real backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # throwaway database of this run, not a secret
+          POSTGRES_USER: labhub
+          POSTGRES_PASSWORD: devtest-pw
+          POSTGRES_DB: labhub
+        ports:
+          - 127.0.0.1:15432:5432
+        options: >-
+          --health-cmd "pg_isready -U labhub -d labhub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the hub binary (stage build of the backend image)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: build
+          load: true
+          tags: labhub-hub-build:e2e
+          cache-from: type=gha,scope=backend-linux-amd64
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: PWA dependencies, browser and poppler
+        run: |
+          npm --prefix pwa ci
+          (cd pwa && npx playwright install --with-deps chromium)
+          sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Copy the binary out of the build stage
+        run: |
+          id=$(docker create labhub-hub-build:e2e)
+          docker cp "$id:/src/.build/release/App" "$RUNNER_TEMP/App"
+          docker rm "$id" > /dev/null
+      - name: E2E OCR job failed for good (visible, retryable error)
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/e2e-dms-ocr-failure.sh
+      - name: E2E saved views and bulk edit
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/e2e-dms-views-bulk.sh
