@@ -133,6 +133,13 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 		await expect(page.getByTestId(`oauth-scope-${scope}`)).not.toBeChecked();
 	}
 	await expect(page.getByTestId('oauth-allow')).toBeDisabled();
+	// Acceptance findings: plain words instead of system names, and one unambiguous reach (no tenant to pick).
+	const consent = page.getByTestId('oauth-consent');
+	await expect(consent).toContainText('Für den ganzen LAB hub');
+	await expect(consent).toContainText('Stand der Sicherung ansehen');
+	await expect(consent).toContainText('Sicherung starten');
+	await expect(consent).not.toContainText(/backup\.|backup state|backup now|Mandanten oben/i);
+	await expect(page.getByTestId('oauth-tenant')).toHaveCount(0);
 	for (const scope of ['backup.read', 'backup.run']) await page.getByTestId(`oauth-scope-${scope}`).check();
 	await capture(page, '5-einwilligung', 'Der KI-Client darf die Sicherung nur, wenn der Betreiber beide Haken selbst setzt');
 	await page.getByTestId('oauth-allow').click();
@@ -162,5 +169,7 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	await expect(page.getByTestId('grants-mcp-url')).toHaveText(`${origin}/mcp`);
 	// The document module is off in this run, so the connected clients are listed here and can be removed here.
 	await expect(page.getByTestId('grant-row')).toContainText('Mein KI-Client');
+	await expect(page.getByTestId('grant-row')).toContainText('Ganzer LAB hub: Stand der Sicherung ansehen, Sicherung starten');
+	await expect(page.getByTestId('grant-row')).not.toContainText(/backup\.|Mandant/);
 	await capture(page, '6-nach-ki-sicherung', 'Sicherung vom KI-Client angestoßen: neuer Zeitpunkt oben; darunter Hinweis und verbundene Clients');
 });

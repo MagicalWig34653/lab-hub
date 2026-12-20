@@ -64,6 +64,8 @@ test('AK-OA consent: tenant and access are chosen, only the chosen scopes go to 
 	await expect(page.getByTestId('oauth-scope-dms.read')).toBeChecked();
 	await expect(page.getByTestId('oauth-scope-dms.suggest')).toBeChecked();
 	await expect(page.getByTestId('oauth-consent')).toContainText('Klärstapel');
+	await expect(page.getByTestId('oauth-consent')).toContainText('Dokumente lesen');
+	await expect(page.getByTestId('oauth-consent')).not.toContainText(/dms\.|Search documents|Werkzeuge/);
 	for (const mode of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: mode });
 		await noSeriousA11y(page);
@@ -84,7 +86,8 @@ test('AK-OA consent: tenant and access are chosen, only the chosen scopes go to 
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('grant-row')).toHaveCount(1);
 	await expect(page.getByTestId('grant-row')).toContainText('Claude Code');
-	await expect(page.getByTestId('grant-row')).toContainText('Hauptmandant');
+	await expect(page.getByTestId('grant-row')).toContainText('Mandant Hauptmandant: Dokumente lesen');
+	await expect(page.getByTestId('grant-row')).not.toContainText('dms.');
 	await shot(page, 'verbundene-clients-hell', 'unter „Verbundene KI-Clients“ steht der Client mit Mandant und Zugriffen; Widerrufen beendet ihn sofort');
 	await page.getByTestId('grant-revoke').click();
 	await page.getByTestId('grant-revoke-dialog').getByRole('button', { name: 'Widerrufen' }).click();
@@ -148,4 +151,39 @@ test('AK-OA consent: nothing this account may grant says who can', async ({ page
 	await page.goto(`/oauth-consent?request=${REQUEST}`);
 	await expect(page.getByTestId('oauth-nothing')).toContainText('Betreiber');
 	await expect(page.getByTestId('oauth-allow')).toBeDisabled();
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		await noSeriousA11y(page);
+		await shot(page, `einwilligung-ohne-betreiber-${mode}`, 'ohne Betreiber-Konto erklärt die Seite, wer zustimmen kann');
+	}
+});
+
+// Card CFEFB4A7 (acceptance): access for the whole hub and access for one tenant stand apart, on consent and in the list.
+test('AK-OA consent and list: the tenant choice belongs only to the tenant access', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const access = (name: string, instance: boolean) => ({ name, instance, selected: !instance });
+	await page.route(`**/api/v1/auth/oauth/requests/${REQUEST}`, (route) =>
+		route.fulfill({ json: { id: REQUEST, client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: '2099-01-01T00:00:00Z',
+			scopes: [access('backup.read', true), access('backup.run', true), access('dms.read', false)] } })
+	);
+	await page.route('**/api/v1/auth/oauth/grants', (route) =>
+		route.fulfill({ json: { items: [{ id: REQUEST, client_name: 'Claude Code', tenant_id: REQUEST, tenant_name: 'Hauptmandant',
+			scopes: ['backup.read', 'dms.read'], created_at: '2026-12-20T00:00:00Z', last_used_at: null }] } })
+	);
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	const whole = page.getByTestId('oauth-reach-instance');
+	const tenant = page.getByTestId('oauth-reach-tenant');
+	await expect(whole).toContainText('Sicherung starten');
+	await expect(whole.getByTestId('oauth-tenant')).toHaveCount(0);
+	await expect(tenant.getByTestId('oauth-tenant')).toBeVisible();
+	await expect(tenant).toContainText('Dokumente lesen');
+	await expect(tenant).not.toContainText('Sicherung');
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		await noSeriousA11y(page);
+		await shot(page, `einwilligung-gemischt-${mode}`, 'oben der Zugriff für den ganzen LAB hub, darunter getrennt der Zugriff für einen Mandanten');
+	}
+	await page.goto('/dms/tokens');
+	await expect(page.getByTestId('grant-row')).toContainText('Ganzer LAB hub: Stand der Sicherung ansehen');
+	await expect(page.getByTestId('grant-row')).toContainText('Mandant Hauptmandant: Dokumente lesen');
 });

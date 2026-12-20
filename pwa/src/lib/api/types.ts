@@ -3791,10 +3791,8 @@ export interface components {
             scopes: {
                 name: string;
                 selected: boolean;
-                writes: boolean;
                 /** @description Instance-wide access of the operator (backup), not limited to the tenant; never preselected. */
                 instance: boolean;
-                tools: string[];
             }[];
         };
         OAuthGrant: {

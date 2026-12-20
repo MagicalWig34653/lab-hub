@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { accessTitle, splitByReach } from './access';
+import { de } from './i18n/de';
+import { en } from './i18n/en';
+
+// Card CFEFB4A7 (acceptance): consent page and client list word every access of an AI client and say how far it reaches.
+const scopes = ['backup.read', 'backup.run', 'dms.read', 'dms.suggest'];
+
+describe('access of AI clients', () => {
+	it('has a plain title and explanation for every scope, in both languages', () => {
+		for (const catalogue of [de, en] as Record<string, string>[]) {
+			for (const scope of scopes) {
+				for (const key of [`access.${scope}.title`, `access.${scope}.text`]) {
+					expect(catalogue[key], key).toBeTruthy();
+					expect(catalogue[key]).not.toMatch(/\b(backup|dms)[._]/);
+				}
+			}
+		}
+		expect(accessTitle('backup.run', (key) => (de as Record<string, string>)[key]!)).toBe('Sicherung starten');
+	});
+
+	it('separates instance-wide access from access limited to a tenant', () => {
+		expect(splitByReach(['backup.read', 'dms.read', 'backup.run'])).toEqual({ instance: ['backup.read', 'backup.run'], tenant: ['dms.read'] });
+	});
+});
