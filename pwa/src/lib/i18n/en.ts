@@ -261,7 +261,7 @@ export const en: Record<MessageKey, string> = {
 	'access.reach.tenant': 'Tenant {tenant}: {access}',
 	'access.lastUsed': 'Last used: {last}',
 	'oauthConsent.scopes': 'Allowed access',
-	'oauthConsent.nothing': 'The client only asks for access that the operator of this instance alone can give. Sign in with the operator account or cancel.',
+	'oauthConsent.nothing': 'The client only asks for access that the operator of this LAB hub alone can give. Sign in with the operator account or cancel.',
 	'bkset.aiClient': 'Your AI client can read the state and start a backup too: tick the backup access when connecting it.',
 	'bkset.aiClients': 'Address and connected AI clients',
 	'oauthConsent.unverified': 'The client registered itself and is not verified. Only connect programs you know.',

@@ -61,7 +61,12 @@
 <PageHeader title={t('oauthConsent.title')} />
 <Card.Root class="max-w-xl" data-testid="oauth-consent">
 	{#if phase === 'loading'}
-		<Card.Content class="pt-6"><p class="text-muted-foreground text-sm">{t('common.loading')}</p></Card.Content>
+		<Card.Content class="space-y-3 pt-6" data-testid="oauth-loading">
+			<span class="sr-only">{t('common.loading')}</span>
+			{#each ['h-6 w-3/4', 'h-24', 'h-9 w-48'] as shape (shape)}
+				<div class={`bg-muted animate-pulse rounded-lg motion-reduce:animate-none ${shape}`} aria-hidden="true"></div>
+			{/each}
+		</Card.Content>
 	{:else if phase === 'gone' || !consent}
 		<Card.Content class="pt-6"><p data-testid="oauth-gone">{t(valid ? 'oauthConsent.gone' : 'oauthConsent.invalid')}</p></Card.Content>
 	{:else if phase === 'done' || phase === 'denied'}

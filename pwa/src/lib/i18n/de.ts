@@ -259,7 +259,7 @@ export const de = {
 	'access.reach.tenant': 'Mandant {tenant}: {access}',
 	'access.lastUsed': 'Zuletzt benutzt: {last}',
 	'oauthConsent.scopes': 'Erlaubte Zugriffe',
-	'oauthConsent.nothing': 'Der Client bittet nur um Zugriffe, die ausschließlich der Betreiber dieser Instanz vergeben kann. Melde dich mit dem Betreiber-Konto an oder brich ab.',
+	'oauthConsent.nothing': 'Der Client bittet nur um Zugriffe, die ausschließlich der Betreiber dieses LAB hub vergeben kann. Melde dich mit dem Betreiber-Konto an oder brich ab.',
 	'bkset.aiClient': 'Auch dein KI-Client kann den Stand lesen und eine Sicherung anstoßen: dazu beim Verbinden den Zugriff auf die Sicherung anhaken.',
 	'bkset.aiClients': 'Adresse und verbundene KI-Clients',
 	'oauthConsent.unverified': 'Der Client hat sich selbst angemeldet und ist nicht geprüft. Verbinde nur Programme, die du kennst.',
