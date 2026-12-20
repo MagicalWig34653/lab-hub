@@ -72,9 +72,9 @@ enum OAuth {
     static func resource(_ issuer: String) -> String { issuer + "/mcp" }
     static func resourceMetadataURL(_ issuer: String) -> String { issuer + "/.well-known/oauth-protected-resource/mcp" }
 
-    /// Scopes, die Werkzeuge des MCP-Endpunkts verlangen (von den Modulen deklariert).
+    /// Scopes of the MCP tools: those the modules declare and the operator's system scopes.
     static func mcpScopes(_ registry: ModuleRegistry) -> [String] {
-        Array(Set(registry.modules.flatMap { m in m.mcpTools.map(\.scope).filter { m.tokenScopes.contains($0) } })).sorted()
+        Array(Set(registry.modules.flatMap { m in m.mcpTools.map(\.scope).filter { m.tokenScopes.contains($0) } } + SystemScope.all)).sorted()
     }
 
     static func parseScopes(_ raw: String?) -> [String] {
@@ -222,15 +222,18 @@ enum OAuth {
         return row
     }
 
-    static func consent(_ id: UUID, user: UUID, registry: ModuleRegistry, on db: any Database) async throws -> [String: Any] {
+    static func consent(_ id: UUID, user: UUID, isOperator: Bool, registry: ModuleRegistry, on db: any Database) async throws -> [String: Any] {
         let s = try sql(db)
         let row = try await bind(id, user: user, on: s)
         let redirect = URLComponents(string: try row.decode(column: "redirect_uri", as: String.self))
         let preselected = Set(try row.decode(column: "scopes", as: [String].self)), requested = try row.decode(column: "requested_scopes", as: [String].self)
-        let offered = requested.isEmpty ? mcpScopes(registry) : requested
+        let offered = (requested.isEmpty ? mcpScopes(registry) : requested).filter { isOperator || !SystemScope.all.contains($0) }
         let scopes: [[String: Any]] = offered.map { scope in
-            let tools = registry.modules.flatMap(\.mcpTools).filter { $0.scope == scope }
-            return ["name": scope, "selected": preselected.contains(scope), "writes": tools.contains { !$0.readOnly }, "tools": tools.map(\.title)]
+            let tools = (registry.modules.flatMap(\.mcpTools) + systemMCPTools(intervalHours: nil)).filter { $0.scope == scope }
+            // Instance-wide access is never ticked in advance, whatever the client asks for.
+            let instance = SystemScope.all.contains(scope)
+            return ["name": scope, "selected": !instance && preselected.contains(scope), "writes": tools.contains { !$0.readOnly }, "instance": instance,
+                    "tools": tools.map(\.title)]
         }
         return ["id": id.uuidString, "client_name": try row.decode(column: "name", as: String.self),
                 "redirect_host": (redirect?.host ?? "") + (redirect?.port.map { ":\($0)" } ?? ""), "scopes": scopes,
@@ -238,14 +241,14 @@ enum OAuth {
     }
 
     /// Antwortet mit der Adresse, an die der Browser zum Client zurückgeleitet wird (Code oder `access_denied`).
-    static func decide(_ id: UUID, user: UUID, approve: Bool, scopes: [String]?, tenant: UUID?, issuer: String, registry: ModuleRegistry, requestID: String,
+    static func decide(_ id: UUID, user: UUID, isOperator: Bool, approve: Bool, scopes: [String]?, tenant: UUID?, issuer: String, registry: ModuleRegistry, requestID: String,
                        on db: any Database) async throws -> String {
         try await inTransaction(db) { s in
             let row = try await bind(id, user: user, on: s)
             let redirect = try row.decode(column: "redirect_uri", as: String.self), state = try row.decode(column: "state", as: String?.self)
             let stateItem = state.map { [("state", $0)] } ?? []
             let offered = try row.decode(column: "requested_scopes", as: [String].self)
-            let allowed = offered.isEmpty ? mcpScopes(registry) : offered
+            let allowed = (offered.isEmpty ? mcpScopes(registry) : offered).filter { isOperator || !SystemScope.all.contains($0) }
             var chosen: [String] = [], tenantID: UUID?
             if approve {
                 chosen = Array(Set(scopes ?? [])).sorted()
@@ -254,7 +257,7 @@ enum OAuth {
                 guard try await TenancyService.role(of: user, in: tenant, on: s) != nil else { throw HubError(.notFound, "not_found") }
                 // Jeder gewählte Scope braucht sein Modul im Mandanten.
                 let effective = try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key)
-                guard chosen.allSatisfy({ scope in registry.modules.contains { $0.tokenScopes.contains(scope) && effective.contains($0.key) } }) else {
+                guard chosen.allSatisfy({ scope in SystemScope.all.contains(scope) || registry.modules.contains { $0.tokenScopes.contains(scope) && effective.contains($0.key) } }) else {
                     throw HubError(.notFound, "module_disabled")
                 }
                 tenantID = tenant
@@ -558,14 +561,16 @@ package func registerOAuthRoutes(_ app: Application) {
     let session = app.grouped("api", "v1").grouped(SessionMiddleware()).grouped(RequireSession()).grouped("auth", "oauth")
     session.get("requests", ":id") { req async throws -> Response in
         guard let id = req.parameters.get("id", as: UUID.self) else { throw HubError(.notFound, "not_found") }
-        return try jsonResponse(try await OAuth.consent(id, user: try req.requireAuth().user.id, registry: req.application.hubModules, on: req.db))
+        let user = try req.requireAuth().user
+        return try jsonResponse(try await OAuth.consent(id, user: user.id, isOperator: user.isOperator, registry: req.application.hubModules, on: req.db))
     }
     session.post("requests", ":id", "decision") { req async throws -> Response in
         guard let id = req.parameters.get("id", as: UUID.self) else { throw HubError(.notFound, "not_found") }
         guard let buffer = req.body.data, let body = StrictJSON.object(Data(buffer: buffer)), let approve = body["approve"] as? Bool else { throw HubError.invalid("approve") }
         for key in body.keys where !["approve", "scopes", "tenant_id"].contains(key) { throw HubError.invalid(key, "unknown") }
         let tenant = (body["tenant_id"] as? String).flatMap(UUID.init(uuidString:))
-        let location = try await OAuth.decide(id, user: try req.requireAuth().user.id, approve: approve, scopes: body["scopes"] as? [String], tenant: tenant,
+        let user = try req.requireAuth().user
+        let location = try await OAuth.decide(id, user: user.id, isOperator: user.isOperator, approve: approve, scopes: body["scopes"] as? [String], tenant: tenant,
                                               issuer: try OAuth.issuer(req), registry: req.application.hubModules, requestID: req.requestId, on: req.db)
         return try jsonResponse(["redirect_to": location])
     }

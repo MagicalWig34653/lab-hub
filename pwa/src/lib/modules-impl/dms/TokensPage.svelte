@@ -1,7 +1,8 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { onDestroy } from 'svelte';
-	import { apiTokenApi, oauthApi, type ApiToken, type OAuthGrant } from '#lib/api/client';
+	import { apiTokenApi, type ApiToken } from '#lib/api/client';
+	import ConnectedClients from '#lib/modules-impl/dms/ConnectedClients.svelte';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
@@ -13,10 +14,6 @@
 
 	/** Personal API tokens for the share/scan API (scope `dms.upload`). The plain token is shown exactly once, after creating. */
 	let tokens = $state<ApiToken[]>([]);
-	/** AI clients the person connected via OAuth (MCP); revoking one ends all of its tokens at once. */
-	let grants = $state<OAuthGrant[]>([]);
-	let revokingGrant = $state<OAuthGrant | null>(null);
-	let grantBusy = $state(false);
 	const tenantName = (id: string | null | undefined) => workspace.memberships.find((m) => m.tenant_id === id)?.name ?? '';
 	const activeTenantName = $derived(tenantName(workspace.activeId));
 	let loading = $state(true);
@@ -42,7 +39,6 @@
 	async function load() {
 		try {
 			tokens = (await apiTokenApi.list()).items;
-			grants = (await oauthApi.grants()).items;
 			error = null;
 		} catch (e) {
 			error = errorMessage(e);
@@ -106,21 +102,6 @@
 			revokeError = errorMessage(e);
 		} finally {
 			revokeBusy = false;
-		}
-	}
-
-	async function confirmRevokeGrant() {
-		if (!revokingGrant) return;
-		grantBusy = true;
-		try {
-			await oauthApi.revokeGrant(revokingGrant.id);
-			revokingGrant = null;
-			await load();
-		} catch (e) {
-			error = errorMessage(e);
-			revokingGrant = null;
-		} finally {
-			grantBusy = false;
 		}
 	}
 </script>
@@ -226,42 +207,7 @@
 	</div>
 {/if}
 
-<section class="mt-8" aria-labelledby="grants-title" data-testid="grants">
-	<h2 id="grants-title" class="mb-1 text-base font-semibold">{tx('dms.tokens.grants.title')}</h2>
-	<p class="text-muted-foreground mb-3 text-xs">{tx('dms.tokens.grants.lead')}</p>
-	<p class="mb-3 text-sm">
-		{tx('dms.tokens.grants.address')}
-		<code class="bg-muted mt-1 block w-fit max-w-full rounded px-1.5 py-0.5 font-mono text-sm break-all select-all" data-testid="grants-mcp-url">{mcpUrl}</code>
-	</p>
-	{#if grants.length === 0}
-		<p class="panel text-muted-foreground text-center text-sm" data-testid="grants-empty">{tx('dms.tokens.grants.empty')}</p>
-	{:else}
-		<ul class="panel divide-y">
-			{#each grants as grant (grant.id)}
-				<li class="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="grant-row">
-					<span class="text-sm">
-						<span class="font-medium">{grant.client_name}</span>
-						<span class="text-muted-foreground block text-xs">{tx('dms.tokens.grants.detail', { tenant: grant.tenant_name, scopes: grant.scopes.join(', '), last: grant.last_used_at ? formatDateTime(grant.last_used_at, i18n.locale) : tx('dms.tokens.neverUsed') })}</span>
-					</span>
-					<Button type="button" size="sm" variant="outline" aria-label={tx('dms.tokens.revokeNamed', { name: grant.client_name })} onclick={() => (revokingGrant = grant)} data-testid="grant-revoke">{tx('dms.tokens.revoke')}</Button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
-
-<ConfirmDialog
-	open={revokingGrant !== null}
-	title={tx('dms.tokens.revoke')}
-	confirmLabel={tx('dms.tokens.revoke')}
-	destructive
-	busy={grantBusy}
-	testid="grant-revoke-dialog"
-	onconfirm={confirmRevokeGrant}
-	oncancel={() => (revokingGrant = null)}
->
-	<p class="text-sm">{tx('dms.tokens.grants.revokeText', { name: revokingGrant?.client_name ?? '' })}</p>
-</ConfirmDialog>
+<ConnectedClients />
 
 <ConfirmDialog
 	open={revoking !== null}

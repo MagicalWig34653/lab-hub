@@ -171,6 +171,11 @@ enum ApiTokens {
     }
 }
 
+/// Live check for the MCP tools that need the instance operator; `AuthUser.isOperator` stays false for every token.
+func isInstanceOperator(_ user: UUID, on db: any Database) async throws -> Bool {
+    try await sql(db).raw("SELECT 1 AS ok FROM users WHERE id = \(bind: user) AND is_operator AND disabled_at IS NULL").first() != nil
+}
+
 /// Guard für Modulrouten, die ein API-Token mit Scope akzeptieren. Reihenfolge wie `ModuleGuard`: ungültiges Token 401; Token an anderen Mandanten gebunden, kein Mitglied oder
 /// unbekannter Mandant 404; Token ohne Mandantenbindung 401 `api_token_unbound`; Modul nicht wirksam 404 `module_disabled`; fehlende Modulberechtigung 403.
 struct ApiTokenModuleGuard: AsyncMiddleware {
@@ -205,7 +210,10 @@ package func registerApiTokenRoutes(_ app: Application) {
     }
     api.on(.POST) { req async throws -> Response in
         guard let buffer = req.body.data, let body = StrictJSON.object(Data(buffer: buffer)) else { throw HubError.invalid("body") }
-        let created = try await ApiTokens.create(user: try req.requireAuth().user.id, body: body, scopes: req.application.hubModules.tokenScopes, requestID: req.requestId, on: req.db)
+        let user = try req.requireAuth().user
+        // The system scopes (backup over MCP) are for the instance operator only.
+        let scopes = req.application.hubModules.tokenScopes.union(user.isOperator ? SystemScope.all : [])
+        let created = try await ApiTokens.create(user: user.id, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
         return try jsonResponse(try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)), status: .created)
     }
     api.delete(":token") { req async throws -> Response in

@@ -197,6 +197,17 @@ private func save(_ input: BackupSettingsInput, parts: [String], actor: UUID, re
     return new
 }
 
+/// "Back up now", from the app and from the MCP tool `backup_run`.
+func requestBackup(hours: Int?, actor: UUID, requestID: String, on db: any Database) async throws {
+    guard hours != nil else { throw HubError(.conflict, "backup_off") }
+    try await db.transaction { tx in
+        let db = try sql(tx)
+        // The backup service looks for this every few seconds and clears it when it starts.
+        try await db.raw("UPDATE backup_status SET requested_at = coalesce(requested_at, now())").run()
+        try await AuditLog.record(AuditEvent(action: "backup.run.request", actor: actor, subjectType: "backup", requestID: requestID), on: db)
+    }
+}
+
 /// `GET`/`PUT /api/v1/system/backup/settings` and `POST /api/v1/system/backup/run`, instance operator only.
 public func registerBackupSettingsRoutes(_ app: Application) {
     let system = app.grouped("api", "v1", "system", "backup").grouped(SessionMiddleware(), RequireSession(operator: true))
@@ -213,14 +224,7 @@ public func registerBackupSettingsRoutes(_ app: Application) {
         })
     }
     system.post("run") { req async throws -> HTTPStatus in
-        guard req.application.backupIntervalHours != nil else { throw HubError(.conflict, "backup_off") }
-        let actor = try req.requireAuth().user.id
-        try await req.db(.psql).transaction { tx in
-            let db = try sql(tx)
-            // The backup service looks for this every few seconds and clears it when it starts.
-            try await db.raw("UPDATE backup_status SET requested_at = coalesce(requested_at, now())").run()
-            try await AuditLog.record(AuditEvent(action: "backup.run.request", actor: actor, subjectType: "backup", requestID: req.requestId), on: db)
-        }
+        try await requestBackup(hours: req.application.backupIntervalHours, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db(.psql))
         return .accepted
     }
 }

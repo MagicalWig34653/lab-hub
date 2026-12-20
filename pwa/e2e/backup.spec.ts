@@ -1,6 +1,7 @@
 import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
@@ -14,13 +15,23 @@ const shots = process.env.E2E_SHOTS;
 
 test.skip(!setupToken || !backupDir || !dbContainer || !sftpContainer, 'use scripts/e2e-backup.sh');
 
-/** Phone and desktop, light and dark, of the whole page. */
-async function capture(page: Page, name: string) {
+/** Phone and desktop, light and dark, of the whole page; `caption` says what to look at. */
+async function capture(page: Page, name: string, caption = '') {
 	if (!shots) return;
+	const mark = () => page.evaluate((text) => {
+		document.getElementById('shot-caption')?.remove();
+		if (!text) return;
+		const bar = document.createElement('div');
+		bar.id = 'shot-caption';
+		bar.textContent = `Hier prüfen: ${text}`;
+		bar.style.cssText = `padding:8px 12px 8px ${window.innerWidth > 800 ? 268 : 12}px;background:#111;color:#fff;font:600 14px system-ui`;
+		document.body.prepend(bar);
+	}, caption);
 	for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 900]] as const) {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: scheme });
+			await mark();
 			// As tall as the page, so the sticky sidebar and header sit where a reader expects them.
 			await page.setViewportSize({ width, height: await page.evaluate((min) => Math.max(min, document.documentElement.scrollHeight), height) });
 			await page.evaluate(() => window.scrollTo(0, 0));
@@ -105,4 +116,51 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	await page.getByTestId('backup-save').click();
 	await expect(status).toContainText('Kopie auf dem S3-Speicher angekommen', { timeout: 90_000 });
 	await capture(page, '4-angekommen-s3');
+
+	// Card CFEFB4A7: the operator connects an AI client, which reads the state and starts a backup over MCP.
+	const origin = new URL(page.url()).origin;
+	const redirect = 'https://client.example.org/callback';
+	await page.route('https://client.example.org/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>client</p>' }));
+	const api = context.request;
+	const client = await (await api.post('/oauth/register', { data: { client_name: 'Mein KI-Client', redirect_uris: [redirect] } })).json();
+	const verifier = randomBytes(32).toString('base64url');
+	const query = new URLSearchParams({
+		response_type: 'code', client_id: client.client_id, redirect_uri: redirect, state: 'st', resource: `${origin}/mcp`,
+		code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', scope: 'backup.read backup.run'
+	});
+	await page.goto(`/oauth/authorize?${query}`);
+	for (const scope of ['backup.read', 'backup.run']) {
+		await expect(page.getByTestId(`oauth-scope-${scope}`)).not.toBeChecked();
+	}
+	await expect(page.getByTestId('oauth-allow')).toBeDisabled();
+	for (const scope of ['backup.read', 'backup.run']) await page.getByTestId(`oauth-scope-${scope}`).check();
+	await capture(page, '5-einwilligung', 'Der KI-Client darf die Sicherung nur, wenn der Betreiber beide Haken selbst setzt');
+	await page.getByTestId('oauth-allow').click();
+	await expect(page).toHaveURL(/client\.example\.org\/callback\?code=/);
+	const code = new URL(page.url()).searchParams.get('code')!;
+	const token = await (await api.post('/oauth/token', {
+		form: { grant_type: 'authorization_code', client_id: client.client_id, code, redirect_uri: redirect, code_verifier: verifier, resource: `${origin}/mcp` }
+	})).json();
+	const mcp = async (name: string) => {
+		const answer = await api.post('/mcp', { headers: { authorization: `Bearer ${token.access_token}` }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } } });
+		const result = (await answer.json()).result;
+		expect(result.isError, JSON.stringify(result)).toBe(false);
+		return result.structuredContent;
+	};
+	const state = await mcp('backup_status');
+	expect(state.state).toBe('ok');
+	expect(JSON.stringify(state)).not.toContain(process.env.LH_TEST_S3_BUCKET!);
+	const known = complete().length;
+	const lastBefore = state.last_success_at;
+	expect((await mcp('backup_run')).interval_hours).toBe(24);
+	await expect.poll(() => complete().length, { timeout: 90_000 }).toBe(known + 1);
+	await expect.poll(async () => (await mcp('backup_status')).last_success_at, { timeout: 60_000 }).not.toBe(lastBefore);
+	await expect.poll(async () => (await mcp('backup_status')).upload.state, { timeout: 90_000 }).toBe('done');
+	await page.goto('/settings/backup');
+	await expect(status).toContainText('Kopie auf dem S3-Speicher angekommen');
+	await expect(page.getByTestId('backup-ai-hint')).toContainText('KI-Client');
+	await expect(page.getByTestId('grants-mcp-url')).toHaveText(`${origin}/mcp`);
+	// The document module is off in this run, so the connected clients are listed here and can be removed here.
+	await expect(page.getByTestId('grant-row')).toContainText('Mein KI-Client');
+	await capture(page, '6-nach-ki-sicherung', 'Sicherung vom KI-Client angestoßen: neuer Zeitpunkt oben; darunter Hinweis und verbundene Clients');
 });

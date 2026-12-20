@@ -138,3 +138,14 @@ test('AK-OA token page: the MCP access is created for the active tenant and says
 		await shot(page, `token-seite-${mode}`, 'Einleitung nennt den KI-Zugang, „Mandant“-Spalte und der Hinweis „gilt nur im Mandanten“; MCP-Hinweis mit Adresse /mcp');
 	}
 });
+
+// Card CFEFB4A7: a client that asks only for operator access, confirmed by someone else, gets an explanation instead of an empty list.
+test('AK-OA consent: nothing this account may grant says who can', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route(`**/api/v1/auth/oauth/requests/${REQUEST}`, (route) =>
+		route.fulfill({ json: { id: REQUEST, client_name: 'Claude Code', redirect_host: 'client.example.org', scopes: [], expires_at: '2099-01-01T00:00:00Z' } })
+	);
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	await expect(page.getByTestId('oauth-nothing')).toContainText('Betreiber');
+	await expect(page.getByTestId('oauth-allow')).toBeDisabled();
+});
