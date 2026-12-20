@@ -109,7 +109,7 @@ done
 NEW_ACCESS_KEY=""; NEW_SECRET_KEY=""
 for n in ${SECRETS[@]+"${SECRETS[@]}"}; do
   case "$n" in S3_ACCESS_KEY|S3_SECRET_KEY) ;; *) echo "--secret $n: nur S3_ACCESS_KEY oder S3_SECRET_KEY" >&2; exit 64 ;; esac
-  if [ -t 0 ]; then sec_read_hidden "$n" || die "Eingabe abgebrochen"; v="$SECRET_VALUE"
+  if [ -t 0 ]; then sec_read_hidden "$(sec_prompt_label "$n")" || die "Eingabe abgebrochen"; v="$SECRET_VALUE"
   else v=""; IFS= read -r v || true; v="${v%$'\r'}"; fi
   [ -n "$v" ] || die "$n: der Wert ist leer"
   if [ "$n" = S3_ACCESS_KEY ]; then NEW_ACCESS_KEY="$v"; else NEW_SECRET_KEY="$v"; fi

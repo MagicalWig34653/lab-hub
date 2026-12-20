@@ -1005,7 +1005,7 @@ cli_list() {
 cli_secret() { # KEY; Wert von stdin (Terminal: verdeckt mit Wiederholung)
   local k="$1" a b rc=0
   if [ -t 0 ]; then
-    printf '%s (Eingabe wird nicht angezeigt): ' "$k" >&2; IFS= read -rs a || a=""; echo >&2
+    printf '%s (Eingabe wird nicht angezeigt): ' "$(sec_prompt_label "$k")" >&2; IFS= read -rs a || a=""; echo >&2
     printf 'Wiederholung: ' >&2; IFS= read -rs b || b=""; echo >&2
     [ "$a" = "$b" ] || { echo "Die Eingaben stimmen nicht überein. Es wurde nichts angelegt." >&2; return 2; }
     SEC_VALUE="$a"; a=""; b=""
