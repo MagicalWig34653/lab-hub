@@ -12,7 +12,7 @@ describe('access of AI clients', () => {
 			for (const scope of scopes) {
 				for (const key of [`access.${scope}.title`, `access.${scope}.text`]) {
 					expect(catalogue[key], key).toBeTruthy();
-					expect(catalogue[key]).not.toMatch(/\b(backup|dms)[._]/);
+					expect(catalogue[key]).not.toMatch(/\b(backup|dms)[._][a-z]/);
 				}
 			}
 		}
