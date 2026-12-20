@@ -228,12 +228,10 @@ enum OAuth {
         let redirect = URLComponents(string: try row.decode(column: "redirect_uri", as: String.self))
         let preselected = Set(try row.decode(column: "scopes", as: [String].self)), requested = try row.decode(column: "requested_scopes", as: [String].self)
         let offered = (requested.isEmpty ? mcpScopes(registry) : requested).filter { isOperator || !SystemScope.all.contains($0) }
+        // Instance-wide access is never ticked in advance, whatever the client asks for.
         let scopes: [[String: Any]] = offered.map { scope in
-            let tools = (registry.modules.flatMap(\.mcpTools) + systemMCPTools(intervalHours: nil)).filter { $0.scope == scope }
-            // Instance-wide access is never ticked in advance, whatever the client asks for.
             let instance = SystemScope.all.contains(scope)
-            return ["name": scope, "selected": !instance && preselected.contains(scope), "writes": tools.contains { !$0.readOnly }, "instance": instance,
-                    "tools": tools.map(\.title)]
+            return ["name": scope, "selected": !instance && preselected.contains(scope), "instance": instance]
         }
         return ["id": id.uuidString, "client_name": try row.decode(column: "name", as: String.self),
                 "redirect_host": (redirect?.host ?? "") + (redirect?.port.map { ":\($0)" } ?? ""), "scopes": scopes,
