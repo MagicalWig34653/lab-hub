@@ -5549,15 +5549,13 @@ components:
           type: array
           items:
             type: object
-            required: [name, selected, writes, instance, tools]
+            required: [name, selected, instance]
             properties:
               name: { type: string }
               selected: { type: boolean }
-              writes: { type: boolean }
               instance:
                 type: boolean
                 description: "Instance-wide access of the operator (backup), not limited to the tenant; never preselected."
-              tools: { type: array, items: { type: string } }
     OAuthGrant:
       type: object
       required: [id, client_name, tenant_id, tenant_name, scopes, created_at, last_used_at]

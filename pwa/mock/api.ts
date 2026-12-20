@@ -582,8 +582,8 @@ export function createMockApi(): MockApi {
 				return send(res, 200, {
 					id: parts[3], client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
 					scopes: [
-						{ name: 'dms.read', selected: true, writes: false, instance: false, tools: ['Search documents', 'Read a document', 'Read the OCR text', 'List the clarification queue'] },
-						{ name: 'dms.suggest', selected: true, writes: true, instance: false, tools: ['Propose a change for a document'] }
+						{ name: 'dms.read', selected: true, instance: false },
+						{ name: 'dms.suggest', selected: true, instance: false }
 					]
 				});
 			}

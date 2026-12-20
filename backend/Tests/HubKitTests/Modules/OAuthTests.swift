@@ -277,7 +277,8 @@ final class OAuthTests: DMSTestBase {
             eq(system.compactMap { $0["name"] as? String }, ["backup.read", "backup.run"])
             eq(system.compactMap { $0["selected"] as? Bool }, [false, false])
             eq(system.compactMap { $0["instance"] as? Bool }, [true, true])
-            eq(system.compactMap { $0["writes"] as? Bool }, [false, true])
+            // Acceptance finding: the PWA words every access itself, so no tool titles or flags travel along.
+            eq(offered.map { $0.keys.sorted() }, offered.map { _ in ["instance", "name", "selected"] })
         }
         let other = try await consent(bob, scope: "backup.run dms.read")
         eq(other.scopes.compactMap { $0["name"] as? String }, ["dms.read"])

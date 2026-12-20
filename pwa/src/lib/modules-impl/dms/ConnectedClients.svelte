@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { accessTitle, splitByReach } from '#lib/access';
 	import { oauthApi, type OAuthGrant } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDateTime } from '#lib/format';
-	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
+	import { errorMessage, i18n, t, tx } from '#lib/i18n/index.svelte';
 
 	// AI clients the person connected via OAuth (MCP); revoking one ends all of its tokens at once. Shown on the token page,
 	// and on the backup page when the document module (which owns the token page) is off.
@@ -26,6 +27,16 @@
 		}
 	}
 	void load();
+
+	/** One line per reach: what the client may do in the whole instance and what in the tenant it was connected for. */
+	function reaches(grant: OAuthGrant): string[] {
+		const { instance, tenant } = splitByReach(grant.scopes);
+		const titles = (scopes: string[]) => scopes.map((s) => accessTitle(s, t)).join(', ');
+		return [
+			...(instance.length ? [t('access.reach.instance', { access: titles(instance) })] : []),
+			...(tenant.length ? [t('access.reach.tenant', { tenant: grant.tenant_name, access: titles(tenant) })] : [])
+		];
+	}
 
 	async function confirmRevokeGrant() {
 		if (!revokingGrant) return;
@@ -61,7 +72,8 @@
 				<li class="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="grant-row">
 					<span class="text-sm">
 						<span class="font-medium">{grant.client_name}</span>
-						<span class="text-muted-foreground block text-xs">{tx('dms.tokens.grants.detail', { tenant: grant.tenant_name, scopes: grant.scopes.join(', '), last: grant.last_used_at ? formatDateTime(grant.last_used_at, i18n.locale) : tx('dms.tokens.neverUsed') })}</span>
+						{#each reaches(grant) as line (line)}<span class="text-muted-foreground block text-xs">{line}</span>{/each}
+						<span class="text-muted-foreground block text-xs">{t('access.lastUsed', { last: grant.last_used_at ? formatDateTime(grant.last_used_at, i18n.locale) : tx('dms.tokens.neverUsed') })}</span>
 					</span>
 					<Button type="button" size="sm" variant="outline" aria-label={tx('dms.tokens.revokeNamed', { name: grant.client_name })} onclick={() => (revokingGrant = grant)} data-testid="grant-revoke">{tx('dms.tokens.revoke')}</Button>
 				</li>
