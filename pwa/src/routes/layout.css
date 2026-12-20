@@ -311,3 +311,10 @@
 		--glass-header: var(--background);
 	}
 }
+
+/* Phone: a focused field must scroll clear of the tab bar and the sticky totals above it (card 3388EE4C). */
+@media (max-width: 767px) {
+	html {
+		scroll-padding-bottom: 8rem;
+	}
+}
