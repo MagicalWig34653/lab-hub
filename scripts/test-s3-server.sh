@@ -6,7 +6,7 @@ cmd="${1:?start|stop}"; name="${2:-labhub-test-s3}"; port="${3:-13900}"
 IMAGE="dxflrs/garage@sha256:866bd13ed2038ba7e7190e840482bc27234c4afaf77be8cfa439ae088c1e4690" # v2.3.0
 key="GK$(printf '0%.0s' {1..24})"
 secret="$(printf '1%.0s' {1..64})" # fixed throwaway key of a server that only listens on 127.0.0.1
-docker rm -f "$name" >/dev/null 2>&1 || true
+docker rm -fv "$name" >/dev/null 2>&1 || true
 [ "$cmd" = start ] || exit 0
 config="replication_factor = 1
 metadata_dir = \"/tmp/meta\"

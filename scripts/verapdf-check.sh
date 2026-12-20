@@ -16,7 +16,7 @@ for f in "${files[@]}"; do args+=("/tmp/check/$(basename "$f")"); done
 # veraPDF läuft im Container nicht als root und `docker cp` übernimmt die Rechte: Kopien mit Leserecht für alle (z. B. ist `mktemp -d` 0700)
 staging=$(mktemp -d)
 container=""
-trap 'rm -rf "$staging"; [ -z "$container" ] || docker rm -f "$container" >/dev/null' EXIT
+trap 'rm -rf "$staging"; [ -z "$container" ] || docker rm -fv "$container" >/dev/null' EXIT
 cp "${files[@]}" "$staging/"
 chmod 755 "$staging"
 chmod 644 "$staging"/*.pdf

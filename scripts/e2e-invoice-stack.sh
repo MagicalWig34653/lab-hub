@@ -16,7 +16,7 @@ SETUP_TOKEN="$(openssl rand -hex 24)"
 SECRET_KEY="$(openssl rand -base64 32)"
 
 cleanup() {
-  docker rm -f "$TAG-worker" "$TAG-backend" "$TAG-db" >/dev/null 2>&1 || true
+  docker rm -fv "$TAG-worker" "$TAG-backend" "$TAG-db" >/dev/null 2>&1 || true
   docker network rm "$TAG" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT

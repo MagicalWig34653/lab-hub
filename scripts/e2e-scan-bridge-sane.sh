@@ -40,7 +40,7 @@ cleanup() {
     echo "--- Hub-Log ---" >&2; tail -20 "$workdir/serve.log" >&2 2>/dev/null || true
   fi
   [ -z "$hub_pid" ] || kill "$hub_pid" 2> /dev/null || true
-  docker rm -f "$RUN-bridge" "$RUN-escl" "$RUN-db" "$RUN-cfg-helper" > /dev/null 2>&1 || true
+  docker rm -fv "$RUN-bridge" "$RUN-escl" "$RUN-db" "$RUN-cfg-helper" > /dev/null 2>&1 || true
   docker volume rm "$RUN-spool" "$RUN-cfg" > /dev/null 2>&1 || true
   docker network rm "$RUN" > /dev/null 2>&1 || true
   rm -rf "$workdir"
@@ -114,7 +114,7 @@ docker volume create "$RUN-cfg" > /dev/null
 docker create --name "$RUN-cfg-helper" -v "$RUN-cfg:/cfg" "$BRIDGE_IMAGE" > /dev/null
 docker cp -q "$workdir/hub-token" "$RUN-cfg-helper:/cfg/hub-token"
 docker cp -q "$workdir/sane" "$RUN-cfg-helper:/cfg/sane"
-docker rm "$RUN-cfg-helper" > /dev/null
+docker rm -v "$RUN-cfg-helper" > /dev/null
 
 # 4. Bridge-Container: read-only Root, tmpfs, Zwischenablage als Volume, http nur ausdrücklich für diesen lokalen Test
 docker volume create "$RUN-spool" > /dev/null

@@ -21,7 +21,7 @@ if [ "${#files[@]}" -lt "$minimum" ]; then echo "FEHLER: ${#files[@]} XML in $di
 
 staging=$(mktemp -d)
 container=""
-trap 'rm -rf "$staging"; [ -z "$container" ] || docker rm -f "$container" >/dev/null' EXIT
+trap 'rm -rf "$staging"; [ -z "$container" ] || docker rm -fv "$container" >/dev/null' EXIT
 cache="${LH_EINVOICE_CACHE:-$staging/download}"
 mkdir -p "$cache" "$staging/work/in" "$staging/work/out" "$staging/work/config"
 

@@ -72,7 +72,7 @@ RESTORED="${DB_NAME}_pa7_restore"
 [ -n "$OUT" ] || OUT="$PWD/pa7-backup-$(date +%Y%m%d-%H%M%S)"
 RB="${STACK}-pa7-restore-backend"; RW="${STACK}-pa7-restore-worker"
 cleanup() {
-  docker rm -f "$RB" "$RW" > /dev/null 2>&1 || true
+  docker rm -fv "$RB" "$RW" > /dev/null 2>&1 || true
   if [ "$KEEP" -eq 0 ]; then
     echo "DROP DATABASE IF EXISTS $RESTORED" | sql postgres > /dev/null 2>&1 || true
     rm -rf "$OUT"

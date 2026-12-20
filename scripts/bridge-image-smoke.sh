@@ -23,7 +23,7 @@ work="$(mktemp -d "${E2E_WORKDIR:-${TMPDIR:-/tmp}}/labhub-br4.XXXXXX")"
 compose() { docker compose -p "$RUN" -f "$work/deploy/compose.yaml" "$@"; }
 cleanup() {
   [ ! -f "$work/deploy/compose.yaml" ] || compose down -v > /dev/null 2>&1 || true
-  docker rm -f "$RUN-escl" "$RUN-img" > /dev/null 2>&1 || true
+  docker rm -fv "$RUN-escl" "$RUN-img" > /dev/null 2>&1 || true
   docker image rm "$RUN-build" > /dev/null 2>&1 || true
   rm -rf "$work"
 }

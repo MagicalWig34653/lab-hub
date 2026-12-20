@@ -5,7 +5,7 @@
 set -euo pipefail
 cmd="${1:?start|stop}"; name="${2:-labhub-test-sftp}"; port="${3:-13922}"
 IMAGE="alpine:3.22"
-docker rm -f "$name" >/dev/null 2>&1 || true
+docker rm -fv "$name" >/dev/null 2>&1 || true
 [ "$cmd" = start ] || exit 0
 password="throwaway-test-only"
 dir="$(mktemp -d)"

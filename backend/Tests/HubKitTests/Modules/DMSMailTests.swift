@@ -50,10 +50,10 @@ final class GreenMail: @unchecked Sendable {
         guard run.status == 0 else { throw skip("GreenMail-Container nicht startbar: Mail-Tests übersprungen") }
         let id = run.out
         let mapping = docker(["port", id, "3993/tcp"]).out.split(separator: "\n").first.map(String.init) ?? ""
-        guard let port = mapping.split(separator: ":").last.flatMap({ Int($0) }) else { docker(["rm", "-f", id]); throw skip("Port des Mail-Containers unbekannt") }
+        guard let port = mapping.split(separator: ":").last.flatMap({ Int($0) }) else { docker(["rm", "-fv", id]); throw skip("Port des Mail-Containers unbekannt") }
         let box = GreenMail(container: id, port: port)
         shared = box
-        atexit { _ = GreenMail.docker(["rm", "-f", GreenMail.shared?.container ?? ""]) }
+        atexit { _ = GreenMail.docker(["rm", "-fv", GreenMail.shared?.container ?? ""]) }
         return box
     }
 

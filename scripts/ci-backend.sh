@@ -61,7 +61,7 @@ xml=$(mktemp -d)
 helper=$(docker create -v "$VOLUME:/build" "$IMAGE")
 docker cp "$helper:/build/render-out/." "$pdfs" || echo "FEHLER: keine gerenderten PDFs im Testlauf" >&2
 docker cp "$helper:/build/einvoice-out/." "$xml" || echo "FEHLER: keine E-Rechnungen im Testlauf" >&2
-docker rm "$helper" > /dev/null
+docker rm -v "$helper" > /dev/null
 scripts/verapdf-check.sh "$pdfs" 9 || { status=1; red="$red veraPDF"; }
 scripts/einvoice-validate.sh "$xml" 42 || { status=1; red="$red E-Rechnung"; }
 rm -rf "$pdfs" "$xml"
