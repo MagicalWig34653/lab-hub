@@ -36,6 +36,9 @@ test('zero recovery codes get their own warning that leads to creating new ones'
 
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
+		// Load in that scheme: right after a live switch, colour transitions are still running and axe reads mixed colours.
+		await page.reload();
+		await expect(hint).toBeVisible();
 		for (const width of [1280, 390]) {
 			await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
 			expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
