@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ApiError, systemApi, type BackupSettings, type BackupSettingsInput } from '#lib/api/client';
 	import { backup, refreshBackup } from '#lib/backup-status.svelte';
-	import ConnectedClients from '#lib/modules-impl/dms/ConnectedClients.svelte';
+	import ConnectedClients from '#lib/components/app/ConnectedClients.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';

@@ -46,7 +46,7 @@ async function shot(page: Page, name: string, caption: string) {
 		bar.id = 'shot-caption';
 		bar.textContent = text;
 		// in the page flow above the app, never on top of the thing to check
-		bar.style.cssText = 'padding:8px 12px;background:#111;color:#fff;font:600 13px system-ui';
+		bar.style.cssText = 'position:relative;z-index:1000;padding:8px 12px;background:#111;color:#fff;font:600 13px system-ui';
 		document.body.prepend(bar);
 	}, `Hier prüfen: ${caption}`);
 	await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
@@ -186,4 +186,56 @@ test('AK-OA consent and list: the tenant choice belongs only to the tenant acces
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('grant-row')).toContainText('Ganzer LAB hub: Stand der Sicherung ansehen');
 	await expect(page.getByTestId('grant-row')).toContainText('Mandant Hauptmandant: Dokumente lesen');
+});
+
+// Card 8B070B1F: the list is one core component; it sits on the token page, and on the backup page while the document module is off.
+test('connected AI clients: on the backup page without the document module, on the token page with it', async ({ page, context }) => {
+	await addVirtualAuthenticator(context, page);
+	await page.goto('/setup');
+	await page.getByLabel('Setup-Token').fill(MOCK_SETUP_TOKEN);
+	await page.getByLabel('Kennung').fill('root');
+	await page.getByLabel('Anzeigename').fill('Root');
+	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	let items = [{ id: REQUEST, client_name: 'Claude Code', tenant_id: REQUEST, tenant_name: 'Hauptmandant', scopes: ['backup.read'], created_at: '2026-12-20T00:00:00Z', last_used_at: null }];
+	await page.route('**/api/v1/auth/oauth/grants', (route) => route.fulfill({ json: { items } }));
+	await page.route(`**/api/v1/auth/oauth/grants/${REQUEST}`, (route) => {
+		items = [];
+		return route.fulfill({ status: 204 });
+	});
+
+	async function pictures(name: string, caption: string) {
+		for (const [device, size] of [['desktop', { width: 1280, height: 1200 }], ['phone', { width: 390, height: 1500 }]] as const) {
+			await page.setViewportSize(size);
+			for (const mode of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme: mode });
+				await noSeriousA11y(page);
+				await shot(page, `${name}-${device}-${mode}`, caption);
+			}
+		}
+		await page.evaluate(() => document.getElementById('shot-caption')?.remove());
+		await page.setViewportSize({ width: 1280, height: 800 });
+	}
+
+	await page.goto('/settings/backup');
+	await expect(page.getByTestId('grants-mcp-url')).toHaveText(`${new URL(page.url()).origin}/mcp`);
+	await expect(page.getByTestId('grant-row')).toContainText('Ganzer LAB hub: Stand der Sicherung ansehen');
+	await expect(page.getByTestId('grant-row')).toContainText('Zuletzt benutzt: nie');
+	await pictures('backup-clients', 'Einstellungen → Sicherung ohne Dokumentenmodul: Abschnitt „Verbundene KI-Clients“ unten');
+
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toBeVisible();
+	await page.goto('/settings/backup');
+	await expect(page.getByRole('heading', { name: 'Sicherung' }).first()).toBeVisible();
+	await expect(page.getByTestId('grants')).toHaveCount(0);
+
+	await page.goto('/dms/tokens');
+	await expect(page.getByTestId('grant-row')).toContainText('Claude Code');
+	await pictures('token-clients', 'Verwaltung → API-Tokens: Abschnitt „Verbundene KI-Clients“ unten');
+
+	await page.getByRole('button', { name: 'Token Claude Code widerrufen' }).click();
+	await expect(page.getByTestId('grant-revoke-dialog')).toContainText('„Claude Code“ verliert den Zugriff sofort');
+	await page.getByTestId('grant-revoke-dialog').getByRole('button', { name: 'Widerrufen' }).click();
+	await expect(page.getByTestId('grants-empty')).toHaveText('Noch kein KI-Client verbunden.');
 });
