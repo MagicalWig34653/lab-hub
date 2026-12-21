@@ -27,6 +27,12 @@
 	const canCreate = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.create'));
 	const canUpload = $derived(workspace.moduleEffective('dms') && workspace.can('dms.document.create'));
 
+	const hasContent = $derived(invoices || documents || canCreate || canUpload);
+	const anyModuleOn = $derived(workspace.moduleEffective('invoice') || workspace.moduleEffective('dms'));
+	const canManageModules = $derived(workspace.can('tenant.module.manage'));
+	// Only once the workspace is loaded, so the explanation does not flash while modules are still arriving.
+	const showEmpty = $derived(!!workspace.activeId && !!workspace.modules && !!workspace.detail && !workspace.loading && !hasContent);
+
 	async function loadRecoveryStatus() {
 		try {
 			recoveryRemaining = (await meApi.recoveryCodeStatus()).remaining;
@@ -117,6 +123,19 @@
 				<Button size="lg" variant="outline" href="/dms" data-testid="quick-upload"><Upload class="size-4" aria-hidden="true" />{t('dashboard.quick.upload')}</Button>
 			{/if}
 		</nav>
+	{/if}
+	{#if showEmpty}
+		<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
+			<h2 id="dashboard-empty-title" class="text-lg font-semibold">
+				{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
+			</h2>
+			<p class="text-muted-foreground mt-2 max-w-prose">
+				{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
+			</p>
+			{#if !anyModuleOn && canManageModules}
+				<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
+			{/if}
+		</section>
 	{/if}
 	{#if workspace.activeId}
 		{#key workspace.activeId}
