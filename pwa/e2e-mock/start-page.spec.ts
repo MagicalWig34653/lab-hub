@@ -152,6 +152,48 @@ test('empty hub and a failing open-items request are said in words', async ({ pa
 	await expect(page.getByTestId('open-items-open')).toContainText('0');
 });
 
+test('no active module: the start page says why it is empty and where to go next', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setCodes(page, 8);
+	await page.goto('/dashboard');
+	const empty = page.getByTestId('dashboard-empty');
+	await expect(empty).toBeVisible();
+	await expect(empty).toContainText('Noch ist kein Bereich eingeschaltet');
+	await expect(empty).toContainText('Schalte unter „Module“ ein');
+	await expectNoSeriousA11y(page);
+	await shots(page, 'start-desktop-no-modules', false);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.reload();
+	await expect(empty).toBeVisible();
+	await shots(page, 'start-phone-no-modules', false);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await empty.getByRole('link', { name: 'Module öffnen' }).click();
+	await expect(page).toHaveURL(/\/settings\/modules$/);
+
+	// With the modules on, the empty state is gone.
+	await enableModules(page);
+	await page.goto('/dashboard');
+	await expect(page.getByTestId('quick-actions')).toBeVisible();
+	await expect(empty).toHaveCount(0);
+});
+
+test('modules on but no read right: the start page names the missing access, without a button', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await setCodes(page, 8);
+	await page.route(/\/api\/v1\/tenants\/[^/]+$/, async (route) => {
+		const res = await route.fetch();
+		await route.fulfill({ response: res, json: { ...(await res.json()), permissions: ['tenant.module.read'] } });
+	});
+	await page.goto('/dashboard');
+	const empty = page.getByTestId('dashboard-empty');
+	await expect(empty).toContainText('Für die eingeschalteten Bereiche fehlen dir noch Rechte');
+	await expect(empty).toContainText('Bitte die Person, die diesen Hub verwaltet');
+	await expect(empty.getByRole('link')).toHaveCount(0);
+	await expectNoSeriousA11y(page);
+	await shots(page, 'start-desktop-no-access', false);
+});
+
 test('phone: bar at the bottom replaces the menu button in the header', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await enableModules(page);
