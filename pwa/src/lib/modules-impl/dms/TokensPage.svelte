@@ -2,7 +2,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { onDestroy } from 'svelte';
 	import { apiTokenApi, type ApiToken } from '#lib/api/client';
-	import ConnectedClients from '#lib/modules-impl/dms/ConnectedClients.svelte';
+	import ConnectedClients from '#lib/components/app/ConnectedClients.svelte';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
