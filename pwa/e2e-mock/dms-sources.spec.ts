@@ -282,18 +282,26 @@ test('AK-F5b-5 keyboard: forms submit with Enter, dialogs trap focus and close w
 	await expect(page.getByTestId('token-state')).toHaveText('Widerrufen');
 });
 
+test('dashboard card claims nothing to check only when the counters could be read', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route('**/dms/stats*', (route) => route.fulfill({ status: 500, json: {} }));
+	await page.goto('/dashboard');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByTestId('dms-processing-card')).toHaveCount(0);
+});
+
 test('AK-F5b-6 dashboard card "Verarbeitung" and the English UI of the new pages', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/dashboard');
 	const card = page.getByTestId('dms-processing-card');
 	await expect(card).toBeVisible();
-	await expect(page.getByTestId('dms-card-processing')).toHaveText('0');
-	await expect(page.getByTestId('dms-card-suggestions')).toHaveText('0');
-	await expect(page.getByTestId('dms-card-sources')).toHaveText('0');
+	await expect(card).toContainText('Gerade nichts zu prüfen.');
+	await expect(card.getByRole('listitem')).toHaveCount(0);
 	await expectNoSeriousA11y(page);
 
 	await page.getByTestId('language-switch').selectOption('en');
 	await expect(card).toContainText('Processing');
+	await expect(card).toContainText('Nothing to check right now.');
 	await page.goto('/dms/sources');
 	await expect(page.getByTestId('sources-title')).toHaveText('Sources');
 	await page.getByTestId('source-new-mail').click();

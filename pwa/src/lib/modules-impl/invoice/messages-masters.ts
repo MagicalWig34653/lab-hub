@@ -5,7 +5,7 @@ export const mastersDe = {
 	'invoice.nav.foreign': 'Fremdaufträge',
 	'invoice.nav.masters': 'Belegtypen und Serien',
 
-	'invoice.masters.title': 'Belegtypen und Nummernserien',
+	'invoice.masters.title': 'Belegtypen und Serien',
 	'invoice.masters.lead': 'Belegtypen legen fest, welche Belege du schreiben kannst. Jeder Belegtyp bekommt beim Abschließen die nächste Nummer aus seiner Nummernserie.',
 	'invoice.masters.noPermission': 'Für die Belegtypen und Nummernserien fehlt dir die Berechtigung. Frag den Inhaber nach einer Rolle mit Zugriff auf die Rechnungs-Stammdaten.',
 	'invoice.masters.readonly': 'Nur Ansicht: Ändern dürfen Inhaber und Buchhaltung.',
@@ -18,7 +18,8 @@ export const mastersDe = {
 	'invoice.masters.setup': 'Standardsatz anlegen',
 	'invoice.masters.custom': 'Selbst einrichten',
 	'invoice.masters.setupMissing': 'Fehlende Belegtypen anlegen',
-	'invoice.masters.setupMissingText': 'Für {kinds} gibt es noch keinen aktiven Belegtyp. Der Standardsatz ergänzt nur diese.',
+	'invoice.masters.setupMissingText': '{kinds} fehlen noch.',
+	'invoice.masters.setupMissingOne': '{kinds} fehlt noch.',
 	'invoice.masters.setupBusy': 'Lege an …',
 	'invoice.masters.setupDone': '{count} Belegtypen mit eigener Nummernserie angelegt.',
 	'invoice.masters.setupDoneOne': '1 Belegtyp mit eigener Nummernserie angelegt.',
@@ -59,7 +60,7 @@ export const mastersDe = {
 	'invoice.masters.series.formatHelp':
 		'Platzhalter: {YYYY} Jahr, {YY} Jahr zweistellig, {MM} Monat, {N:4} laufende Nummer mit 4 Stellen, {CLIENT} Kundennummer, {PROJECT} Projekt. Alles andere steht so in der Nummer.',
 	'invoice.masters.series.formatLocked':
-		'Diese Serie hat schon Nummern vergeben. Das Muster bleibt deshalb fest, damit alle Nummern eindeutig und lückenlos bleiben, und die Serie lässt sich nicht löschen. Für ein neues Muster lege eine neue Serie an.',
+		'Diese Serie hat schon Nummern vergeben. Das Muster bleibt fest und die Serie lässt sich nicht löschen, damit keine Nummer doppelt vorkommt oder fehlt. Für ein neues Muster lege eine neue Serie an.',
 	'invoice.masters.series.startLocked':
 		'Für diese Serie ist die erste Nummer schon festgelegt. Das Muster bleibt deshalb fest, und die Serie lässt sich nicht löschen. Für ein neues Muster lege eine neue Serie an.',
 	'invoice.masters.series.start': 'Erste Nummer',
@@ -126,7 +127,7 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.nav.foreign': 'Outsourced jobs',
 	'invoice.nav.masters': 'Types and series',
 
-	'invoice.masters.title': 'Document types and number series',
+	'invoice.masters.title': 'Document types and series',
 	'invoice.masters.lead': 'Document types decide which documents you can write. Each document type gets the next number from its number series when you finalize.',
 	'invoice.masters.noPermission': 'You lack the permission to view document types and number series. Ask the owner for a role with access to the invoice master data.',
 	'invoice.masters.readonly': 'View only: owners and accountants may change this.',
@@ -139,7 +140,8 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.masters.setup': 'Create standard set',
 	'invoice.masters.custom': 'Set up yourself',
 	'invoice.masters.setupMissing': 'Create missing document types',
-	'invoice.masters.setupMissingText': 'There is no active document type for {kinds} yet. The standard set only adds these.',
+	'invoice.masters.setupMissingText': '{kinds} are still missing.',
+	'invoice.masters.setupMissingOne': '{kinds} is still missing.',
 	'invoice.masters.setupBusy': 'Creating …',
 	'invoice.masters.setupDone': '{count} document types with their own number series created.',
 	'invoice.masters.setupDoneOne': '1 document type with its own number series created.',
