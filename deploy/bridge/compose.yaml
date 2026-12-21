@@ -2,6 +2,8 @@
 # Vorher anlegen: .env (aus .env.example), airscan.conf (aus airscan.conf.example), secrets/hub-token.
 #   docker compose run --rm bridge devices     # zeigt die gefundenen Geräte (ohne Hub)
 #   docker compose up -d --build
+# Abweichung ENV-ORT: the bridge runs on its own machine with its own compose file; its values must not go into the hub's .env.
+# Abweichung ENV-ZAHL: HUB_URL and HUB_TENANT_ID are required before the bridge can start and have no usable default.
 name: labhub-bridge
 services:
   bridge:
