@@ -16,12 +16,17 @@
 
 	/** Below this many unused recovery codes the dashboard asks the user to create new ones. */
 	const RECOVERY_LOW = 3;
+	/** After this long the page stops waiting for the code status; a later answer is dropped so nothing moves. */
+	const RECOVERY_WAIT_MS = 8000;
+	/** Fast answers show no placeholder, so it does not flicker. */
+	const PLACEHOLDER_DELAY_MS = 200;
 
 	let error = $state<string | null>(null);
 	let pending = $state(false);
 	let recoveryRemaining = $state<number | null>(null);
 	// The warning sits between tappable things; whatever follows it waits for the answer so nothing jumps away.
 	let recoveryChecked = $state(false);
+	let showPlaceholder = $state(false);
 
 	const tenants = $derived(session.current?.memberships ?? []);
 	const invoices = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
@@ -37,7 +42,8 @@
 
 	async function loadRecoveryStatus() {
 		try {
-			recoveryRemaining = (await meApi.recoveryCodeStatus()).remaining;
+			const timeout = new Promise<null>((resolve) => setTimeout(resolve, RECOVERY_WAIT_MS, null));
+			recoveryRemaining = (await Promise.race([meApi.recoveryCodeStatus(), timeout]))?.remaining ?? null;
 		} catch {
 			recoveryRemaining = null; // the hint is optional
 		} finally {
@@ -48,6 +54,8 @@
 	// A recovery (emergency) session may only add a passkey until it has been upgraded.
 	onMount(() => {
 		if (!session.isRecovery) void loadRecoveryStatus();
+		const timer = setTimeout(() => (showPlaceholder = true), PLACEHOLDER_DELAY_MS);
+		return () => clearTimeout(timer);
 	});
 
 	async function addPasskey() {
@@ -128,36 +136,49 @@
 			<Button class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
 		</div>
 	{/if}
-	<!-- Hidden instead of unmounted: the cards below load their data in the meantime. -->
-	<div class:invisible={!recoveryChecked}>
-		{#if showEmpty}
-			<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
-				<h2 id="dashboard-empty-title" class="text-lg font-semibold">
-					{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
-				</h2>
-				<p class="text-muted-foreground mt-2 max-w-prose">
-					{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
-				</p>
-				{#if !anyModuleOn && canManageModules}
-					<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
-				{/if}
-			</section>
-		{/if}
-		{#if workspace.activeId}
-			{#key workspace.activeId}
-				{#if invoices && workspace.can('invoice.payment.read')}
-					<OpenItems tenant={workspace.activeId} />
-				{/if}
-				<div class="grid gap-4 min-[1101px]:grid-cols-2">
-					{#if invoices}
-						<RecentDocumentsCard tenant={workspace.activeId} />
-						<ForeignOrderCard tenant={workspace.activeId} />
-					{/if}
-					{#if documents}
-						<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
-					{/if}
+	<div class="relative">
+		{#if !recoveryChecked && showPlaceholder}
+			<div class="absolute inset-x-0 top-0" role="status" data-testid="dashboard-loading">
+				<span class="sr-only">{t('common.loading')}</span>
+				<div class="grid grid-cols-3 gap-3 md:gap-4" aria-hidden="true">
+					{#each [1, 2, 3] as tile (tile)}<div class="bg-muted h-28 rounded-[10px] motion-safe:animate-pulse"></div>{/each}
 				</div>
-			{/key}
+				<div class="mt-5 grid gap-4 min-[1101px]:grid-cols-2" aria-hidden="true">
+					{#each [1, 2] as card (card)}<div class="bg-muted h-52 rounded-[10px] motion-safe:animate-pulse"></div>{/each}
+				</div>
+			</div>
 		{/if}
+		<!-- Hidden instead of unmounted: the cards below load their data in the meantime. -->
+		<div class:invisible={!recoveryChecked}>
+			{#if showEmpty}
+				<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
+					<h2 id="dashboard-empty-title" class="text-lg font-semibold">
+						{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
+					</h2>
+					<p class="text-muted-foreground mt-2 max-w-prose">
+						{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
+					</p>
+					{#if !anyModuleOn && canManageModules}
+						<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
+					{/if}
+				</section>
+			{/if}
+			{#if workspace.activeId}
+				{#key workspace.activeId}
+					{#if invoices && workspace.can('invoice.payment.read')}
+						<OpenItems tenant={workspace.activeId} />
+					{/if}
+					<div class="grid gap-4 min-[1101px]:grid-cols-2">
+						{#if invoices}
+							<RecentDocumentsCard tenant={workspace.activeId} />
+							<ForeignOrderCard tenant={workspace.activeId} />
+						{/if}
+						{#if documents}
+							<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
+						{/if}
+					</div>
+				{/key}
+			{/if}
+		</div>
 	</div>
 {/if}

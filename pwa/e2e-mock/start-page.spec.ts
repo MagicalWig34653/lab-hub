@@ -248,13 +248,22 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 800 }], ['p
 		await expect(hint).toHaveCount(0);
 		// Whatever sits below the warning is not offered before the warning state is known.
 		await expect.soft(page.getByTestId('open-items-overdue')).toBeHidden();
+		// A slow answer is said with a placeholder, not with an empty page.
+		await expect.soft(page.getByTestId('dashboard-loading')).toBeVisible();
 		// Not shots(): it waits for an idle network, which the held request never gives.
-		if (shotDir) await page.screenshot({ path: `${shotDir}/start-${device}-status-pending.png` });
+		if (shotDir) {
+			for (const scheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme: scheme });
+				await page.screenshot({ path: `${shotDir}/start-${device}-status-pending-${scheme}.png`, animations: 'disabled' });
+			}
+			await page.emulateMedia({ colorScheme: 'light' });
+		}
 
 		release();
 		await expect(hint).toBeVisible();
 		expect.soft(await Promise.all(actions.map((a) => a.boundingBox()))).toEqual(before);
 		await expect(page.getByTestId('open-items-overdue')).toBeVisible();
+		await expect(page.getByTestId('dashboard-loading')).toHaveCount(0);
 		await shots(page, `start-${device}-status-arrived`, false);
 	});
 }
@@ -266,4 +275,33 @@ test('a failing recovery-code request leaves the start page usable, without a wa
 	await page.goto('/dashboard');
 	await expect(page.getByTestId('open-items-open')).toBeVisible();
 	await expect(page.getByTestId('recovery-hint')).toHaveCount(0);
+});
+
+test('a recovery-code request that never answers does not keep the start page empty', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await setCodes(page, 0);
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/me/recovery-codes', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto('/dashboard');
+	const action = page.getByTestId('quick-new-document');
+	await expect(action).toBeVisible();
+	const before = await action.boundingBox();
+	await expect(page.getByTestId('open-items-open')).toBeVisible({ timeout: 12_000 });
+	await expect(page.getByTestId('dashboard-loading')).toHaveCount(0);
+	if (shotDir) await page.screenshot({ path: `${shotDir}/start-desktop-status-unanswered.png` });
+
+	// The answer that comes after all must not push the content away any more.
+	const tile = await page.getByTestId('open-items-open').boundingBox();
+	const answered = page.waitForResponse('**/me/recovery-codes');
+	release();
+	await (await answered).finished();
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await expect(page.getByTestId('recovery-hint')).toHaveCount(0);
+	expect(await action.boundingBox()).toEqual(before);
+	expect(await page.getByTestId('open-items-open').boundingBox()).toEqual(tile);
 });
