@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
+	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import { session } from '#lib/session.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -73,14 +74,9 @@
 	onMount(() => {
 		if (!isOperator) return;
 		void load();
-		// Quick while something is in progress, otherwise only when the tab comes back.
+		// Quick while something is in progress; coming back to the tab is covered by the warning in the app layout.
 		const timer = setInterval(() => busy && void refreshBackup(), 3000);
-		const visible = () => document.visibilityState === 'visible' && void refreshBackup();
-		document.addEventListener('visibilitychange', visible);
-		return () => {
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange', visible);
-		};
+		return () => clearInterval(timer);
 	});
 
 	async function run() {
@@ -134,13 +130,12 @@
 		}
 	}
 
-	const time = (iso: string) => new Date(iso).toLocaleString(i18n.locale === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 	const targetName = $derived(status && status.target !== 'none' ? t(`bkset.target.${status.target}`) : '');
 	const without = $derived((status?.last_excluded ?? []).map((p) => t(`bkset.part.${p}`)).join(', '));
 
 	const copyFailed = $derived(
 		status?.upload.state === 'failed'
-			? t('bkset.copy.failed', { target: targetName, time: status.upload.at ? time(status.upload.at) : '?', reason: t(`bkset.reason.${status.upload.failure ?? 'error'}`) })
+			? t('bkset.copy.failed', { target: targetName, time: status.upload.at ? formatDateTime(status.upload.at, i18n.locale) : '?', reason: t(`bkset.reason.${status.upload.failure ?? 'error'}`) })
 			: ''
 	);
 
@@ -193,11 +188,11 @@
 				{:else}
 					<div class="space-y-2 text-sm" role="status" data-testid="backup-status">
 						<p>
-							{status.last_success_at ? t('bkset.last', { time: time(status.last_success_at) }) : t('bkset.none')}
+							{status.last_success_at ? t('bkset.last', { time: formatDateTime(status.last_success_at, i18n.locale) }) : t('bkset.none')}
 							{#if status.last_success_at && without}{t('bkset.without', { parts: without })}{/if}
 						</p>
 						{#if status.state === 'failed' && status.failure !== 'upload' && status.last_failure_at}
-							<p class="text-destructive">{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: time(status.last_failure_at) })}</p>
+							<p class="text-destructive">{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}</p>
 						{/if}
 						{#if status.running}
 							<p class="font-medium">{t('bkset.running')}</p>
@@ -211,7 +206,7 @@
 								{copyFailed}
 							</p>
 						{:else if status.upload.state !== 'none'}
-							<p>{t(`bkset.copy.${status.upload.state}`, { target: targetName, time: status.upload.at ? time(status.upload.at) : '' })}</p>
+							<p>{t(`bkset.copy.${status.upload.state}`, { target: targetName, time: status.upload.at ? formatDateTime(status.upload.at, i18n.locale) : '' })}</p>
 						{/if}
 					</div>
 					<div class="mt-4 flex flex-wrap items-center gap-3">
