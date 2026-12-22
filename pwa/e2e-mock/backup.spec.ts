@@ -3,6 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { formatDateTime } from '../src/lib/format';
 
 // Card 2EB68EE8 (review 18.12.): the operator chooses content and target of the backup in the app and starts one.
 // The real backend and services are covered by pwa/e2e/backup.spec.ts (scripts/e2e-backup.sh).
@@ -255,4 +256,24 @@ test('AK-BK-28 all missing fields are named at once; without a backup service th
 	}
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expectFitsAndAccessible(page);
+});
+
+test('AK-BK-26 backup times are formatted like everywhere else; coming back to the tab asks once', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const at = ago(30);
+	await setBackup(page, { state: 'failed', failure: 'verify', interval_hours: 24, last_success_at: at, last_failure_at: ago(1) });
+	await page.evaluate(() => localStorage.setItem('lh.locale', 'en'));
+	await page.goto('/settings/backup');
+	// The browser's own zone and ICU: format in the page, not in the test process.
+	const expected = await page.evaluate(`(${formatDateTime.toString()})(${JSON.stringify(at)}, 'en')`);
+	await expect(page.getByTestId('backup-status')).toContainText(expected as string);
+	await expect(page.getByTestId('backup-warning')).toContainText(expected as string);
+
+	await page.waitForLoadState('networkidle');
+	const asked: string[] = [];
+	page.on('request', (r) => r.url().endsWith('/api/v1/system/backup') && asked.push(r.url()));
+	await refresh(page);
+	await page.waitForLoadState('networkidle');
+	await page.waitForTimeout(500);
+	expect(asked).toHaveLength(1);
 });
