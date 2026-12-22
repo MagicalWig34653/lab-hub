@@ -5,7 +5,7 @@
 #   - a built binary: swift build --product App --scratch-path "$LH_SCRATCH" (default $TMPDIR/labhub-build); nothing is built here
 #   - pwa/node_modules (npm ci) and Playwright Chromium
 # Usage: scripts/e2e-dms-ocr-failure.sh      Creates a fresh database labhub_e2e_h17_<pid> and drops it at the end.
-# E2E_SPEC runs another spec of the same setup (see scripts/e2e-dms-views-bulk.sh). CI: .github/workflows/dms-ocr-failure.yml.
+# E2E_SPEC runs another spec of the same setup (see scripts/e2e-dms-views-bulk.sh, scripts/e2e-start.sh). CI: .github/workflows/dms-ocr-failure.yml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
