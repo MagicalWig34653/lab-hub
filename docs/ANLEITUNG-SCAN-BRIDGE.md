@@ -22,7 +22,7 @@ dazu `HUB_URL` und `HUB_TENANT_ID` an, solange noch kein Scanner gemeldet ist.
 
     git clone https://github.com/MagicalWig34653/lab-hub.git
     cd lab-hub/deploy/bridge
-    cp .env.example .env                        # HUB_URL, HUB_TENANT_ID, BRIDGE_NAME eintragen
+    cp .env.example .env                        # HUB_URL, HUB_TENANT_ID eintragen (BRIDGE_NAME optional)
     cp airscan.conf.example airscan.conf        # Scanner eintragen (Abschnitt 4)
     mkdir -m 0700 secrets
     (read -rsp 'Token: ' t; printf '%s\n' "$t" > secrets/hub-token)
