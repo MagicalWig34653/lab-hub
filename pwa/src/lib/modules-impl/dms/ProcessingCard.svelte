@@ -36,10 +36,11 @@
 	}
 
 	async function load() {
+		const canReadSources = workspace.can(P.sourceRead);
 		const [stats, review, sourcesFailed] = await Promise.all([
 			guarded(() => dmsApi.stats(tenantId, localToday())),
 			guarded(async () => (await dmsApi.documents(tenantId, { status: 'needs_review', count: true, limit: 1 })).total ?? null),
-			workspace.can(P.sourceRead) ? guarded(async () => (await dmsSourcesApi.list(tenantId)).items.filter((s) => s.enabled && s.last_status === 'error').length) : Promise.resolve(null)
+			canReadSources ? guarded(async () => (await dmsSourcesApi.list(tenantId)).items.filter((s) => s.enabled && s.last_status === 'error').length) : Promise.resolve(null)
 		]);
 		const next: Row[] = [];
 		if (stats) next.push({ id: 'processing', label: 'dms.card.processing', count: stats.queued, href: '/dms' });
@@ -49,7 +50,8 @@
 		if (stats) next.push({ id: 'overdue', label: 'dms.card.overdue', count: stats.overdue, href: '/dms?due=overdue', alert: stats.overdue > 0 });
 		if (stats) next.push({ id: 'new', label: 'dms.card.new', count: stats.new_last_7_days, href: '/dms/inbox' });
 		if (sourcesFailed !== null) next.push({ id: 'sources', label: 'dms.card.sourcesFailed', count: sourcesFailed, href: '/dms/sources', alert: sourcesFailed > 0 });
-		readable = stats !== null;
+		// a counter that is not allowed (no source right) is fine; one that failed to load is not
+		readable = stats !== null && review !== null && (!canReadSources || sourcesFailed !== null);
 		rows = next.filter((row) => row.count > 0);
 		loaded = true;
 	}
