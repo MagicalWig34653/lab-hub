@@ -20,6 +20,8 @@
 	let error = $state<string | null>(null);
 	let pending = $state(false);
 	let recoveryRemaining = $state<number | null>(null);
+	// The warning sits between tappable things; whatever follows it waits for the answer so nothing jumps away.
+	let recoveryChecked = $state(false);
 
 	const tenants = $derived(session.current?.memberships ?? []);
 	const invoices = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
@@ -38,6 +40,8 @@
 			recoveryRemaining = (await meApi.recoveryCodeStatus()).remaining;
 		} catch {
 			recoveryRemaining = null; // the hint is optional
+		} finally {
+			recoveryChecked = true;
 		}
 	}
 
@@ -87,6 +91,19 @@
 		</Alert.Description>
 	</Alert.Root>
 {:else}
+	{#if tenants.length === 0}
+		<p class="text-muted-foreground mb-5 text-sm">{t('dashboard.noTenants')}</p>
+	{/if}
+	{#if canCreate || canUpload}
+		<nav class="mb-5 flex flex-wrap gap-3 max-sm:flex-col" aria-label={t('dashboard.quick.title')} data-testid="quick-actions">
+			{#if canCreate}
+				<Button size="lg" href="/invoice/new" data-testid="quick-new-document"><FilePlus class="size-4" aria-hidden="true" />{t('dashboard.quick.newDocument')}</Button>
+			{/if}
+			{#if canUpload}
+				<Button size="lg" variant="outline" href="/dms" data-testid="quick-upload"><Upload class="size-4" aria-hidden="true" />{t('dashboard.quick.upload')}</Button>
+			{/if}
+		</nav>
+	{/if}
 	{#if recoveryRemaining !== null && recoveryRemaining < RECOVERY_LOW}
 		{@const none = recoveryRemaining === 0}
 		<div
@@ -111,46 +128,36 @@
 			<Button class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
 		</div>
 	{/if}
-	{#if tenants.length === 0}
-		<p class="text-muted-foreground mb-5 text-sm">{t('dashboard.noTenants')}</p>
-	{/if}
-	{#if canCreate || canUpload}
-		<nav class="mb-5 flex flex-wrap gap-3 max-sm:flex-col" aria-label={t('dashboard.quick.title')} data-testid="quick-actions">
-			{#if canCreate}
-				<Button size="lg" href="/invoice/new" data-testid="quick-new-document"><FilePlus class="size-4" aria-hidden="true" />{t('dashboard.quick.newDocument')}</Button>
-			{/if}
-			{#if canUpload}
-				<Button size="lg" variant="outline" href="/dms" data-testid="quick-upload"><Upload class="size-4" aria-hidden="true" />{t('dashboard.quick.upload')}</Button>
-			{/if}
-		</nav>
-	{/if}
-	{#if showEmpty}
-		<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
-			<h2 id="dashboard-empty-title" class="text-lg font-semibold">
-				{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
-			</h2>
-			<p class="text-muted-foreground mt-2 max-w-prose">
-				{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
-			</p>
-			{#if !anyModuleOn && canManageModules}
-				<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
-			{/if}
-		</section>
-	{/if}
-	{#if workspace.activeId}
-		{#key workspace.activeId}
-			{#if invoices && workspace.can('invoice.payment.read')}
-				<OpenItems tenant={workspace.activeId} />
-			{/if}
-			<div class="grid gap-4 min-[1101px]:grid-cols-2">
-				{#if invoices}
-					<RecentDocumentsCard tenant={workspace.activeId} />
-					<ForeignOrderCard tenant={workspace.activeId} />
+	<!-- Hidden instead of unmounted: the cards below load their data in the meantime. -->
+	<div class:invisible={!recoveryChecked}>
+		{#if showEmpty}
+			<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
+				<h2 id="dashboard-empty-title" class="text-lg font-semibold">
+					{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
+				</h2>
+				<p class="text-muted-foreground mt-2 max-w-prose">
+					{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
+				</p>
+				{#if !anyModuleOn && canManageModules}
+					<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
 				{/if}
-				{#if documents}
-					<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
+			</section>
+		{/if}
+		{#if workspace.activeId}
+			{#key workspace.activeId}
+				{#if invoices && workspace.can('invoice.payment.read')}
+					<OpenItems tenant={workspace.activeId} />
 				{/if}
-			</div>
-		{/key}
-	{/if}
+				<div class="grid gap-4 min-[1101px]:grid-cols-2">
+					{#if invoices}
+						<RecentDocumentsCard tenant={workspace.activeId} />
+						<ForeignOrderCard tenant={workspace.activeId} />
+					{/if}
+					{#if documents}
+						<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
+					{/if}
+				</div>
+			{/key}
+		{/if}
+	</div>
 {/if}
