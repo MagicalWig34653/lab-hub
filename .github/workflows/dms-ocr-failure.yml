@@ -1,7 +1,8 @@
 # Card 7CC67733: real backend, real Postgres, real `App worker`, Chromium. Shows at once when a finally failed OCR job no longer
 # ends in a visible, retryable error state (scripts/e2e-dms-ocr-failure.sh), and runs the saved views / bulk edit E2E on the same binary.
+# Card A126305D: the start page and backup E2E use that binary too (scripts/e2e-start.sh, scripts/e2e-backup.sh).
 # Read-only, no secrets, no image push, no release.
-name: DMS OCR failure E2E
+name: Backend E2E
 
 on:
   push:
@@ -13,6 +14,13 @@ on:
       - "Dockerfile"
       - "scripts/e2e-dms-ocr-failure.sh"
       - "scripts/e2e-dms-views-bulk.sh"
+      - "scripts/e2e-start.sh"
+      - "scripts/e2e-backup.sh"
+      - "scripts/test-sftp-server.sh"
+      - "scripts/test-s3-server.sh"
+      - "deploy/backup*.sh"
+      - "deploy/restore.sh"
+      - "deploy/swarm/*.sh"
       - ".github/workflows/dms-ocr-failure.yml"
   pull_request:
     # Draft PRs skip the job; "Ready for review" starts it.
@@ -29,7 +37,7 @@ concurrency:
 jobs:
   e2e:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: OCR error path against the real backend
+    name: PWA flows against the real backend
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -88,3 +96,16 @@ jobs:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-dms-views-bulk.sh
+      - name: E2E start page
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/e2e-start.sh
+      - name: E2E backup target and "back up now" (SFTP, S3)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+        run: scripts/e2e-backup.sh

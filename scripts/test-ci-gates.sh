@@ -232,5 +232,29 @@ tail -n 5 "$W/out" > "$W/tail"; cp "$W/tail" "$W/out"
 contains "ci-backend: ROT" "3ADDF454 letzte Zeilen nennen, dass der Lauf rot ist"
 contains "::error::/x/ExtractionRedosTests.swift:66: error: ExtractionRedosTests.testSlow" "3ADDF454 letzte Zeilen nennen den roten Test (Annotation)"
 
+# ---- Card A126305D: an E2E nobody calls is a test that never runs ----
+# 1) Every spec gated by an E2E_* variable is named by a script, an npm command or a workflow.
+# 2) Every scripts/e2e-*.sh is run by a workflow, by another script, or is listed in AGENTS.md as a manual run.
+# Exceptions as "path reason" lines.
+e2e_exceptions="pwa/e2e/auth.spec.ts run by hand with npm run test:e2e (AGENTS.md section 3)"
+e2e_orphans() {
+  local f name orphans=0
+  for f in pwa/e2e/*.spec.ts scripts/e2e-*.sh; do
+    name="$(basename "$f")"
+    if grep -q "^$f " <<< "$e2e_exceptions"; then continue; fi
+    case "$f" in
+      *.spec.ts)
+        grep -q 'test\.skip(.*E2E_\|test\.skip(!setupToken' "$f" || continue
+        grep -qF "e2e/$name" scripts/*.sh pwa/package.json .github/workflows/*.yml && continue ;;
+      *)
+        # its own usage comment does not count
+        grep -lF "$name" .github/workflows/*.yml AGENTS.md scripts/*.sh | grep -qvx "$f" && continue ;;
+    esac
+    echo "without caller: $f"; orphans=1
+  done
+  return "$orphans"
+}
+expect 0 "A126305D every gated E2E has a caller" e2e_orphans
+
 if [ "$fails" != 0 ]; then echo "test-ci-gates: $fails Fehler" >&2; exit 1; fi
 echo "test-ci-gates: ok"

@@ -53,7 +53,8 @@ done
 mkdir -p "$W/backups" "$W/lh/swarm"
 cp deploy/backup.sh deploy/restore.sh deploy/backup-common.sh deploy/swarm/backup-service.sh "$W/lh/"
 cp deploy/swarm/secrets.sh "$W/lh/swarm/"
-docker run -d --name "$ID-service" --network "container:$ID-db" --read-only --tmpfs /tmp \
+# As the calling user: on a Linux host the service (root in the stack) would leave dumps only root can read.
+docker run -d --name "$ID-service" --user "$(id -u):$(id -g)" --network "container:$ID-db" --read-only --tmpfs /tmp \
   -v "$W/lh:/lh:ro" -v "$W/backups:/backups" \
   -e DB_HOST=127.0.0.1 -e DB_PORT=5432 -e DB_NAME=labhub -e DB_USER=labhub -e DB_PASSWORD=test-only \
   -e BACKUP_USE_SETTINGS=1 -e BACKUP_INTERVAL_HOURS=24 "$PG" bash /lh/backup-service.sh >/dev/null
