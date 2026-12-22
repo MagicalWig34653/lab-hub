@@ -290,6 +290,22 @@ test('dashboard card claims nothing to check only when the counters could be rea
 	await expect(page.getByTestId('dms-processing-card')).toHaveCount(0);
 });
 
+test('dashboard card: a failing counter never reads as all clear', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route('**/documents?*status=needs_review*', (route) => route.fulfill({ status: 500, json: {} }));
+	await page.goto('/dashboard');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByText('Gerade nichts zu prüfen.')).toHaveCount(0);
+});
+
+test('dashboard card: a failing source list never reads as all clear', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route('**/dms/sources*', (route) => route.fulfill({ status: 500, json: {} }));
+	await page.goto('/dashboard');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByText('Gerade nichts zu prüfen.')).toHaveCount(0);
+});
+
 test('AK-F5b-6 dashboard card "Verarbeitung" and the English UI of the new pages', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/dashboard');
