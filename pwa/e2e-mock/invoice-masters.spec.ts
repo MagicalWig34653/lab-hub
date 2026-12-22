@@ -72,7 +72,7 @@ test('AK-F6m-1 fresh tenant: the form points to the setup, the standard set crea
 	await expect(page.getByTestId('invoice-no-type')).toBeVisible();
 	await page.getByTestId('invoice-setup-link').click();
 	await expect(page).toHaveURL(/\/invoice\/masters$/);
-	await expect(page.getByTestId('invoice-masters-title')).toHaveText('Belegtypen und Nummernserien');
+	await expect(page.getByTestId('invoice-masters-title')).toHaveText('Belegtypen und Serien');
 	await expect(page.getByTestId('invoice-masters-empty')).toBeVisible();
 	await expect(page.getByTestId('invoice-nav-masters')).toHaveAttribute('aria-current', 'page');
 	await expectNoSeriousA11y(page);
@@ -112,7 +112,28 @@ test('AK-F6m-1 fresh tenant: the form points to the setup, the standard set crea
 	await expect(used.getByTestId('series-delete')).toHaveCount(0);
 	await used.getByTestId('series-edit').click();
 	await expect(page.getByTestId('series-format')).toBeDisabled();
-	await expect(page.getByTestId('series-format-locked')).toContainText('hat schon Nummern vergeben');
+	await expect(page.getByTestId('series-format-locked')).toHaveText(
+		'Diese Serie hat schon Nummern vergeben. Das Muster bleibt fest und die Serie lässt sich nicht löschen, damit keine Nummer doppelt vorkommt oder fehlt. Für ein neues Muster lege eine neue Serie an.'
+	);
+});
+
+test('missing types: the hint names them in one plain sentence, one or several', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await setUp(page);
+	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
+	const base = `/api/v1/tenants/${session.memberships[0].tenant_id}/invoice/document-types`;
+	const { items } = (await (await context.request.get(base)).json()) as { items: { id: string; kind: string }[] };
+	const remove = async (kind: string) => {
+		const type = items.find((t) => t.kind === kind)!;
+		expect((await context.request.delete(`${base}/${type.id}`, { headers: { 'X-CSRF-Token': session.csrf_token } })).ok()).toBeTruthy();
+	};
+	const hint = page.getByTestId('invoice-masters-missing').getByRole('paragraph');
+	await remove('quote');
+	await page.reload();
+	await expect(hint).toHaveText('Angebot fehlt noch.');
+	for (const kind of ['order_confirmation', 'delivery_note', 'credit_note']) await remove(kind);
+	await page.reload();
+	await expect(hint).toHaveText('Angebot, Auftrag, Lieferschein und Gutschrift fehlen noch.');
 });
 
 test('AK-F6m-2 own series: format check with example, start number locks the format, rename, deactivate, change format and delete', async ({ page, context }) => {

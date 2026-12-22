@@ -23,6 +23,8 @@
 		alert?: boolean;
 	}
 	let rows = $state<Row[]>([]);
+	// "nothing to check" is only true when the counters were readable at all
+	let readable = $state(false);
 	let loaded = $state(false);
 
 	async function guarded<T>(read: () => Promise<T>): Promise<T | null> {
@@ -47,16 +49,20 @@
 		if (stats) next.push({ id: 'overdue', label: 'dms.card.overdue', count: stats.overdue, href: '/dms?due=overdue', alert: stats.overdue > 0 });
 		if (stats) next.push({ id: 'new', label: 'dms.card.new', count: stats.new_last_7_days, href: '/dms/inbox' });
 		if (sourcesFailed !== null) next.push({ id: 'sources', label: 'dms.card.sourcesFailed', count: sourcesFailed, href: '/dms/sources', alert: sourcesFailed > 0 });
-		rows = next;
+		readable = stats !== null;
+		rows = next.filter((row) => row.count > 0);
 		loaded = true;
 	}
 	void load();
 </script>
 
-{#if loaded && rows.length > 0}
+{#if loaded && (rows.length > 0 || readable)}
 	<Card.Root data-testid="dms-processing-card">
 		<Card.Header><Card.Title><h2 class="panel-title">{tx('dms.card.title')}</h2></Card.Title></Card.Header>
 		<Card.Content>
+			{#if rows.length === 0}
+				<p class="text-muted-foreground text-sm" data-testid="dms-card-all-clear">{tx('dms.card.allClear')}</p>
+			{/if}
 			<ul class="divide-y">
 				{#each rows as row (row.id)}
 					<li>

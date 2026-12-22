@@ -192,7 +192,8 @@ export const sourcesDe: Record<string, string> = {
 	'dms.card.sourcesFailed': 'Quellen mit Fehler',
 	'dms.card.failed': 'Quarantäne',
 	'dms.card.overdue': 'Überfällig',
-	'dms.card.new': 'Neu in 7 Tagen'
+	'dms.card.new': 'Neu in 7 Tagen',
+	'dms.card.allClear': 'Gerade nichts zu prüfen.'
 };
 
 export const sourcesEn: Record<string, string> = {
@@ -388,5 +389,6 @@ export const sourcesEn: Record<string, string> = {
 	'dms.card.sourcesFailed': 'Sources with an error',
 	'dms.card.failed': 'Quarantine',
 	'dms.card.overdue': 'Overdue',
-	'dms.card.new': 'New in 7 days'
+	'dms.card.new': 'New in 7 days',
+	'dms.card.allClear': 'Nothing to check right now.'
 };

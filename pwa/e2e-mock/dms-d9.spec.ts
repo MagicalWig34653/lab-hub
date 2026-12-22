@@ -142,8 +142,10 @@ test('dashboard counters come from the stats route (AK-F4d)', async ({ page, con
 	await expect(page.getByTestId('dms-card-overdue')).toHaveText('2');
 	await expect(page.getByTestId('dms-card-suggestions')).toHaveText('1');
 	await expect(page.getByTestId('dms-card-new')).toHaveText('5');
-	await expect(page.getByTestId('dms-card-failed')).toHaveText('0');
-	await expect(page.getByTestId('dms-card-processing')).toHaveText('0');
+	// rows with nothing to do are not shown
+	await expect(page.getByTestId('dms-card-failed')).toHaveCount(0);
+	await expect(page.getByTestId('dms-card-processing')).toHaveCount(0);
+	await expect(page.getByTestId('dms-processing-card')).not.toContainText('Gerade nichts zu prüfen');
 	await expect(page.getByTestId('dms-card-overdue-link')).toHaveAttribute('href', '/dms?due=overdue');
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('dms-card-overdue-link').click();

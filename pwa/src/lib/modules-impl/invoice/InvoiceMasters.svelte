@@ -8,7 +8,7 @@
 	import { ApiError, invoiceMasterApi, type InvoiceDocumentType, type InvoiceSeries } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import type { DocumentKind } from './documents';
 	import { ALL_KINDS, applySetup, codeFromName, formatProblem, formatProblemToken, formatScope, missingKinds, previewNumber, setupPlan } from './masters';
@@ -68,6 +68,11 @@
 	const isEmpty = $derived(types.length === 0 && series.length === 0);
 	const showLists = $derived(!isEmpty || customSetup);
 	const kindName = (kind: string) => tx(`invoice.kind.${kind}`);
+	const missingText = $derived(
+		tx(missing.length === 1 ? 'invoice.masters.setupMissingOne' : 'invoice.masters.setupMissingText', {
+			kinds: new Intl.ListFormat(i18n.locale, { style: 'long', type: 'conjunction' }).format(missing.map(kindName))
+		})
+	);
 	const exampleNumber = $derived(previewNumber('AN-{YYYY}-{N:4}', { counter: 1 }) ?? '');
 
 	async function runSetup() {
@@ -314,7 +319,7 @@
 		</section>
 	{:else if missing.length > 0 && canManage}
 		<section class="panel mb-5 space-y-3" data-testid="invoice-masters-missing">
-			<p class="text-sm">{tx('invoice.masters.setupMissingText', { kinds: missing.map(kindName).join(', ') })}</p>
+			<p class="text-sm">{missingText}</p>
 			<Button type="button" variant="outline" disabled={setupBusy} onclick={runSetup} data-testid="invoice-setup">
 				{setupBusy ? tx('invoice.masters.setupBusy') : tx('invoice.masters.setupMissing')}
 			</Button>
