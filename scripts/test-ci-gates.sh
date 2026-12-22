@@ -232,29 +232,94 @@ tail -n 5 "$W/out" > "$W/tail"; cp "$W/tail" "$W/out"
 contains "ci-backend: ROT" "3ADDF454 letzte Zeilen nennen, dass der Lauf rot ist"
 contains "::error::/x/ExtractionRedosTests.swift:66: error: ExtractionRedosTests.testSlow" "3ADDF454 letzte Zeilen nennen den roten Test (Annotation)"
 
-# ---- Card A126305D: an E2E nobody calls is a test that never runs ----
-# 1) Every spec gated by an E2E_* variable is named by a script, an npm command or a workflow.
-# 2) Every scripts/e2e-*.sh is run by a workflow, by another script, or is listed in AGENTS.md as a manual run.
-# Exceptions as "path reason" lines.
-e2e_exceptions="pwa/e2e/auth.spec.ts run by hand with npm run test:e2e (AGENTS.md section 3)"
-e2e_orphans() {
-  local f name orphans=0
-  for f in pwa/e2e/*.spec.ts scripts/e2e-*.sh; do
-    name="$(basename "$f")"
-    if grep -q "^$f " <<< "$e2e_exceptions"; then continue; fi
-    case "$f" in
+# ---- Card A126305D: an E2E that CI no longer runs must not go unnoticed ----
+# Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.
+# Comments, path filters and docs are no call. Every gated spec and every scripts/e2e-*.sh is executed or listed below.
+# Limit: a condition inside a called script is not evaluated (except E2E_PWA for the scan spec).
+e2e_exceptions="pwa/e2e/auth.spec.ts by hand: npm run test:e2e
+pwa/e2e/device-login.spec.ts by hand: npm run test:e2e:devices
+pwa/e2e/dms.spec.ts by hand: npm run test:e2e:dms and test:e2e:stack
+pwa/e2e/stack-restart.spec.ts by hand: npm run test:e2e:stack-restart
+pwa/e2e/dms-import.spec.ts by hand: runs in scripts/e2e-paperless-pwa.sh
+scripts/e2e-paperless-import.sh by hand: mandatory cases in AGENTS.md
+scripts/e2e-paperless-pwa.sh by hand: mandatory cases in AGENTS.md"
+run_commands() {
+  awk '
+    { match($0, /^ */); ind = RLENGTH }
+    block && NF && ind <= col { block = 0 }
+    block { if ($0 !~ /^ *#/) print; next }
+    /^ *(- )?run:/ { col = index($0, "run:") - 1; v = $0; sub(/^ *(- )?run: */, "", v); if (v ~ /^[|>]/) block = 1; else print v }
+  ' "$@"
+}
+e2e_executed() { # root
+  local root="$1" direct all seen=" " f name more=1
+  direct="$(run_commands "$root"/.github/workflows/*.yml)"
+  all="$direct"
+  while [ "$more" = 1 ]; do
+    more=0
+    # shellcheck disable=SC2013 # npm script names are single words
+    for name in $(grep -o 'test:e2e[a-z:-]*' <<< "$all" | sort -u); do
+      case "$seen" in *" $name "*) continue ;; esac
+      seen="$seen$name "; more=1
+      all="$all
+$(grep -F "\"$name\":" "$root/pwa/package.json")"
+    done
+    for f in "$root"/scripts/*.sh; do
+      name="$(basename "$f")"
+      # this file only talks about the other scripts
+      case "$seen$name" in *" $name "*|*test-ci-gates.sh) continue ;; esac
+      grep -qF "$name" <<< "$all" || continue
+      seen="$seen$name "; more=1
+      # the default spec of a shared setup only runs when a workflow calls that script itself, not through a wrapper
+      if grep -qF "$name" <<< "$direct"; then
+        all="$all
+$(grep -v '^[[:space:]]*#' "$f")"
+      else
+        all="$all
+$(grep -v '^[[:space:]]*#' "$f" | sed 's/\${E2E_SPEC:-[^}]*}//')"
+      fi
+    done
+  done
+  printf '%s\n' "$all"
+  printf 'called: %s\n' "$seen"
+}
+e2e_orphans() { # root
+  local root="$1" executed f rel name orphans=0
+  executed="$(e2e_executed "$root")"
+  for f in "$root"/pwa/e2e/*.spec.ts "$root"/scripts/e2e-*.sh; do
+    rel="${f#"$root"/}"; name="$(basename "$f")"
+    if grep -q "^$rel " <<< "$e2e_exceptions"; then continue; fi
+    case "$rel" in
       *.spec.ts)
-        grep -q 'test\.skip(.*E2E_\|test\.skip(!setupToken' "$f" || continue
-        grep -qF "e2e/$name" scripts/*.sh pwa/package.json .github/workflows/*.yml && continue ;;
+        grep -q 'test\.skip(' "$f" || continue
+        if [ "$name" = scan.spec.ts ] && ! grep -q 'E2E_PWA=1 .*e2e-scan-bridge-sane\.sh' <<< "$executed"; then :
+        elif grep -qF "e2e/$name" <<< "$executed"; then continue; fi ;;
       *)
-        # its own usage comment does not count
-        grep -lF "$name" .github/workflows/*.yml AGENTS.md scripts/*.sh | grep -qvx "$f" && continue ;;
+        grep -q "^called:.* $name " <<< "$executed" && continue ;;
     esac
-    echo "without caller: $f"; orphans=1
+    echo "not run by CI: $rel"; orphans=1
   done
   return "$orphans"
 }
-expect 0 "A126305D every gated E2E has a caller" e2e_orphans
+expect 0 "A126305D every gated E2E is run by CI or listed as manual" e2e_orphans .
+# Counter-check: drop one CI call from a copy, the check has to name what no longer runs.
+without_call() { # workflow, sed pattern of the call
+  rm -rf "$W/repo"; mkdir -p "$W/repo/.github" "$W/repo/pwa"
+  cp -R .github/workflows "$W/repo/.github/"; cp -R scripts "$W/repo/"; cp -R pwa/e2e pwa/package.json "$W/repo/pwa/"
+  sed "/$2/d" ".github/workflows/$1" > "$W/repo/.github/workflows/$1"
+  e2e_orphans "$W/repo"
+}
+while read -r workflow call missing; do
+  expect 1 "A126305D without $call in $workflow the check is red" without_call "$workflow" "$call"
+  contains "not run by CI: $missing" "A126305D ... and names $missing"
+done << 'EOF'
+dms-ocr-failure.yml run:.*e2e-start\.sh pwa/e2e/start.spec.ts
+dms-ocr-failure.yml run:.*e2e-backup\.sh pwa/e2e/backup.spec.ts
+dms-ocr-failure.yml run:.*e2e-dms-ocr-failure\.sh pwa/e2e/dms-ocr-failure.spec.ts
+dms-ocr-failure.yml run:.*e2e-dms-views-bulk\.sh scripts/e2e-dms-views-bulk.sh
+bridge.yml E2E_PWA=1.*e2e-scan-bridge-sane\.sh pwa/e2e/scan.spec.ts
+docker.yml scripts\/e2e-invoice-stack\.sh.* scripts/e2e-invoice-stack.sh
+EOF
 
 if [ "$fails" != 0 ]; then echo "test-ci-gates: $fails Fehler" >&2; exit 1; fi
 echo "test-ci-gates: ok"
