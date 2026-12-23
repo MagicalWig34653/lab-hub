@@ -542,7 +542,7 @@
 					{#each entries ?? [] as entry (entry.value)}
 						<button
 							type="button"
-							class="hover:bg-muted aria-pressed:bg-ui-accent-soft aria-pressed:text-ui-accent-ink aria-pressed:border-ui-accent min-h-8 rounded-full border px-3 py-1 text-xs"
+							class="hover:bg-muted aria-pressed:bg-ui-accent-soft aria-pressed:text-ui-accent-ink min-h-8 rounded-full border px-3 py-1 text-xs"
 							aria-pressed={facetPressed(kind, entry.value)}
 							onclick={() => facetToggle(kind, entry.value)}
 							data-testid={`dms-facet-${kind}`}

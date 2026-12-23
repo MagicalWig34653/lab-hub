@@ -130,7 +130,7 @@ export class ThemeStore {
 		root.style.setProperty('--primary-foreground', tokens.foreground);
 		root.style.setProperty('--primary-hover', tokens.hover);
 		root.style.setProperty('--ring', tokens.ink);
-		document.querySelector('meta[name="theme-color"]')?.setAttribute('content', this.dark ? '#09090b' : '#ffffff');
+		document.querySelector('meta[name="theme-color"]')?.setAttribute('content', this.dark ? '#0b1113' : '#e6ecec');
 	}
 }
 

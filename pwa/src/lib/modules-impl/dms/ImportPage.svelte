@@ -124,7 +124,7 @@
 	}
 
 	const sourceText = (run: DmsImport) => run.config.base_url ?? run.config.path ?? '';
-	const radio = 'border-input has-checked:border-primary has-checked:bg-primary/5 flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm';
+	const radio = 'border-input has-checked:bg-ui-accent-soft flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm';
 </script>
 
 <PageHeader title={tx('dms.import.title')} lead={tx('dms.import.intro')} testid="import-title" />
@@ -204,7 +204,7 @@
 	<ul class="space-y-3" data-testid="import-runs">
 		{#each runs as run (run.id)}
 			{@const percent = percentDone(run)}
-			<li class="bg-card rounded-[10px] border p-4" class:border-primary={selected?.id === run.id && runs.length > 1} data-testid="import-run" data-state={run.state}>
+			<li class="bg-card rounded-[10px] border p-4" class:bg-ui-accent-soft={selected?.id === run.id && runs.length > 1} data-testid="import-run" data-state={run.state}>
 				<div class="flex flex-wrap items-start justify-between gap-3">
 					<div class="min-w-0">
 						<p class="text-sm font-medium">

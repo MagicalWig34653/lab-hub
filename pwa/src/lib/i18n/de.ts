@@ -113,6 +113,7 @@ export const de = {
 	'appearance.accent.reset': 'Standardfarbe',
 	'appearance.accent.saved': 'Akzentfarbe gespeichert.',
 	'appearance.accent.invalid': 'Bitte eine Farbe im Format #RRGGBB eingeben.',
+	'appearance.accent.color.lab': 'LAB-Orange',
 	'appearance.accent.color.blue': 'Blau',
 	'appearance.accent.color.indigo': 'Indigo',
 	'appearance.accent.color.violet': 'Violett',

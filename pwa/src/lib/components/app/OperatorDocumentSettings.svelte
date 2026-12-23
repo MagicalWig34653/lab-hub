@@ -194,7 +194,7 @@
 					{#each errorsOf('default_retention_years') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				{#if confirmShorter}
-					<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border p-3 text-sm" data-testid="docop-shorter">
+					<div role="alert" class="bg-destructive/10 border-transparent space-y-3 rounded-lg border p-3 text-sm" data-testid="docop-shorter">
 						<p>{t('docop.shorterWarning', { from: yearsNow })}</p>
 						<div class="flex flex-wrap gap-3">
 							<Button type="button" variant="destructive" size="sm" onclick={() => save()} data-testid="docop-shorter-confirm">{t('docop.shorterConfirm')}</Button>

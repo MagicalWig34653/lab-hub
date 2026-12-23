@@ -7,7 +7,6 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
-	import Layers from '@lucide/svelte/icons/layers';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import Palette from '@lucide/svelte/icons/palette';
@@ -73,6 +72,8 @@
 			core: { start: coreStart, settings: coreSettings((permission) => workspace.can(permission), session.current?.user.is_operator ?? false) }
 		})
 	);
+	// docs blue and invoices green: only the groups of those two modules carry a small mark, not their admin groups
+	const moduleMark = (id: string) => (id === 'dms.documents' ? 'dms' : id.startsWith('invoice.') && !id.endsWith('.admin') ? 'invoice' : undefined);
 	const OPEN_KEY = 'lh.nav.open';
 	function readChoices(): Map<string, boolean> {
 		try {
@@ -107,7 +108,9 @@
 		void page.url.pathname;
 		void groups;
 		void open;
-		void tick().then(() => navEl?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }));
+		const show = () => navEl?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+		// again once the fonts are there: a label that wraps only then moves the entry out of sight
+		void tick().then(show).then(() => document.fonts?.ready).then(show);
 	});
 	function toggle(id: string) {
 		choices = toggleChoice(choices, id, open.has(id));
@@ -172,6 +175,14 @@
 		};
 	});
 
+	// A new page comes into focus like under a microscope (catalogs/motion/lab.md); off with reduced motion.
+	let mainEl = $state<HTMLElement | null>(null);
+	$effect(() => {
+		void page.url.pathname;
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		untrack(() => mainEl?.animate?.([{ filter: 'blur(4px)' }, { filter: 'none' }], { duration: 220, easing: 'cubic-bezier(.22,.8,.26,1)' }));
+	});
+
 	// A navigation closes the drawer.
 	$effect(() => {
 		void page.url.pathname;
@@ -199,15 +210,13 @@
 	<!-- Sidebar (WP-F4c, redesign WP-ST7): 256 px glass frame with grouped, collapsible sections; below lg a drawer. -->
 	<aside
 		id="app-sidebar"
-		class="glass-sidebar fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r transition-transform motion-reduce:transition-none max-lg:shadow-xl {drawer ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full'}"
+		class="glass-sidebar fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r transition-transform duration-[220ms] lg:inset-y-3 lg:left-3 lg:w-61 lg:rounded-[20px] lg:border lg:shadow-(--shadow-card) motion-reduce:transition-none max-lg:shadow-xl {drawer ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full'}"
 		inert={mobile && !drawer}
 		data-testid="sidebar"
 	>
 		<div class="mx-3 flex h-[60px] shrink-0 items-center gap-2">
 			<a href="/dashboard" class="flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-lg px-2 text-[17px] font-semibold tracking-tight">
-				<span class="bg-background text-ui-accent-ink flex size-[34px] items-center justify-center rounded-lg border" aria-hidden="true">
-					<Layers class="size-[18px]" />
-				</span>
+				<img src="/icons/icon.svg" alt="" width="34" height="34" class="size-[34px] shrink-0" data-testid="brand-mark" />
 				{t('app.name')}
 			</a>
 			<Button variant="ghost" size="icon" class="lg:hidden" aria-label={t('shell.closeMenu')} onclick={closeDrawer} data-testid="menu-close">
@@ -219,7 +228,7 @@
 			{#each groups as group (group.id)}
 				{#if group.labelKey}
 					{@const isOpen = open.has(group.id)}
-					<div class="mt-3 shrink-0 first:mt-0 {group.id === 'settings' ? 'mt-auto border-t pt-2' : ''}">
+					<div data-module={moduleMark(group.id)} class="mt-3 shrink-0 first:mt-0 {group.id === 'settings' ? 'mt-auto border-t pt-2' : ''}">
 						<button
 							type="button"
 							data-nav-item
@@ -265,7 +274,7 @@
 			href={item.path}
 			data-nav-item={tabbable ? '' : undefined}
 			tabindex={tabbable ? undefined : -1}
-			class="flex min-h-[38px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium max-lg:min-h-11 {active ? 'bg-ui-accent-soft text-ui-accent-ink font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+			class="flex min-h-[38px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium max-lg:min-h-11 {active ? 'nav-active font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
 			aria-current={active ? 'page' : undefined}
 			data-testid={item.testId}
 		>
@@ -276,7 +285,7 @@
 {/snippet}
 
 <div class={session.isRecovery ? '' : 'lg:pl-64'} inert={mobile && drawer} data-testid="shell-content">
-	<header class="glass-header sticky top-0 z-20 border-b">
+	<header class="glass-header sticky top-0 z-20">
 		<div class="flex min-h-[60px] items-center justify-between gap-2 px-4 py-2 sm:gap-3 min-[1101px]:px-10">
 			<div class="flex min-w-0 flex-auto items-center gap-2">
 				{#if !session.isRecovery && !phone}
@@ -317,7 +326,8 @@
 				{:else if workspace.detail}
 					<span class="text-muted-foreground max-w-40 truncate text-sm max-sm:hidden" data-testid="tenant-name">{workspace.detail.name}</span>
 				{/if}
-				<div class="max-sm:hidden"><LanguageSwitch compact /></div>
+				<!-- on the phone the language is chosen in the profile (card 703A0C3B) -->
+				<div class="max-md:hidden"><LanguageSwitch compact /></div>
 				{#if !session.isRecovery}
 					<Button
 						variant="ghost"
@@ -349,7 +359,7 @@
 			</div>
 		</div>
 	</header>
-	<main id="main" class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9 {phone && !session.isRecovery ? 'pb-24' : ''}">
+	<main id="main" bind:this={mainEl} class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9 {phone && !session.isRecovery ? 'pb-24' : ''}">
 		{#if session.current?.user.is_operator && !session.isRecovery}
 			<BackupWarning />
 		{/if}
