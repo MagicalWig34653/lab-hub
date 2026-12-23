@@ -171,7 +171,7 @@
 
 					{#if canManage}
 						{#if confirmShorter}
-							<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border p-3 text-sm" data-testid="docset-shorter">
+							<div role="alert" class="bg-destructive/10 border-transparent space-y-3 rounded-lg border p-3 text-sm" data-testid="docset-shorter">
 								<p>{t('docset.shorterWarning', { from: yearsNow })}</p>
 								<div class="flex flex-wrap gap-3">
 									<Button type="button" variant="destructive" size="sm" onclick={save} data-testid="docset-shorter-confirm">{t('docset.shorterConfirm')}</Button>

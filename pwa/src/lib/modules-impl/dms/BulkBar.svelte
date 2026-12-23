@@ -104,7 +104,7 @@
 	const selectClass = 'border-input bg-background h-9 w-full rounded-lg border px-2 text-sm';
 </script>
 
-<section aria-labelledby="dms-bulk-title" class="border-ui-accent bg-background space-y-3 rounded-lg border p-3 shadow-sm max-sm:space-y-2" data-testid="dms-bulk">
+<section aria-labelledby="dms-bulk-title" class="bg-card space-y-3 rounded-lg border p-3 shadow-sm max-sm:space-y-2" data-testid="dms-bulk">
 	<div class="flex flex-wrap items-center gap-2">
 		<h3 id="dms-bulk-title" class="text-sm font-semibold" data-testid="dms-bulk-count">{tx('dms.bulk.selected', { count })}</h3>
 		<Button

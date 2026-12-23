@@ -115,6 +115,7 @@ export const en: Record<MessageKey, string> = {
 	'appearance.accent.reset': 'Default colour',
 	'appearance.accent.saved': 'Accent colour saved.',
 	'appearance.accent.invalid': 'Please enter a colour as #RRGGBB.',
+	'appearance.accent.color.lab': 'LAB orange',
 	'appearance.accent.color.blue': 'Blue',
 	'appearance.accent.color.indigo': 'Indigo',
 	'appearance.accent.color.violet': 'Violet',

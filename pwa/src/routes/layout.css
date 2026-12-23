@@ -2,78 +2,99 @@
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/national-park';
 
 @custom-variant dark (&:is(.dark *));
 
-/* Design tokens (Zinc, OKLCH), design language after TimeTrack (FRONTEND.md section 6). Central place for colors and radius. */
+/*
+ * Design tokens: laboratory glass (design-languages, catalogs/lab-glass.html). Central place for colors and radius.
+ * Orange is what you act on or have chosen; docs blue and invoices green are small marks only; a warning is a yellow
+ * plate, an error crimson, never orange. Edges and shadows stay neutral.
+ */
 :root {
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.141 0.005 285.823);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.141 0.005 285.823);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.141 0.005 285.823);
-	--primary: oklch(0.21 0.006 285.885);
-	--primary-foreground: oklch(0.985 0 0);
-	--secondary: oklch(0.967 0.001 286.375);
-	--secondary-foreground: oklch(0.21 0.006 285.885);
-	--muted: oklch(0.967 0.001 286.375);
-	--muted-foreground: oklch(0.45 0.016 285.938);
-	--accent: oklch(0.967 0.001 286.375);
-	--accent-foreground: oklch(0.21 0.006 285.885);
-	--destructive: oklch(0.52 0.235 27.325);
-	--border: oklch(0.92 0.004 286.32);
-	--input: oklch(0.92 0.004 286.32);
-	--ring: oklch(0.705 0.015 286.067);
-	--radius: 0.625rem;
-	--sidebar: #fafafa;
-	/* accent per user (WP-ST7): defaults for #2563eb, overwritten at runtime by theme/theme.svelte.ts */
-	--ui-accent: #2563eb;
-	--ui-accent-foreground: #ffffff;
-	--ui-accent-ink: #2563eb;
-	--ui-accent-soft: color-mix(in srgb, #2563eb 10%, var(--background));
+	--background: oklch(0.9385 0.0064 197.05);
+	--foreground: oklch(0.2652 0.0279 211.14);
+	--card: oklch(0.9866 0.0021 197.12);
+	--card-foreground: oklch(0.2652 0.0279 211.14);
+	--popover: oklch(0.9866 0.0021 197.12);
+	--popover-foreground: oklch(0.2652 0.0279 211.14);
+	--secondary: #14292d12;
+	--secondary-foreground: oklch(0.2652 0.0279 211.14);
+	--muted: #14292d0d;
+	--muted-foreground: oklch(0.4733 0.0282 216.24);
+	--accent: #14292d0d;
+	--accent-foreground: oklch(0.2652 0.0279 211.14);
+	--destructive: oklch(0.4814 0.1851 13.06);
+	--border: #14292d1f;
+	--input: #14292d40;
+	--warning: #ffe15c;
+	--warning-foreground: #3b3100;
+	--warning-ink: #7d5200;
+	--module-dms: #1f5c9e;
+	--module-invoice: #0a6a55;
+	--radius: 0.75rem;
+	--radius-plate: 1rem;
+	--sidebar: #f7fafa;
+	/* accent per user (WP-ST7): defaults for the LAB orange, overwritten at runtime by theme/theme.svelte.ts */
+	--ui-accent: #f4822f;
+	--ui-accent-foreground: #241003;
+	--ui-accent-ink: #a03f00;
+	--ui-accent-soft: #f4822f24;
+	--ring: var(--ui-accent-ink);
 	--primary: var(--ui-accent);
 	--primary-foreground: var(--ui-accent-foreground);
-	--primary-hover: color-mix(in srgb, var(--ui-accent) 88%, #000);
-	--shadow-card: 0 1px 2px #00000008;
-	--glass-sidebar: color-mix(in srgb, var(--sidebar) 88%, transparent);
-	--glass-header: color-mix(in srgb, var(--background) 85%, transparent);
+	--primary-hover: color-mix(in srgb, var(--ui-accent) 90%, #fff);
+	--shadow-card: 0 10px 22px -18px #12292d66;
+	--shadow-lift: 0 8px 12px -8px #12292d66;
+	--glass-sidebar: #f7fafab8;
+	--glass-header: color-mix(in srgb, var(--background) 80%, transparent);
 	--bf-sidebar: blur(22px) saturate(1.15);
 	--bf-header: blur(18px) saturate(1.1);
+	/* motion, values from design-languages catalogs/motion/lab.md */
+	--fast: 90ms;
+	--ctrl: 220ms;
+	--move: 380ms;
+	--ease-glass: cubic-bezier(0.22, 0.8, 0.26, 1);
 	color-scheme: light;
 }
 
 .dark {
-	--background: oklch(0.141 0.005 285.823);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.141 0.005 285.823);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.141 0.005 285.823);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.92 0.004 286.32);
-	--primary-foreground: oklch(0.21 0.006 285.885);
-	--secondary: oklch(0.274 0.006 286.033);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.274 0.006 286.033);
-	--muted-foreground: oklch(0.75 0.015 286.067);
-	--accent: oklch(0.274 0.006 286.033);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.552 0.016 285.938);
-	--sidebar: #18181b;
-	--ui-accent-ink: #7ea6f3;
-	--ui-accent-soft: color-mix(in srgb, #2563eb 20%, var(--background));
-	--primary: var(--ui-accent);
-	--primary-foreground: var(--ui-accent-foreground);
-	--primary-hover: color-mix(in srgb, var(--ui-accent) 88%, #000);
-	--shadow-card: 0 1px 2px #0003;
+	--background: oklch(0.1723 0.0102 220.18);
+	--foreground: oklch(0.9567 0.0106 196.98);
+	--card: oklch(0.2233 0.0143 220.26);
+	--card-foreground: oklch(0.9567 0.0106 196.98);
+	--popover: oklch(0.2233 0.0143 220.26);
+	--popover-foreground: oklch(0.9567 0.0106 196.98);
+	--secondary: #ffffff14;
+	--secondary-foreground: oklch(0.9567 0.0106 196.98);
+	--muted: #ffffff10;
+	--muted-foreground: oklch(0.7551 0.0239 210.41);
+	--accent: #ffffff10;
+	--accent-foreground: oklch(0.9567 0.0106 196.98);
+	--destructive: oklch(0.7835 0.1319 6.3);
+	--border: #ffffff1c;
+	--input: #ffffff40;
+	--warning: #f5d548;
+	--warning-foreground: #2e2600;
+	--warning-ink: #ecb765;
+	--module-dms: #86bdf5;
+	--module-invoice: #5bcfb2;
+	--sidebar: #182225;
+	--ui-accent: #ff9a4f;
+	--ui-accent-ink: #ffb07a;
+	--ui-accent-soft: #ff9a4f26;
+	--shadow-card: 0 10px 22px -18px #000;
+	--shadow-lift: 0 8px 12px -8px #000;
+	--glass-sidebar: #18222599;
 	color-scheme: dark;
 }
 
 @theme inline {
 	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-heading: 'National Park Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--color-warning: var(--warning);
+	--color-warning-foreground: var(--warning-foreground);
+	--color-warning-ink: var(--warning-ink);
 	--color-ring: var(--ring);
 	--color-input: var(--input);
 	--color-border: var(--border);
@@ -123,6 +144,7 @@
 	h1,
 	h2,
 	h3 {
+		font-family: var(--font-heading);
 		text-wrap: balance;
 	}
 	:focus-visible {
@@ -147,13 +169,12 @@
 	.page-title {
 		font-size: 28px;
 		line-height: 1.2;
-		font-weight: 650;
-		letter-spacing: -0.8px;
+		font-weight: 700;
 		overflow-wrap: anywhere;
 	}
 	@media (min-width: 761px) {
 		.page-title {
-			font-size: 32px;
+			font-size: 36px;
 		}
 	}
 	/* lead line under the page title */
@@ -165,7 +186,7 @@
 	.panel {
 		background: var(--card);
 		border: 1px solid var(--border);
-		border-radius: 10px;
+		border-radius: var(--radius-plate);
 		box-shadow: var(--shadow-card);
 		padding: 17px;
 	}
@@ -180,16 +201,17 @@
 		}
 	}
 	.panel-title {
-		font-size: 17px;
-		line-height: 1.4;
-		font-weight: 600;
+		font-family: var(--font-heading);
+		font-size: 20px;
+		line-height: 1.3;
+		font-weight: 700;
 	}
 	/* KPI value */
 	.kpi-value {
+		font-family: var(--font-heading);
 		font-size: 34px;
 		line-height: 1.15;
-		font-weight: 600;
-		letter-spacing: -0.7px;
+		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 	}
 	/*
@@ -207,6 +229,7 @@
 		inset: 0;
 		z-index: -1;
 		pointer-events: none;
+		border-radius: inherit;
 	}
 	.glass-sidebar::before {
 		background: var(--glass-sidebar);
@@ -316,5 +339,174 @@
 @media (max-width: 767px) {
 	html {
 		scroll-padding-bottom: 8rem;
+	}
+}
+
+/*
+ * Laboratory glass shapes and operating motion. Unlayered on purpose: they win over the utility classes of the components.
+ */
+[data-slot='button'] {
+	border-radius: 999px;
+	transition:
+		transform var(--fast) var(--ease-glass),
+		box-shadow var(--fast) var(--ease-glass),
+		background-color var(--fast) var(--ease-glass),
+		color var(--fast) var(--ease-glass);
+}
+/* a button sinks 2 px when pressed and lifts 1 px under the pointer */
+[data-slot='button']:not(:disabled):active {
+	translate: none;
+	transform: translateY(2px);
+}
+@media (hover: hover) and (pointer: fine) {
+	[data-slot='button']:not(:disabled):hover:not(:active) {
+		transform: translateY(-1px);
+		box-shadow: var(--shadow-lift);
+	}
+}
+.rounded-\[10px\],
+[data-slot='card'] {
+	border-radius: var(--radius-plate);
+}
+/* a text field draws an orange line from its middle while it is in use */
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
+textarea,
+select {
+	background-image: linear-gradient(var(--line, var(--ui-accent)), var(--line, var(--ui-accent)));
+	background-repeat: no-repeat;
+	background-position: 50% 100%;
+	background-size: 0 3px;
+	transition:
+		background-size var(--ctrl) var(--ease-glass),
+		border-color var(--ctrl) var(--ease-glass);
+}
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']):focus,
+textarea:focus,
+select:focus {
+	background-size: 100% 3px;
+}
+/* a choice field sits on the card like the text fields beside it, not on the page ground */
+select {
+	background-color: var(--card);
+}
+[aria-invalid='true'] {
+	--line: var(--destructive);
+}
+input:is([type='checkbox'], [type='radio'], [type='range']),
+progress {
+	accent-color: var(--ui-accent);
+}
+/* the glass of a running upload or import */
+progress {
+	-webkit-appearance: none;
+	appearance: none;
+	overflow: hidden;
+	border-radius: 999px;
+	border: 0;
+	background: var(--muted);
+}
+progress::-webkit-progress-bar {
+	background: var(--muted);
+}
+progress::-webkit-progress-value {
+	background: var(--ui-accent);
+	transition: width 0.16s linear;
+}
+progress::-moz-progress-bar {
+	background: var(--ui-accent);
+}
+progress:indeterminate {
+	background: linear-gradient(90deg, transparent, var(--ui-accent), transparent) 0 0 / 40% 100% no-repeat var(--muted);
+	animation: glass-swirl 1.05s ease-in-out infinite alternate;
+}
+@keyframes glass-swirl {
+	to {
+		background-position: 100% 0;
+	}
+}
+/* lists and cards: rows lift like slides on a light table */
+@media (hover: hover) and (pointer: fine) {
+	table.table-cards tbody tr {
+		transition: transform var(--fast) var(--ease-glass);
+	}
+	table.table-cards tbody tr:hover {
+		transform: translateY(-1.5px);
+	}
+}
+/* main lists: one glass plate per row instead of ruled lines */
+@media (min-width: 761px) {
+	table.table-cards {
+		border-collapse: separate;
+		border-spacing: 0 7px;
+		margin-block: -7px;
+	}
+	table.table-cards tbody td {
+		border: 0;
+		background: color-mix(in srgb, var(--card) 60%, var(--background));
+		box-shadow:
+			inset 0 1px 0 var(--border),
+			inset 0 -1px 0 var(--border);
+	}
+	table.table-cards tbody td:first-child {
+		border-radius: 8px 0 0 8px;
+		padding-left: 0.625rem;
+		box-shadow:
+			inset 1px 1px 0 var(--border),
+			inset 0 -1px 0 var(--border);
+	}
+	table.table-cards tbody td:last-child {
+		border-radius: 0 8px 8px 0;
+		padding-right: 0.625rem;
+		box-shadow:
+			inset -1px 1px 0 var(--border),
+			inset 0 -1px 0 var(--border);
+	}
+	table.table-cards tbody tr:hover td {
+		background: var(--card);
+	}
+}
+/* a confirmation stands up */
+dialog[open] {
+	border-radius: var(--radius-plate);
+	animation: dialog-rise 340ms var(--ease-glass);
+}
+/* no fade: text keeps its full contrast from the first frame */
+@keyframes dialog-rise {
+	from {
+		transform: perspective(800px) rotateX(-24deg) translateY(16px);
+	}
+}
+/* active page: a tinted plate with a neutral edge, the icon in orange */
+.nav-active {
+	background: var(--ui-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--border);
+	color: var(--foreground);
+}
+.nav-active svg {
+	color: var(--ui-accent-ink);
+}
+/* docs blue and invoices green: small marks only */
+[data-module] > button > span::before {
+	content: '';
+	display: inline-block;
+	width: 9px;
+	height: 9px;
+	margin-right: 8px;
+	border-radius: 3px;
+	background: var(--module);
+}
+[data-module='dms'] {
+	--module: var(--module-dms);
+}
+[data-module='invoice'] {
+	--module: var(--module-invoice);
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		transition-duration: 0s !important;
+		animation: none !important;
+		scroll-behavior: auto !important;
 	}
 }

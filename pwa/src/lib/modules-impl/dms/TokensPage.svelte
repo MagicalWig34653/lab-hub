@@ -112,16 +112,16 @@
 <ErrorBanner message={error} />
 
 {#if fresh}
-	<section class="border-ui-accent mb-5 rounded-lg border-2 p-4" aria-labelledby="token-fresh-title" data-testid="token-fresh">
+	<section class="bg-warning text-warning-foreground mb-5 rounded-lg p-4" aria-labelledby="token-fresh-title" data-testid="token-fresh">
 		<h2 id="token-fresh-title" class="mb-1 text-base font-semibold">{tx('dms.tokens.freshTitle', { name: fresh.name })}</h2>
 		<p class="mb-2 text-sm font-medium" role="alert">{tx('dms.tokens.freshWarning')}</p>
 		<p class="mb-2 text-sm" data-testid="token-fresh-tenant">{tx('dms.tokens.freshTenant', { tenant: fresh.tenant })}</p>
-		<p class="bg-muted rounded-md p-2 font-mono text-sm break-all select-all" data-testid="token-plain">{fresh.token}</p>
+		<p class="bg-card text-foreground rounded-md p-2 font-mono text-sm break-all select-all" data-testid="token-plain">{fresh.token}</p>
 		<div class="mt-3 flex flex-wrap items-center gap-2">
-			<Button type="button" onclick={copy} data-testid="token-copy">{tx('dms.tokens.copy')}</Button>
-			<Button type="button" variant="outline" onclick={() => ((fresh = null), (copied = null))} data-testid="token-dismiss">{tx('dms.tokens.dismiss')}</Button>
+			<Button type="button" class="bg-warning-foreground text-warning hover:bg-warning-foreground/90" onclick={copy} data-testid="token-copy">{tx('dms.tokens.copy')}</Button>
+			<Button type="button" variant="outline" class="bg-card text-foreground dark:bg-card" onclick={() => ((fresh = null), (copied = null))} data-testid="token-dismiss">{tx('dms.tokens.dismiss')}</Button>
 			{#if copied === 'ok'}<span role="status" class="text-sm" data-testid="token-copied">{tx('dms.tokens.copied')}</span>{/if}
-			{#if copied === 'failed'}<span role="alert" class="text-destructive text-sm">{tx('dms.tokens.copyFailed')}</span>{/if}
+			{#if copied === 'failed'}<span role="alert" class="text-sm font-semibold">{tx('dms.tokens.copyFailed')}</span>{/if}
 		</div>
 	</section>
 {/if}

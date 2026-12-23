@@ -77,7 +77,7 @@
 {:else}
 	<form class="max-w-2xl space-y-5" onsubmit={save} novalidate data-testid="fo-form">
 		{#if problems.length > 0}
-			<div role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="fo-problems">
+			<div role="alert" class="bg-destructive/10 border-transparent text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="fo-problems">
 				<p class="font-medium">{tx('invoice.fo.form.problems')}</p>
 				<ul class="list-disc pl-5">
 					{#each problems as p (p)}<li>{tx(`invoice.fo.form.problem.${p}`)}</li>{/each}

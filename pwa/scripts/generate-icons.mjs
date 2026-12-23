@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const dir = new URL('../static/icons/', import.meta.url);
 const icon = readFileSync(new URL('icon.svg', dir), 'utf8');
 // Maskable and iOS icons are cut to shape by the system: no rounded corners. The mark stays inside the 80 % safe zone.
-const fullBleed = icon.replace('rx="112"', 'rx="0"');
+const fullBleed = icon.replace('rx="44" fill', 'rx="0" fill');
 const browser = await chromium.launch();
 const page = await browser.newPage();
 for (const [file, size, svg] of [

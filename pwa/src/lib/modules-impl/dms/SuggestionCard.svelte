@@ -71,7 +71,7 @@
 			{#if showDocument}
 				<a
 					href={`/dms/${suggestion.document_id}`}
-					class="border-border bg-background hover:bg-muted focus-visible:ring-ring/50 inline-flex h-8 items-center rounded-lg border px-3 text-[0.8rem] font-medium focus-visible:ring-3"
+					class="border-border bg-background hover:bg-muted focus-visible:ring-ring/50 inline-flex h-8 items-center rounded-full border px-3 text-[0.8rem] font-medium focus-visible:ring-3"
 					tabindex={tabbable ? 0 : -1}
 					data-testid="suggestion-change"
 					data-touch

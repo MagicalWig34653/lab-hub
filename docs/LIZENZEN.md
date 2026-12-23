@@ -77,6 +77,7 @@ Direkte Abhängigkeiten (alle `devDependencies`, weil das Bundle statisch gebaut
 
 Lizenzverteilung im Lockfile (alle 241 Pakete, auch transitiv): MIT 197, Apache-2.0 13, ISC 6, BSD-2/3-Clause 4, MIT-0 2, 0BSD 1, CC0-1.0 1, BlueOak-1.0.0 1, (MIT OR CC0-1.0) 1; außerhalb der Vorgabe MIT/Apache/ISC/BSD:
 - `@fontsource-variable/inter` 5.3.0: **OFL-1.1** (Schriftdateien der Inter-Schrift, wird mit ausgeliefert). OFL ist für eingebettete Schriften üblich und mit AGPL-Auslieferung des Programms vereinbar, der Schriftname bleibt unverändert; **Bestätigung durch den Nutzer offen** (Alternative: Systemschrift ohne Fontsource).
+- `@fontsource-variable/national-park` 5.3.1: **OFL-1.1** (Überschriftenschrift des Laborglas-Designs, wird mit ausgeliefert, Name unverändert). Gleiche Lizenz wie die bereits bestätigte Inter-Schrift.
 - `lightningcss` (+ 11 Plattformpakete) 1.x: **MPL-2.0**, transitiv von `tailwindcss`/`@tailwindcss/vite`, nur Build-Zeit, nicht im Bundle. Unverändert verwendet; Bestätigung offen.
 - `argparse` (Python-2.0, nur Build-Zeit), `svelte-toolbelt` (Lockfile ohne Lizenzfeld; `LICENSE` im Paket ist MIT).
 
@@ -242,7 +243,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | boringssl (gebündelt in swift-crypto) | 0226f30467f540a3f62ef48d453f93927da199b6 | Apache-2.0 | swift-crypto@4.5.2 |
 | boringssl (gebündelt in swift-nio-ssl) | 8eb25be6fa18d475291122887a7bccd3762ff236 | Apache-2.0 | swift-nio-ssl@2.37.6 |
 
-**npm** (`pwa/package-lock.json`, 241 Pakete, auch transitive und reine Build-/Testpakete):
+**npm** (`pwa/package-lock.json`, 242 Pakete, auch transitive und reine Build-/Testpakete):
 
 | Paket | Version | Lizenz (SPDX) |
 | --- | --- | --- |
@@ -271,6 +272,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | @floating-ui/dom | 1.8.0 | MIT |
 | @floating-ui/utils | 0.2.12 | MIT |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 |
+| @fontsource-variable/national-park | 5.3.1 | OFL-1.1 |
 | @internationalized/date | 3.12.4 | Apache-2.0 |
 | @jridgewell/gen-mapping | 0.3.13 | MIT |
 | @jridgewell/remapping | 2.3.5 | MIT |
