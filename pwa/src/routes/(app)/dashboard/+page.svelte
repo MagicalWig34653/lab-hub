@@ -131,7 +131,7 @@
 							: t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
 				</p>
 			</div>
-			<Button class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
+			<Button class="max-sm:w-full {none ? '' : 'bg-warning-foreground text-warning hover:bg-warning-foreground/90'}" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
 		</div>
 	{/if}
 	<div class="relative">
