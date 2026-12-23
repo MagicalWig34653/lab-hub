@@ -106,7 +106,9 @@
 		void page.url.pathname;
 		void groups;
 		void open;
-		void tick().then(() => navEl?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }));
+		const show = () => navEl?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+		// again once the fonts are there: a label that wraps only then moves the entry out of sight
+		void tick().then(show).then(() => document.fonts?.ready).then(show);
 	});
 	function toggle(id: string) {
 		choices = toggleChoice(choices, id, open.has(id));
