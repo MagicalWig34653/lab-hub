@@ -25,10 +25,18 @@ export function glide(node: HTMLElement, selector: string) {
 		requestAnimationFrame(() => mark.setAttribute('data-placed', ''));
 	};
 
-	const changes = new MutationObserver(place);
-	changes.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'hidden'] });
+	// an entry can move without the container changing size (a label wrapping once the font arrives): watch the entries
 	const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
-	sizes?.observe(node);
+	const watch = () => {
+		sizes?.observe(node);
+		for (const el of node.querySelectorAll('*')) if (el !== mark) sizes?.observe(el);
+	};
+	const changes = new MutationObserver((records) => {
+		if (records.some((r) => r.type === 'childList')) watch();
+		place();
+	});
+	changes.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'hidden'] });
+	watch();
 	place();
 
 	return {

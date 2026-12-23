@@ -90,7 +90,7 @@
 						type="button"
 						role="radio"
 						aria-checked={checked}
-						class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium sm:flex-none {checked ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+						class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium sm:flex-none {checked ? 'bg-card text-ui-accent-ink shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
 						onclick={() => theme.setMode(mode.id as ThemeMode)}
 						data-testid={`theme-${mode.id}`}
 					>
