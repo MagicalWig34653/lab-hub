@@ -217,6 +217,10 @@ contains "storage-check: Zugriff verweigert" "72787880 --apply nennt die Ursache
 expect 1 "72787880 --check scheitert bei kaputtem S3-Speicher" s3_settings "storage-check: Zugriff verweigert" --check
 expect 0 "72787880 --apply mit funktionierendem Speicher" s3_settings "storage-check: Objektspeicher ist in Ordnung." --apply
 expect 0 "72787880 --apply mit älterem Image ohne storage-check" s3_settings "Unknown command" --apply
+s3_update() { env PATH="$W/s3bin:$PATH" STUB_STORAGE_CHECK="$1" "$W/s3/deploy/update.sh" --yes --skip-backup-check; }
+expect 1 "72787880 update.sh scheitert bei kaputtem S3-Speicher" s3_update "storage-check: Zugriff verweigert"
+contains "storage-check: Zugriff verweigert" "72787880 update.sh nennt die Ursache"
+expect 0 "72787880 update.sh mit funktionierendem Speicher" s3_update "storage-check: Objektspeicher ist in Ordnung."
 
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
 for f in ci.yml docker.yml bridge.yml; do
