@@ -3,6 +3,7 @@
 # Listet alle übersprungenen Tests (auch in $GITHUB_STEP_SUMMARY) und schlägt fehl, wenn der Lauf nicht vollständig war,
 # ein Test fehlschlug oder Datenbanktests fehlten. Aufruf: scripts/check-test-report.sh <Protokolldatei>
 # LH_MAX_SKIPPED (CI): mehr übersprungene Tests als angegeben sind ein Fehler.
+# LH_DB_PROOF (CI shards): test class that proves database tests ran (default PostgresTests).
 set -euo pipefail
 
 log="${1:?Aufruf: check-test-report.sh <Protokolldatei>}"
@@ -35,8 +36,9 @@ if [ -n "${LH_MAX_SKIPPED:-}" ] && [ "$skipped" -gt "$LH_MAX_SKIPPED" ]; then er
 grep -Eq "Executed [0-9]+ tests?," "$log" || err "keine Abschlusszeile: Testlauf unvollständig"
 [ -z "$(cases failed)" ] || err "fehlgeschlagene Tests im Protokoll"
 if grep -Eq "Test skipped.*(Keine Postgres-Datenbank erreichbar|CREATEROLE)" "$log"; then err "Datenbanktests wurden übersprungen (Datenbank oder Rechte fehlen)"; fi
+proof="${LH_DB_PROOF:-PostgresTests}"
 # ohne -q: grep liest alles, sonst beendet SIGPIPE bei langen Protokollen die Pipe (pipefail)
-cases passed | grep -E '(^|\.)PostgresTests[ .]' > /dev/null || err "kein Datenbanktest (PostgresTests) bestanden: Lauf ohne Datenbanktests"
+cases passed | grep -E "(^|\.)${proof}[ .]" > /dev/null || err "kein Datenbanktest ($proof) bestanden: Lauf ohne Datenbanktests"
 
 [ "$fail" = 0 ] && echo "check-test-report: ok"
 exit "$fail"
