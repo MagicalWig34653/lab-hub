@@ -195,6 +195,29 @@ if grep -q '^TRUSTED_PROXIES=\|^SETUP_TOKEN=' "$W/settings/.env"; then fail "AK-
 printf 'DB_PASSWORD=klartext\n' >> "$W/settings/.env"
 expect 1 "AK-ST8 --check findet Klartext-Passwort in .env" "$S" --check
 
+# ---- Karte 72787880: ein falsch eingestellter S3-Speicher darf nicht als Erfolg durchgehen (docker und curl sind Ersatz) ----
+mkdir -p "$W/s3bin" "$W/s3"
+cp -R deploy "$W/s3/deploy"
+rm -rf "$W/s3/deploy/compose/secrets" "$W/s3/.env"
+printf key > "$W/s3key"
+env LH_MODE=3 LH_IMAGE=lab-hub:test LH_DOMAIN=localhost LH_OBJECT_STORE=s3 LH_S3_ENDPOINT=http://s3.invalid LH_S3_BUCKET=b \
+  LH_S3_ACCESS_KEY_FILE="$W/s3key" LH_S3_SECRET_KEY_FILE="$W/s3key" LH_START=no LH_PROCEED=y "$W/s3/deploy/setup.sh" --non-interactive > "$W/out" 2>&1 || fail "72787880 setup.sh mit s3"
+cat > "$W/s3bin/docker" << 'EOS'
+#!/usr/bin/env bash
+case "$*" in
+  *" ps -q backend") echo backend-1 ;;
+  *storage-check) echo "$STUB_STORAGE_CHECK"; case "$STUB_STORAGE_CHECK" in *Ordnung*) ;; *) exit 1 ;; esac ;;
+esac
+EOS
+printf '#!/bin/sh\nexit 0\n' > "$W/s3bin/curl"
+chmod +x "$W/s3bin/docker" "$W/s3bin/curl"
+s3_settings() { env PATH="$W/s3bin:$PATH" STUB_STORAGE_CHECK="$1" "$W/s3/deploy/settings.sh" "${@:2}"; }
+expect 1 "72787880 --apply scheitert bei kaputtem S3-Speicher" s3_settings "storage-check: Zugriff verweigert" --apply
+contains "storage-check: Zugriff verweigert" "72787880 --apply nennt die Ursache"
+expect 1 "72787880 --check scheitert bei kaputtem S3-Speicher" s3_settings "storage-check: Zugriff verweigert" --check
+expect 0 "72787880 --apply mit funktionierendem Speicher" s3_settings "storage-check: Objektspeicher ist in Ordnung." --apply
+expect 0 "72787880 --apply mit älterem Image ohne storage-check" s3_settings "Unknown command" --apply
+
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
 for f in ci.yml docker.yml bridge.yml; do
   code=$(sed 's/^[[:space:]]*#.*$//' ".github/workflows/$f")

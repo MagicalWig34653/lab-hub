@@ -5861,6 +5861,7 @@ components:
             - service_unavailable
             - setup_token_invalid
             - storage_quota_exceeded
+            - storage_unavailable
             - suggestion_decided
             - suggestion_stale
             - tax_period_overlap

@@ -613,6 +613,10 @@ docker service ps "${LABHUB_STACK}_backend" --filter desired-state=running --for
 step "Prüfung: Bereitschaft"
 HEALTH_OK=0
 if check_ready "$PUBLIC_URL" "$BACKEND_PORT" "$LABHUB_STACK"; then HEALTH_OK=1; fi
+if [ "$HEALTH_OK" = 1 ] && ! check_object_store "$LABHUB_STACK"; then
+  echo "Fehler: Der S3-Speicher funktioniert nicht: Hochladen schlägt fehl. Angaben mit deploy/swarm/settings.sh korrigieren (docs/ANLEITUNG-S3.md)." >&2
+  HEALTH_OK=0
+fi
 
 echo
 echo "Nächste Schritte"

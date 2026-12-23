@@ -93,6 +93,7 @@ public enum ProblemCatalog {
         "retention_not_expired": "Die Aufbewahrungsfrist ist noch nicht abgelaufen.",
         "legal_hold": "Das Dokument hat eine Löschsperre.",
         "document_linked": "Das Dokument ist mit anderen Datensätzen verknüpft.",
+        "storage_unavailable": "Der Dokumentenspeicher ist gerade nicht erreichbar. Bitte später erneut versuchen; bleibt es so, den Betreiber informieren.",
         "storage_quota_exceeded": "Der Speicherplatz dieses Mandanten ist ausgeschöpft.",
         "upload_interrupted": "Der Upload wurde durch einen parallelen Vorgang unterbrochen. Bitte erneut senden.",
         "ingest_not_failed": "Das Dokument hat keinen dauerhaft fehlgeschlagenen Verarbeitungsvorgang.",
@@ -156,6 +157,10 @@ public struct ProblemMiddleware: AsyncMiddleware {
         switch error {
         case let e as HubError:
             status = e.status; code = e.code; detail = e.detail; fields = e.errors; headers = e.headers
+        case ObjectStoreError.io(let cause):
+            status = .serviceUnavailable; code = "storage_unavailable"
+            // Fixed texts of the object stores (status, S3 error code, step); never keys, paths or user data.
+            request.logger.error("object store failed", metadata: ["cause": .string(cause)])
         case let e as IdempotencyError:
             switch e {
             case .keyReusedWithDifferentRequest: status = .unprocessableEntity; code = "idempotency_key_reused"
