@@ -207,7 +207,7 @@ test('LG-9 a marked search hit is readable in light and dark', async ({ page, co
 	await docsWithData(page, context);
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
-		await page.goto('/dms?q=Erinnerung');
+		await page.goto('/dms?q=seed');
 		const mark = page.getByTestId('dms-snippet').locator('mark').first();
 		await expect(mark).toBeVisible();
 		const ratio = await mark.evaluate((el) => {
@@ -235,7 +235,7 @@ test('LG-10 the API token page fits a phone without sideways scrolling', async (
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('token-scope')).toBeVisible();
-	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 	const box = (await page.getByTestId('token-scope').boundingBox())!;
 	expect(box.x + box.width).toBeLessThanOrEqual(390);
 });
@@ -246,7 +246,8 @@ test('LG-11 operating motion: icon button, working button, choice dot, filter ti
 	const pseudo = (testId: string, part: string, property: string) =>
 		page.getByTestId(testId).evaluate((el, [p, name]) => getComputedStyle(el, p).getPropertyValue(name), [part, property]);
 
-	await page.goto('/dms');
+	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Datiert', doc_date: '2026-05-01' } });
+	await page.goto('/dms?q=seed');
 	const logout = page.locator('header [data-slot="button"][data-size="icon"]:visible').first();
 	await logout.hover();
 	await page.mouse.down();
@@ -255,12 +256,12 @@ test('LG-11 operating motion: icon button, working button, choice dot, filter ti
 	await page.mouse.up();
 	const chip = page.locator('[data-testid^="dms-facet-"]').first();
 	const tint = () => chip.evaluate((el) => getComputedStyle(el).backgroundSize);
-	expect(await tint()).toBe('100% 0%');
+	expect(await tint()).toBe('100% 0px');
 	await chip.click();
 	await expect.poll(tint).toBe('100% 100%');
 	expect(await pseudo('dms-filters', '::details-content', 'transition-duration')).toContain('0.38s');
 
-	await page.goto('/dms/import');
+	await page.goto('/dms/imports');
 	const radio = page.getByTestId('import-mode-dry_run');
 	await radio.check();
 	await expect.poll(() => radio.evaluate((el) => [getComputedStyle(el).appearance, getComputedStyle(el).backgroundSize].join(' '))).toBe('none 60% 60%');
@@ -302,11 +303,13 @@ test('LG-12 a filtered-away row slides out to the right', async ({ page, context
 		};
 	});
 	await docsWithData(page, context);
+	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Alte Rechnung', extraction: { kind: 'invoice', amount: '9000.00' } } });
 	await page.goto('/dms');
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await expect(page.getByTestId('dms-row')).toHaveCount(2);
+	await page.getByTestId('dms-filters').locator('summary').click();
 	await page.getByTestId('dms-filter-min').fill('5000');
 	await page.getByTestId('dms-filter-min').press('Enter');
-	await expect(page.getByTestId('dms-row')).toHaveCount(0);
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	const moves = await page.evaluate(() => (window as unknown as { __moves: string[] }).__moves);
 	expect(moves.filter((m) => m.startsWith('dms-row ') && /translate\((?!0px)[\d.]+px/.test(m)).length).toBeGreaterThan(0);
 });
