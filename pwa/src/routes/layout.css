@@ -458,9 +458,9 @@ dialog[open] {
 	border-radius: var(--radius-plate);
 	animation: dialog-rise 340ms var(--ease-glass);
 }
+/* no fade: text keeps its full contrast from the first frame */
 @keyframes dialog-rise {
 	from {
-		opacity: 0;
 		transform: perspective(800px) rotateX(-24deg) translateY(16px);
 	}
 }

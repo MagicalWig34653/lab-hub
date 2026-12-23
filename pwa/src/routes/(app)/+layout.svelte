@@ -176,7 +176,7 @@
 	$effect(() => {
 		void page.url.pathname;
 		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-		untrack(() => mainEl?.animate?.([{ filter: 'blur(4px)', opacity: 0.6 }, { filter: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.22,.8,.26,1)' }));
+		untrack(() => mainEl?.animate?.([{ filter: 'blur(4px)' }, { filter: 'none' }], { duration: 220, easing: 'cubic-bezier(.22,.8,.26,1)' }));
 	});
 
 	// A navigation closes the drawer.
