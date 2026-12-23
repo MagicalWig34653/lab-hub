@@ -259,6 +259,31 @@ tail -n 5 "$W/out" > "$W/tail"; cp "$W/tail" "$W/out"
 contains "ci-backend: ROT" "3ADDF454 letzte Zeilen nennen, dass der Lauf rot ist"
 contains "::error::/x/ExtractionRedosTests.swift:66: error: ExtractionRedosTests.testSlow" "3ADDF454 letzte Zeilen nennen den roten Test (Annotation)"
 
+# ---- Card 6CCF18D4: split CI runs must still cover everything ----
+# A shard without PostgresTests names its own database proof.
+printf '%s\n' "Test Case 'AuthTests.testLogin' passed (0.1 seconds)" "	 Executed 1 tests, with 0 failures (0 unexpected) in 0.1 (0.1) seconds" > "$W/shard.log"
+proof() { GITHUB_STEP_SUMMARY="" LH_DB_PROOF="$1" scripts/check-test-report.sh "$W/shard.log"; }
+expect 0 "6CCF18D4 shard with its own database proof is green" proof AuthTests
+expect 1 "6CCF18D4 shard whose database proof did not run is red" proof PostgresTests
+# ci-backend.sh hands the shard expression to `swift test --skip`
+sed 's/^  run) case/  run) printf "%s " "$@" > "$LH_STUB_ARGS"; case/' "$W/bin/docker" > "$W/bin/docker.new" && mv "$W/bin/docker.new" "$W/bin/docker"
+chmod +x "$W/bin/docker"
+LH_STUB_ARGS="$W/args" LH_CI_TEST_SKIP='Invoice|Auth' backend_stub > "$W/skip.out" 2>&1 || true
+cp "$W/args" "$W/out"
+contains '--skip "$2"' "6CCF18D4 ci-backend passes a skip expression to swift test"
+contains 'Invoice|Auth' "6CCF18D4 ci-backend passes the shard expression"
+cp "$W/skip.out" "$W/out"
+if grep -qE 'veraPDF|E-Rechnung' "$W/out"; then fail "6CCF18D4 shard without render tests runs no PDF/XML validator"; else ok "6CCF18D4 shard without render tests runs no PDF/XML validator"; fi
+# both backend shards use the same expression, once as filter and once as skip: together they are the whole suite
+for line in 'LH_CI_TEST_FILTER: ${{ matrix.shard == '\''first'\'' && env.SHARD || '\'''\'' }}' 'LH_CI_TEST_SKIP: ${{ matrix.shard == '\''second'\'' && env.SHARD || '\'''\'' }}' 'shard: [first, second]'; do
+  if grep -qF -- "$line" .github/workflows/ci.yml; then ok "6CCF18D4 ci.yml: $line"; else fail "6CCF18D4 ci.yml lacks: $line"; fi
+done
+if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep -qF 'shard: [1, 2]' .github/workflows/ci.yml; then ok "6CCF18D4 mock E2E runs both halves"; else fail "6CCF18D4 mock E2E shards incomplete"; fi
+# docker.yml: every smoke suite runs on its architecture
+for want in 'amd64 swarm' 'amd64 cluster' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
+  if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
+done
+
 # ---- Card A126305D: an E2E that CI no longer runs must not go unnoticed ----
 # Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.
 # Comments, path filters and docs are no call. Every gated spec and every scripts/e2e-*.sh is executed or listed below.

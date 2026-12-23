@@ -46,17 +46,18 @@ concurrency:
 jobs:
   build:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: Bauen und prüfen (${{ matrix.platform }})
+    name: Bauen und prüfen (${{ matrix.platform }}, ${{ matrix.suite }})
     strategy:
       fail-fast: false
       matrix:
+        # The long smoke suites run side by side. Every job builds the images from the same commit; `rest` also writes the cache
+        # and pushes by digest. Tags are only created by `merge`, after all jobs are green.
         include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-            pair: linux-amd64
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            pair: linux-arm64
+          - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: swarm }
+          - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: cluster }
+          - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: rest }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm, pair: linux-arm64, suite: swarm }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm, pair: linux-arm64, suite: rest }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     permissions:
@@ -84,7 +85,7 @@ jobs:
           load: true
           tags: labhub-ci:smoke
           cache-from: type=gha,scope=backend-${{ matrix.pair }}
-          cache-to: type=gha,mode=max,scope=backend-${{ matrix.pair }}
+          cache-to: ${{ matrix.suite == 'rest' && format('type=gha,mode=max,scope=backend-{0}', matrix.pair) || '' }}
       - name: Worker bauen (lokal laden für den Smoke-Test)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -95,18 +96,22 @@ jobs:
           load: true
           tags: labhub-ci:smoke-worker
           cache-from: type=gha,scope=worker-${{ matrix.pair }}
-          cache-to: type=gha,mode=max,scope=worker-${{ matrix.pair }}
+          cache-to: ${{ matrix.suite == 'rest' && format('type=gha,mode=max,scope=worker-{0}', matrix.pair) || '' }}
       - name: Test „Was ist neu“ im update.sh
+        if: matrix.suite == 'rest'
         run: scripts/test-update.sh
       - name: Test Sicherungsdienst (Sicherung, Test-Restore, Aufbewahrung gegen PostgreSQL)
+        if: matrix.suite == 'rest'
         timeout-minutes: 10
         run: scripts/test-backup-service.sh
       - name: Smoke-Test Swarm (setup.sh, Migration, /ready, settings.sh, Update-Rollout)
+        if: matrix.suite == 'swarm'
         timeout-minutes: 30
         env:
           LH_SMOKE_SWARM_INIT: "1"
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 1
       - name: Smoke-Test Übernahme eines Bestands (alte Skripte, dann deploy/update.sh)
+        if: matrix.suite == 'rest'
         timeout-minutes: 20
         env:
           LH_SMOKE_SWARM_INIT: "1"
@@ -114,28 +119,29 @@ jobs:
           git fetch -q --depth=1 origin 46c389c151e8619e93c833e8c71182acb5e4c404
           scripts/deploy-smoke.sh labhub-ci:smoke --mode takeover
       - name: Smoke-Test Compose
+        if: matrix.suite == 'rest'
         timeout-minutes: 20
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 3
       # Karte 2EB68EE8: von null bis Betrieb in einem Wegwerf-Swarm aus zwei Knoten, mit Umzug der Datenbank (eine Architektur reicht)
       - name: Abnahme im Wegwerf-Swarm (zwei Knoten, Umzug der Datenbank)
-        if: matrix.pair == 'linux-amd64'
+        if: matrix.suite == 'cluster'
         timeout-minutes: 30
         run: scripts/e2e-swarm-cluster.sh labhub-ci:smoke
       # WP-F6m: Rechnungs-Stammdaten im Browser gegen das gebaute Image (eine Architektur reicht), Bilder als Artefakt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.pair == 'linux-amd64'
+        if: matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
         with:
           node-version: 24
           package-manager-cache: false
       - name: E2E Rechnungs-Stammdaten gegen das Image
-        if: matrix.pair == 'linux-amd64'
+        if: matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
         timeout-minutes: 20
         run: |
           npm --prefix pwa ci
           (cd pwa && npx playwright install --with-deps chromium)
           scripts/e2e-invoice-stack.sh labhub-ci:smoke "$RUNNER_TEMP/invoice-shots" labhub-ci:smoke-worker
       - name: Bilder Rechnungs-Stammdaten hochladen
-        if: failure() && matrix.pair == 'linux-amd64'
+        if: failure() && matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -144,7 +150,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Anmeldung an GHCR
-        if: env.PUSH == 'true'
+        if: env.PUSH == 'true' && matrix.suite == 'rest'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -152,7 +158,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Backend per Digest pushen (aus dem Cache)
         id: push-backend
-        if: env.PUSH == 'true'
+        if: env.PUSH == 'true' && matrix.suite == 'rest'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -170,7 +176,7 @@ jobs:
           cache-from: type=gha,scope=backend-${{ matrix.pair }}
       - name: Worker per Digest pushen (aus dem Cache)
         id: push-worker
-        if: env.PUSH == 'true'
+        if: env.PUSH == 'true' && matrix.suite == 'rest'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -187,7 +193,7 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=worker-${{ matrix.pair }}
       - name: Digests ablegen
-        if: env.PUSH == 'true'
+        if: env.PUSH == 'true' && matrix.suite == 'rest'
         env:
           BACKEND_DIGEST: ${{ steps.push-backend.outputs.digest }}
           WORKER_DIGEST: ${{ steps.push-worker.outputs.digest }}
@@ -195,7 +201,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/digests/backend" "$RUNNER_TEMP/digests/worker"
           touch "$RUNNER_TEMP/digests/backend/${BACKEND_DIGEST#sha256:}" "$RUNNER_TEMP/digests/worker/${WORKER_DIGEST#sha256:}"
       - name: Digests hochladen
-        if: env.PUSH == 'true'
+        if: env.PUSH == 'true' && matrix.suite == 'rest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.pair }}
