@@ -23,9 +23,19 @@ concurrency:
 jobs:
   backend:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: Backend-Tests (Postgres 17)
+    name: Backend-Tests (Postgres 17, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # Three runners split the Swift suite into one partition: `first` runs SHARD_FIRST, `second` SHARD_SECOND without
+    # SHARD_FIRST, `third` everything else (new test classes land there).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [first, second, third]
+    env:
+      # All Invoice tests (they write the PDFs and XML checked afterwards) stay in `first`.
+      SHARD_FIRST: Invoice|Auth
+      SHARD_SECOND: DMS[A-S]
     services:
       postgres:
         image: postgres:17
@@ -47,10 +57,14 @@ jobs:
           persist-credentials: false
       - name: Swift-Tests im Worker-Test-Image, Auswertung der übersprungenen Tests
         env:
-          # erwartet: AK-S1-7 Messlauf und AK-O2-5 (read-only Root); jeder weitere Skip ist rot
-          LH_MAX_SKIPPED: "2"
+          # erwartet in `second`: AK-S1-7 Messlauf und AK-O2-5 (read-only Root); jeder weitere Skip ist rot
+          LH_MAX_SKIPPED: ${{ matrix.shard == 'second' && '2' || '0' }}
+          LH_DB_PROOF: ${{ matrix.shard == 'first' && 'AuthTests' || matrix.shard == 'second' && 'DMSImportPA1Tests' || 'PostgresTests' }}
+          LH_CI_TEST_FILTER: ${{ matrix.shard == 'first' && env.SHARD_FIRST || matrix.shard == 'second' && env.SHARD_SECOND || '' }}
+          LH_CI_TEST_SKIP: ${{ matrix.shard == 'second' && env.SHARD_FIRST || matrix.shard == 'third' && format('{0}|{1}', env.SHARD_FIRST, env.SHARD_SECOND) || '' }}
         run: scripts/ci-backend.sh
       - name: Render-Werkzeuge im Laufzeit-Image (read-only, ohne Netz)
+        if: matrix.shard == 'first'
         run: scripts/render-image-smoke.sh
 
   # WP-R6b (AK-R6b-3): dieselben Prüfsummen und veraPDF auf arm64; der Job `backend` prüft sie auf amd64
@@ -125,19 +139,39 @@ jobs:
         run: npm --prefix pwa run check
       - name: Unit-Tests
         run: npm --prefix pwa test
+
+  pwa-e2e:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: PWA E2E gegen Mock-Backend (${{ matrix.shard }}/2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Abhängigkeiten
+        run: npm --prefix pwa ci
       - name: Browser für E2E
         working-directory: pwa
         run: npx playwright install --with-deps chromium
       - name: E2E gegen Mock-Backend
         env:
           E2E_STATES_DIR: ${{ runner.temp }}/state-shots
-        run: npm --prefix pwa run test:e2e:mock
+        run: npm --prefix pwa run test:e2e:mock -- --shard=${{ matrix.shard }}/2
       - name: Zustandsbilder sichern
         if: failure()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: invoice-state-screenshots
+          name: invoice-state-screenshots-${{ matrix.shard }}
           path: ${{ runner.temp }}/state-shots/
           if-no-files-found: ignore
           retention-days: 3
