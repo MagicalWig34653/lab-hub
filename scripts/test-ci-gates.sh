@@ -274,8 +274,10 @@ contains '--skip "$2"' "6CCF18D4 ci-backend passes a skip expression to swift te
 contains 'Invoice|Auth' "6CCF18D4 ci-backend passes the shard expression"
 cp "$W/skip.out" "$W/out"
 if grep -qE 'veraPDF|E-Rechnung' "$W/out"; then fail "6CCF18D4 shard without render tests runs no PDF/XML validator"; else ok "6CCF18D4 shard without render tests runs no PDF/XML validator"; fi
-# both backend shards use the same expression, once as filter and once as skip: together they are the whole suite
-for line in 'LH_CI_TEST_FILTER: ${{ matrix.shard == '\''first'\'' && env.SHARD || '\'''\'' }}' 'LH_CI_TEST_SKIP: ${{ matrix.shard == '\''second'\'' && env.SHARD || '\'''\'' }}' 'shard: [first, second]'; do
+# the three backend shards are one partition: A / B without A / everything without A and B
+for line in 'shard: [first, second, third]' \
+  'LH_CI_TEST_FILTER: ${{ matrix.shard == '\''first'\'' && env.SHARD_FIRST || matrix.shard == '\''second'\'' && env.SHARD_SECOND || '\'''\'' }}' \
+  'LH_CI_TEST_SKIP: ${{ matrix.shard == '\''second'\'' && env.SHARD_FIRST || matrix.shard == '\''third'\'' && format('\''{0}|{1}'\'', env.SHARD_FIRST, env.SHARD_SECOND) || '\'''\'' }}'; do
   if grep -qF -- "$line" .github/workflows/ci.yml; then ok "6CCF18D4 ci.yml: $line"; else fail "6CCF18D4 ci.yml lacks: $line"; fi
 done
 if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep -qF 'shard: [1, 2]' .github/workflows/ci.yml; then ok "6CCF18D4 mock E2E runs both halves"; else fail "6CCF18D4 mock E2E shards incomplete"; fi

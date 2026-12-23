@@ -26,14 +26,16 @@ jobs:
     name: Backend-Tests (Postgres 17, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Two runners split the Swift suite: `first` runs what matches SHARD, `second` skips exactly that. New test classes land in `second`.
+    # Three runners split the Swift suite into one partition: `first` runs SHARD_FIRST, `second` SHARD_SECOND without
+    # SHARD_FIRST, `third` everything else (new test classes land there).
     strategy:
       fail-fast: false
       matrix:
-        shard: [first, second]
+        shard: [first, second, third]
     env:
-      # All Invoice tests (they write the PDFs and XML checked afterwards) stay in here.
-      SHARD: Invoice|Extraction|DMSImport|DMSMail|Auth|Device
+      # All Invoice tests (they write the PDFs and XML checked afterwards) stay in `first`.
+      SHARD_FIRST: Invoice|Auth
+      SHARD_SECOND: DMS[A-S]
     services:
       postgres:
         image: postgres:17
@@ -56,10 +58,10 @@ jobs:
       - name: Swift-Tests im Worker-Test-Image, Auswertung der übersprungenen Tests
         env:
           # erwartet in `second`: AK-S1-7 Messlauf und AK-O2-5 (read-only Root); jeder weitere Skip ist rot
-          LH_MAX_SKIPPED: ${{ matrix.shard == 'first' && '0' || '2' }}
-          LH_DB_PROOF: ${{ matrix.shard == 'first' && 'AuthTests' || 'PostgresTests' }}
-          LH_CI_TEST_FILTER: ${{ matrix.shard == 'first' && env.SHARD || '' }}
-          LH_CI_TEST_SKIP: ${{ matrix.shard == 'second' && env.SHARD || '' }}
+          LH_MAX_SKIPPED: ${{ matrix.shard == 'second' && '2' || '0' }}
+          LH_DB_PROOF: ${{ matrix.shard == 'first' && 'AuthTests' || matrix.shard == 'second' && 'DMSImportPA1Tests' || 'PostgresTests' }}
+          LH_CI_TEST_FILTER: ${{ matrix.shard == 'first' && env.SHARD_FIRST || matrix.shard == 'second' && env.SHARD_SECOND || '' }}
+          LH_CI_TEST_SKIP: ${{ matrix.shard == 'second' && env.SHARD_FIRST || matrix.shard == 'third' && format('{0}|{1}', env.SHARD_FIRST, env.SHARD_SECOND) || '' }}
         run: scripts/ci-backend.sh
       - name: Render-Werkzeuge im Laufzeit-Image (read-only, ohne Netz)
         if: matrix.shard == 'first'

@@ -7,7 +7,7 @@
 # WP-R6b: Die Render-Tests schreiben ihre PDFs nach /build/render-out; danach prüft veraPDF sie (PDF/A-3b, scripts/verapdf-check.sh).
 # WP-R5 (F-26): Die E-Rechnungs-Tests schreiben ihre XML nach /build/einvoice-out; danach prüft sie der KoSIT-Validator (scripts/einvoice-validate.sh).
 # LH_CI_TEST_FILTER begrenzt den Lauf (z. B. "InvoiceRender|InvoiceEInvoice|PostgresTests" im arm64-Job); ohne Angabe läuft die ganze Suite.
-# LH_CI_TEST_SKIP: the other half of a shard (`swift test --skip`); the render tests are in the filtered half, so no PDF/XML check here.
+# LH_CI_TEST_SKIP: `swift test --skip` for the later CI shards; the render tests are all in the first shard, so no PDF/XML check here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
