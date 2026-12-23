@@ -16,6 +16,8 @@ lab-hub spricht die allgemeine S3-API (Signatur v4, Path-Style: `https://server/
 - Ein Bucket (lab-hub legt keinen an) und ein Zugangsschlüssel mit Lesen, Schreiben, Auflisten und Löschen nur auf diesem Bucket.
 - Unterstützt: PUT, GET, HEAD, DELETE, ListObjectsV2, Multipart-Upload und serverseitiges Kopieren.
 - Uhr von Server und lab-hub synchron (NTP).
+- Eine Aufräumregel (Lifecycle) am S3-Server, die **unfertige Teil-Uploads** (Multipart) nach einigen Tagen löscht: bricht ein großer
+  Upload ab (Neustart, Netz), bleiben seine Teile sonst liegen. lab-hub selbst sieht sie nicht.
 - TLS (`https://`), sobald die Verbindung den Rechner oder ein abgeschottetes Netz verlässt.
 - Eine Datei darf höchstens 5 GiB groß sein (Grenze des serverseitigen Kopierens).
 
@@ -57,6 +59,23 @@ Fehlt eine Angabe, startet der Dienst nicht und nennt die fehlende Variable.
 
 Ein Dokument hochladen und wieder öffnen, dann ein altes öffnen. Im Bucket liegt die neue Datei unter
 `<mandant>/<2 Zeichen>/<prüfsumme>`.
+
+## Wenn etwas nicht stimmt
+
+Nach dem Einrichten und nach jedem `--apply` bzw. `update.sh` fragen die Skripte den S3-Server wirklich ab (Auflisten, Schreiben, Löschen
+unter `.check/`). Klappt das nicht, enden sie mit Fehler und nennen die Ursache, zum Beispiel:
+
+| Meldung beginnt mit | Zu prüfen |
+|---|---|
+| Der S3-Server antwortet nicht | `S3_ENDPOINT`, Netz, läuft der Server? |
+| Zugriff verweigert | beide Schlüssel, `S3_REGION`, Rechte des Schlüssels auf den Bucket |
+| Den Bucket gibt es nicht | `S3_BUCKET`, Bucket anlegen |
+| Die Uhren weichen ab | Zeit (NTP) auf beiden Rechnern |
+
+Jederzeit von Hand (Compose): `deploy/settings.sh --check`, oder im laufenden Container
+`docker compose … exec backend docker-entrypoint.sh storage-check`. Nutzer sehen bei einer Störung „Der Dokumentenspeicher ist gerade nicht
+erreichbar“; die Ursache steht im Protokoll des Backends (`object store failed`, Feld `cause`). Alte Dokumente aus PostgreSQL oder vom Volume
+bleiben auch dann lesbar.
 
 ## Sicherung
 

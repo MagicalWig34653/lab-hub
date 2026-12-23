@@ -40,6 +40,18 @@ sec_next_name() {
 sec_random_hex() { openssl rand -hex 32; }
 sec_random_b64() { openssl rand -base64 32 | tr -d '\n'; }
 
+# storage_check CMD...: asks the running image whether its object store works (`App storage-check`). CMD ends in the image's entrypoint.
+# 1 only if the image says so (the cause is printed); an image without the command or an unreachable container is a note, not a failure.
+storage_check() {
+  local out rc=0
+  out="$("$@" storage-check 2>&1 </dev/null)" || rc=$?
+  case "$out" in
+    *"storage-check: OBJECT_STORE"*) return 0 ;;
+    *"storage-check: "*) printf '%s\n' "$out" | grep 'storage-check: '; [ "$rc" = 0 ] ;;
+    *) echo "Hinweis: Der Speicher ließ sich nicht prüfen (älteres Image oder Dienst nicht erreichbar)."; return 0 ;;
+  esac
+}
+
 # S3 settings (OBJECT_STORE=s3): the same rules as the backend (S3Config) for both setup scripts and both settings scripts.
 s3_valid_endpoint() { [[ "$1" =~ ^https?://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?/?$ ]]; }
 s3_valid_bucket() { [[ "$1" =~ ^[A-Za-z0-9.-]+$ ]]; }

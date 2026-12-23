@@ -89,8 +89,12 @@
 						<span class="text-muted-foreground">{formatBytes(item.size, i18n.locale)}</span>
 					</div>
 					{#if item.state === 'uploading'}
-						<progress class="mt-2 h-2 w-full" value={item.progress} max="1" aria-label={item.name}></progress>
-						<p role="status" class="text-muted-foreground mt-1">{tx('dms.upload.state.uploading', { percent: Math.round(item.progress * 100) })}</p>
+						<!-- All bytes sent, the server still stores them: no full bar that looks finished. -->
+						{@const storing = item.progress >= 1}
+						<progress class="mt-2 h-2 w-full" value={storing ? undefined : item.progress} max="1" aria-label={item.name}></progress>
+						<p role="status" class="text-muted-foreground mt-1">
+							{storing ? tx('dms.upload.state.storing') : tx('dms.upload.state.uploading', { percent: Math.floor(item.progress * 100) })}
+						</p>
 					{:else if item.state === 'error'}
 						<p role="alert" class="text-destructive mt-1" data-testid="dms-upload-error" data-failure={item.failure}>
 							{#if item.failure === 'unsupported' || item.failure === 'too_large' || item.failure === 'quota'}

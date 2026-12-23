@@ -483,6 +483,9 @@ export function createDmsMock() {
 			d.interrupted.add(key);
 			ctx.fail(409, 'upload_interrupted', 'Upload unterbrochen');
 		}
+		// A store that takes its time: the answer (success or failure) comes later than the last uploaded byte.
+		const later = (answer: () => void) => (content.includes('MOCK-SLOW-STORE') ? void setTimeout(answer, 2_000) : answer());
+		if (content.includes('MOCK-STORAGE-DOWN')) return later(() => ctx.send(503, { status: 503, code: 'storage_unavailable', title: 'Der Dokumentenspeicher ist gerade nicht erreichbar.' }));
 		const sha256 = createHash('sha256').update(ctx.raw).digest('hex');
 		const hash = `${sha256}:${ctx.query.get('filename') ?? ''}`;
 		const stored = d.uploads.get(key);
@@ -525,7 +528,7 @@ export function createDmsMock() {
 		onUploaded(d, doc, duplicates);
 		const body = { ...publicDoc(d, doc, true), duplicates, ingest_item_id: doc.ingestItemId };
 		d.uploads.set(key, { hash, body });
-		ctx.send(201, body);
+		later(() => ctx.send(201, body));
 	}
 
 	function handle(ctx: DmsContext): boolean {
