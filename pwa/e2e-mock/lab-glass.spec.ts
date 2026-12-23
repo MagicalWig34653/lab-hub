@@ -87,3 +87,118 @@ test('LG-3 operating motion comes from the catalogue and is off with reduced mot
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await expect.poll(duration).toBe('0s');
 });
+
+async function docsWithData(page: Page, context: BrowserContext) {
+	await bootstrap(page, context);
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toBeAttached();
+	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Zweite Erinnerung', extraction: { kind: 'reminder', amount: '119.00' } } });
+}
+
+const css = (page: Page, testId: string, property: string) =>
+	page.getByTestId(testId).first().evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+
+/** WCAG contrast of two computed colours, resolved through a canvas so that oklch and alpha values work too. */
+const contrast = (page: Page, edge: string, ground: string) =>
+	page.evaluate(
+		([a, b]) => {
+			const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+			const luminance = (colors: string[]) => {
+				for (const c of colors) {
+					ctx.fillStyle = c;
+					ctx.fillRect(0, 0, 1, 1);
+				}
+				const [r, g, bl] = [...ctx.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+				return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+			};
+			const [hi, lo] = [luminance([b, a]), luminance([b])].sort((x, y) => y - x);
+			return (hi + 0.05) / (lo + 0.05);
+		},
+		[edge, ground]
+	);
+
+test('LG-4 the chosen time range is orange on a gliding plate; checkboxes fill up', async ({ page, context }) => {
+	await page.emulateMedia({ colorScheme: 'light' });
+	await docsWithData(page, context);
+	await page.goto('/dms');
+	await expect.poll(() => css(page, 'dms-preset-all', 'color')).toBe('rgb(160, 63, 0)');
+	const offset = async () => {
+		const [mark, button] = await Promise.all([page.getByTestId('dms-presets').locator('.glide-mark').boundingBox(), page.getByTestId('dms-preset-year').boundingBox()]);
+		return Math.abs(mark!.x - button!.x);
+	};
+	await page.getByTestId('dms-preset-year').click();
+	await expect.poll(offset).toBeLessThan(1);
+	expect(await page.getByTestId('dms-presets').locator('.glide-mark').evaluate((el) => getComputedStyle(el).transitionDuration)).toContain('0.26s');
+	await expect(page.locator('[data-testid="sidebar"] nav .glide-mark')).toBeAttached();
+	await page.getByTestId('dms-preset-all').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	expect(await css(page, 'dms-select-all', 'appearance')).toBe('none');
+});
+
+test('LG-5 document badges are neutral, "to review" is a warning badge, field edges are clearly visible', async ({ page, context }) => {
+	for (const scheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: scheme });
+		if (scheme === 'light') await docsWithData(page, context);
+		await page.goto('/dms');
+		const probe = await page.evaluate(() => {
+			const el = document.createElement('div');
+			document.body.append(el);
+			const read = (value: string) => ((el.style.backgroundColor = value), getComputedStyle(el).backgroundColor);
+			const colors = { neutral: read('var(--secondary)'), warning: read('var(--warning)'), ground: read('var(--background)'), card: read('var(--card)') };
+			el.remove();
+			return colors;
+		});
+		await expect.poll(() => css(page, 'kind-badge', 'background-color')).toBe(probe.neutral);
+		expect(await css(page, 'dms-row-status', 'background-color')).toBe(probe.warning);
+		const edge = await css(page, 'dms-filter-min', 'border-top-color');
+		for (const ground of [probe.ground, probe.card]) expect(await contrast(page, edge, ground)).toBeGreaterThanOrEqual(3);
+	}
+});
+
+test('LG-6 a question has two buttons of one shape on the card ground', async ({ page, context }) => {
+	await docsWithData(page, context);
+	await page.goto('/dms/tokens');
+	await page.getByTestId('token-name').fill('Scanner');
+	await page.getByTestId('token-create').click();
+	await page.getByTestId('token-revoke').first().click();
+	const radius = (id: string) => css(page, id, 'border-top-left-radius');
+	expect(await radius('token-revoke-dialog-cancel')).toBe(await radius('token-revoke-dialog-confirm'));
+	expect(await css(page, 'token-revoke-dialog', 'background-color')).not.toBe(await style(page, 'body', 'background-color'));
+});
+
+test('LG-7 a failed document list offers a retry and claims no count; loading shows placeholders', async ({ page, context }) => {
+	await docsWithData(page, context);
+	const list = /\/dms\/(documents|search)(\?.*)?$/;
+	await page.route(list, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"status":500,"code":"internal"}' }));
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-retry')).toHaveText('Erneut versuchen');
+	await expect(page.getByTestId('dms-count')).toBeHidden();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.unroute(list);
+	await page.route(list, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.getByTestId('dms-retry').click();
+	await expect(page.getByTestId('dms-skeleton')).toBeVisible();
+	release();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+});
+
+test('LG-8 the plate stays under the chosen entry after the menu reflows; the chosen colour scheme is orange', async ({ page, context }) => {
+	await page.emulateMedia({ colorScheme: 'light' });
+	await docsWithData(page, context);
+	const gap = async () => {
+		const [mark, link] = await Promise.all([page.locator('[data-testid="sidebar"] nav .glide-mark').boundingBox(), page.locator('[data-testid="sidebar"] nav a[aria-current="page"]').boundingBox()]);
+		return Math.abs(mark!.y - link!.y);
+	};
+	await page.goto('/dms/integrity');
+	await expect.poll(gap).toBeLessThan(1);
+	// an entry above grows without any attribute or child changing, like a label wrapping once the font arrives
+	await page.addStyleTag({ content: '[data-testid="sidebar"] nav a[href="/dms/rules"] { padding-bottom: 30px !important; }' });
+	await expect.poll(gap).toBeLessThan(1);
+	await page.goto('/settings/appearance');
+	await expect.poll(() => page.locator('main [role="radio"][aria-checked="true"]').first().evaluate((el) => getComputedStyle(el).color)).toBe('rgb(160, 63, 0)');
+});

@@ -45,7 +45,7 @@
 				{#each rows as row (row.id)}
 					<li class="flex min-h-11 items-center justify-between gap-3 text-sm" data-testid={`fo-card-${row.id}`}>
 						<span>{tx(row.label)}</span>
-						<span class="rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums {row.alert ? 'bg-red-100 text-red-950 dark:bg-red-950 dark:text-red-100' : 'bg-muted'}">{row.count}</span>
+						<span class="rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums {row.alert ? 'bg-destructive/10 text-destructive' : 'bg-muted'}">{row.count}</span>
 					</li>
 				{/each}
 			</ul>
