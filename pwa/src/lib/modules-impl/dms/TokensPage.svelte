@@ -119,7 +119,7 @@
 		<p class="bg-card text-foreground rounded-md p-2 font-mono text-sm break-all select-all" data-testid="token-plain">{fresh.token}</p>
 		<div class="mt-3 flex flex-wrap items-center gap-2">
 			<Button type="button" class="bg-warning-foreground text-warning hover:bg-warning-foreground/90" onclick={copy} data-testid="token-copy">{tx('dms.tokens.copy')}</Button>
-			<Button type="button" variant="outline" class="text-foreground" onclick={() => ((fresh = null), (copied = null))} data-testid="token-dismiss">{tx('dms.tokens.dismiss')}</Button>
+			<Button type="button" variant="outline" class="bg-card text-foreground dark:bg-card" onclick={() => ((fresh = null), (copied = null))} data-testid="token-dismiss">{tx('dms.tokens.dismiss')}</Button>
 			{#if copied === 'ok'}<span role="status" class="text-sm" data-testid="token-copied">{tx('dms.tokens.copied')}</span>{/if}
 			{#if copied === 'failed'}<span role="alert" class="text-sm font-semibold">{tx('dms.tokens.copyFailed')}</span>{/if}
 		</div>
