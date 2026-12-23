@@ -109,6 +109,13 @@ test('AK-F3 a new version is announced; the page reloads only on request', async
 		await expect(notice).toContainText('Neue Version');
 		expect(await page.evaluate(() => (window as { marker?: boolean }).marker)).toBe(true);
 
+		// "later" hides it until the next version arrives
+		await notice.getByRole('button', { name: 'Später' }).click();
+		await expect(notice).toHaveCount(0);
+		writeFileSync(worker, original + '\n// version after next\n');
+		await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+		await expect(notice).toBeVisible();
+
 		await notice.getByRole('button', { name: 'Neu laden' }).click();
 		await page.waitForFunction(() => !(window as { marker?: boolean }).marker);
 		await controlled(page);
