@@ -40,12 +40,12 @@ Abweichungen (bewusst):
 pwa/
   package.json  svelte.config.js  vite.config.ts  tsconfig*.json  components.json
   playwright.config.ts  playwright.mock.config.ts  vitest-setup.ts
-  static/                      manifest.webmanifest, offline.html, icons/, robots.txt
+  static/                      manifest.webmanifest, icons/
   scripts/                     generate-icons.mjs, generate-licenses.mjs, build-info.ts
   mock/                        Mock-API (Vite-Plugin) für UI-Tests ohne Backend
   e2e/  e2e-mock/              Playwright-Specs
   src/
-    app.html  app.d.ts  hooks.client.ts  service-worker.ts
+    app.html  app.d.ts  service-worker.ts
     routes/
       layout.css
       (public)/login  invite  recover
@@ -120,6 +120,8 @@ Vorbild `src/service-worker.ts` (Precache aus `$app/manifest` + static, Cache-fi
 4. Update-Policy wie Vorbild (`update-policy.ts`): neue Version erkennen, Hinweis „Neu laden“, kein erzwungenes Neuladen bei ungespeicherter Eingabe.
 - Akzeptanz (WP-F3): Playwright-PWA-Lauf (Service Worker aktiv): erster Besuch cached Shell; offline geladene App zeigt Offline-Hinweis, keine API-Daten aus fremder Sitzung; nach Abmelden keine privaten Daten im Cache (Test).
 
+**Umsetzung WP-F3 (Stand 23.12.2026):** `src/service-worker.ts` mit den Regeln in `src/lib/pwa/core.ts`. Beim Installieren werden nur Build-Dateien, statische Dateien und `index.html` gespeichert, zur Laufzeit nichts; `/api`, `/mcp`, `/oauth/`, `/.well-known`, `/health`, `/ready` fasst der Worker nicht an. Navigation: Netz, sonst gespeicherte Shell. Abweichend vom Vorbild gibt es **keine** `offline.html`: der Worker markiert die so ausgelieferte Shell (`<meta name="lh-offline">`), und sie zeigt auf jeder Seite „Keine Verbindung“ (`OfflineScreen.svelte`), auch wenn nur der Server nicht erreichbar ist; sie lädt neu, sobald die Verbindung zurück ist. Neuer Stand: `UpdateNotice.svelte` registriert den Worker, prüft bei Rückkehr in den Tab und bietet „Neu laden“ an (derselbe Hinweis wie beim API-Versionsunterschied); ohne Klick wird nie neu geladen. Manifest `static/manifest.webmanifest`, Symbole aus `static/icons/icon.svg` (`node scripts/generate-icons.mjs`). Entwurfstexte offline (Punkt 2) und Share-Target (Punkt 3) sind nicht Teil von WP-F3. Test: `npm run test:e2e:pwa` (in der CI Teil des Mock-E2E).
+
 ## 8. DMS-UI (Bedienkonzept, Skizze)
 
 Eigenes Konzept; Seiten: Eingang/Prüfen (Warteschlange mit Fehlern und Vorschlägen: annehmen/ablehnen per Tastatur), Dokumente (Liste + Facetten + Suche, Vorschau rechts), Dokument-Detail (Metadaten, Text, Verknüpfungen, Verlauf/Audit), Upload (Drag&Drop, Kamera/Scan auf Mobilgeräten), Stammdaten (Typen, Tags mit Gruppen und Merge, Pfade, Felder), Regeln (Trockenlauf), Quellen, Papierkorb, Export. Details und Akzeptanz: `MODUL-DMS.md`; UI-Akzeptanz je WP in `ROADMAP.md`.
@@ -193,7 +195,7 @@ WCAG 2.2 AA als Ziel (Annahme): Tastaturbedienung aller Funktionen, sichtbarer F
 | PWA | Playwright mit Service Worker | Installierbarkeit, Offline-Shell, Update |
 | Typen | `svelte-check`, `tsc` | `npm run check` |
 
-Befehle (festgeschrieben mit WP-F1, alle im Verzeichnis `pwa/`; `test:e2e:pwa` folgt mit WP-F3; `test:e2e:dms` seit WP-F4b):
+Befehle (festgeschrieben mit WP-F1, alle im Verzeichnis `pwa/`; `test:e2e:pwa` seit WP-F3; `test:e2e:dms` seit WP-F4b):
 - Installation: `npm ci`
 - Prüfung: `npm run check` (svelte-check plus Aktualität von `src/lib/api/types.ts`), `npm test` (Vitest)
 - Build: `npm run build` (Ausgabe `pwa/build/`)

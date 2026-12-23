@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // E2E against the built bundle + mock backend (mock/server.ts). `npm run test:e2e:mock` builds first.
+// Service workers are blocked so that specs can intercept requests; pwa.spec.ts (WP-F3) allows them.
 const port = Number(process.env.E2E_MOCK_PORT ?? 4173);
 
 export default defineConfig({
@@ -10,7 +11,7 @@ export default defineConfig({
 	retries: 0,
 	timeout: 20_000,
 	reporter: 'list',
-	use: { baseURL: `http://localhost:${port}`, locale: 'de-DE', trace: 'retain-on-failure' },
+	use: { baseURL: `http://localhost:${port}`, locale: 'de-DE', trace: 'retain-on-failure', serviceWorkers: 'block' },
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 	webServer: {
 		// `localhost` (not an IP) is a valid WebAuthn RP ID and a secure context.

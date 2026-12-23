@@ -323,6 +323,12 @@ export const en: Record<MessageKey, string> = {
 	'webauthn.failed': 'The passkey could not be processed.',
 
 	'error.reference': '(Reference: {id})',
+	'offline.title': 'No connection',
+	'offline.text': 'LAB hub cannot reach the server right now. Please check your Wi-Fi or mobile data.',
+	'offline.hint': 'Your data lives on the server and is not stored on this device. You can carry on as soon as the connection is back.',
+	'offline.retry': 'Try again',
+	'update.available': 'A new version of LAB hub is available. Unsaved input is lost when the page reloads.',
+	'update.later': 'Later',
 	'version.mismatch': 'This interface does not match the server version. Please reload. If the notice stays, the operator has to bring server and interface to the same version.',
 	'version.reload': 'Reload',
 
