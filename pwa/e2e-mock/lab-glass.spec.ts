@@ -29,6 +29,13 @@ test('LG-1 the default look is laboratory glass: orange actions with dark text, 
 	expect(await style(page, 'h1', 'font-family')).toContain('National Park');
 	await expect(page.getByTestId('brand-mark').first()).toHaveAttribute('src', '/icons/icon.svg');
 
+	// docs carry a small blue mark in the menu
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toBeAttached();
+	const mark = () => page.locator('[data-module="dms"] > button > span').first().evaluate((el) => getComputedStyle(el, '::before').backgroundColor);
+	await expect.poll(mark).toBe('rgb(31, 92, 158)');
+
 	await page.goto('/settings/appearance');
 	const apply = page.getByTestId('accent-custom-apply');
 	await expect.poll(() => apply.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(244, 130, 47)');

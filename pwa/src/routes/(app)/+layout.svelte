@@ -72,6 +72,8 @@
 			core: { start: coreStart, settings: coreSettings((permission) => workspace.can(permission), session.current?.user.is_operator ?? false) }
 		})
 	);
+	// docs blue and invoices green: only the groups of those two modules carry a small mark, not their admin groups
+	const moduleMark = (id: string) => (id === 'dms.documents' ? 'dms' : id.startsWith('invoice.') && !id.endsWith('.admin') ? 'invoice' : undefined);
 	const OPEN_KEY = 'lh.nav.open';
 	function readChoices(): Map<string, boolean> {
 		try {
@@ -226,7 +228,7 @@
 			{#each groups as group (group.id)}
 				{#if group.labelKey}
 					{@const isOpen = open.has(group.id)}
-					<div data-module={group.id} class="mt-3 shrink-0 first:mt-0 {group.id === 'settings' ? 'mt-auto border-t pt-2' : ''}">
+					<div data-module={moduleMark(group.id)} class="mt-3 shrink-0 first:mt-0 {group.id === 'settings' ? 'mt-auto border-t pt-2' : ''}">
 						<button
 							type="button"
 							data-nav-item
