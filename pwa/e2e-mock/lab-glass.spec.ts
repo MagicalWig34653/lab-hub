@@ -49,6 +49,19 @@ test('LG-1 the default look is laboratory glass: orange actions with dark text, 
 	});
 	expect(edge.left).toBe('0px');
 	expect(edge.shadow).not.toContain('244, 130, 47');
+
+	// The glass layer of the floating sidebar follows the rounded corners of its plate.
+	const radii = await page.getByTestId('sidebar').evaluate((el) => {
+		const plate = el.classList.contains('glass-sidebar') ? el : el.querySelector('.glass-sidebar')!;
+		return [getComputedStyle(plate).borderTopLeftRadius, getComputedStyle(plate, '::before').borderTopLeftRadius];
+	});
+	expect(radii[1]).toBe(radii[0]);
+
+	// A select sits on the same card ground as the text fields beside it, not on the page ground.
+	await page.goto('/dms');
+	const background = (testId: string) => page.getByTestId(testId).evaluate((el) => getComputedStyle(el).backgroundColor);
+	await expect(page.getByTestId('dms-filter-kind')).toBeVisible();
+	expect(await background('dms-filter-kind')).not.toBe(await style(page, 'body', 'background-color'));
 });
 
 test('LG-2 on phone and small tablet the language choice is in the profile, not in the header', async ({ page, context }) => {
