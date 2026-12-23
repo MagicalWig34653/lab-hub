@@ -169,7 +169,7 @@ test('LG-6 a question has two buttons of one shape on the card ground', async ({
 
 test('LG-7 a failed document list offers a retry and claims no count; loading shows placeholders', async ({ page, context }) => {
 	await docsWithData(page, context);
-	const list = /\/dms\/documents(\?.*)?$/;
+	const list = /\/dms\/(documents|search)(\?.*)?$/;
 	await page.route(list, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"status":500,"code":"internal"}' }));
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-retry')).toHaveText('Erneut versuchen');
