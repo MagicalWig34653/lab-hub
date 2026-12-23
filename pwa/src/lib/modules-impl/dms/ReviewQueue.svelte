@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
+	import { fly } from 'svelte/transition';
+	import { motionMs } from '#lib/motion/duration';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -23,6 +26,8 @@
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	let rules = $state<DmsRule[]>([]);
 	let items = $state<DmsSuggestion[]>([]);
+	/** how the leaving suggestion was decided; only picks its exit motion */
+	let lastDecision = $state<'accept' | 'reject'>('accept');
 	let nextCursor = $state<string | null>(null);
 	let total = $state<number | null>(null);
 	let loading = $state(true);
@@ -79,6 +84,7 @@
 	}
 
 	async function decide(s: DmsSuggestion, how: 'accept' | 'reject') {
+		lastDecision = how;
 		if (!canDecide || busyId) return;
 		busyId = s.id;
 		error = null;
@@ -151,6 +157,8 @@
 	<ul bind:this={listEl} class="space-y-2" aria-label={tx('dms.review.listLabel')} onkeydown={onKeydown} data-testid="review-list">
 		{#each items as s, i (s.id)}
 			<li
+				animate:flip={{ duration: motionMs(380) }}
+				out:fly={lastDecision === 'accept' ? { x: 120, duration: motionMs(320) } : { y: -24, duration: motionMs(240) }}
 				data-testid="review-row"
 				data-state={isStale(s) ? 'stale' : 'open'}
 				class="focus-within:border-ring bg-card rounded-[10px] border p-4 data-[active=true]:bg-muted/40"

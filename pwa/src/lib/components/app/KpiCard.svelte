@@ -15,7 +15,7 @@
 	{#if value === null}
 		<p class="bg-muted my-2.5 h-7 w-10 animate-pulse rounded" aria-hidden="true"></p>
 	{:else}
-		<p class="kpi-value mt-1.5 break-words {alert ? 'text-destructive' : ''}">{value}</p>
+		{#key value}<p class="kpi-value count-in mt-1.5 break-words {alert ? 'text-destructive' : ''}">{value}</p>{/key}
 	{/if}
 	{#if hint}<p class="text-muted-foreground text-[13px] leading-snug">{hint}</p>{/if}
 </div>

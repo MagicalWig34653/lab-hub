@@ -66,7 +66,7 @@
 		<Button bind:ref={cancelButton} type="button" variant="outline" onclick={oncancel} data-testid={`${testid}-cancel`}>
 			{cancelLabel ?? tx('common.cancel')}
 		</Button>
-		<Button type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
+		<Button working={busy} failed={!!error} type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
 			{confirmLabel}
 		</Button>
 	</div>

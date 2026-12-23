@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { crossfade } from 'svelte/transition';
+	import { motionMs } from '#lib/motion/duration';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { ApiError, foreignOrderApi, type InvoiceForeignOrder, type InvoiceForeignOrderStatus } from '#lib/api/client';
@@ -82,6 +84,9 @@
 		dragging = null;
 		if (order && canWrite) requestMove(order, status);
 	}
+
+	// a moved card travels to its new column (catalogue motion "Karte wandert")
+	const [send, receive] = crossfade({ duration: () => motionMs(380) });
 </script>
 
 <PageHeader title={tx('invoice.fo.title')} lead={tx('invoice.fo.lead')} testid="fo-title">
@@ -180,6 +185,8 @@
 {#snippet card(order: InvoiceForeignOrder)}
 	{@const due = dueText(order)}
 	<li
+		in:receive={{ key: order.id }}
+		out:send={{ key: order.id }}
 		class="bg-card rounded-lg border p-3 text-sm shadow-(--shadow-card) {dragging === order.id ? 'opacity-50' : ''}"
 		draggable={canWrite}
 		ondragstart={(e) => {

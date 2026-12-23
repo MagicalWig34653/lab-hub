@@ -131,9 +131,9 @@
 		<span class="mb-1 block">{tx('dms.tokens.name')}</span>
 		<Input class="w-64" bind:value={name} maxlength={80} aria-invalid={submitted && !nameValid} data-testid="token-name" />
 	</label>
-	<label class="text-sm">
+	<label class="max-w-full min-w-0 text-sm">
 		<span class="mb-1 block">{tx('dms.tokens.scope')}</span>
-		<select class="border-input bg-background h-10 rounded-lg border px-2.5 text-sm" bind:value={scope} data-testid="token-scope">
+		<select class="border-input bg-background h-10 w-full min-w-0 rounded-lg border px-2.5 text-sm" bind:value={scope} data-testid="token-scope">
 			<option value="upload">{tx('dms.tokens.scope.upload')}</option>
 			{#if workspace.can(P.sourceManage)}<option value="bridge">{tx('dms.tokens.scope.bridge')}</option>{/if}
 			<option value="mcp">{tx('dms.tokens.scope.mcp')}</option>
@@ -143,7 +143,7 @@
 		<span class="mb-1 block">{tx('dms.tokens.expiresInDays')}</span>
 		<Input class="w-28" type="number" min="1" max="730" bind:value={days} aria-invalid={submitted && !daysValid} data-testid="token-days" />
 	</label>
-	<Button type="submit" disabled={busy} data-testid="token-create">{tx('dms.tokens.create')}</Button>
+	<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="token-create">{tx('dms.tokens.create')}</Button>
 </form>
 {#if submitted && (!nameValid || !daysValid)}
 	<p role="alert" class="text-destructive mb-3 text-sm" data-testid="token-problem">{tx(nameValid ? 'dms.tokens.daysInvalid' : 'dms.tokens.nameRequired')}</p>

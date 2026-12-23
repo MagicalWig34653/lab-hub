@@ -86,6 +86,8 @@
 	];
 
 	let active = $state<MasterResource>('types');
+	/** side the newly chosen tab came from: its content slides in from there */
+	let from = $state(0);
 	const section = $derived(sections.find((s) => s.resource === active) as Section);
 	const canManage = $derived(workspace.can(section.permission));
 
@@ -127,6 +129,7 @@
 	}
 
 	function select(resource: MasterResource) {
+		from = Math.sign(sections.findIndex((x) => x.resource === resource) - sections.findIndex((x) => x.resource === active));
 		active = resource;
 		editing = undefined;
 		saved = false;
@@ -219,7 +222,7 @@
 <PageHeader title={tx('dms.masters.title')} lead={tx('dms.masters.intro')} testid="masters-title">
 	{#snippet actions()}
 		{#if canManage && editing === undefined}
-			<Button type="button" onclick={() => startEdit(null)} data-testid="masters-new">{tx('dms.masters.new')}</Button>
+			<Button working={saving} failed={!!formError} type="button" onclick={() => startEdit(null)} data-testid="masters-new">{tx('dms.masters.new')}</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
@@ -297,7 +300,7 @@
 {:else if items.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="masters-empty">{tx('dms.masters.empty')}</p>
 {:else}
-	<div class="panel overflow-x-auto">
+	<div class="panel overflow-x-auto {from ? 'content-from' : ''}" style="--from: {from * 24}px">
 		<table class="table-cards w-full text-left text-sm" data-testid="masters-table">
 			<caption class="sr-only">{tx(section.label)}</caption>
 			<thead>

@@ -473,7 +473,7 @@
 						{/if}
 					{/each}
 					<div class="flex flex-wrap items-center gap-3">
-						<Button type="submit" disabled={!canUpdate || trashed || saving} data-testid="dms-save">{tx('dms.edit.save')}</Button>
+						<Button working={saving} failed={!!formError} type="submit" disabled={!canUpdate || trashed || saving} data-testid="dms-save">{tx('dms.edit.save')}</Button>
 						{#if saved}<span role="status" class="text-sm" data-testid="dms-saved">{tx('dms.edit.saved')}</span>{/if}
 					</div>
 				</fieldset>

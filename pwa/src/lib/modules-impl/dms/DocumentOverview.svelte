@@ -8,6 +8,8 @@
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import { dmsApi, type DmsCurrencyTotal, type DmsDocument, type DmsDocumentSource, type DmsExtraction, type DmsFacets, type DmsProcessing, type DmsSearchHit } from '#lib/api/client';
 	import { flip } from 'svelte/animate';
+	import { cubicIn } from 'svelte/easing';
+	import { fly } from 'svelte/transition';
 	import { glide } from '#lib/motion/glide';
 	import { motionMs } from '#lib/motion/duration';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
@@ -545,12 +547,12 @@
 					{#each entries ?? [] as entry (entry.value)}
 						<button
 							type="button"
-							class="hover:bg-muted aria-pressed:bg-ui-accent-soft aria-pressed:text-ui-accent-ink min-h-8 rounded-full border px-3 py-1 text-xs"
+							class="filter-chip hover:bg-muted aria-pressed:text-ui-accent-ink min-h-8 rounded-full border px-3 py-1 text-xs"
 							aria-pressed={facetPressed(kind, entry.value)}
 							onclick={() => facetToggle(kind, entry.value)}
 							data-testid={`dms-facet-${kind}`}
 						>
-							{facetName(kind, entry.value)} ({entry.count})
+							{facetName(kind, entry.value)} {#key entry.count}<span class="count-in">({entry.count})</span>{/key}
 						</button>
 					{/each}
 				</div>
@@ -640,7 +642,7 @@
 						{@const date = row.doc_date ?? ex?.extracted_date}
 						{@const money = formatMoney(ex?.amount, ex?.currency, i18n.locale)}
 						{@const overdue = isOverdue(ex?.due_date, today) && !f.trash}
-						<tr animate:flip={{ duration: motionMs(380) }} class="hover:bg-muted/40 border-t align-top {selectedIds.includes(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
+						<tr animate:flip={{ duration: motionMs(380) }} out:fly={{ x: 64, duration: motionMs(200), easing: cubicIn }} class="hover:bg-muted/40 border-t align-top {selectedIds.includes(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
 							<td class="px-3 py-2">
 								<div class="flex items-center gap-2">
 									{#if canBulk}
@@ -683,7 +685,7 @@
 										{#if row.snippet}
 											<!-- Snippet markers become <mark>; the text itself is inserted as text, never as HTML. -->
 											<p class="mt-1 text-sm" data-testid="dms-snippet">
-												{#each parseSnippet(row.snippet) as part, i (i)}{#if part.mark}<mark class="rounded-sm bg-ui-accent-soft px-0.5 text-black ">{part.text}</mark>{:else}{part.text}{/if}{/each}
+												{#each parseSnippet(row.snippet) as part, i (i)}{#if part.mark}<mark class="rounded-sm bg-ui-accent-soft text-foreground px-0.5">{part.text}</mark>{:else}{part.text}{/if}{/each}
 											</p>
 										{/if}
 									</div>

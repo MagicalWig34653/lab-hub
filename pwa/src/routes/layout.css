@@ -57,6 +57,9 @@
 	--ctrl: 220ms;
 	--move: 380ms;
 	--ease-glass: cubic-bezier(0.22, 0.8, 0.26, 1);
+	--spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+	--crack: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M16 2l-5 2 1 3-5 2 1 3-4 2M11 4L9 1M7 9L3 8' fill='none' stroke='%23b0143c' stroke-width='1.4'/%3E%3C/svg%3E");
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23a03f00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 	color-scheme: light;
 }
 
@@ -86,6 +89,8 @@
 	--ui-accent: #ff9a4f;
 	--ui-accent-ink: #ffb07a;
 	--ui-accent-soft: #ff9a4f26;
+	--crack: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M16 2l-5 2 1 3-5 2 1 3-4 2M11 4L9 1M7 9L3 8' fill='none' stroke='%23ff9aa8' stroke-width='1.4'/%3E%3C/svg%3E");
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23ffb07a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 	--shadow-card: 0 10px 22px -18px #000;
 	--shadow-lift: 0 8px 12px -8px #000;
 	--glass-sidebar: #18222599;
@@ -371,14 +376,23 @@
 [data-slot='card'] {
 	border-radius: var(--radius-plate);
 }
-/* a text field draws an orange line from its middle while it is in use */
+/*
+ * A text field draws an orange line from its middle while it is in use, a tick once a required entry is good, and a
+ * crack into its corner when it is wrong; the crack heals while typing.
+ */
 input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
 textarea,
 select {
-	background-image: linear-gradient(var(--line, var(--ui-accent)), var(--line, var(--ui-accent)));
+	background-image: linear-gradient(var(--line, var(--ui-accent)), var(--line, var(--ui-accent))), var(--tick), var(--crack);
 	background-repeat: no-repeat;
-	background-position: 50% 100%;
-	background-size: 0 3px;
+	background-position:
+		50% 100%,
+		right 0.6rem center,
+		right top;
+	background-size:
+		var(--line-size, 0%) 3px,
+		var(--tick-size, 0px) var(--tick-size, 0px),
+		var(--crack-size, 0px) var(--crack-size, 0px);
 	transition:
 		background-size var(--ctrl) var(--ease-glass),
 		border-color var(--ctrl) var(--ease-glass);
@@ -386,7 +400,19 @@ select {
 input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']):focus,
 textarea:focus,
 select:focus {
-	background-size: 100% 3px;
+	--line-size: 100%;
+}
+input:required:user-valid:not([type='checkbox'], [type='radio'], [type='number'], [type='date'], [type='file']) {
+	--tick-size: 14px;
+	padding-right: 2rem;
+}
+input:user-invalid,
+textarea:user-invalid,
+[aria-invalid='true'] {
+	--crack-size: 16px;
+}
+[aria-invalid='true']:focus {
+	--crack-size: 0px;
 }
 /* a choice field sits on the card like the text fields beside it, not on the page ground */
 select {
@@ -473,6 +499,16 @@ dialog[open] {
 	border-radius: var(--radius-plate);
 	animation: dialog-rise 340ms var(--ease-glass);
 }
+/* and tips away backwards when it closes */
+dialog {
+	transition:
+		transform 170ms ease-in,
+		overlay 170ms allow-discrete,
+		display 170ms allow-discrete;
+}
+dialog:not([open]) {
+	transform: perspective(800px) rotateX(24deg) translateY(-12px);
+}
 /* no fade: text keeps its full contrast from the first frame */
 @keyframes dialog-rise {
 	from {
@@ -503,6 +539,176 @@ dialog[open] {
 }
 [data-module='invoice'] {
 	--module: var(--module-invoice);
+}
+/* an icon button gets smaller under the finger */
+[data-slot='button'][data-size^='icon']:not(:disabled):active {
+	transform: scale(0.95);
+}
+/* a working button: the liquid rises and sways, then a tick, or it drains when the work failed */
+[data-slot='button'][aria-busy='true'],
+[data-slot='button'][data-done='fail'] {
+	--liquid: color-mix(in srgb, #fff 40%, var(--ui-accent));
+	background-image: linear-gradient(var(--liquid), var(--liquid));
+	background-repeat: no-repeat;
+	background-position: bottom;
+}
+[data-slot='button']:not([data-variant='default'])[aria-busy='true'],
+[data-slot='button']:not([data-variant='default'])[data-done='fail'] {
+	--liquid: var(--ui-accent-soft);
+}
+[data-slot='button'][aria-busy='true'] {
+	opacity: 1;
+	background-size: 100% 55%;
+	animation: liquid-rise 900ms ease-in-out infinite alternate;
+}
+@keyframes liquid-rise {
+	from {
+		background-size: 100% 30%;
+	}
+	to {
+		background-size: 100% 75%;
+	}
+}
+[data-slot='button'][data-done='fail'] {
+	background-size: 100% 0;
+	animation: liquid-drain var(--move) ease-in;
+}
+@keyframes liquid-drain {
+	from {
+		background-size: 100% 55%;
+	}
+}
+[data-slot='button'][data-done='ok'] {
+	position: relative;
+}
+[data-slot='button'][data-done='ok']::after {
+	content: '';
+	position: absolute;
+	right: 0.2rem;
+	top: 50%;
+	translate: 0 -50%;
+	width: 0.75rem;
+	height: 0.75rem;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.5 3.5 7-8' fill='none' stroke='black' stroke-width='2.6'/%3E%3C/svg%3E") center / contain no-repeat;
+	animation: draw-tick var(--ctrl) var(--ease-glass);
+}
+@keyframes draw-tick {
+	from {
+		clip-path: inset(0 100% 0 0);
+	}
+}
+/* a choice dot grows from the middle */
+input[type='radio'] {
+	appearance: none;
+	flex: none;
+	width: 1.25rem;
+	height: 1.25rem;
+	border: 1.5px solid var(--field-edge);
+	border-radius: 999px;
+	background: radial-gradient(circle closest-side, var(--ui-accent-ink) 96%, transparent) center / 0 0 no-repeat var(--card);
+	transition: background-size var(--ctrl) var(--spring);
+}
+input[type='radio']:checked {
+	border-color: var(--ui-accent-ink);
+	background-size: 60% 60%;
+}
+input[type='radio']:disabled {
+	opacity: 0.5;
+}
+@media (forced-colors: active) {
+	input[type='radio'] {
+		appearance: auto;
+	}
+}
+/* a chosen filter: a breath of orange rises from the bottom */
+.filter-chip {
+	background-image: linear-gradient(var(--ui-accent-soft), var(--ui-accent-soft));
+	background-repeat: no-repeat;
+	background-position: bottom;
+	background-size: 100% 0;
+	transition: background-size var(--ctrl) var(--ease-glass);
+}
+.filter-chip[aria-pressed='true'] {
+	background-size: 100% 100%;
+}
+/* a number that changed comes from below */
+.count-in {
+	display: inline-block;
+	animation: count-up var(--ctrl) var(--spring);
+}
+p.count-in {
+	display: block;
+}
+@keyframes count-up {
+	from {
+		translate: 0 60%;
+	}
+}
+/* a card you can take hold of lifts, pressed it lies down */
+[draggable='true'] {
+	transition:
+		translate var(--fast) var(--ease-glass),
+		box-shadow var(--fast) var(--ease-glass);
+}
+@media (hover: hover) and (pointer: fine) {
+	[draggable='true']:hover:not(:active) {
+		translate: 0 -2px;
+		box-shadow: var(--shadow-lift);
+	}
+}
+/* a fold-out opens and the rest makes room */
+:root {
+	interpolate-size: allow-keywords;
+}
+details::details-content {
+	block-size: 0;
+	overflow: clip;
+	overflow-clip-margin: 6px;
+	transition:
+		block-size var(--move) var(--ease-glass),
+		content-visibility var(--move) allow-discrete;
+}
+details[open]::details-content {
+	block-size: auto;
+}
+/* an opened menu group unfolds line by line */
+ul.unfolding > li {
+	animation: unfold var(--ctrl) var(--ease-glass) backwards;
+}
+ul.unfolding > li:nth-child(2) {
+	animation-delay: 30ms;
+}
+ul.unfolding > li:nth-child(3) {
+	animation-delay: 60ms;
+}
+ul.unfolding > li:nth-child(n + 4) {
+	animation-delay: 90ms;
+}
+@keyframes unfold {
+	from {
+		translate: 0 -8px;
+		clip-path: inset(0 0 100% 0);
+	}
+}
+/* the content of a tab comes from the side its mark came from */
+.content-from {
+	animation: content-from var(--ctrl) var(--ease-glass);
+}
+@keyframes content-from {
+	from {
+		translate: var(--from) 0;
+	}
+}
+/* loading that takes more than a second sloshes to and fro */
+.animate-pulse {
+	background-image: linear-gradient(90deg, transparent, var(--ui-accent-soft), transparent);
+	background-size: 40% 100%;
+	background-repeat: no-repeat;
+	background-position: -80% 0;
+	animation:
+		pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite,
+		glass-swirl 1.05s ease-in-out 1s infinite alternate both;
 }
 @media (prefers-reduced-motion: reduce) {
 	*,
@@ -575,7 +781,8 @@ input[type='checkbox']:disabled {
 		width 260ms var(--ease-glass),
 		height 260ms var(--ease-glass);
 }
-[data-glide] [aria-pressed='true'] {
+[data-glide] [aria-pressed='true'],
+[data-glide] [aria-checked='true'] {
 	background: transparent;
 	box-shadow: none;
 }

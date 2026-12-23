@@ -91,7 +91,7 @@
 					<Label for="passkey-name">{t('passkeys.name')}</Label>
 					<Input id="passkey-name" maxlength={80} bind:value={name} />
 				</div>
-				<Button type="submit" disabled={pending} data-testid="passkey-add">{t('passkeys.add')}</Button>
+				<Button working={pending} failed={!!error} type="submit" disabled={pending} data-testid="passkey-add">{t('passkeys.add')}</Button>
 			</form>
 		</Card.Content>
 	</Card.Root>

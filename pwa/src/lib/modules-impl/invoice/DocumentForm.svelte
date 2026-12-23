@@ -339,7 +339,7 @@
 
 		<div class="flex flex-wrap gap-2">
 			{#if !conflict}
-				<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
+				<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
 			{/if}
 			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>

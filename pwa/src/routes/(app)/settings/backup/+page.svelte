@@ -210,7 +210,7 @@
 						{/if}
 					</div>
 					<div class="mt-4 flex flex-wrap items-center gap-3">
-						<Button type="button" variant={dirty ? 'outline' : 'default'} onclick={run} disabled={dirty || asking || status.requested || status.running} aria-describedby={dirty ? 'backup-run-blocked' : undefined} data-testid="backup-run">{t('bkset.run')}</Button>
+						<Button working={saving} failed={!!saveError} type="button" variant={dirty ? 'outline' : 'default'} onclick={run} disabled={dirty || asking || status.requested || status.running} aria-describedby={dirty ? 'backup-run-blocked' : undefined} data-testid="backup-run">{t('bkset.run')}</Button>
 						{#if dirty}<span id="backup-run-blocked" class="text-sm" data-testid="backup-run-blocked">{t('bkset.runBlocked')}</span>{/if}
 					</div>
 				{/if}

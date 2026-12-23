@@ -35,14 +35,17 @@ export function glide(node: HTMLElement, selector: string) {
 		if (records.some((r) => r.type === 'childList')) watch();
 		place();
 	});
-	changes.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'hidden'] });
+	changes.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-checked', 'aria-current', 'hidden'] });
 	watch();
 	place();
+	// an entry that unfolds is measured again where it comes to rest
+	node.addEventListener('animationend', place);
 
 	return {
 		destroy() {
 			changes.disconnect();
 			sizes?.disconnect();
+			node.removeEventListener('animationend', place);
 			mark.remove();
 		}
 	};

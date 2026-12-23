@@ -121,7 +121,7 @@
 			<Input bind:value={form.note} maxlength={2000} data-testid="fo-form-note" />
 		</label>
 		<div class="flex flex-wrap gap-2">
-			<Button type="submit" disabled={busy} data-testid="fo-save">{busy ? tx('invoice.fo.form.saving') : tx('invoice.fo.form.save')}</Button>
+			<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="fo-save">{busy ? tx('invoice.fo.form.saving') : tx('invoice.fo.form.save')}</Button>
 			<Button href="/invoice/foreign-orders" variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
 	</form>

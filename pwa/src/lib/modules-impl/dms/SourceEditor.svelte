@@ -209,7 +209,7 @@
 	{/if}
 
 	<div class="flex gap-2">
-		<Button type="submit" disabled={busy} data-testid="source-save">{tx('dms.sources.save')}</Button>
+		<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="source-save">{tx('dms.sources.save')}</Button>
 		<Button type="button" variant="outline" onclick={oncancel} data-testid="source-cancel">{tx('common.cancel')}</Button>
 	</div>
 </form>

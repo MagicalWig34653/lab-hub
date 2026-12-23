@@ -127,7 +127,7 @@
 						<span class="mb-1 block">{tx('invoice.fo.move.noteLabel')}{rule === 'note' ? ' *' : ''}</span>
 						<Input bind:value={note} maxlength={2000} required={rule === 'note'} data-testid="fo-detail-note" />
 					</label>
-					<Button type="submit" disabled={busy || (rule === 'note' && !note.trim())} data-testid="fo-detail-move-confirm">{tx('invoice.fo.move.confirm')}</Button>
+					<Button working={busy} failed={!!error} type="submit" disabled={busy || (rule === 'note' && !note.trim())} data-testid="fo-detail-move-confirm">{tx('invoice.fo.move.confirm')}</Button>
 				{/if}
 			</form>
 
@@ -143,7 +143,7 @@
 						<label class="block text-sm"><span class="mb-1 block">{tx('invoice.fo.cost')}</span><Input inputmode="decimal" bind:value={edit.cost} /></label>
 					</div>
 					<div class="flex gap-2">
-						<Button type="submit" disabled={busy} data-testid="fo-edit-save">{tx('invoice.fo.detail.save')}</Button>
+						<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="fo-edit-save">{tx('invoice.fo.detail.save')}</Button>
 						<Button type="button" variant="outline" onclick={() => (editing = false)}>{tx('invoice.fo.move.cancel')}</Button>
 					</div>
 				</form>
