@@ -34,3 +34,20 @@ export function strategyFor(
 export function isUsableAssetResponse(path: string, ok: boolean, contentType: string | null): boolean {
 	return ok && (path === SHELL || !contentType?.toLowerCase().includes('text/html'));
 }
+
+/** What identifies a build, as written to `/version.json` and compiled into the page. */
+export interface BuildStamp {
+	revision: string;
+	buildDate: string;
+}
+
+/**
+ * A waiting worker alone does not mean the page is old: navigations come from the network, so a page opened
+ * after a deployment is already the new one. Announce only if the server has another build than the page runs.
+ * Without a revision (image built without BUILD_REVISION) the build date tells the builds apart.
+ */
+export function shouldAnnounceUpdate(running: BuildStamp, deployed: Partial<BuildStamp> | undefined): boolean {
+	if (!deployed?.revision) return true; // cannot rule out an update
+	if (running.revision !== 'unknown' && deployed.revision !== 'unknown') return running.revision.toLowerCase() !== deployed.revision.toLowerCase();
+	return running.buildDate !== deployed.buildDate;
+}

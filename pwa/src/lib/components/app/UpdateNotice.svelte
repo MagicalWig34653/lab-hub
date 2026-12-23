@@ -4,10 +4,12 @@
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import { t } from '#lib/i18n/index.svelte';
+	import { shouldAnnounceUpdate } from '#lib/pwa/core';
 
 	// One notice for both reasons to reload: the server speaks another API version (WP-ST5) or a new interface is waiting (WP-F3).
 	let mismatch = $state(false);
-	let waiting = $state<ServiceWorker | null>(null);
+	let outdated = $state(false); // a new worker waits and this page runs an older build than the server
+	let waiting: ServiceWorker | null = null;
 	let dismissed = $state(false);
 	let registration: ServiceWorkerRegistration | undefined;
 	let reloadRequested = false;
@@ -17,6 +19,7 @@
 		const check = async () => {
 			if (document.visibilityState !== 'visible') return;
 			registration?.update().catch(() => {}); // offline: nothing to announce
+			void compare(); // the server may have moved on while the worker was waiting
 			const state = await checkApiVersion();
 			if (state !== 'unknown') mismatch = state === 'mismatch';
 		};
@@ -41,6 +44,7 @@
 			if (worker && navigator.serviceWorker.controller) {
 				waiting = worker;
 				dismissed = false;
+				void compare();
 			}
 		};
 		announce(current.waiting);
@@ -48,6 +52,17 @@
 			const worker = current.installing;
 			worker?.addEventListener('statechange', () => worker.state === 'installed' && announce(worker));
 		});
+	}
+
+	async function compare() {
+		if (!waiting) return;
+		let deployed;
+		try {
+			deployed = await (await fetch('/version.json', { cache: 'no-store' })).json();
+		} catch {
+			deployed = undefined;
+		}
+		outdated = shouldAnnounceUpdate({ revision: __APP_REVISION__, buildDate: __APP_BUILD_DATE__ }, deployed);
 	}
 
 	function reload() {
@@ -59,7 +74,7 @@
 	}
 </script>
 
-{#if (mismatch || waiting) && !dismissed}
+{#if (mismatch || outdated) && !dismissed}
 	<!-- Floats above shell and sign-in pages alike, so neither layout has to make room for it. -->
 	<div role="status" class="bg-background fixed inset-x-4 bottom-4 max-md:bottom-18 z-50 mx-auto max-w-xl rounded-lg shadow-lg" data-testid="update-notice">
 		<Alert.Root>

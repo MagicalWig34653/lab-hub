@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OFFLINE_MARKER, cacheNameFor, isOldCache, isUsableAssetResponse, markOffline, precachePaths, strategyFor } from './core';
+import { OFFLINE_MARKER, cacheNameFor, isOldCache, isUsableAssetResponse, markOffline, precachePaths, shouldAnnounceUpdate, strategyFor } from './core';
 
 const origin = 'https://hub.example.org';
 const precached = new Set(precachePaths(['_app/immutable/entry/app.1.js'], ['theme-init.js', '/manifest.webmanifest']));
@@ -50,5 +50,30 @@ describe('AK-F3 service worker strategy', () => {
 		expect(isOldCache(cacheNameFor('1'), '2')).toBe(true);
 		expect(isOldCache(cacheNameFor('2'), '2')).toBe(false);
 		expect(isOldCache('something-else', '2')).toBe(false);
+	});
+});
+
+describe('AK-F3 update notice rule', () => {
+	const running = { revision: 'abc123', buildDate: '2026-01-01T00:00:00.000Z' };
+	const later = '2026-02-01T00:00:00.000Z';
+
+	it('stays quiet when the page already runs the deployed revision', () => {
+		expect(shouldAnnounceUpdate(running, running)).toBe(false);
+		expect(shouldAnnounceUpdate(running, { revision: 'ABC123', buildDate: later })).toBe(false);
+	});
+
+	it('announces when the server has another revision than the running page', () => {
+		expect(shouldAnnounceUpdate(running, { ...running, revision: 'def456' })).toBe(true);
+	});
+
+	it('tells builds without a revision apart by their build date', () => {
+		const unnamed = { ...running, revision: 'unknown' };
+		expect(shouldAnnounceUpdate(unnamed, unnamed)).toBe(false);
+		expect(shouldAnnounceUpdate(unnamed, { ...unnamed, buildDate: later })).toBe(true);
+	});
+
+	it('announces when the server version cannot be read, since that cannot rule out an update', () => {
+		expect(shouldAnnounceUpdate(running, undefined)).toBe(true);
+		expect(shouldAnnounceUpdate(running, {})).toBe(true);
 	});
 });
