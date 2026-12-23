@@ -47,6 +47,24 @@ public struct S3ObjectStore: ObjectStore {
 
     public init(_ config: S3Config) { self.config = config }
 
+    /// A server that cannot be reached fails after a few seconds instead of being retried until the request deadline.
+    private static let client: HTTPClient = {
+        var configuration = HTTPClient.Configuration.singletonConfiguration
+        configuration.timeout.connect = .seconds(5)
+        configuration.connectionPool.retryConnectionEstablishment = false
+        return HTTPClient(eventLoopGroupProvider: .singleton, configuration: configuration)
+    }()
+    /// For requests without a payload worth waiting for.
+    static let probeTimeout = TimeAmount.seconds(10)
+
+    /// Lists, writes and deletes below `.check/` (no tenant prefix): proves address, bucket, keys and rights without touching documents.
+    func check() async throws {
+        _ = try await request(.GET, nil, query: [("list-type", "2"), ("prefix", ".check/"), ("max-keys", "1")], timeout: Self.probeTimeout).expect(200)
+        let key = ".check/\(UUID().uuidString.lowercased())"
+        _ = try await request(.PUT, key, body: ByteBuffer(string: "lab-hub"), timeout: Self.probeTimeout).expect(200)
+        _ = try await request(.DELETE, key, timeout: Self.probeTimeout).expect(200, 204)
+    }
+
     // MARK: ObjectStore
 
     public func put(tenant: UUID, stream: ByteStream, expectedSHA256: String?) async throws -> StoredObject {
@@ -92,7 +110,7 @@ public struct S3ObjectStore: ObjectStore {
     public func get(_ key: ObjectKey) async throws -> ByteStream {
         let response = try await request(.GET, key.path, timeout: .hours(1))
         if response.status == .notFound { throw ObjectStoreError.notFound }
-        let body = try response.expect(200).body
+        let body = try await response.expect(200).body
         let iterator = UnsafeSendableBox(body.makeAsyncIterator())
         return ByteStream(unfolding: {
             do { return try await iterator.value.next() } catch { throw ObjectStoreError.io("s3 read") }
@@ -128,9 +146,9 @@ public struct S3ObjectStore: ObjectStore {
 
     /// `Last-Modified` of an object, `nil` if there is none.
     func head(_ key: String) async throws -> Date? {
-        let response = try await request(.HEAD, key)
+        let response = try await request(.HEAD, key, timeout: Self.probeTimeout)
         if response.status == .notFound { return nil }
-        let ok = try response.expect(200)
+        let ok = try await response.expect(200)
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
         guard let raw = ok.headers.first(name: "last-modified"), let date = format.date(from: raw) else { throw ObjectStoreError.io("s3 head") }
@@ -139,7 +157,7 @@ public struct S3ObjectStore: ObjectStore {
 
     func remove(_ key: String) async throws {
         let response = try await request(.DELETE, key)
-        if response.status != .notFound { _ = try response.expect(200, 204) }
+        if response.status != .notFound { _ = try await response.expect(200, 204) }
     }
 
     private func startUpload(_ key: String) async throws -> String {
@@ -201,8 +219,13 @@ public struct S3ObjectStore: ObjectStore {
         let headers: HTTPHeaders
         let body: HTTPClientResponse.Body
 
-        func expect(_ codes: UInt...) throws -> Response {
-            guard codes.contains(status.code) else { throw ObjectStoreError.io("s3 status \(status.code)") }
+        /// The error carries status and S3 error code (never the message: it can quote keys).
+        func expect(_ codes: UInt...) async throws -> Response {
+            guard codes.contains(status.code) else {
+                let xml = (try? await body.collect(upTo: 64 << 10)).map { String(buffer: $0) } ?? ""
+                let code = S3ObjectStore.elements("Code", in: xml).first.map { String($0.filter { $0.isASCII && $0.isLetter }.prefix(60)) }
+                throw ObjectStoreError.io("s3 status \(status.code)" + (code.map { " \($0)" } ?? ""))
+            }
             return self
         }
         func text() async throws -> String { String(buffer: try await body.collect(upTo: 16 << 20)) }
@@ -235,7 +258,7 @@ public struct S3ObjectStore: ObjectStore {
         request.headers.add(name: "authorization", value: "AWS4-HMAC-SHA256 Credential=\(config.accessKey)/\(scope), SignedHeaders=\(names), Signature=\(signature)")
         if let body { request.body = .bytes(body) }
         do {
-            let response = try await HTTPClient.shared.execute(request, timeout: timeout)
+            let response = try await Self.client.execute(request, timeout: timeout)
             return Response(status: response.status, headers: response.headers, body: response.body)
         } catch {
             throw ObjectStoreError.io("s3 unreachable (\(type(of: error)))")

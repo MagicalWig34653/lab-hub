@@ -469,6 +469,7 @@ export const de = {
 	'error.idempotency_key_reused': 'Der Idempotenzschlüssel wurde mit einer anderen Anfrage verwendet.',
 	'error.ingest_not_failed': 'Die Verarbeitung ist nicht fehlgeschlagen, es gibt nichts zu wiederholen.',
 	'error.storage_quota_exceeded': 'Der Speicherplatz dieses Mandanten ist aufgebraucht.',
+	'error.storage_unavailable': 'Der Dokumentenspeicher ist gerade nicht erreichbar. Bitte später erneut versuchen; bleibt es so, den Betreiber informieren.',
 	'error.upload_interrupted': 'Der Upload wurde unterbrochen. Bitte erneut versuchen.',
 	'error.scan_device_busy': 'Für dieses Gerät läuft bereits ein Scan.',
 	'error.scan_bridge_offline': 'Die Scan-Bridge dieses Geräts ist gerade nicht erreichbar.',

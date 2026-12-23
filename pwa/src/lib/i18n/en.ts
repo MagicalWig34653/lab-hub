@@ -471,6 +471,7 @@ export const en: Record<MessageKey, string> = {
 	'error.idempotency_key_reused': 'The idempotency key was used with a different request.',
 	'error.ingest_not_failed': 'Processing has not failed, there is nothing to retry.',
 	'error.storage_quota_exceeded': 'This tenant has run out of storage.',
+	'error.storage_unavailable': 'The document storage cannot be reached at the moment. Please try again later; if it persists, tell the operator.',
 	'error.upload_interrupted': 'The upload was interrupted. Please try again.',
 	'error.scan_device_busy': 'A scan is already running on this device.',
 	'error.scan_bridge_offline': 'The scan bridge of this device is currently not reachable.',

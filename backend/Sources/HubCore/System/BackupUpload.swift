@@ -16,7 +16,10 @@ struct BackupUploadFailure: Error {
     static func of(_ error: any Error) -> BackupUploadFailure {
         if let failure = error as? BackupUploadFailure { return failure }
         if case ObjectStoreError.io(let text) = error {
-            let code = switch text { case "s3 status 401", "s3 status 403": "auth"; case "s3 status 404": "not_found"; default: "error" }
+            let code = if text.hasPrefix("s3 status 401") || text.hasPrefix("s3 status 403") { "auth" }
+                else if text.hasPrefix("s3 status 404") { "not_found" }
+                else if text.hasPrefix("s3 unreachable") { "unreachable" }
+                else { "error" }
             return BackupUploadFailure(code: code, detail: text)
         }
         // Errors of the HTTP client and the network below it; everything about local files is a CocoaError.
