@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { glide } from '#lib/motion/glide';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
@@ -224,7 +225,7 @@
 			</Button>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-		<nav aria-label={t('shell.navigation')} class="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3" bind:this={navEl} onkeydown={navKeydown}>
+		<nav use:glide={'[aria-current="page"]'} aria-label={t('shell.navigation')} class="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3" bind:this={navEl} onkeydown={navKeydown}>
 			{#each groups as group (group.id)}
 				{#if group.labelKey}
 					{@const isOpen = open.has(group.id)}
@@ -274,7 +275,7 @@
 			href={item.path}
 			data-nav-item={tabbable ? '' : undefined}
 			tabindex={tabbable ? undefined : -1}
-			class="flex min-h-[38px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium max-lg:min-h-11 {active ? 'nav-active font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+			class="flex min-h-[38px] items-center gap-3 rounded-lg px-3 py-1.5 lg:gap-2.5 lg:px-2.5 text-sm font-medium max-lg:min-h-11 {active ? 'nav-active font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
 			aria-current={active ? 'page' : undefined}
 			data-testid={item.testId}
 		>

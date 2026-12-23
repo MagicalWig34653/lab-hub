@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { glide } from '#lib/motion/glide';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { ApiError, dmsAdminApi, type DmsMaster, type MasterResource } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
@@ -223,11 +224,11 @@
 	{/snippet}
 </PageHeader>
 
-<div role="group" aria-label={tx('dms.masters.sections')} class="bg-muted mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-lg p-1">
+<div role="group" aria-label={tx('dms.masters.sections')} use:glide={'[aria-pressed="true"]'} class="bg-muted mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-lg p-1">
 	{#each sections as s (s.resource)}
 		<button
 			type="button"
-			class="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground h-8 rounded-md px-3 text-[13px] font-medium aria-pressed:shadow-sm"
+			class="text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-ui-accent-ink h-8 rounded-md px-3 text-[13px] font-medium aria-pressed:shadow-sm"
 			aria-pressed={active === s.resource}
 			onclick={() => select(s.resource)}
 			data-testid={`masters-tab-${s.resource}`}
