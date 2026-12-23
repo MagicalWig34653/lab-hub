@@ -386,6 +386,12 @@ if ! check_ready "${PUBLIC_BASE_URL:-${PUBLIC_URL:-}}" "${BACKEND_PORT:-8080}" "
   [ "$TAG" = "$CURRENT_TAG" ] || echo "Zurück auf vorher:  deploy/swarm/update.sh --rollback" >&2
   exit 2
 fi
+if ! check_object_store "$STACK"; then
+  echo
+  echo "Fehler: ${TAG} ist ausgerollt, aber der S3-Speicher funktioniert nicht: Hochladen schlägt fehl." >&2
+  echo "Angaben korrigieren (deploy/swarm/settings.sh, docs/ANLEITUNG-S3.md), dann: deploy/swarm/update.sh --force" >&2
+  exit 2
+fi
 [ "$TAKEN_OVER" = 0 ] || say "Ab jetzt gelten deploy/swarm/update.sh und deploy/swarm/settings.sh mit ${ENV_FILE}."
 if backup_wanted && ! backup_service_running; then
   echo
