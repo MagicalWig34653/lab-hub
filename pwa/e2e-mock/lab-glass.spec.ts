@@ -25,7 +25,7 @@ const style = (page: Page, selector: string, property: string) =>
 test('LG-1 the default look is laboratory glass: orange actions with dark text, glass ground, headings and brand mark', async ({ page, context }) => {
 	await page.emulateMedia({ colorScheme: 'light' });
 	await bootstrap(page, context);
-	await expect.poll(() => style(page, 'body', 'background-color')).toBe('rgb(230, 236, 236)');
+	await expect.poll(() => style(page, 'body', 'background-color')).toBe('oklch(0.9385 0.0064 197.05)');
 	expect(await style(page, 'h1', 'font-family')).toContain('National Park');
 	await expect(page.getByTestId('brand-mark').first()).toHaveAttribute('src', '/icons/icon.svg');
 
