@@ -665,9 +665,7 @@ details::details-content {
 	block-size: 0;
 	overflow: clip;
 	overflow-clip-margin: 6px;
-	transition:
-		block-size var(--move) var(--ease-glass),
-		content-visibility var(--move) allow-discrete;
+	transition: block-size var(--move) var(--ease-glass);
 }
 details[open]::details-content {
 	block-size: auto;

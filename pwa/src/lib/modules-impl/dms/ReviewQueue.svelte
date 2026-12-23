@@ -80,7 +80,8 @@
 	async function focusRow(index: number) {
 		active = Math.max(0, Math.min(items.length - 1, index));
 		await tick();
-		(listEl?.querySelectorAll<HTMLElement>('[data-row-link]')[active] ?? null)?.focus();
+		// by id: a decided row is still in the list while it slides out
+		listEl?.querySelector<HTMLElement>(`[data-suggestion="${items[active]?.id}"] [data-row-link]`)?.focus();
 	}
 
 	async function decide(s: DmsSuggestion, how: 'accept' | 'reject') {
@@ -160,6 +161,7 @@
 				animate:flip={{ duration: motionMs(380) }}
 				out:fly={lastDecision === 'accept' ? { x: 120, duration: motionMs(320) } : { y: -24, duration: motionMs(240) }}
 				data-testid="review-row"
+				data-suggestion={s.id}
 				data-state={isStale(s) ? 'stale' : 'open'}
 				class="focus-within:border-ring bg-card rounded-[10px] border p-4 data-[active=true]:bg-muted/40"
 				data-active={i === active}
