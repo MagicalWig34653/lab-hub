@@ -93,35 +93,67 @@ test('AK-F3 after signing out the cache holds no private data', async ({ page, c
 	}
 });
 
-test('AK-F3 a new version is announced; the page reloads only on request', async ({ page }) => {
-	const worker = new URL('../build/service-worker.js', import.meta.url);
-	const original = readFileSync(worker, 'utf8');
+/** Deploys a changed worker and, with `revision`, a build the running page does not have. */
+async function deploy(run: (ship: (worker: string, revision?: string) => void) => Promise<void>) {
+	const workerFile = new URL('../build/service-worker.js', import.meta.url);
+	const versionFile = new URL('../build/version.json', import.meta.url);
+	const [worker, version] = [readFileSync(workerFile, 'utf8'), readFileSync(versionFile, 'utf8')];
 	try {
-		await page.goto('/login');
-		await controlled(page);
-		const notice = page.getByTestId('update-notice');
-		await expect(notice).toHaveCount(0);
-		await page.evaluate(() => ((window as { marker?: boolean }).marker = true));
+		await run((comment, revision) => {
+			writeFileSync(workerFile, `${worker}\n// ${comment}\n`);
+			if (revision) writeFileSync(versionFile, JSON.stringify({ ...JSON.parse(version), revision, buildDate: revision }));
+		});
+	} finally {
+		writeFileSync(workerFile, worker);
+		writeFileSync(versionFile, version);
+	}
+}
 
-		writeFileSync(worker, original + '\n// next version\n');
-		// same trigger as a user returning to the tab
-		await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+// same trigger as a user returning to the tab
+const returnToTab = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('AK-F3 opening the app after an update shows the new page and no notice', async ({ page }) => {
+	await page.goto('/login');
+	await controlled(page);
+	await deploy(async (ship) => {
+		// the page loaded next already has the revision the server reports
+		ship('next version');
+		await page.goto('/login');
+		await returnToTab(page);
+		await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+		await returnToTab(page);
+		await page.waitForTimeout(1000); // nothing to wait for: the notice must stay away
+		await expect(page.getByTestId('update-notice')).toHaveCount(0);
+	});
+});
+
+test('AK-F3 an open old page announces the new version; it reloads only on request', async ({ page }) => {
+	await page.goto('/login');
+	await controlled(page);
+	const notice = page.getByTestId('update-notice');
+	await expect(notice).toHaveCount(0);
+	await page.evaluate(() => ((window as { marker?: boolean }).marker = true));
+
+	await deploy(async (ship) => {
+		ship('next version', 'next');
+		await returnToTab(page);
 		await expect(notice).toContainText('Neue Version');
 		expect(await page.evaluate(() => (window as { marker?: boolean }).marker)).toBe(true);
 
 		// "later" hides it until the next version arrives
 		await notice.getByRole('button', { name: 'Später' }).click();
 		await expect(notice).toHaveCount(0);
-		writeFileSync(worker, original + '\n// version after next\n');
-		await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+		await returnToTab(page);
+		await page.waitForTimeout(500);
+		await expect(notice).toHaveCount(0);
+		ship('version after next', 'after-next');
+		await returnToTab(page);
 		await expect(notice).toBeVisible();
 
 		await notice.getByRole('button', { name: 'Neu laden' }).click();
 		await page.waitForFunction(() => !(window as { marker?: boolean }).marker);
-		await controlled(page);
-		await expect(page.getByRole('button', { name: 'Mit Passkey anmelden' })).toBeVisible();
-		await expect(notice).toHaveCount(0);
-	} finally {
-		writeFileSync(worker, original);
-	}
+	});
+	await controlled(page);
+	await expect(page.getByRole('button', { name: 'Mit Passkey anmelden' })).toBeVisible();
+	await expect(notice).toHaveCount(0);
 });

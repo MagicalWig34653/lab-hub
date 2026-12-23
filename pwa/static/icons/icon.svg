@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 	<rect width="512" height="512" rx="112" fill="#2563eb"/>
-	<g stroke="#ffffff" stroke-width="28" stroke-linecap="round">
-		<path d="M256 256V128M256 256l111 64M256 256l-111 64"/>
-	</g>
-	<g fill="#ffffff">
-		<circle cx="256" cy="256" r="60"/>
-		<circle cx="256" cy="124" r="40"/>
-		<circle cx="370" cy="322" r="40"/>
-		<circle cx="142" cy="322" r="40"/>
+	<!-- The mark of the sign-in card and the sidebar (Lucide "layers", ISC licence). -->
+	<g transform="translate(112 112) scale(12)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>
+		<path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>
+		<path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
 	</g>
 </svg>
