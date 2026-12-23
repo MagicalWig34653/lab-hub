@@ -281,7 +281,9 @@ for line in 'shard: [first, second, third]' \
   if grep -qF -- "$line" .github/workflows/ci.yml; then ok "6CCF18D4 ci.yml: $line"; else fail "6CCF18D4 ci.yml lacks: $line"; fi
 done
 if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep -qF 'shard: [1, 2]' .github/workflows/ci.yml; then ok "6CCF18D4 mock E2E runs both halves"; else fail "6CCF18D4 mock E2E shards incomplete"; fi
-# docker.yml: every smoke suite runs on its architecture
+# docker.yml: the takeover smoke runs on the runner that did the mode 1 smoke before
+if [ "$(grep -A1 -E "name: Smoke-Test (Swarm|Übernahme)" .github/workflows/docker.yml | grep -c "matrix.suite == 'swarm'")" = 2 ]; then ok "6CCF18D4 takeover smoke follows the mode 1 smoke"; else fail "6CCF18D4 takeover smoke is not in the suite of the mode 1 smoke"; fi
+# every smoke suite runs on its architecture
 for want in 'amd64 swarm' 'amd64 cluster' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
   if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
 done

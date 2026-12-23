@@ -110,8 +110,9 @@ jobs:
         env:
           LH_SMOKE_SWARM_INIT: "1"
         run: scripts/deploy-smoke.sh labhub-ci:smoke --mode 1
+      # stays behind the mode 1 smoke on the same runner: on a fresh swarm the migration can start while the database restarts
       - name: Smoke-Test Übernahme eines Bestands (alte Skripte, dann deploy/update.sh)
-        if: matrix.suite == 'rest'
+        if: matrix.suite == 'swarm'
         timeout-minutes: 20
         env:
           LH_SMOKE_SWARM_INIT: "1"
