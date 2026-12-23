@@ -313,3 +313,38 @@ test('LG-12 a filtered-away row slides out to the right', async ({ page, context
 	const moves = await page.evaluate(() => (window as unknown as { __moves: string[] }).__moves);
 	expect(moves.filter((m) => m.startsWith('dms-row ') && /translate\((?!0px)[\d.]+px/.test(m)).length).toBeGreaterThan(0);
 });
+
+test('LG-13 the working motion runs on the button that was pressed, and a rejected save gets no tick', async ({ page, context }) => {
+	await docsWithData(page, context);
+	const hold = async (url: RegExp) => {
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route(url, async (route) => {
+			if (route.request().method() !== 'GET') await held;
+			await route.continue();
+		});
+		return () => release();
+	};
+
+	await page.goto('/dms/masters');
+	await page.getByTestId('masters-new').click();
+	await page.getByTestId('masters-f-name').fill('Garantie');
+	const releaseMaster = await hold(/\/dms\/types/);
+	await page.getByTestId('masters-save').click();
+	await expect(page.getByTestId('masters-save')).toHaveAttribute('aria-busy', 'true');
+	releaseMaster();
+	await expect(page.getByTestId('masters-saved')).toBeVisible();
+	await expect(page.getByTestId('masters-new')).not.toHaveAttribute('data-done');
+
+	await page.goto('/settings/backup');
+	const releaseBackup = await hold(/\/backup/);
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-save')).toHaveAttribute('aria-busy', 'true');
+	await expect(page.locator('[data-testid="backup-run"][aria-busy]')).toHaveCount(0);
+	releaseBackup();
+	await expect(page.getByTestId('backup-save')).toHaveAttribute('data-done', 'ok');
+	// a save the server refuses: the liquid drains, no tick
+	await page.route(/\/backup/, (route) => (route.request().method() === 'GET' ? route.continue() : route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"status":500,"code":"internal"}' })));
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-save')).toHaveAttribute('data-done', 'fail');
+});

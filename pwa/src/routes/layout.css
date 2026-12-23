@@ -587,8 +587,8 @@ dialog:not([open]) {
 	right: 0.2rem;
 	top: 50%;
 	translate: 0 -50%;
-	width: 0.75rem;
-	height: 0.75rem;
+	width: 0.625rem;
+	height: 0.625rem;
 	background: currentColor;
 	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.5 3.5 7-8' fill='none' stroke='black' stroke-width='2.6'/%3E%3C/svg%3E") center / contain no-repeat;
 	animation: draw-tick var(--ctrl) var(--ease-glass);

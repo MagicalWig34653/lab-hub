@@ -16,6 +16,8 @@
 	let order = $state<InvoiceForeignOrder | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	/** which of the two forms is being sent; only its button shows the work */
+	let action = $state<'move' | 'edit'>('move');
 	let editing = $state(false);
 	let edit = $state({ what: '', promisedOn: '', orderedOn: '', cost: '' });
 	let target = $state<InvoiceForeignOrderStatus | ''>('');
@@ -43,6 +45,7 @@
 	async function move(event: SubmitEvent) {
 		event.preventDefault();
 		if (!order || !target || (rule === 'note' && !note.trim())) return;
+		action = 'move';
 		busy = true;
 		error = null;
 		try {
@@ -69,6 +72,7 @@
 			error = tx('invoice.fo.form.problem.cost');
 			return;
 		}
+		action = 'edit';
 		busy = true;
 		error = null;
 		try {
@@ -127,7 +131,7 @@
 						<span class="mb-1 block">{tx('invoice.fo.move.noteLabel')}{rule === 'note' ? ' *' : ''}</span>
 						<Input bind:value={note} maxlength={2000} required={rule === 'note'} data-testid="fo-detail-note" />
 					</label>
-					<Button working={busy} failed={!!error} type="submit" disabled={busy || (rule === 'note' && !note.trim())} data-testid="fo-detail-move-confirm">{tx('invoice.fo.move.confirm')}</Button>
+					<Button working={busy && action === 'move'} failed={!!error} type="submit" disabled={busy || (rule === 'note' && !note.trim())} data-testid="fo-detail-move-confirm">{tx('invoice.fo.move.confirm')}</Button>
 				{/if}
 			</form>
 
@@ -143,7 +147,7 @@
 						<label class="block text-sm"><span class="mb-1 block">{tx('invoice.fo.cost')}</span><Input inputmode="decimal" bind:value={edit.cost} /></label>
 					</div>
 					<div class="flex gap-2">
-						<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="fo-edit-save">{tx('invoice.fo.detail.save')}</Button>
+						<Button working={busy && action === 'edit'} failed={!!error} type="submit" disabled={busy} data-testid="fo-edit-save">{tx('invoice.fo.detail.save')}</Button>
 						<Button type="button" variant="outline" onclick={() => (editing = false)}>{tx('invoice.fo.move.cancel')}</Button>
 					</div>
 				</form>

@@ -222,7 +222,7 @@
 <PageHeader title={tx('dms.masters.title')} lead={tx('dms.masters.intro')} testid="masters-title">
 	{#snippet actions()}
 		{#if canManage && editing === undefined}
-			<Button working={saving} failed={!!formError} type="button" onclick={() => startEdit(null)} data-testid="masters-new">{tx('dms.masters.new')}</Button>
+			<Button type="button" onclick={() => startEdit(null)} data-testid="masters-new">{tx('dms.masters.new')}</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
@@ -287,7 +287,7 @@
 			</ul>
 		{/if}
 		<div class="flex gap-2">
-			<Button type="submit" disabled={saving} data-testid="masters-save">{tx('dms.edit.save')}</Button>
+			<Button working={saving} failed={!!formError} type="submit" disabled={saving} data-testid="masters-save">{tx('dms.edit.save')}</Button>
 			<Button type="button" variant="outline" onclick={() => (editing = undefined)} data-testid="masters-cancel">{tx('common.cancel')}</Button>
 		</div>
 	</form>

@@ -154,7 +154,7 @@
 		</label>
 	</div>
 	<div class="flex flex-wrap items-center gap-2">
-		<Button working={busy} failed={!!error} type="button" disabled={busy || !payload} onclick={apply} data-testid="dms-bulk-apply">{tx('dms.bulk.apply')}</Button>
+		<Button working={busy && !trashOpen} failed={!!error} type="button" disabled={busy || !payload} onclick={apply} data-testid="dms-bulk-apply">{tx('dms.bulk.apply')}</Button>
 		{#if canTrash}
 			<Button type="button" variant="outline" class="text-destructive" disabled={busy} onclick={() => ((trashOpen = true), (trashError = null))} data-testid="dms-bulk-trash">
 				{tx('dms.bulk.trash')}

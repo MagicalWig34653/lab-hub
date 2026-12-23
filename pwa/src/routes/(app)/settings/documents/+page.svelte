@@ -180,7 +180,7 @@
 							</div>
 						{/if}
 						<div class="flex flex-wrap items-center gap-3">
-							<Button working={saving} failed={!!saveError} type="submit" disabled={saving} data-testid="docset-save">{t('docset.save')}</Button>
+							<Button working={saving} failed={!!saveError || fieldErrors.length > 0} type="submit" disabled={saving} data-testid="docset-save">{t('docset.save')}</Button>
 							{#if saved}<span role="status" class="text-sm" data-testid="docset-saved">{t('docset.saved')}</span>{/if}
 						</div>
 					{/if}

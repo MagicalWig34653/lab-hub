@@ -85,8 +85,8 @@
 	}
 
 	async function decide(s: DmsSuggestion, how: 'accept' | 'reject') {
-		lastDecision = how;
 		if (!canDecide || busyId) return;
+		lastDecision = how;
 		busyId = s.id;
 		error = null;
 		const label = `${s.document_title}: ${tx(KIND_TEXT[s.kind])}`;
