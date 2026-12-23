@@ -186,3 +186,19 @@ test('LG-7 a failed document list offers a retry and claims no count; loading sh
 	release();
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });
+
+test('LG-8 the plate stays under the chosen entry after the menu reflows; the chosen colour scheme is orange', async ({ page, context }) => {
+	await page.emulateMedia({ colorScheme: 'light' });
+	await docsWithData(page, context);
+	const gap = async () => {
+		const [mark, link] = await Promise.all([page.locator('[data-testid="sidebar"] nav .glide-mark').boundingBox(), page.locator('[data-testid="sidebar"] nav a[aria-current="page"]').boundingBox()]);
+		return Math.abs(mark!.y - link!.y);
+	};
+	await page.goto('/dms/integrity');
+	await expect.poll(gap).toBeLessThan(1);
+	// an entry above grows without any attribute or child changing, like a label wrapping once the font arrives
+	await page.addStyleTag({ content: '[data-testid="sidebar"] nav a[href="/dms/rules"] { padding-bottom: 30px !important; }' });
+	await expect.poll(gap).toBeLessThan(1);
+	await page.goto('/settings/appearance');
+	await expect.poll(() => page.locator('main [role="radio"][aria-checked="true"]').first().evaluate((el) => getComputedStyle(el).color)).toBe('rgb(160, 63, 0)');
+});
