@@ -17,6 +17,7 @@ final class PWAStaticTests: XCTestCase {
         try fm.createDirectory(atPath: dir + "/_app/immutable/entry", withIntermediateDirectories: true)
         try Self.indexHTML.write(toFile: dir + "/index.html", atomically: true, encoding: .utf8)
         try "export const x = 1;".write(toFile: dir + "/_app/immutable/entry/start.abc.js", atomically: true, encoding: .utf8)
+        try "{\"name\":\"t\"}".write(toFile: dir + "/manifest.webmanifest", atomically: true, encoding: .utf8)
         try "{\"version\":\"0\"}".write(toFile: dir + "/version.json", atomically: true, encoding: .utf8)
         try "SECRET-OUTSIDE".write(toFile: dir + "-secret.txt", atomically: true, encoding: .utf8)
         try fm.createSymbolicLink(atPath: dir + "/link.txt", withDestinationPath: dir + "-secret.txt")
@@ -92,6 +93,11 @@ final class PWAStaticTests: XCTestCase {
             XCTAssertEqual(res.body.string, "export const x = 1;")
             XCTAssertEqual(res.headers.first(name: .cacheControl), "public, max-age=31536000, immutable")
             XCTAssertEqual(res.headers.first(name: "X-Content-Type-Options"), "nosniff")
+        }
+        for method in [HTTPMethod.GET, .HEAD] {
+            try await app.test(method, "/manifest.webmanifest") { res async in
+                XCTAssertEqual(res.headers.first(name: .contentType), "application/manifest+json", "\(method)")
+            }
         }
         try await app.test(.GET, "/version.json") { res async in
             XCTAssertEqual(res.status, .ok)

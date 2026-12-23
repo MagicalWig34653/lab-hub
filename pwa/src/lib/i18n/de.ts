@@ -321,6 +321,12 @@ export const de = {
 	'webauthn.failed': 'Der Passkey konnte nicht verarbeitet werden.',
 
 	'error.reference': '(Referenz: {id})',
+	'offline.title': 'Keine Verbindung',
+	'offline.text': 'LAB hub erreicht den Server gerade nicht. Bitte prüfen Sie WLAN oder Mobilfunk.',
+	'offline.hint': 'Ihre Daten liegen auf dem Server und werden auf diesem Gerät nicht zwischengespeichert. Sobald die Verbindung wieder da ist, geht es weiter.',
+	'offline.retry': 'Erneut versuchen',
+	'update.available': 'Neue Version von LAB hub verfügbar. Nicht gespeicherte Eingaben gehen beim Neuladen verloren.',
+	'update.later': 'Später',
 	'version.mismatch': 'Die Oberfläche passt nicht zum Stand des Servers. Bitte neu laden. Bleibt der Hinweis, muss der Betreiber Server und Oberfläche auf denselben Stand bringen.',
 	'version.reload': 'Neu laden',
 
