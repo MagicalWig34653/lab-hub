@@ -202,3 +202,111 @@ test('LG-8 the plate stays under the chosen entry after the menu reflows; the ch
 	await page.goto('/settings/appearance');
 	await expect.poll(() => page.locator('main [role="radio"][aria-checked="true"]').first().evaluate((el) => getComputedStyle(el).color)).toBe('rgb(160, 63, 0)');
 });
+
+test('LG-9 a marked search hit is readable in light and dark', async ({ page, context }) => {
+	await docsWithData(page, context);
+	for (const scheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: scheme });
+		await page.goto('/dms?q=Erinnerung');
+		const mark = page.getByTestId('dms-snippet').locator('mark').first();
+		await expect(mark).toBeVisible();
+		const ratio = await mark.evaluate((el) => {
+			// every background from the page down to the mark, painted on top of each other
+			const layers: string[] = [];
+			for (let node: Element | null = el; node; node = node.parentElement) layers.unshift(getComputedStyle(node).backgroundColor);
+			const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+			const luminance = (colors: string[]) => {
+				for (const c of ['#fff', ...colors]) {
+					ctx.fillStyle = c;
+					ctx.fillRect(0, 0, 1, 1);
+				}
+				const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+				return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+			};
+			const [hi, lo] = [luminance([...layers, getComputedStyle(el).color]), luminance(layers)].sort((a, b) => b - a);
+			return (hi + 0.05) / (lo + 0.05);
+		});
+		expect(ratio, scheme).toBeGreaterThanOrEqual(4.5);
+	}
+});
+
+test('LG-10 the API token page fits a phone without sideways scrolling', async ({ page, context }) => {
+	await docsWithData(page, context);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dms/tokens');
+	await expect(page.getByTestId('token-scope')).toBeVisible();
+	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+	const box = (await page.getByTestId('token-scope').boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(390);
+});
+
+test('LG-11 operating motion: icon button, working button, choice dot, filter tint, field tick and crack, unfolding, closing question', async ({ page, context }) => {
+	await page.emulateMedia({ colorScheme: 'light' });
+	await docsWithData(page, context);
+	const pseudo = (testId: string, part: string, property: string) =>
+		page.getByTestId(testId).evaluate((el, [p, name]) => getComputedStyle(el, p).getPropertyValue(name), [part, property]);
+
+	await page.goto('/dms');
+	const logout = page.locator('header [data-slot="button"][data-size="icon"]:visible').first();
+	await logout.hover();
+	await page.mouse.down();
+	await expect.poll(() => logout.evaluate((el) => getComputedStyle(el).transform)).toBe('matrix(0.95, 0, 0, 0.95, 0, 0)');
+	await page.mouse.move(0, 0);
+	await page.mouse.up();
+	const chip = page.locator('[data-testid^="dms-facet-"]').first();
+	const tint = () => chip.evaluate((el) => getComputedStyle(el).backgroundSize);
+	expect(await tint()).toBe('100% 0%');
+	await chip.click();
+	await expect.poll(tint).toBe('100% 100%');
+	expect(await pseudo('dms-filters', '::details-content', 'transition-duration')).toContain('0.38s');
+
+	await page.goto('/dms/import');
+	const radio = page.getByTestId('import-mode-dry_run');
+	await radio.check();
+	await expect.poll(() => radio.evaluate((el) => [getComputedStyle(el).appearance, getComputedStyle(el).backgroundSize].join(' '))).toBe('none 60% 60%');
+
+	await page.goto('/dms/tokens');
+	const name = page.getByTestId('token-name');
+	const layers = () => name.evaluate((el) => getComputedStyle(el).backgroundSize.split(', '));
+	await page.getByTestId('token-create').click();
+	await expect.poll(async () => (await layers())[2]).toBe('16px 16px');
+	await name.fill('Scanner');
+	await name.focus();
+	await expect.poll(async () => (await layers())[2]).toBe('0px 0px');
+
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(/\/auth\/api-tokens$/, async (route) => {
+		if (route.request().method() === 'POST') await held;
+		await route.continue();
+	});
+	const create = page.getByTestId('token-create');
+	await create.click();
+	await expect(create).toHaveAttribute('aria-busy', 'true');
+	expect(await css(page, 'token-create', 'animation-name')).toBe('liquid-rise');
+	release();
+	await expect(create).toHaveAttribute('data-done', 'ok');
+
+	await page.getByTestId('token-revoke').first().click();
+	expect(await css(page, 'token-revoke-dialog', 'transition-duration')).toContain('0.17s');
+});
+
+test('LG-12 a filtered-away row slides out to the right', async ({ page, context }) => {
+	await page.addInitScript(() => {
+		const seen: string[] = [];
+		(window as unknown as { __moves: string[] }).__moves = seen;
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (keyframes, options) {
+			seen.push(`${this.getAttribute('data-testid')} ${JSON.stringify(keyframes)}`);
+			return animate.call(this, keyframes, options);
+		};
+	});
+	await docsWithData(page, context);
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await page.getByTestId('dms-filter-min').fill('5000');
+	await page.getByTestId('dms-filter-min').press('Enter');
+	await expect(page.getByTestId('dms-row')).toHaveCount(0);
+	const moves = await page.evaluate(() => (window as unknown as { __moves: string[] }).__moves);
+	expect(moves.filter((m) => m.startsWith('dms-row ') && /translate\((?!0px)[\d.]+px/.test(m)).length).toBeGreaterThan(0);
+});
