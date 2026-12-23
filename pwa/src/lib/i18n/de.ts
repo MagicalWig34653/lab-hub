@@ -322,8 +322,8 @@ export const de = {
 
 	'error.reference': '(Referenz: {id})',
 	'offline.title': 'Keine Verbindung',
-	'offline.text': 'LAB hub erreicht den Server gerade nicht. Bitte prüfen Sie WLAN oder Mobilfunk.',
-	'offline.hint': 'Ihre Daten liegen auf dem Server und werden auf diesem Gerät nicht zwischengespeichert. Sobald die Verbindung wieder da ist, geht es weiter.',
+	'offline.text': 'LAB hub erreicht den Server gerade nicht. Bitte prüfe WLAN oder Mobilfunk.',
+	'offline.hint': 'Deine Daten liegen auf dem Server und werden auf diesem Gerät nicht zwischengespeichert. Sobald die Verbindung wieder da ist, geht es weiter.',
 	'offline.retry': 'Erneut versuchen',
 	'update.available': 'Neue Version von LAB hub verfügbar. Nicht gespeicherte Eingaben gehen beim Neuladen verloren.',
 	'update.later': 'Später',
