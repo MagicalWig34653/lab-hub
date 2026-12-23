@@ -108,7 +108,7 @@
 				<Alert.Root variant="destructive"><Alert.Description>{t('recovery.replaceWarning')}</Alert.Description></Alert.Root>
 			{/if}
 			<div class="flex gap-2">
-				<Button disabled={pending || remaining === null} onclick={generate} data-testid="recovery-generate">
+				<Button working={pending} failed={!!error} disabled={pending || remaining === null} onclick={generate} data-testid="recovery-generate">
 					{confirmReplace ? t('recovery.generateConfirm') : (remaining ?? 0) > 0 ? t('recovery.regenerate') : t('recovery.generate')}
 				</Button>
 				{#if confirmReplace}

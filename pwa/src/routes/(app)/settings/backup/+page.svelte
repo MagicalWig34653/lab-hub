@@ -304,7 +304,7 @@
 					<p class="text-muted-foreground text-xs">{t('bkset.note')}</p>
 					{#if saveError}<p role="alert" class="text-destructive text-sm" data-testid="backup-save-error">{saveError}</p>{/if}
 					<div class="flex flex-wrap items-center gap-3">
-						<Button type="submit" variant={dirty ? 'default' : 'outline'} disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>
+						<Button working={saving} failed={!!saveError || fieldErrors.length > 0} type="submit" variant={dirty ? 'default' : 'outline'} disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>
 						{#if dirty}
 							<span role="status" class="text-sm" data-testid="backup-unsaved">{t('bkset.unsaved')}</span>
 						{:else if saved}

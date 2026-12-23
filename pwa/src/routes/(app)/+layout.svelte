@@ -132,6 +132,8 @@
 
 	let phone = $state(false);
 	let drawer = $state(false);
+	/** the menu group the user just opened: its entries unfold */
+	let unfolded = $state<string | null>(null);
 	let mobile = $state(false);
 	let navEl = $state<HTMLElement | null>(null);
 
@@ -236,13 +238,16 @@
 							class="text-muted-foreground hover:text-foreground flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold tracking-[0.06em] uppercase max-lg:min-h-10 {group.id === 'settings' ? 'max-lg:hidden' : ''}"
 							aria-expanded={isOpen}
 							aria-controls={`nav-group-${group.id}`}
-							onclick={() => toggle(group.id)}
+							onclick={() => {
+								unfolded = group.id;
+								toggle(group.id);
+							}}
 							data-testid={group.toggleTestId ?? `nav-group-${group.id}`}
 						>
 							<span>{tx(group.labelKey)}</span>
 							<ChevronDown class="size-3.5 transition-transform motion-reduce:transition-none {isOpen ? 'rotate-180' : ''}" aria-hidden="true" />
 						</button>
-						<ul id={`nav-group-${group.id}`} class="mt-0.5 space-y-0.5" hidden={!isOpen}>
+						<ul id={`nav-group-${group.id}`} class="mt-0.5 space-y-0.5 {unfolded === group.id ? 'unfolding' : ''}" hidden={!isOpen}>
 							{#each group.items as item (item.id)}
 								{@render link(item, isOpen)}
 							{/each}

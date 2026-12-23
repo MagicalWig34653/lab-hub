@@ -77,7 +77,7 @@
 			<Button type="button" variant="outline" onclick={again}>{tx('invoice.pdf.retry')}</Button>
 		{:else if status === 'failed' || status === 'not_started'}
 			{#if workspace.can('invoice.document.finalize')}
-				<Button type="button" variant="outline" disabled={busy} onclick={create} data-testid="invoice-pdf-create">{tx('invoice.pdf.create')}</Button>
+				<Button working={busy} failed={!!error} type="button" variant="outline" disabled={busy} onclick={create} data-testid="invoice-pdf-create">{tx('invoice.pdf.create')}</Button>
 			{:else}
 				<p class="text-sm" data-testid="invoice-pdf-who">{tx('invoice.pdf.who')}</p>
 				<Button type="button" variant="outline" onclick={again}>{tx('invoice.pdf.retry')}</Button>

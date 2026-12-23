@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { glide } from '#lib/motion/glide';
 	import Check from '@lucide/svelte/icons/check';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import Moon from '@lucide/svelte/icons/moon';
@@ -82,7 +83,7 @@
 		</Card.Header>
 		<Card.Content>
 			<!-- svelte-ignore a11y_interactive_supports_focus -->
-			<div role="radiogroup" aria-label={t('appearance.mode.title')} class="bg-muted inline-flex w-full gap-1 rounded-xl p-1 sm:w-auto" onkeydown={radioKeys}>
+			<div role="radiogroup" aria-label={t('appearance.mode.title')} use:glide={'[aria-checked="true"]'} class="bg-muted inline-flex w-full gap-1 rounded-xl p-1 sm:w-auto" onkeydown={radioKeys}>
 				{#each modes as mode (mode.id)}
 					{@const Icon = mode.icon}
 					{@const checked = theme.mode === mode.id}

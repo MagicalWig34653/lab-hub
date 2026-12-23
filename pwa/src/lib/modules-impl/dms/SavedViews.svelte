@@ -116,7 +116,7 @@
 				<span class="mb-1 block">{tx('dms.views.name')}</span>
 				<Input bind:ref={nameInput} bind:value={name} maxlength={100} required data-testid="dms-view-name" />
 			</label>
-			<Button type="submit" disabled={saving || !name.trim()} data-testid="dms-view-submit">{tx('dms.views.submit')}</Button>
+			<Button working={saving} failed={!!error} type="submit" disabled={saving || !name.trim()} data-testid="dms-view-submit">{tx('dms.views.submit')}</Button>
 			<Button type="button" variant="ghost" onclick={() => (formOpen = false)}>{tx('common.cancel')}</Button>
 		</form>
 	{/if}

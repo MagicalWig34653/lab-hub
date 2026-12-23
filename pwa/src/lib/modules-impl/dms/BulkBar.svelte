@@ -106,7 +106,7 @@
 
 <section aria-labelledby="dms-bulk-title" class="bg-card space-y-3 rounded-lg border p-3 shadow-sm max-sm:space-y-2" data-testid="dms-bulk">
 	<div class="flex flex-wrap items-center gap-2">
-		<h3 id="dms-bulk-title" class="text-sm font-semibold" data-testid="dms-bulk-count">{tx('dms.bulk.selected', { count })}</h3>
+		<h3 id="dms-bulk-title" class="text-sm font-semibold" data-testid="dms-bulk-count">{#key count}<span class="count-in">{tx('dms.bulk.selected', { count })}</span>{/key}</h3>
 		<Button
 			type="button"
 			variant="outline"
@@ -154,7 +154,7 @@
 		</label>
 	</div>
 	<div class="flex flex-wrap items-center gap-2">
-		<Button type="button" disabled={busy || !payload} onclick={apply} data-testid="dms-bulk-apply">{tx('dms.bulk.apply')}</Button>
+		<Button working={busy && !trashOpen} failed={!!error} type="button" disabled={busy || !payload} onclick={apply} data-testid="dms-bulk-apply">{tx('dms.bulk.apply')}</Button>
 		{#if canTrash}
 			<Button type="button" variant="outline" class="text-destructive" disabled={busy} onclick={() => ((trashOpen = true), (trashError = null))} data-testid="dms-bulk-trash">
 				{tx('dms.bulk.trash')}

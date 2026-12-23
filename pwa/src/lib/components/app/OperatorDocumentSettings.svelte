@@ -203,7 +203,7 @@
 					</div>
 				{/if}
 				<div class="flex flex-wrap items-center gap-3">
-					<Button type="submit" disabled={saving} data-testid="docop-save">{t('docop.save')}</Button>
+					<Button working={saving} failed={!!error || fieldErrors.length > 0} type="submit" disabled={saving} data-testid="docop-save">{t('docop.save')}</Button>
 					{#if saved}<span role="status" class="text-sm" data-testid="docop-saved">{t('docop.saved')}</span>{/if}
 				</div>
 			</form>
