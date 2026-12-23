@@ -5,19 +5,21 @@
  * Design reference: TimeTrack (structure only, own implementation).
  */
 
-export const DEFAULT_ACCENT = '#2563eb';
+/** The LAB orange of the laboratory glass catalogue (card 703A0C3B): the colour of an account without an own one. */
+export const DEFAULT_ACCENT = '#f4822f';
 export const MIN_TEXT_CONTRAST = 4.5;
 /** Controls (buttons) must stand out from the page (WCAG 1.4.11). */
 export const MIN_FILL_CONTRAST = 3;
 
 /** Page and sidebar background per scheme (must match `--background` / `--sidebar` in layout.css). */
 export const SURFACES = {
-	light: { background: '#ffffff', sidebar: '#fafafa' },
-	dark: { background: '#09090b', sidebar: '#18181b' }
+	light: { background: '#e6ecec', sidebar: '#f7fafa' },
+	dark: { background: '#0b1113', sidebar: '#182225' }
 } as const;
 
 /** Palette offered on the appearance page; ids are only labels for the UI, the account stores the colour. */
 export const ACCENT_PRESETS = [
+	{ id: 'lab', hex: DEFAULT_ACCENT },
 	{ id: 'blue', hex: '#2563eb' },
 	{ id: 'indigo', hex: '#4f46e5' },
 	{ id: 'violet', hex: '#7c3aed' },
@@ -67,7 +69,7 @@ export function mix(top: string, share: number, base: string): string {
 
 export interface AccentTokens {
 	primary: string;
-	foreground: '#ffffff' | '#000000';
+	foreground: string;
 	/** fill on hover: moved away from the foreground, so the text gets more contrast, not less */
 	hover: string;
 	ink: string;
@@ -86,11 +88,24 @@ function shift(hex: string, towards: string, ok: (colour: string) => boolean): s
 	return colour;
 }
 
+/** The catalogue's own values for the LAB orange: dark words on the orange fill, not derived like a user colour. */
+const LAB_TOKENS = {
+	light: { primary: DEFAULT_ACCENT, ink: '#a03f00', share: 14 },
+	dark: { primary: '#ff9a4f', ink: '#ffb07a', share: 15 }
+} as const;
+const LAB_FOREGROUND = '#241003';
+
 export function accentTokens(input: string, dark: boolean): AccentTokens | null {
 	const hex = normalizeHex(input);
 	if (!hex) return null;
 	const { background, sidebar } = dark ? SURFACES.dark : SURFACES.light;
 	const towards = dark ? '#ffffff' : '#000000';
+	if (hex === DEFAULT_ACCENT) {
+		const { primary, ink, share } = dark ? LAB_TOKENS.dark : LAB_TOKENS.light;
+		const checkedSurfaces = [background, sidebar, mix(primary, share, background), mix(primary, share, sidebar)];
+		const soft = `color-mix(in srgb, ${primary} ${share}%, transparent)`;
+		return { primary, foreground: LAB_FOREGROUND, hover: mix('#ffffff', 10, primary), ink, soft, checkedSurfaces };
+	}
 	// A colour too close to the page (graphite on dark, yellow on white) is moved away until buttons stay visible.
 	const primary = shift(hex, towards, (c) => contrastRatio(c, background) >= MIN_FILL_CONTRAST && contrastRatio(textOn(c), c) >= MIN_TEXT_CONTRAST);
 	const share = dark ? 20 : 10;

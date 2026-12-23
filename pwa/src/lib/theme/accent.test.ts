@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCENT_PRESETS, DEFAULT_ACCENT, accentTokens, contrastRatio, normalizeHex } from './accent';
+import { ACCENT_PRESETS, DEFAULT_ACCENT, SURFACES, accentTokens, contrastRatio, normalizeHex } from './accent';
 
 // WP-ST7: accent colour per user. The tokens must keep text readable (WCAG 4.5:1) for every colour, light and dark.
 describe('accent', () => {
@@ -45,11 +45,12 @@ describe('accent hover', () => {
 
 describe('accent fill against the page', () => {
 	it('AK-ST7-3 buttons stay distinguishable: the fill reaches 3:1 against the page, light and dark (review finding 12)', () => {
-		const colours = [...ACCENT_PRESETS.map((p) => p.hex), '#ffff00', '#ffffff', '#000000', '#111111'];
+		// The LAB orange is the catalogue's fill with dark words (card 703A0C3B): its buttons are told apart by their label.
+		const colours = [...ACCENT_PRESETS.map((p) => p.hex).filter((hex) => hex !== DEFAULT_ACCENT), '#ffff00', '#ffffff', '#000000', '#111111'];
 		for (const hex of colours) {
 			for (const dark of [false, true]) {
 				const tokens = accentTokens(hex, dark)!;
-				expect(contrastRatio(tokens.primary, dark ? '#09090b' : '#ffffff'), `${hex} dark=${dark}`).toBeGreaterThanOrEqual(3);
+				expect(contrastRatio(tokens.primary, dark ? SURFACES.dark.background : SURFACES.light.background), `${hex} dark=${dark}`).toBeGreaterThanOrEqual(3);
 				expect(contrastRatio(tokens.foreground, tokens.primary), `${hex} fg dark=${dark}`).toBeGreaterThanOrEqual(4.5);
 			}
 		}

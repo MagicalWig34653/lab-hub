@@ -24,8 +24,8 @@ describe('ThemeStore', () => {
 
 		getPreferences.mockResolvedValueOnce({ accent: null });
 		await store.attach('user-b');
-		expect(store.accent).toBe('#2563eb');
-		expect(document.documentElement.style.getPropertyValue('--ui-accent')).toBe('#2563eb');
+		expect(store.accent).toBe('#f4822f');
+		expect(document.documentElement.style.getPropertyValue('--ui-accent')).toBe('#f4822f');
 
 		// a fresh page load of user A shows the cached colour before the server answers
 		const reloaded = new ThemeStore();

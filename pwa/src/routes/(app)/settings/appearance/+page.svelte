@@ -117,7 +117,7 @@
 						role="radio"
 						aria-checked={checked}
 						disabled={pending}
-						class="flex flex-col items-center gap-1.5 rounded-lg border px-1 py-2.5 text-xs font-medium {checked ? 'bg-ui-accent-soft text-ui-accent-ink border-ui-accent' : 'text-muted-foreground hover:bg-muted'}"
+						class="flex flex-col items-center gap-1.5 rounded-lg border px-1 py-2.5 text-xs font-medium {checked ? 'bg-ui-accent-soft text-ui-accent-ink' : 'text-muted-foreground hover:bg-muted'}"
 						onclick={() => save(preset.hex)}
 						data-testid={`accent-${preset.id}`}
 					>

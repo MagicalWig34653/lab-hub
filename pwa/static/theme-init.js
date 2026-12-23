@@ -14,6 +14,6 @@
 	root.classList.toggle('dark', !!dark);
 	// browser chrome and phone status bar, same colours as ThemeStore.apply()
 	var meta = document.querySelector('meta[name="theme-color"]');
-	if (meta) meta.setAttribute('content', dark ? '#09090b' : '#ffffff');
+	if (meta) meta.setAttribute('content', dark ? '#0b1113' : '#e6ecec');
 	if (accent && /^#[0-9a-f]{6}$/.test(accent)) root.style.setProperty('--ui-accent', accent);
 })();

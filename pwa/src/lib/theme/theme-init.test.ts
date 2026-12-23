@@ -24,25 +24,25 @@ describe('theme-init.js', () => {
 	it('AK-ST4-1/2 follows a dark system before the app starts, browser chrome included', () => {
 		run(true);
 		expect(isDark()).toBe(true);
-		expect(themeColor()).toBe('#09090b');
+		expect(themeColor()).toBe('#0b1113');
 	});
 
 	it('AK-ST4-1/2 follows a light system', () => {
 		run(false);
 		expect(isDark()).toBe(false);
-		expect(themeColor()).toBe('#ffffff');
+		expect(themeColor()).toBe('#e6ecec');
 	});
 
 	it('AK-ST4-1 a stored choice wins over the system, both ways', () => {
 		localStorage.setItem('lh.theme', 'light');
 		run(true);
 		expect(isDark()).toBe(false);
-		expect(themeColor()).toBe('#ffffff');
+		expect(themeColor()).toBe('#e6ecec');
 
 		localStorage.setItem('lh.theme', 'dark');
 		run(false);
 		expect(isDark()).toBe(true);
-		expect(themeColor()).toBe('#09090b');
+		expect(themeColor()).toBe('#0b1113');
 	});
 
 	it('follows the system when storage is blocked', () => {

@@ -115,14 +115,12 @@
 	{#if recoveryRemaining !== null && recoveryRemaining < RECOVERY_LOW}
 		{@const none = recoveryRemaining === 0}
 		<div
-			class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border-2 p-4 md:px-6 {none
-				? 'border-red-600 bg-red-50 dark:border-red-500 dark:bg-red-950'
-				: 'border-amber-500 bg-amber-50 dark:border-amber-400 dark:bg-amber-950'}"
+			class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] p-4 md:px-6 {none ? 'bg-destructive/10' : 'bg-warning text-warning-foreground'}"
 			role={none ? 'alert' : 'status'}
 			data-testid="recovery-hint"
 			data-level={none ? 'none' : 'low'}
 		>
-			<TriangleAlert class="size-5 shrink-0 {none ? 'text-red-700 dark:text-red-300' : 'text-amber-700 dark:text-amber-300'}" aria-hidden="true" />
+			<TriangleAlert class="size-5 shrink-0 {none ? 'text-destructive' : ''}" aria-hidden="true" />
 			<div class="min-w-0 flex-1 basis-60">
 				<p class="font-semibold">{t(none ? 'dashboard.recoveryHint.titleNone' : 'dashboard.recoveryHint.title')}</p>
 				<p class="text-sm">

@@ -112,7 +112,7 @@
 <ErrorBanner message={error} />
 
 {#if fresh}
-	<section class="border-ui-accent mb-5 rounded-lg border-2 p-4" aria-labelledby="token-fresh-title" data-testid="token-fresh">
+	<section class="bg-ui-accent-soft mb-5 rounded-lg border p-4" aria-labelledby="token-fresh-title" data-testid="token-fresh">
 		<h2 id="token-fresh-title" class="mb-1 text-base font-semibold">{tx('dms.tokens.freshTitle', { name: fresh.name })}</h2>
 		<p class="mb-2 text-sm font-medium" role="alert">{tx('dms.tokens.freshWarning')}</p>
 		<p class="mb-2 text-sm" data-testid="token-fresh-tenant">{tx('dms.tokens.freshTenant', { tenant: fresh.tenant })}</p>

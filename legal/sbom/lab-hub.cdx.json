@@ -913,6 +913,40 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/%40fontsource-variable/national-park@5.3.1",
+      "name": "@fontsource-variable/national-park",
+      "version": "5.3.1",
+      "purl": "pkg:npm/%40fontsource-variable/national-park@5.3.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2401243da468d0d831e6f5a37347f44cec8830f2a16b574f358ea8e5950ce21a932518aee21e1dda73ff59207a3699c8f1aefafbb100c06745b3280dfb483314"
+        }
+      ],
+      "properties": [
+        {
+          "name": "labhub:ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "labhub:dev",
+          "value": "true"
+        },
+        {
+          "name": "labhub:optional",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/%40internationalized/date@3.12.4",
       "name": "@internationalized/date",
       "version": "3.12.4",
