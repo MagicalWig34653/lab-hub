@@ -150,19 +150,26 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 		headers: { 'X-CSRF-Token': session.csrf_token }
 	});
 	expect(removed.status()).toBe(204);
-	const late = await register(openToken, 'late', 'Late Guest');
-	await expect(late.page.getByTestId('form-error').or(late.page.getByTestId('dashboard-heading'))).toBeVisible();
-	if (shots) {
-		for (const [width, suffix] of [[1280, ''], [390, '-handy']] as const) {
+	// Pictures of the invitation page on phone, tablet and desktop, light and dark, only with E2E_SCREENSHOT_DIR.
+	const pictures = async (page: typeof owner, name: string) => {
+		if (!shots) return;
+		for (const [width, height, suffix] of [[1280, 800, ''], [820, 1180, '-tablet'], [390, 844, '-handy']] as const) {
 			for (const mode of ['light', 'dark'] as const) {
-				await late.page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
-				await late.page.emulateMedia({ colorScheme: mode });
-				await late.page.mouse.move(0, 0);
-				await late.page.screenshot({ path: `${shots}/einladung-abgelehnt${suffix}-${mode}.png`, animations: 'disabled' });
+				await page.setViewportSize({ width, height });
+				await page.emulateMedia({ colorScheme: mode });
+				await page.mouse.move(0, 0);
+				await page.screenshot({ path: `${shots}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
 			}
 		}
-	}
-
+	};
+	const untouched = await second.context.browser()!.newPage({ locale: 'de-DE' });
+	await untouched.goto(`${new URL(owner.url()).origin}/invite/${openToken}`);
+	await expect(untouched.getByRole('button', { name: 'Passkey anlegen' })).toBeVisible();
+	await pictures(untouched, 'einladung-leer');
+	await untouched.close();
+	const late = await register(openToken, 'late', 'Late Guest');
+	await expect(late.page.getByTestId('form-error').or(late.page.getByTestId('dashboard-heading'))).toBeVisible();
+	await pictures(late.page, 'einladung-abgelehnt');
 	await expect(late.page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
 	await expect(late.page).toHaveURL(/\/invite\//);
 
