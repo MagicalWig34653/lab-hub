@@ -64,6 +64,8 @@ test('HIG-3 on a phone the header shows long page names in full', async ({ page,
 		await expect(title).toBeVisible();
 		expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1), path).toBe(true);
 		expect((await page.locator('header').boundingBox())!.height, path).toBeLessThanOrEqual(64);
+		// the tenant choice keeps its width, the title gives way
+		expect((await page.getByTestId('tenant-switch').boundingBox())!.width, path).toBeGreaterThanOrEqual(147);
 	}
 });
 
@@ -103,4 +105,15 @@ test('HIG-7 one open suggestion is counted in the singular', async ({ page, cont
 	expect((await request.post('/api/__mock/dms/seed', { data })).status()).toBe(204);
 	await page.goto('/dms/review');
 	await expect(page.getByTestId('review-count')).toHaveText('1 offener Vorschlag');
+});
+
+test('HIG-8 on phone and tablet the way back and the tag checkboxes of a document are at least 28 px to hit', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	expect((await request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Mietvertrag Muster' } })).status()).toBe(204);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dms');
+	await page.getByRole('link', { name: 'Mietvertrag Muster', exact: true }).click();
+	expect((await page.getByTestId('dms-back').boundingBox())!.height).toBeGreaterThanOrEqual(28);
+	const tag = page.locator('[data-testid^="dms-edit-tag-"]').first();
+	expect(await tag.evaluate((el) => el.closest('label')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(28);
 });
