@@ -89,7 +89,7 @@
 			parts.push(`${formatDate(job.params.date_from, i18n.locale) || '…'} – ${formatDate(job.params.date_to, i18n.locale) || '…'}`);
 		}
 		if (job.params.document_type_id) parts.push(nameOf(masters.types, job.params.document_type_id) || job.params.document_type_id.slice(0, 8));
-		if (job.params.document_ids) parts.push(tx('dms.exports.selected', { count: job.params.document_ids.length }));
+		if (job.params.document_ids) parts.push(tx(job.params.document_ids.length === 1 ? 'dms.exports.selectedOne' : 'dms.exports.selected', { count: job.params.document_ids.length }));
 		return parts.length > 0 ? parts.join(' · ') : tx('dms.exports.scopeAll');
 	}
 </script>

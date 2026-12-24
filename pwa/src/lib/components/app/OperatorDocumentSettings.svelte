@@ -170,7 +170,7 @@
 			<form class="space-y-5" novalidate onsubmit={save}>
 				<div class="text-sm">
 					<span class="mb-1 block font-medium">{t('docop.ocr')}</span>
-					<label class="flex items-center gap-2">
+					<label class="flex min-h-7 items-center gap-2">
 						<input type="checkbox" class="size-4" bind:checked={ocr} disabled={confirmShorter} data-testid="docop-ocr" />
 						<span>{ocr ? t('docop.ocrOn') : t('docop.ocrOff')}</span>
 					</label>

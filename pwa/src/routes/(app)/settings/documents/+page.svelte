@@ -153,7 +153,7 @@
 					<div class="text-sm">
 						<span class="mb-1 block font-medium">{t('docset.ocr')}</span>
 						{#if settings.ocr_allowed}
-							<label class="flex items-center gap-2">
+							<label class="flex min-h-7 items-center gap-2">
 								<input type="checkbox" class="size-4" bind:checked={ocr} disabled={!canManage || confirmShorter} data-testid="docset-ocr" />
 								<span>{ocr ? t('docset.ocrOn') : t('docset.ocrOff')}</span>
 							</label>

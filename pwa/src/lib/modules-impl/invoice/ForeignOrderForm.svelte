@@ -71,7 +71,10 @@
 {#if !ready}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
 {:else if orders.length === 0}
-	<p class="text-muted-foreground" data-testid="fo-no-order">{tx('invoice.fo.form.noOrder')}</p>
+	<p class="text-muted-foreground" data-testid="fo-no-order">
+		{tx('invoice.fo.form.noOrder')}
+		<a class="text-primary underline underline-offset-4" href="/invoice" data-testid="fo-no-order-link">{tx('invoice.fo.form.toDocuments')}</a>
+	</p>
 {:else if suppliers.length === 0}
 	<p class="text-muted-foreground" data-testid="fo-no-supplier">{tx('invoice.fo.form.noSupplier')}</p>
 {:else}

@@ -302,7 +302,7 @@
 				{#if session.isRecovery}
 					<a href="/dashboard" class="truncate font-semibold">{t('app.name')}</a>
 				{:else}
-					<p class="truncate font-semibold lg:hidden" data-testid="header-title">{currentItem ? tx(currentItem.labelKey) : t('app.name')}</p>
+					<p class="line-clamp-2 min-w-0 leading-tight font-semibold lg:hidden" data-testid="header-title">{currentItem ? tx(currentItem.labelKey) : t('app.name')}</p>
 				{/if}
 				{#if currentItem && !session.isRecovery}
 					<p class="flex min-w-0 items-center gap-1.5 text-sm max-lg:hidden" data-testid="breadcrumbs">

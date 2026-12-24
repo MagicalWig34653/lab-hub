@@ -119,7 +119,7 @@
 			<Button type="button" variant="outline" onclick={() => void load()} data-testid="source-refresh">{tx('dms.sources.refresh')}</Button>
 			{#if canManage}
 				<Button type="button" onclick={() => ((editing = { kind: 'mail', source: null }), (saved = null))} data-testid="source-new-mail">{tx('dms.sources.newMail')}</Button>
-				<Button type="button" onclick={() => ((editing = { kind: 'folder', source: null }), (saved = null))} data-testid="source-new-folder">{tx('dms.sources.newFolder')}</Button>
+				<Button type="button" variant="outline" onclick={() => ((editing = { kind: 'folder', source: null }), (saved = null))} data-testid="source-new-folder">{tx('dms.sources.newFolder')}</Button>
 			{/if}
 		{/snippet}
 	</PageHeader>
