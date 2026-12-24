@@ -292,8 +292,7 @@ done
 # Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.
 # Comments, path filters and docs are no call. Every gated spec and every scripts/e2e-*.sh is executed or listed below.
 # Limit: a condition inside a called script is not evaluated (except E2E_PWA for the scan spec).
-e2e_exceptions="pwa/e2e/auth.spec.ts by hand: npm run test:e2e
-pwa/e2e/device-login.spec.ts by hand: npm run test:e2e:devices
+e2e_exceptions="pwa/e2e/device-login.spec.ts by hand: npm run test:e2e:devices
 pwa/e2e/dms.spec.ts by hand: npm run test:e2e:dms and test:e2e:stack
 pwa/e2e/stack-restart.spec.ts by hand: npm run test:e2e:stack-restart
 pwa/e2e/dms-import.spec.ts by hand: runs in scripts/e2e-paperless-pwa.sh

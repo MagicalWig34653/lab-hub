@@ -242,6 +242,43 @@ final class TenantTests: AuthTestCase {
         XCTAssertEqual(role, "tax_advisor")
     }
 
+    /// An invitation is only redeemable while its creator may still invite into the tenant.
+    func testInvitationDiesWithTheInvitersPermission() async throws {
+        let alice = try await bootstrap(app1, VirtualAuthenticator())
+        let tenant = try await tenantOf(alice)
+        let list = "api/v1/tenants/\(tenant)/members"
+        func options(_ token: String, _ handle: String) async throws -> Resp {
+            try await call(app2, .POST, "api/v1/auth/register/options", json: ["invite_token": token, "handle": handle, "display_name": "Synthetic"])
+        }
+        for (index, change) in ["demoted", "removed", "disabled"].enumerated() {
+            let inviter = try await addUser("owner", handle: "inviter\(index)", tenant: tenant, by: alice)
+            let token = try await invite(app1, by: inviter, tenant: tenant, role: "owner")
+            // A registration that already started must not survive the change either.
+            let started = try await options(token, "late\(index)")
+            XCTAssertEqual(started.status, .ok)
+            switch change {
+            case "demoted":
+                let r = try await call(app1, .PATCH, "\(list)/\(inviter.userID)", json: ["role": "accountant"], token: alice.token)
+                XCTAssertEqual(r.status, .ok)
+            case "removed":
+                let r = try await call(app1, .DELETE, "\(list)/\(inviter.userID)", token: alice.token)
+                XCTAssertEqual(r.status, .noContent)
+            default:
+                try await db.raw("UPDATE users SET disabled_at = now() WHERE id = \(bind: UUID(uuidString: inviter.userID)!)").run()
+            }
+            let fresh = try await options(token, "fresh\(index)")
+            XCTAssertEqual(fresh.status, .gone, change)
+            XCTAssertEqual(fresh.problemCode, "invitation_invalid", change)
+            let credential = try VirtualAuthenticator().registration(try XCTUnwrap(started.json["public_key"] as? [String: Any]))
+            let verified = try await call(app2, .POST, "api/v1/auth/register/verify",
+                                          json: ["challenge_id": started.json["challenge_id"]!, "credential": credential], headers: ["X-Auth-Transport": "bearer"])
+            XCTAssertEqual(verified.status, .gone, change)
+            XCTAssertEqual(verified.problemCode, "invitation_invalid", change)
+        }
+        let created = try await scalar("SELECT count(*)::bigint AS v FROM users WHERE handle LIKE 'late%' OR handle LIKE 'fresh%'", as: Int64.self)
+        XCTAssertEqual(created, 0)
+    }
+
     // MARK: Mitgliedschaftsänderungen
 
     /// Zwei Instanzen: Rollen- und Mitgliedschaftsänderungen wirken sofort auf der jeweils anderen Instanz (kein Cache).
