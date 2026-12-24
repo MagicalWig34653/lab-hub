@@ -230,6 +230,6 @@ enum DMSRuleEngine {
             out = out.replacingOccurrences(of: "{\(token)}", with: value)
         }
         let title = clean(out).precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? nil : String(title.prefix(300))
+        return title.isEmpty ? nil : title.prefixScalars(300)
     }
 }
