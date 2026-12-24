@@ -10,7 +10,7 @@ import NIOCore
 
 /// WP-K7: events (outbox), webhook endpoints and deliveries. Synthetic data only; the receiver is a local HTTP server.
 final class WebhookReceiver: @unchecked Sendable {
-    struct Hit: Sendable { let path: String; let headers: HTTPHeaders; let body: String }
+    struct Hit: Sendable { let path: String; let headers: HTTPHeaders; let body: String; var at = Date() }
 
     private let lock = NSLock()
     private var recorded: [Hit] = []
@@ -414,6 +414,13 @@ final class WebhookProcessTests: WebhookTestBase {
         while try await rowCount("event_deliveries", "state = 'delivered' AND attempts = 2") == 0, Date() < end { try await Task.sleep(for: .milliseconds(100)) }
         let done = try await rowCount("event_deliveries", "state = 'delivered' AND attempts = 2")
         XCTAssertEqual(done, 1)
+        // Run record for the CI log: synthetic data only, never the secret.
+        let start = receiver.hits[0].at
+        for (hit, answer) in zip(receiver.hits, [500, 200]) {
+            let header = { hit.headers.first(name: $0) ?? "-" }
+            print("WEBHOOK-RUN +\(String(format: "%.1f", hit.at.timeIntervalSince(start)))s type=\(header("X-Hub-Event-Type")) event=\(header("X-Hub-Event-Id")) timestamp=\(header("X-Hub-Timestamp")) signature=\(header("X-Hub-Signature")) signature_checked=yes receiver_answered=\(answer) body=\(hit.body)")
+        }
+        print("WEBHOOK-RUN delivery state=delivered attempts=2")
     }
 
     /// LISTEN/NOTIFY wakes an idle worker long before its poll interval.

@@ -319,6 +319,7 @@ final class TenantTests: AuthTestCase {
         let v = try await scalar("SELECT max(version)::bigint AS v FROM schema_version", as: Int64.self)
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let database = app1.db(.psql)
+        try await CreateEventsAndWebhooks().revert(on: database)  // WP-K7 (029): references tenants
         try await CreateOAuth().revert(on: database)  // Karte 7D0C2DE4 (026) zuerst: verweist auf users/tenants
         try await CreateMcpAudit().revert(on: database)  // Karte 7D0C2DE4 (025)
         try await CreateDeviceLogins().revert(on: database)  // WP-AB1 (024) zuerst: verweist auf users/tenants
