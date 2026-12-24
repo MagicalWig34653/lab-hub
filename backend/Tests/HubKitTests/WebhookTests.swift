@@ -417,7 +417,7 @@ final class WebhookProcessTests: WebhookTestBase {
         // Run record for the CI log: synthetic data only, never the secret.
         let start = receiver.hits[0].at
         for (hit, answer) in zip(receiver.hits, [500, 200]) {
-            let header = { hit.headers.first(name: $0) ?? "-" }
+            let header = { (name: String) -> String in hit.headers.first(name: name) ?? "-" }
             print("WEBHOOK-RUN +\(String(format: "%.1f", hit.at.timeIntervalSince(start)))s type=\(header("X-Hub-Event-Type")) event=\(header("X-Hub-Event-Id")) timestamp=\(header("X-Hub-Timestamp")) signature=\(header("X-Hub-Signature")) signature_checked=yes receiver_answered=\(answer) body=\(hit.body)")
         }
         print("WEBHOOK-RUN delivery state=delivered attempts=2")
