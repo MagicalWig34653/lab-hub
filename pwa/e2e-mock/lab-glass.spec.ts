@@ -351,7 +351,8 @@ test('LG-13 the working motion runs on the button that was pressed, and a reject
 
 test('LG-ICON tab, home screen and app show the flat LAB hub symbol', async ({ page }) => {
 	await page.goto('/login');
-	await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/icons/icon.svg');
+	// relative in the served page, absolute once the app has started
+	await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /\/icons\/icon\.svg$/);
 	// Colour of one point of the 200 x 200 artwork, as the browser renders the file.
 	const colorAt = (src: string, x: number, y: number) =>
 		page.evaluate(
