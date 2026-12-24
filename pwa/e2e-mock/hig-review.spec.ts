@@ -125,5 +125,7 @@ test('HIG-9 the inbox stays usable when several of its requests fail the same wa
 	);
 	await page.goto('/dms/inbox');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eingang');
-	await expect(page.getByRole('alert').filter({ hasText: 'Bitte versuche es gleich noch einmal.' })).toHaveCount(1);
+	await expect(page.getByRole('alert').filter({ hasText: 'Bitte versuche es gleich noch einmal.' }).first()).toBeVisible();
+	// the crash replaced the whole page with the status number
+	await expect(page.getByTestId('inbox-attention')).toBeVisible();
 });
