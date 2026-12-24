@@ -68,6 +68,7 @@ enum InvoiceLinks {
             charges += sign; charges += " FROM invoice_charges WHERE document_id = \(bind: source)"
             try await s.raw(charges).run()
             try await InvoiceDocuments.recalculate(id, tenant: tenant, on: s)
+            if creditNote { try await adoptMergedContact(id, tenant: tenant, on: s) }
             try await s.raw("""
                 INSERT INTO invoice_document_links (tenant_id, from_document_id, to_document_id, kind, created_by)
                 VALUES (\(bind: tenant), \(bind: source), \(bind: id), \(bind: creditNote ? "credit_note" : "conversion"), \(bind: actor))
@@ -80,6 +81,19 @@ enum InvoiceLinks {
 
     // MARK: Prüfungen für Belege
 
+    /// Moves a credit note draft whose contact was merged away to the surviving contact; returns the draft's contact.
+    /// Only the draft changes, finalized documents keep what they were issued with.
+    @discardableResult
+    private static func adoptMergedContact(_ draft: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> UUID? {
+        guard let contact = try await s.raw("SELECT contact_id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: draft)")
+            .first()?.decode(column: "contact_id", as: UUID?.self) else { return nil }
+        let target = try await ContactService.mergeTarget(of: contact, tenant: tenant, on: s)
+        if target != contact {
+            try await s.raw("UPDATE invoice_documents SET contact_id = \(bind: target), updated_at = now() WHERE tenant_id = \(bind: tenant) AND id = \(bind: draft)").run()
+        }
+        return target
+    }
+
     /// Die Art eines per Umwandlung oder Gutschrift erzeugten Entwurfs bleibt.
     static func checkKindChange(_ id: UUID, to kind: String, on s: any SQLDatabase) async throws {
         guard try await s.raw("""
@@ -88,24 +102,31 @@ enum InvoiceLinks {
             """).first() == nil else { throw InvoiceError.invalid("document_type_id", "kind_locked") }
     }
 
+    /// Returns the contact of the credit note after following merges (nil without a linked invoice).
     /// Beim Finalisieren einer verknüpften Gutschrift (vor der Nummernvergabe): negativ, gleiche Währung und gleicher Kontakt wie die Rechnung,
     /// zusammen mit früheren Gutschriften nie mehr als die Rechnung. Die Sperre der Rechnung serialisiert parallele Gutschriften und Zuordnungen.
-    static func checkCreditNote(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
+    @discardableResult
+    static func checkCreditNote(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> UUID? {
         guard let link = try await s.raw("""
             SELECT from_document_id AS source FROM invoice_document_links WHERE tenant_id = \(bind: tenant) AND to_document_id = \(bind: id) AND kind = 'credit_note'
-            """).first() else { return }
+            """).first() else { return nil }
+        let contact = try await adoptMergedContact(id, tenant: tenant, on: s)
         let source = try link.decode(column: "source", as: UUID.self)
         _ = try await s.raw("SELECT 1 AS x FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) FOR UPDATE").first()
+        guard let billed = try await s.raw("SELECT contact_id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source)")
+            .first()?.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.notFound }
+        let invoiceContact = try await ContactService.mergeTarget(of: billed, tenant: tenant, on: s)
         guard let c = try await s.raw("""
-            SELECT n.gross_total < 0 AS negative, n.currency = i.currency AS same_currency, n.contact_id = i.contact_id AS same_contact,
+            SELECT n.gross_total < 0 AS negative, n.currency = i.currency AS same_currency,
               i.gross_total + n.gross_total + (SELECT coalesce(sum(o.gross_total), 0) FROM invoice_document_links l JOIN invoice_documents o ON o.id = l.to_document_id
                  WHERE l.from_document_id = i.id AND l.kind = 'credit_note' AND o.status = 'final' AND o.id <> n.id) >= 0 AS within
             FROM invoice_documents n, invoice_documents i WHERE n.id = \(bind: id) AND i.id = \(bind: source)
             """).first() else { throw InvoiceError.notFound }
         guard try c.decode(column: "negative", as: Bool.self) else { throw InvoiceError.invalid("lines", "credit_must_be_negative") }
         guard try c.decode(column: "same_currency", as: Bool.self) else { throw InvoiceError.invalid("currency", "differs_from_invoice") }
-        guard try c.decode(column: "same_contact", as: Bool.self) else { throw InvoiceError.invalid("contact_id", "differs_from_invoice") }
+        guard contact == invoiceContact else { throw InvoiceError.invalid("contact_id", "differs_from_invoice") }
         guard try c.decode(column: "within", as: Bool.self) else { throw InvoiceError.invalid("lines", "credit_exceeds_invoice") }
+        return contact
     }
 
     // MARK: Verknüpfungen
