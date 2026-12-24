@@ -1,5 +1,5 @@
 import { expect, test } from '../e2e/systemprotokolle';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
@@ -145,4 +145,126 @@ test('HIG-10 the list of documents on a phone shows state, a localized amount an
 	await expect(page.getByTestId('invoice-count')).toHaveText('1 Beleg');
 	await expect(page.getByTestId('invoice-row')).toContainText('1.190,00');
 	await expect(page.getByTestId('invoice-state')).toBeInViewport({ ratio: 1 });
+});
+
+const SERVER_ERROR = { status: 500, contentType: 'application/problem+json', body: JSON.stringify({ status: 500, code: 'internal' }) };
+/** Every data request of a page, but not the ones the shell needs to show the page at all. */
+const PAGE_DATA = /\/api\/v1\/(tenants\/[^/]+\/(?!modules\b|members\b)[a-z]|system\/|auth\/api-tokens|auth\/passkeys|auth\/sessions)/;
+const EMPTY_TEXT = /Noch keine|Noch nichts|Alles erledigt|Keine |\b0 (Belege|Dokumente|offene)|Es gibt noch keine|Lade …/;
+
+test('HIG-11 a page that cannot load says so, offers a retry and claims nothing about its content', async ({ page, context }) => {
+	test.setTimeout(120_000);
+	await bootstrap(page, context);
+	const paths = [
+		'/dms/inbox', '/dms/review', '/dms/duplicates', '/dms/trash', '/dms/rules', '/dms/masters', '/dms/sources', '/dms/tokens', '/dms/integrity', '/dms/exports', '/dms/import',
+		'/invoice', '/invoice/foreign-orders', '/invoice/foreign-orders/new', '/settings/security', '/settings/sessions', '/settings/devices', '/settings/members'
+	];
+	for (const path of paths) {
+		// the members list is tenant data too, the other pages keep the list of memberships
+		const data = path === '/settings/members' ? /\/api\/v1\/tenants\/[^/]+\/members/ : path === '/settings/devices' ? /\/api\/v1\/auth\/devices/ : PAGE_DATA;
+		await page.route(data, (route) => route.fulfill(SERVER_ERROR));
+		await page.goto(path);
+		const retry = page.getByTestId('error-retry').first();
+		await expect.soft(retry, path).toBeVisible();
+		await expect.soft(page.getByRole('main'), path).not.toContainText(EMPTY_TEXT);
+		await expect.soft(page.getByRole('main').locator('table'), path).toHaveCount(0);
+		await page.unroute(data);
+		if (await retry.isVisible()) {
+			await retry.click();
+			await expect.soft(page.getByTestId('error-banner'), path).toHaveCount(0);
+		}
+	}
+});
+
+test('HIG-12 when the workspace cannot load, no page claims a missing permission or keeps loading', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route(/\/api\/v1\/tenants\/[^/]+(\/modules)?$/, (route) => route.fulfill(SERVER_ERROR));
+	for (const path of ['/settings/members', '/settings/documents', '/settings/modules', '/dms/inbox', '/invoice']) {
+		await page.goto(path);
+		await expect.soft(page.getByRole('button', { name: 'Erneut versuchen' }), path).toBeVisible();
+		await expect.soft(page.getByRole('main'), path).not.toContainText(/fehlt die Berechtigung|Lade …/);
+	}
+});
+
+test('HIG-13 loading shows placeholders and no count of something not yet known', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route(PAGE_DATA, () => new Promise<void>(() => {}));
+	for (const path of ['/invoice', '/dms/review', '/dms/inbox', '/dms/tokens']) {
+		await page.goto(path);
+		await expect.soft(page.getByTestId('skeleton'), path).toBeVisible();
+		await expect.soft(page.getByRole('main'), path).not.toContainText(/0 offene/);
+	}
+});
+
+/** WCAG contrast of an element's text on the first opaque background behind it. */
+const contrast = (el: Element) => {
+	const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+	const rgb = (color: string) => {
+		ctx.clearRect(0, 0, 1, 1);
+		ctx.fillStyle = color;
+		ctx.fillRect(0, 0, 1, 1);
+		return ctx.getImageData(0, 0, 1, 1).data;
+	};
+	const luminance = (c: Uint8ClampedArray) =>
+		[c[0], c[1], c[2]].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+	let node: Element | null = el;
+	while (node && rgb(getComputedStyle(node).backgroundColor)[3] < 250) node = node.parentElement;
+	const a = luminance(rgb(getComputedStyle(el).color));
+	const b = luminance(rgb(getComputedStyle(node ?? document.body).backgroundColor));
+	return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+};
+
+test('HIG-14 the way to the documents from an empty foreign order form is readable', async ({ page, context }) => {
+	await bootstrap(page, context);
+	for (const scheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: scheme });
+		await page.goto('/invoice/foreign-orders/new');
+		expect(await page.getByTestId('fo-no-order-link').evaluate(contrast), scheme).toBeGreaterThanOrEqual(4.5);
+	}
+});
+
+test('HIG-15 links and filter boxes on phone and tablet are at least 28 px high', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const data = { count: 1, title: 'Rechnung Muster', extraction: { kind: 'invoice', amount: '119.00', due_date: '2026-12-26', reference: 'R-1' } };
+	expect((await page.request.post('/api/__mock/dms/seed', { data })).status()).toBe(204);
+	await page.setViewportSize({ width: 820, height: 1180 });
+	const tall = async (name: string, locator: Locator) => expect.soft((await locator.boundingBox())?.height ?? 0, name).toBeGreaterThanOrEqual(28);
+	await page.goto('/dms/inbox');
+	await tall('inbox document', page.getByTestId('inbox-recent-item').first().getByRole('link'));
+	await page.goto('/dms/tokens');
+	await tall('tokens to scanner', page.getByTestId('tokens-to-scanner'));
+	await page.goto('/invoice/foreign-orders/new');
+	await tall('to documents', page.getByTestId('fo-no-order-link'));
+	await page.goto('/dms');
+
+	await tall('filter box', page.locator('label').filter({ hasText: 'Papierkorb' }).first());
+	await page.goto('/invoice');
+	await page.getByTestId('invoice-new-order_confirmation').click();
+	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
+	await page.getByTestId('invoice-line-description').fill('Flyer A5');
+	await page.getByTestId('invoice-line-price').fill('1000');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
+	await page.goto('/invoice');
+	await tall('invoice number', page.getByTestId('invoice-open').first());
+});
+
+test('HIG-16 singular counts, and no keyboard hint or cut-off search hint on a phone', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const data = { count: 1, title: 'Rechnung Muster', extraction: { kind: 'invoice', amount: '119.00', due_date: '2026-12-26', reference: 'R-1' }, suggest: true };
+	expect((await page.request.post('/api/__mock/dms/seed', { data })).status()).toBe(204);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dms');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Übersicht');
+	await expect.soft(page.getByRole('main')).not.toContainText('1 Dokumente');
+	const cut = await page.getByRole('searchbox').evaluate((input: HTMLInputElement) => {
+		const ctx = document.createElement('canvas').getContext('2d')!;
+		const style = getComputedStyle(input);
+		ctx.font = `${style.fontSize} ${style.fontFamily}`;
+		return ctx.measureText(input.placeholder).width - (input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+	});
+	expect.soft(cut, 'placeholder overflow in px').toBeLessThanOrEqual(0);
+	await page.goto('/dms/review');
+	await expect.soft(page.getByTestId('review-shortcuts')).toBeHidden();
 });
