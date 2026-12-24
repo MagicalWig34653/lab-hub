@@ -39,7 +39,7 @@ export default defineConfig({
 			},
 			// SPA fallback: the backend serves build/index.html for unknown paths so deep links work.
 			adapter: adapterWithVersion,
-			// The service worker arrives with WP-F3.
+			// Registered by UpdateNotice.svelte, which also announces new versions.
 			serviceWorker: { register: false }
 		}),
 		...(useMock ? [mockApiPlugin()] : [])

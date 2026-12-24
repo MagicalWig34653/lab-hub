@@ -51,6 +51,6 @@
 			<Label for="invite-display-name">{t('invite.displayName')}</Label>
 			<Input id="invite-display-name" autocomplete="name" required maxlength={80} bind:value={displayName} />
 		</div>
-		<Button type="submit" class="w-full" disabled={pending}>{t('invite.submit')}</Button>
+		<Button working={pending} failed={!!error} type="submit" class="w-full" disabled={pending}>{t('invite.submit')}</Button>
 	</form>
 </AuthCard>

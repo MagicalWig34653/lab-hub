@@ -87,7 +87,7 @@
 				</select>
 			</label>
 			<div class="flex flex-wrap gap-2">
-				<Button onclick={allow} disabled={phase === 'busy' || !tenant} data-testid="app-login-allow">{t('appLogin.allow')}</Button>
+				<Button working={phase === 'busy'} failed={!!error} onclick={allow} disabled={phase === 'busy' || !tenant} data-testid="app-login-allow">{t('appLogin.allow')}</Button>
 				<Button variant="outline" onclick={() => (phase = 'denied')} data-testid="app-login-deny">{t('appLogin.deny')}</Button>
 			</div>
 		</Card.Content>

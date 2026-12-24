@@ -39,9 +39,9 @@ export function dueText(order: Pick<InvoiceForeignOrder, 'due_light' | 'days_lef
 
 /** Badge colours per light (light and dark mode); each pairs with the text from `dueText`. */
 export const LIGHT_CLASS: Record<InvoiceForeignOrder['due_light'], string> = {
-	green: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100',
-	yellow: 'bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100',
-	red: 'bg-red-100 text-red-950 dark:bg-red-950 dark:text-red-100',
+	green: 'bg-secondary text-secondary-foreground',
+	yellow: 'bg-warning text-warning-foreground',
+	red: 'bg-destructive/10 text-destructive',
 	missing: 'bg-muted text-muted-foreground',
 	none: 'bg-muted text-muted-foreground'
 };

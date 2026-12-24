@@ -2,7 +2,6 @@
 	import type { Snippet } from 'svelte';
 	import * as Card from '#lib/components/ui/card';
 	import * as Alert from '#lib/components/ui/alert';
-	import Layers from '@lucide/svelte/icons/layers';
 	import { t } from '#lib/i18n/index.svelte';
 
 	let {
@@ -14,9 +13,7 @@
 </script>
 
 <p class="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
-	<span class="bg-background text-ui-accent-ink flex size-10 items-center justify-center rounded-[10px] border" aria-hidden="true">
-		<Layers class="size-5" />
-	</span>
+	<img src="/icons/icon.svg" alt="" width="40" height="40" class="size-10" data-testid="brand-mark" />
 	{t('app.name')}
 </p>
 

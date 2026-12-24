@@ -37,7 +37,7 @@
 			<Label for="recover-code">{t('recover.code')}</Label>
 			<Input id="recover-code" autocomplete="off" required bind:value={code} />
 		</div>
-		<Button type="submit" class="w-full" disabled={pending}>{t('recover.submit')}</Button>
+		<Button working={pending} failed={!!error} type="submit" class="w-full" disabled={pending}>{t('recover.submit')}</Button>
 	</form>
 	<p class="text-center text-sm">
 		<a class="text-muted-foreground underline underline-offset-4" href="/login">{t('recover.backToLogin')}</a>

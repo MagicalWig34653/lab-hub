@@ -112,16 +112,16 @@
 <ErrorBanner message={error} />
 
 {#if fresh}
-	<section class="border-ui-accent mb-5 rounded-lg border-2 p-4" aria-labelledby="token-fresh-title" data-testid="token-fresh">
+	<section class="bg-warning text-warning-foreground mb-5 rounded-lg p-4" aria-labelledby="token-fresh-title" data-testid="token-fresh">
 		<h2 id="token-fresh-title" class="mb-1 text-base font-semibold">{tx('dms.tokens.freshTitle', { name: fresh.name })}</h2>
 		<p class="mb-2 text-sm font-medium" role="alert">{tx('dms.tokens.freshWarning')}</p>
 		<p class="mb-2 text-sm" data-testid="token-fresh-tenant">{tx('dms.tokens.freshTenant', { tenant: fresh.tenant })}</p>
-		<p class="bg-muted rounded-md p-2 font-mono text-sm break-all select-all" data-testid="token-plain">{fresh.token}</p>
+		<p class="bg-card text-foreground rounded-md p-2 font-mono text-sm break-all select-all" data-testid="token-plain">{fresh.token}</p>
 		<div class="mt-3 flex flex-wrap items-center gap-2">
-			<Button type="button" onclick={copy} data-testid="token-copy">{tx('dms.tokens.copy')}</Button>
-			<Button type="button" variant="outline" onclick={() => ((fresh = null), (copied = null))} data-testid="token-dismiss">{tx('dms.tokens.dismiss')}</Button>
+			<Button type="button" class="bg-warning-foreground text-warning hover:bg-warning-foreground/90" onclick={copy} data-testid="token-copy">{tx('dms.tokens.copy')}</Button>
+			<Button type="button" variant="outline" class="bg-card text-foreground dark:bg-card" onclick={() => ((fresh = null), (copied = null))} data-testid="token-dismiss">{tx('dms.tokens.dismiss')}</Button>
 			{#if copied === 'ok'}<span role="status" class="text-sm" data-testid="token-copied">{tx('dms.tokens.copied')}</span>{/if}
-			{#if copied === 'failed'}<span role="alert" class="text-destructive text-sm">{tx('dms.tokens.copyFailed')}</span>{/if}
+			{#if copied === 'failed'}<span role="alert" class="text-sm font-semibold">{tx('dms.tokens.copyFailed')}</span>{/if}
 		</div>
 	</section>
 {/if}
@@ -131,9 +131,9 @@
 		<span class="mb-1 block">{tx('dms.tokens.name')}</span>
 		<Input class="w-64" bind:value={name} maxlength={80} aria-invalid={submitted && !nameValid} data-testid="token-name" />
 	</label>
-	<label class="text-sm">
+	<label class="max-w-full min-w-0 text-sm">
 		<span class="mb-1 block">{tx('dms.tokens.scope')}</span>
-		<select class="border-input bg-background h-10 rounded-lg border px-2.5 text-sm" bind:value={scope} data-testid="token-scope">
+		<select class="border-input bg-background h-10 w-full min-w-0 rounded-lg border px-2.5 text-sm" bind:value={scope} data-testid="token-scope">
 			<option value="upload">{tx('dms.tokens.scope.upload')}</option>
 			{#if workspace.can(P.sourceManage)}<option value="bridge">{tx('dms.tokens.scope.bridge')}</option>{/if}
 			<option value="mcp">{tx('dms.tokens.scope.mcp')}</option>
@@ -143,7 +143,7 @@
 		<span class="mb-1 block">{tx('dms.tokens.expiresInDays')}</span>
 		<Input class="w-28" type="number" min="1" max="730" bind:value={days} aria-invalid={submitted && !daysValid} data-testid="token-days" />
 	</label>
-	<Button type="submit" disabled={busy} data-testid="token-create">{tx('dms.tokens.create')}</Button>
+	<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="token-create">{tx('dms.tokens.create')}</Button>
 </form>
 {#if submitted && (!nameValid || !daysValid)}
 	<p role="alert" class="text-destructive mb-3 text-sm" data-testid="token-problem">{tx(nameValid ? 'dms.tokens.daysInvalid' : 'dms.tokens.nameRequired')}</p>

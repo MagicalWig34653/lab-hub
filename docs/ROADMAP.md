@@ -175,6 +175,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-F3 PWA/Offline (M).** AK siehe `FRONTEND.md` Abschnitt 7; Manifest, Icons, Service Worker, Update-Hinweis. Test: Playwright-PWA-Lauf. Abh.: F1.
 
+*Status WP-F3 (23.12.2026): umgesetzt; `pwa/e2e-mock/pwa.spec.ts` belegt Installierbarkeit, Offline-Hinweis, Cache ohne private Daten und Update-Hinweis. Beschreibung: `FRONTEND.md` Abschnitt 7.*
+
 **WP-F4 DMS-UI (L).** Upload (Dropzone, Fortschritt), Liste + Suche + Filter, Detail + Vorschau, Metadaten bearbeiten, Papierkorb. Akzeptanz: AK-F4-1 E2E Upload → Verarbeitung abgeschlossen → Treffer in Suche; F4-2 a11y (axe) ohne serious/critical; F4-3 Tastaturbedienung der Liste; F4-4 Fehlerzustände (Quarantäne, Duplikat) sichtbar. Abh.: F2, D2, S1.
 
 *Status WP-F4: AK-F4-1…4 gegen das Mock-Backend umgesetzt und getestet (Branch wp-F4), E2E gegen das echte Backend nicht gelaufen; offen: Verarbeitungs-/Quarantänestatus (Backend-Route fehlt, O2), Datumsfilter/Facetten ohne Suchbegriff, siehe `docs/handoff/WP-F4.md`.*

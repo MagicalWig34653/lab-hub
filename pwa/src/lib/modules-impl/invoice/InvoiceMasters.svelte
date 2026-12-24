@@ -366,7 +366,7 @@
 					</div>
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 						{#if !typeForm.seriesId}
-							<p id="type-no-series" class="text-sm text-amber-800 dark:text-amber-300" data-testid="type-no-series">{tx('invoice.masters.types.noSeriesWarn')}</p>
+							<p id="type-no-series" class="text-sm text-warning-ink" data-testid="type-no-series">{tx('invoice.masters.types.noSeriesWarn')}</p>
 						{/if}
 						<Button type="button" variant="outline" size="sm" onclick={newSeriesFromType} data-testid="type-series-new">{tx('invoice.masters.types.seriesNew')}</Button>
 					</div>
@@ -409,7 +409,7 @@
 									{#if typeSeries}
 										<span>{typeSeries.name}{#if typeSeries.next_number_preview}<span class="hidden sm:inline" aria-hidden="true" data-testid="type-series-sep">{' · '}</span><span class="text-muted-foreground block whitespace-nowrap sm:inline">{tx('invoice.masters.types.next', { number: typeSeries.next_number_preview })}</span>{/if}</span>
 									{:else}
-										<span class="text-amber-800 dark:text-amber-300"><span class="font-medium">{tx('invoice.masters.types.noSeries')}</span><span class="block text-xs">{tx('invoice.masters.types.noSeriesRow')}</span></span>
+										<span class="text-warning-ink"><span class="font-medium">{tx('invoice.masters.types.noSeries')}</span><span class="block text-xs">{tx('invoice.masters.types.noSeriesRow')}</span></span>
 									{/if}
 								</td>
 								{#if canManage}

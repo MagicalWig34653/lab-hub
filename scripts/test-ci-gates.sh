@@ -195,6 +195,33 @@ if grep -q '^TRUSTED_PROXIES=\|^SETUP_TOKEN=' "$W/settings/.env"; then fail "AK-
 printf 'DB_PASSWORD=klartext\n' >> "$W/settings/.env"
 expect 1 "AK-ST8 --check findet Klartext-Passwort in .env" "$S" --check
 
+# ---- Karte 72787880: ein falsch eingestellter S3-Speicher darf nicht als Erfolg durchgehen (docker und curl sind Ersatz) ----
+mkdir -p "$W/s3bin" "$W/s3"
+cp -R deploy "$W/s3/deploy"
+rm -rf "$W/s3/deploy/compose/secrets" "$W/s3/.env"
+printf key > "$W/s3key"
+env LH_MODE=3 LH_IMAGE=lab-hub:test LH_DOMAIN=localhost LH_OBJECT_STORE=s3 LH_S3_ENDPOINT=http://s3.invalid LH_S3_BUCKET=b \
+  LH_S3_ACCESS_KEY_FILE="$W/s3key" LH_S3_SECRET_KEY_FILE="$W/s3key" LH_START=no LH_PROCEED=y "$W/s3/deploy/setup.sh" --non-interactive > "$W/out" 2>&1 || fail "72787880 setup.sh mit s3"
+cat > "$W/s3bin/docker" << 'EOS'
+#!/usr/bin/env bash
+case "$*" in
+  *" ps -q backend") echo backend-1 ;;
+  *storage-check) echo "$STUB_STORAGE_CHECK"; case "$STUB_STORAGE_CHECK" in *Ordnung*) ;; *) exit 1 ;; esac ;;
+esac
+EOS
+printf '#!/bin/sh\nexit 0\n' > "$W/s3bin/curl"
+chmod +x "$W/s3bin/docker" "$W/s3bin/curl"
+s3_settings() { env PATH="$W/s3bin:$PATH" STUB_STORAGE_CHECK="$1" "$W/s3/deploy/settings.sh" "${@:2}"; }
+expect 1 "72787880 --apply scheitert bei kaputtem S3-Speicher" s3_settings "storage-check: Zugriff verweigert" --apply
+contains "storage-check: Zugriff verweigert" "72787880 --apply nennt die Ursache"
+expect 1 "72787880 --check scheitert bei kaputtem S3-Speicher" s3_settings "storage-check: Zugriff verweigert" --check
+expect 0 "72787880 --apply mit funktionierendem Speicher" s3_settings "storage-check: Objektspeicher ist in Ordnung." --apply
+expect 0 "72787880 --apply mit älterem Image ohne storage-check" s3_settings "Unknown command" --apply
+s3_update() { env PATH="$W/s3bin:$PATH" STUB_STORAGE_CHECK="$1" "$W/s3/deploy/update.sh" --yes --skip-backup-check; }
+expect 1 "72787880 update.sh scheitert bei kaputtem S3-Speicher" s3_update "storage-check: Zugriff verweigert"
+contains "storage-check: Zugriff verweigert" "72787880 update.sh nennt die Ursache"
+expect 0 "72787880 update.sh mit funktionierendem Speicher" s3_update "storage-check: Objektspeicher ist in Ordnung."
+
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
 for f in ci.yml docker.yml bridge.yml; do
   code=$(sed 's/^[[:space:]]*#.*$//' ".github/workflows/$f")
@@ -231,6 +258,35 @@ expect 1 "3ADDF454 roter Test macht ci-backend rot" backend_stub
 tail -n 5 "$W/out" > "$W/tail"; cp "$W/tail" "$W/out"
 contains "ci-backend: ROT" "3ADDF454 letzte Zeilen nennen, dass der Lauf rot ist"
 contains "::error::/x/ExtractionRedosTests.swift:66: error: ExtractionRedosTests.testSlow" "3ADDF454 letzte Zeilen nennen den roten Test (Annotation)"
+
+# ---- Card 6CCF18D4: split CI runs must still cover everything ----
+# A shard without PostgresTests names its own database proof.
+printf '%s\n' "Test Case 'AuthTests.testLogin' passed (0.1 seconds)" "	 Executed 1 tests, with 0 failures (0 unexpected) in 0.1 (0.1) seconds" > "$W/shard.log"
+proof() { GITHUB_STEP_SUMMARY="" LH_DB_PROOF="$1" scripts/check-test-report.sh "$W/shard.log"; }
+expect 0 "6CCF18D4 shard with its own database proof is green" proof AuthTests
+expect 1 "6CCF18D4 shard whose database proof did not run is red" proof PostgresTests
+# ci-backend.sh hands the shard expression to `swift test --skip`
+sed 's/^  run) case/  run) printf "%s " "$@" > "$LH_STUB_ARGS"; case/' "$W/bin/docker" > "$W/bin/docker.new" && mv "$W/bin/docker.new" "$W/bin/docker"
+chmod +x "$W/bin/docker"
+LH_STUB_ARGS="$W/args" LH_CI_TEST_SKIP='Invoice|Auth' backend_stub > "$W/skip.out" 2>&1 || true
+cp "$W/args" "$W/out"
+contains '--skip "$2"' "6CCF18D4 ci-backend passes a skip expression to swift test"
+contains 'Invoice|Auth' "6CCF18D4 ci-backend passes the shard expression"
+cp "$W/skip.out" "$W/out"
+if grep -qE 'veraPDF|E-Rechnung' "$W/out"; then fail "6CCF18D4 shard without render tests runs no PDF/XML validator"; else ok "6CCF18D4 shard without render tests runs no PDF/XML validator"; fi
+# the three backend shards are one partition: A / B without A / everything without A and B
+for line in 'shard: [first, second, third]' \
+  'LH_CI_TEST_FILTER: ${{ matrix.shard == '\''first'\'' && env.SHARD_FIRST || matrix.shard == '\''second'\'' && env.SHARD_SECOND || '\'''\'' }}' \
+  'LH_CI_TEST_SKIP: ${{ matrix.shard == '\''second'\'' && env.SHARD_FIRST || matrix.shard == '\''third'\'' && format('\''{0}|{1}'\'', env.SHARD_FIRST, env.SHARD_SECOND) || '\'''\'' }}'; do
+  if grep -qF -- "$line" .github/workflows/ci.yml; then ok "6CCF18D4 ci.yml: $line"; else fail "6CCF18D4 ci.yml lacks: $line"; fi
+done
+if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep -qF 'shard: [1, 2]' .github/workflows/ci.yml; then ok "6CCF18D4 mock E2E runs both halves"; else fail "6CCF18D4 mock E2E shards incomplete"; fi
+# docker.yml: the takeover smoke runs on the runner that did the mode 1 smoke before
+if [ "$(grep -A1 -E "name: Smoke-Test (Swarm|Übernahme)" .github/workflows/docker.yml | grep -c "matrix.suite == 'swarm'")" = 2 ]; then ok "6CCF18D4 takeover smoke follows the mode 1 smoke"; else fail "6CCF18D4 takeover smoke is not in the suite of the mode 1 smoke"; fi
+# every smoke suite runs on its architecture
+for want in 'amd64 swarm' 'amd64 cluster' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
+  if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
+done
 
 # ---- Card A126305D: an E2E that CI no longer runs must not go unnoticed ----
 # Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.

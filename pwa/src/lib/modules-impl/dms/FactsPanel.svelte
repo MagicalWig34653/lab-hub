@@ -59,7 +59,7 @@
 	<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
 		<h2 id="dms-facts-title" class="panel-title">{tx('dms.facts.title')}</h2>
 		{#if canRerun}
-			<Button type="button" size="sm" variant="outline" disabled={running} onclick={rerun} data-testid="dms-extraction-rerun">{tx('dms.facts.rerun')}</Button>
+			<Button working={running} failed={!!error} type="button" size="sm" variant="outline" disabled={running} onclick={rerun} data-testid="dms-extraction-rerun">{tx('dms.facts.rerun')}</Button>
 		{/if}
 	</div>
 	<ErrorBanner message={error} />

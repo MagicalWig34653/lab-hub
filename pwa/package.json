@@ -19,7 +19,8 @@
 		"test:e2e:devices": "E2E_DEVICES=1 playwright test e2e/device-login.spec.ts",
 		"test:e2e:stack": "E2E_DMS=1 playwright test -c playwright.stack.config.ts e2e/dms.spec.ts",
 		"test:e2e:stack-restart": "playwright test -c playwright.stack.config.ts e2e/stack-restart.spec.ts",
-		"test:e2e:mock": "VITE_MOCK=1 npm run build && playwright test -c playwright.mock.config.ts"
+		"test:e2e:mock": "VITE_MOCK=1 npm run build && playwright test -c playwright.mock.config.ts",
+		"test:e2e:pwa": "VITE_MOCK=1 npm run build && playwright test -c playwright.mock.config.ts pwa.spec"
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",
@@ -29,6 +30,7 @@
 	"devDependencies": {
 		"@axe-core/playwright": "^4.14.0",
 		"@fontsource-variable/inter": "^5.3.0",
+		"@fontsource-variable/national-park": "^5.3.1",
 		"@lucide/svelte": "^1.70.0",
 		"@playwright/test": "^1.65.0",
 		"@redocly/ajv": "8.11.2",

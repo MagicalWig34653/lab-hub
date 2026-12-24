@@ -31,7 +31,7 @@ async function expectNoSeriousA11y(page: Page) {
 
 test('AK-ST7-5 each user keeps an own accent colour, across reload and sign-in', async ({ page, context, browser, baseURL }) => {
 	await bootstrap(page, context);
-	await expect.poll(() => accentOf(page)).toBe('#2563eb');
+	await expect.poll(() => accentOf(page)).toBe('#f4822f');
 
 	await page.getByTestId('header-appearance').click();
 	await expect(page).toHaveURL(/\/settings\/appearance$/);
@@ -53,7 +53,7 @@ test('AK-ST7-5 each user keeps an own accent colour, across reload and sign-in',
 	await other.getByLabel('Anzeigename').fill('Ada Test');
 	await other.getByRole('button', { name: 'Passkey anlegen' }).click();
 	await expect(other).toHaveURL(/\/dashboard$/);
-	await expect.poll(() => accentOf(other)).toBe('#2563eb');
+	await expect.poll(() => accentOf(other)).toBe('#f4822f');
 	await other.goto('/settings/appearance');
 	await other.getByTestId('accent-custom').fill('#7c3aed');
 	await other.getByTestId('accent-custom-apply').click();
@@ -66,14 +66,14 @@ test('AK-ST7-5 each user keeps an own accent colour, across reload and sign-in',
 	// Signing out removes the personal colour from the login page.
 	await page.getByTestId('logout').click();
 	await expect(page).toHaveURL(/\/login$/);
-	await expect.poll(() => accentOf(page)).toBe('#2563eb');
+	await expect.poll(() => accentOf(page)).toBe('#f4822f');
 	await page.getByTestId('login-passkey').click();
 	await expect(page).toHaveURL(/\/dashboard$/);
 	await expect.poll(() => accentOf(page)).toBe('#0d9488');
 
 	await page.goto('/settings/appearance');
 	await page.getByTestId('accent-reset').click();
-	await expect.poll(() => accentOf(page)).toBe('#2563eb');
+	await expect.poll(() => accentOf(page)).toBe('#f4822f');
 });
 
 test('AK-ST4-1/2 system by default, manual dark stays per device and applies before the app starts', async ({ page, context }) => {
@@ -117,7 +117,7 @@ test('AK-ST4-2 under the production CSP the first paint is already dark and no s
 	await expect
 		.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
 		.not.toMatch(/^(rgb\(255, 255, 255\)|oklch\(1 0 0\)|rgba\(0, 0, 0, 0\))$/);
-	expect(await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute('content'))).toBe('#09090b');
+	expect(await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute('content'))).toBe('#0b1113');
 	await page.unroute('**/_app/**/*.js');
 
 	// With the app running under the same CSP: sign in, choose light, reload.

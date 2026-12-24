@@ -98,7 +98,7 @@
 					<tr class="border-t" data-testid="invoice-row" data-kind={doc.kind}>
 						<td class="px-3 py-2">{tx(`invoice.kind.${doc.kind}`)}</td>
 						<td class="px-3 py-2">
-							<a class="text-primary underline-offset-2 hover:underline" href={`/invoice/${doc.id}`} data-testid="invoice-open">
+							<a class="text-ui-accent-ink underline-offset-2 hover:underline" href={`/invoice/${doc.id}`} data-testid="invoice-open">
 								{doc.number ?? tx('invoice.number.none')}
 							</a>
 						</td>

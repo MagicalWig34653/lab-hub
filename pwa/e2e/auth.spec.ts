@@ -74,7 +74,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	await owner.getByTestId('installation-toggle-dms').click();
 	await expect(owner.getByTestId('installation-toggle-dms')).toHaveAttribute('aria-pressed', 'true');
 	// AK-ST5-2: the real backend speaks the API this build expects.
-	await expect(owner.getByTestId('api-version-notice')).toHaveCount(0);
+	await expect(owner.getByTestId('update-notice')).toHaveCount(0);
 
 	// Pictures of WP-ST5 (real PWA, real backend, synthetic names), only with E2E_SCREENSHOT_DIR. The server error and the
 	// other API version are provoked by intercepting that one request; everything else is the real answer.
@@ -105,7 +105,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 				await owner.unroute('**/api/v1/modules/invoice');
 				await owner.route('**/api/version', (route) => route.fulfill({ json: { server: '9.0.0', api: '2', schema: null } }));
 				await owner.goto('/dashboard');
-				await expect(owner.getByTestId('api-version-notice')).toBeVisible();
+				await expect(owner.getByTestId('update-notice')).toBeVisible();
 				await shot('api-stand');
 				await owner.unroute('**/api/version');
 			}

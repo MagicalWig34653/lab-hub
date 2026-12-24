@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { glide } from '#lib/motion/glide';
 	import Check from '@lucide/svelte/icons/check';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import Moon from '@lucide/svelte/icons/moon';
@@ -82,7 +83,7 @@
 		</Card.Header>
 		<Card.Content>
 			<!-- svelte-ignore a11y_interactive_supports_focus -->
-			<div role="radiogroup" aria-label={t('appearance.mode.title')} class="bg-muted inline-flex w-full gap-1 rounded-xl p-1 sm:w-auto" onkeydown={radioKeys}>
+			<div role="radiogroup" aria-label={t('appearance.mode.title')} use:glide={'[aria-checked="true"]'} class="bg-muted inline-flex w-full gap-1 rounded-xl p-1 sm:w-auto" onkeydown={radioKeys}>
 				{#each modes as mode (mode.id)}
 					{@const Icon = mode.icon}
 					{@const checked = theme.mode === mode.id}
@@ -90,7 +91,7 @@
 						type="button"
 						role="radio"
 						aria-checked={checked}
-						class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium sm:flex-none {checked ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+						class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium sm:flex-none {checked ? 'bg-card text-ui-accent-ink shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
 						onclick={() => theme.setMode(mode.id as ThemeMode)}
 						data-testid={`theme-${mode.id}`}
 					>
@@ -117,7 +118,7 @@
 						role="radio"
 						aria-checked={checked}
 						disabled={pending}
-						class="flex flex-col items-center gap-1.5 rounded-lg border px-1 py-2.5 text-xs font-medium {checked ? 'bg-ui-accent-soft text-ui-accent-ink border-ui-accent' : 'text-muted-foreground hover:bg-muted'}"
+						class="flex flex-col items-center gap-1.5 rounded-lg border px-1 py-2.5 text-xs font-medium {checked ? 'bg-ui-accent-soft text-ui-accent-ink' : 'text-muted-foreground hover:bg-muted'}"
 						onclick={() => save(preset.hex)}
 						data-testid={`accent-${preset.id}`}
 					>

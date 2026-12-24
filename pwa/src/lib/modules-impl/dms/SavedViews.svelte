@@ -78,7 +78,7 @@
 	}
 
 	const chipClass =
-		'hover:bg-muted aria-[current=page]:bg-ui-accent-soft aria-[current=page]:text-ui-accent-ink aria-[current=page]:border-ui-accent focus-visible:ring-ring/50 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium whitespace-nowrap focus-visible:ring-3 focus-visible:outline-none';
+		'hover:bg-muted aria-[current=page]:bg-ui-accent-soft aria-[current=page]:text-ui-accent-ink focus-visible:ring-ring/50 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium whitespace-nowrap focus-visible:ring-3 focus-visible:outline-none';
 </script>
 
 <div class="space-y-2" data-testid="dms-views">
@@ -116,7 +116,7 @@
 				<span class="mb-1 block">{tx('dms.views.name')}</span>
 				<Input bind:ref={nameInput} bind:value={name} maxlength={100} required data-testid="dms-view-name" />
 			</label>
-			<Button type="submit" disabled={saving || !name.trim()} data-testid="dms-view-submit">{tx('dms.views.submit')}</Button>
+			<Button working={saving} failed={!!error} type="submit" disabled={saving || !name.trim()} data-testid="dms-view-submit">{tx('dms.views.submit')}</Button>
 			<Button type="button" variant="ghost" onclick={() => (formOpen = false)}>{tx('common.cancel')}</Button>
 		</form>
 	{/if}

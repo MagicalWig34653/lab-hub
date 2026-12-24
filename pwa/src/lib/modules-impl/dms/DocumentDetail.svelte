@@ -57,6 +57,7 @@
 	/** Bumped after a re-run of the recognition: the candidate list reloads. */
 	let suggestionsKey = $state(0);
 	let previewError = $state<string | null>(null);
+	let previewLoading = $state(false);
 
 	// --- processing status (GET …/processing); polled until over, then the document is reloaded for the archive version ---
 	let processing = $state<DmsProcessing | null>(null);
@@ -139,6 +140,8 @@
 		}
 		const role = previewRole(d);
 		if (!role) return;
+		previewError = null;
+		previewLoading = true;
 		try {
 			const blob = await dmsApi.fileBlob(tenantId, d.id, role);
 			if (blob.type === 'application/pdf') previewKind = 'pdf';
@@ -147,6 +150,8 @@
 			previewUrl = URL.createObjectURL(blob);
 		} catch (e) {
 			previewError = errorMessage(e);
+		} finally {
+			previewLoading = false;
 		}
 	}
 
@@ -359,7 +364,12 @@
 						data-testid="dms-preview-mail"
 					></iframe>
 				{:else if previewError}
-					<p class="text-destructive p-4 text-sm">{previewError}</p>
+					<div class="flex flex-col items-center gap-3 p-4 text-center">
+						<p role="alert" class="text-destructive text-sm">{previewError}</p>
+						<Button type="button" size="sm" variant="outline" onclick={() => doc && loadPreview(doc)}>{tx('common.retry')}</Button>
+					</div>
+				{:else if previewLoading}
+					<p role="status" class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-loading">{tx('dms.preview.loading')}</p>
 				{:else}
 					<p class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-none">{tx('dms.preview.none')}</p>
 				{/if}
@@ -463,7 +473,7 @@
 						{/if}
 					{/each}
 					<div class="flex flex-wrap items-center gap-3">
-						<Button type="submit" disabled={!canUpdate || trashed || saving} data-testid="dms-save">{tx('dms.edit.save')}</Button>
+						<Button working={saving} failed={!!formError} type="submit" disabled={!canUpdate || trashed || saving} data-testid="dms-save">{tx('dms.edit.save')}</Button>
 						{#if saved}<span role="status" class="text-sm" data-testid="dms-saved">{tx('dms.edit.saved')}</span>{/if}
 					</div>
 				</fieldset>

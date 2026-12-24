@@ -38,10 +38,15 @@
 		WithElementRef<HTMLAnchorAttributes> & {
 			variant?: ButtonVariant;
 			size?: ButtonSize;
+			/** a save or other real work is running: the liquid rises until it ends, then a tick (or it drains when `failed`) */
+			working?: boolean;
+			failed?: boolean;
 		};
 </script>
 
 <script lang="ts">
+	import { untrack } from "svelte";
+
 	let {
 		class: className,
 		variant = "default",
@@ -51,14 +56,31 @@
 		type = "button",
 		disabled,
 		children,
+		working = false,
+		failed = false,
 		...restProps
 	}: ButtonProps = $props();
+
+	let done = $state<"ok" | "fail" | undefined>(undefined);
+	let ran = false;
+	$effect(() => {
+		if (working) {
+			ran = true;
+			done = undefined;
+		} else if (ran) {
+			ran = false;
+			done = untrack(() => failed) ? "fail" : "ok";
+			const timer = setTimeout(() => (done = undefined), 900);
+			return () => clearTimeout(timer);
+		}
+	});
 </script>
 
 {#if href}
 	<a
 		bind:this={ref}
 		data-slot="button"
+		data-size={size}
 		class={cn(buttonVariants({ variant, size }), className)}
 		href={disabled ? undefined : href}
 		aria-disabled={disabled}
@@ -72,6 +94,10 @@
 	<button
 		bind:this={ref}
 		data-slot="button"
+		data-size={size}
+		data-variant={variant}
+		data-done={done}
+		aria-busy={working || undefined}
 		class={cn(buttonVariants({ variant, size }), className)}
 		{type}
 		{disabled}
