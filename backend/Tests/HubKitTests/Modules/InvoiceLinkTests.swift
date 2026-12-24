@@ -98,7 +98,8 @@ final class InvoiceLinkTests: InvoicePaymentTestBase, @unchecked Sendable {
         let small: [String: Any] = ["lines": [["kind": "item", "description": "x", "quantity": "-1", "unit_price": "10", "tax_rate": "0"]]]
         let inv = try await invoice(s)
         let original = try await call(app1, .GET, s.docs + "/\(inv)", token: s.token)
-        let early = try XCTUnwrap((try await creditNote(s, inv)).json["id"] as? String)
+        let beforeMerge = try await creditNote(s, inv)
+        let early = try XCTUnwrap(beforeMerge.json["id"] as? String)
         _ = try await call(app1, .PATCH, s.docs + "/\(early)", json: small, token: s.token)
 
         let second = try await newContact("Kunde AG neu")
