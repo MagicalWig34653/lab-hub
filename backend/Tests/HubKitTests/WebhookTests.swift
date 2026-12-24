@@ -54,6 +54,9 @@ final class WebhookReceiver: @unchecked Sendable {
 let webhookSecretKey = "synthetic-secret-key-for-webhook-tests-0123456789"
 
 class WebhookTestBase: InvoiceTestBase {
+    // All modules: the event types come from them, and `App worker` refuses a schema with missing migrations.
+    override var testModules: [any HubModule] { InstalledModules.all }
+
     override class func makeEnv() -> [String: String] {
         var env = super.makeEnv()
         env["SECRET_KEY"] = webhookSecretKey
