@@ -14,7 +14,7 @@ import Logging
 
 final class GreenMail: @unchecked Sendable {
     static let image = "greenmail/standalone:2.1.3"
-    static let users = (1...7).map { "mail\($0)" }
+    static let users = (1...8).map { "mail\($0)" }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var shared: GreenMail?
     nonisolated(unsafe) private static var unavailable: String?
@@ -309,6 +309,24 @@ final class DMSMailTests: DMSSourceTestBase {
         try await aEq(try await count("dms_source_items"), 0)
         try await aEq(try await mailboxState("mail6", "INBOX").unseen, 1)
         try await aEq(try await count("object_chunks"), 0, "kein Waisen-Blob")
+    }
+
+    /// Card 28112A40: mails that used to fail for good filled `max_per_run` and kept every newer mail out.
+    func testCard28112A40_hostileMailsDoNotBlockTheSource() async throws {
+        let w = try await world()
+        let log = LogCapture()
+        try await seed("mail8", [message(from: "Billing <=?utf-8?Q?bil=00ling@example.org?=>", subject: "Erste", id: "b1", attachments: [("a.pdf", "application/pdf", pdf("b1"))]),
+                                 message(subject: String(repeating: "q\u{308}", count: 300), id: "b2", attachments: [("b.pdf", "application/pdf", pdf("b2"))]),
+                                 message(subject: "Neue Rechnung", id: "b3", attachments: [("c.pdf", "application/pdf", pdf("b3"))])], create: ["Verarbeitet"])
+        let id = try await createMailSource(w, user: "mail8", extra: ["include_body": false, "max_per_run": 2])
+        try await runWorker(worker(db, log: log), until: "first run") { try await self.runs(id) >= 1 }
+        let run = try await call(app1, .POST, src(w.tenantA) + "/\(id)/run", token: w.alice.token)
+        XCTAssertEqual(run.status, .accepted)
+        try await runWorker(worker(db, log: log), until: "second run") { try await self.runs(id) >= 2 }
+        try await aEq(try await mailboxState("mail8", "INBOX").unseen, 0, "no mail is left behind")
+        try await aEq(try await count("dms_documents", where: "title = 'c'"), 1, "the newer mail arrived")
+        let source = try await call(app1, .GET, src(w.tenantA) + "/\(id)", token: w.alice.token)
+        XCTAssertEqual(source.json["last_status"] as? String, "ok", "\(source.json)")
     }
 
     // MARK: WP-D7
