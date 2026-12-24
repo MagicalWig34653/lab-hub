@@ -165,11 +165,20 @@ struct AuthService: Sendable {
         }
     }
 
-    /// Prüft eine Einladung ohne sie zu verbrauchen. Unbekannt, abgelaufen und verbraucht sind nicht unterscheidbar.
+    /// An invitation carries its creator's authority: it is void once that account is disabled or may no longer invite into the tenant.
+    private func requireInviter(_ creator: UUID, of tenant: UUID, on s: any SQLDatabase) async throws {
+        guard try await s.raw("SELECT 1 AS x FROM users WHERE id = \(bind: creator) AND disabled_at IS NULL").first() != nil,
+              let role = try await TenancyService.role(of: creator, in: tenant, on: s),
+              Permissions.of(role).contains("tenant.member.invite")
+        else { throw HubError(.gone, "invitation_invalid") }
+    }
+
+    /// Prüft eine Einladung ohne sie zu verbrauchen. Unbekannt, abgelaufen, verbraucht und entwertet sind nicht unterscheidbar.
     private func openInvitation(_ token: String, on s: any SQLDatabase) async throws -> UUID {
         guard let row = try await s.raw("""
-            SELECT id FROM invitations WHERE token_hash = \(bind: AuthSecrets.hash(token)) AND used_at IS NULL AND expires_at > now()
-            """).first() else { throw HubError(.gone, "invitation_invalid") }
+            SELECT id, created_by, tenant_id FROM invitations WHERE token_hash = \(bind: AuthSecrets.hash(token)) AND used_at IS NULL AND expires_at > now()
+            """).first(), let tenantID = try row.decode(column: "tenant_id", as: UUID?.self) else { throw HubError(.gone, "invitation_invalid") }
+        try await requireInviter(try row.decode(column: "created_by", as: UUID.self), of: tenantID, on: s)
         return try row.decode(column: "id", as: UUID.self)
     }
 
@@ -197,8 +206,10 @@ struct AuthService: Sendable {
                 """).first() else { throw HubError(.gone, "invitation_invalid") }
             guard let tenantID = try used.decode(column: "tenant_id", as: UUID?.self),
                   let role = (try used.decode(column: "role", as: String?.self)).flatMap(Role.init(rawValue:)),
-                  try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: tenantID) AND disabled_at IS NULL").first() != nil
+                  // FOR SHARE waits for a running membership change (it locks the tenant row FOR UPDATE) before the creator is checked.
+                  try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: tenantID) AND disabled_at IS NULL FOR SHARE").first() != nil
             else { throw HubError(.gone, "invitation_invalid") }
+            try await requireInviter(try used.decode(column: "created_by", as: UUID.self), of: tenantID, on: s)
             let user = try await createUser(from: ch, isOperator: false, credential: credential, on: s)
             try await s.raw("INSERT INTO memberships (tenant_id, user_id, role) VALUES (\(bind: tenantID), \(bind: user.id), \(bind: role.rawValue))").run()
             try await s.raw("UPDATE invitations SET used_by = \(bind: user.id) WHERE id = \(bind: invitationID)").run()

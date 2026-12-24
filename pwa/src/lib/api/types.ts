@@ -572,7 +572,7 @@ export interface paths {
         put?: never;
         /**
          * Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert.
+         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf.
          */
         post: operations["createInvitation"];
         delete?: never;
