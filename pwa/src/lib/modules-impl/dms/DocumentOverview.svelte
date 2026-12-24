@@ -623,7 +623,7 @@
 						<th scope="col" class={thClass}>{tx('dms.col.title')}</th>
 						{#each [['date', 'dms.col.date', 'hidden md:table-cell'], ['amount', 'dms.col.amount', 'hidden text-right md:table-cell'], ['due', 'dms.col.due', 'hidden lg:table-cell']] as const as [key, label, cls] (key)}
 							<th scope="col" class="{thClass} {cls}" aria-sort={ariaSort(key)}>
-								<button type="button" class="hover:text-foreground focus-visible:ring-ring/50 inline-flex items-center gap-1 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none" onclick={() => cycleSort(key)} data-testid={`dms-sort-${key}`}>
+								<button type="button" class="hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-6 items-center gap-1 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none" onclick={() => cycleSort(key)} data-testid={`dms-sort-${key}`}>
 									{tx(label)}
 									{#if f.sort === key}
 										{#if f.order === 'asc'}<ArrowUp class="size-3" aria-hidden="true" />{:else}<ArrowDown class="size-3" aria-hidden="true" />{/if}
@@ -646,14 +646,16 @@
 							<td class="px-3 py-2">
 								<div class="flex items-center gap-2">
 									{#if canBulk}
-										<input
-											type="checkbox"
-											class="accent-ui-accent m-0.5 size-5 shrink-0"
-											checked={selectedIds.includes(row.id)}
-											onchange={() => toggleRow(row.id)}
-											aria-label={tx('dms.bulk.select', { title: row.title })}
-											data-testid="dms-row-select"
-										/>
+										<label class="-m-1 inline-flex size-7 shrink-0 items-center justify-center">
+											<input
+												type="checkbox"
+												class="accent-ui-accent size-5 shrink-0"
+												checked={selectedIds.includes(row.id)}
+												onchange={() => toggleRow(row.id)}
+												aria-label={tx('dms.bulk.select', { title: row.title })}
+												data-testid="dms-row-select"
+											/>
+										</label>
 									{/if}
 									{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
 								</div>
@@ -664,7 +666,7 @@
 									<div class="min-w-0 flex-1">
 										<a
 											href={`/dms/${row.id}`}
-											class="focus-visible:ring-ring/50 block rounded-md font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:outline-none"
+											class="focus-visible:ring-ring/50 block min-h-7 rounded-md font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:outline-none"
 											tabindex={index === active ? 0 : -1}
 											data-row-link
 											onfocus={() => (active = index)}

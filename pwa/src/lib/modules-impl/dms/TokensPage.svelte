@@ -34,6 +34,10 @@
 
 	// A number input bound with bind:value yields a number (null when empty), so normalise first.
 	const daysValid = $derived(/^\d+$/.test(String(days ?? '').trim()) && Number(days) >= 1 && Number(days) <= 730);
+	/** The permission in the words of the choice above; the stored scope codes never reach the screen. */
+	const scopeName = (scopes: string[]) =>
+		tx(scopes.includes(BRIDGE_SCOPE) ? 'dms.tokens.scope.bridge' : scopes.includes(TOKEN_SCOPE) ? 'dms.tokens.scope.upload' : 'dms.tokens.scope.mcp');
+
 	const nameValid = $derived(name.trim().length > 0);
 
 	async function load() {
@@ -178,7 +182,7 @@
 					{@const state = stateOf(token)}
 					<tr class="border-b align-top" data-testid="token-row" data-state={state}>
 						<td class="py-2 pr-3 font-medium">{token.name}</td>
-						<td data-label={tx('dms.tokens.scope')} class="py-2 pr-3 font-mono text-xs">{token.scopes.join(', ')}</td>
+						<td data-label={tx('dms.tokens.scope')} class="py-2 pr-3">{scopeName(token.scopes)}</td>
 						<td data-label={tx('dms.tokens.tenant')} class="py-2 pr-3" data-testid="token-tenant">{tenantName(token.tenant_id) || tx('dms.tokens.tenantNone')}</td>
 						<td data-label={tx('dms.tokens.created')} class="py-2 pr-3">{formatDateTime(token.created_at, i18n.locale)}</td>
 						<td data-label={tx('dms.tokens.expires')} class="py-2 pr-3">{formatDateTime(token.expires_at, i18n.locale)}</td>

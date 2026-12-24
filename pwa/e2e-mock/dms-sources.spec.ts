@@ -210,7 +210,7 @@ test('AK-F5b-3 API tokens: create, shown exactly once with copy, list, revoke wi
 	await expect(page.getByTestId('token-row')).toHaveCount(1);
 	await expect(page.locator('body')).not.toContainText(token);
 	await expect(page.getByTestId('token-state')).toHaveText('Aktiv');
-	await expect(page.getByTestId('tokens-table')).toContainText('dms.upload');
+	await expect(page.getByTestId('tokens-table')).toContainText('Dokumente hochladen');
 
 	// Revoke: Cancel keeps it, confirm revokes (no second revoke button).
 	await page.getByTestId('token-revoke').click();

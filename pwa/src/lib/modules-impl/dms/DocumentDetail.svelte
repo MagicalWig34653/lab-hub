@@ -305,7 +305,7 @@
 </script>
 
 <p class="mb-4">
-	<a href="/dms" class="inline-flex items-center gap-1 text-sm underline-offset-2 hover:underline" data-testid="dms-back">
+	<a href="/dms" class="inline-flex min-h-7 items-center gap-1 text-sm underline-offset-2 hover:underline" data-testid="dms-back">
 		<ArrowLeft class="size-4" aria-hidden="true" />{tx('dms.detail.back')}
 	</a>
 </p>
@@ -438,7 +438,7 @@
 							<legend class="mb-1">{tx('dms.field.tags')}</legend>
 							<div class="flex flex-wrap gap-x-4 gap-y-1">
 								{#each masters.tags as tag (tag.id)}
-									<label class="flex items-center gap-2">
+									<label class="flex min-h-7 items-center gap-2">
 										<input type="checkbox" checked={tagIds.includes(tag.id)} onchange={() => toggleTag(tag.id)} data-testid={`dms-edit-tag-${tag.name}`} />
 										{tag.name}
 									</label>

@@ -123,7 +123,7 @@
 {/if}
 
 <ErrorBanner message={actionError} />
-{#each Object.values(errors) as message (message)}<ErrorBanner {message} />{/each}
+{#each new Set(Object.values(errors)) as message (message)}<ErrorBanner {message} />{/each}
 
 {#if !loaded}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>

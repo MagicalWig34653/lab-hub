@@ -421,7 +421,7 @@ export const de = {
 	'error.status_403': 'Dafür fehlt die Berechtigung.',
 	'error.status_404': 'Nicht gefunden.',
 	'error.status_429': 'Zu viele Anfragen. Bitte warte einen Moment.',
-	'error.status_500': 'Serverfehler.',
+	'error.status_500': 'Serverfehler. Bitte versuche es gleich noch einmal.',
 	'error.status_503': 'Der Server ist vorübergehend nicht erreichbar.',
 
 	'error.api_token_unbound': 'Dieses API-Token ist keinem Mandanten zugeordnet. Bitte ein neues Token erstellen.',

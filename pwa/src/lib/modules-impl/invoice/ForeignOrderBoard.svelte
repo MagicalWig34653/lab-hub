@@ -130,7 +130,7 @@
 	<p class="text-muted-foreground" data-testid="fo-empty">{tx('invoice.fo.empty')}</p>
 {:else}
 	<div class="mb-4 flex flex-wrap items-end gap-4 text-sm" data-testid="fo-filters">
-		<label class="flex items-center gap-2">
+		<label class="flex min-h-7 items-center gap-2">
 			<input type="checkbox" bind:checked={onlyOverdue} data-testid="fo-filter-overdue" />
 			<span>{tx('invoice.fo.filter.overdue')}</span>
 		</label>

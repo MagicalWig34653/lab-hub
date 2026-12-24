@@ -143,7 +143,7 @@
 			{#each kinds as k (k)}<option value={k}>{tx(KIND_TEXT[k])}</option>{/each}
 		</select>
 	</label>
-	<p class="text-muted-foreground text-sm" data-testid="review-count">{tx('dms.review.count', { count: total ?? items.length })}</p>
+	<p class="text-muted-foreground text-sm" data-testid="review-count">{tx((total ?? items.length) === 1 ? 'dms.review.countOne' : 'dms.review.count', { count: total ?? items.length })}</p>
 </div>
 
 <p class="text-muted-foreground mb-3 text-xs" data-testid="review-shortcuts">{tx('dms.review.shortcuts')}</p>

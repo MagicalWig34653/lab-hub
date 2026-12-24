@@ -163,5 +163,5 @@ test('AK-BR3 real hub and bridge: choose, start, next page, finish, cancel, offl
 	await page.getByTestId('token-scope').selectOption('bridge');
 	await page.getByTestId('token-create').click();
 	await expect(page.getByTestId('token-fresh')).toBeVisible();
-	await expect(page.getByTestId('token-row').filter({ hasText: 'Bridge aus der Oberfläche' })).toContainText('dms.scan.bridge, dms.upload');
+	await expect(page.getByTestId('token-row').filter({ hasText: 'Bridge aus der Oberfläche' })).toContainText('Scan-Bridge: scannen und hochladen');
 });

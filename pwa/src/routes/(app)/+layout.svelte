@@ -293,7 +293,7 @@
 <div class={session.isRecovery ? '' : 'lg:pl-64'} inert={mobile && drawer} data-testid="shell-content">
 	<header class="glass-header sticky top-0 z-20">
 		<div class="flex min-h-[60px] items-center justify-between gap-2 px-4 py-2 sm:gap-3 min-[1101px]:px-10">
-			<div class="flex min-w-0 flex-auto items-center gap-2">
+			<div class="flex min-w-0 flex-1 items-center gap-2">
 				{#if !session.isRecovery && !phone}
 					<Button variant="ghost" size="icon" class="lg:hidden" aria-label={t('shell.openMenu')} aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
 						<MenuIcon class="size-[18px]" aria-hidden="true" />
@@ -302,7 +302,7 @@
 				{#if session.isRecovery}
 					<a href="/dashboard" class="truncate font-semibold">{t('app.name')}</a>
 				{:else}
-					<p class="truncate font-semibold lg:hidden" data-testid="header-title">{currentItem ? tx(currentItem.labelKey) : t('app.name')}</p>
+					<p class="line-clamp-2 min-w-0 leading-tight font-semibold lg:hidden" data-testid="header-title">{currentItem ? tx(currentItem.labelKey) : t('app.name')}</p>
 				{/if}
 				{#if currentItem && !session.isRecovery}
 					<p class="flex min-w-0 items-center gap-1.5 text-sm max-lg:hidden" data-testid="breadcrumbs">
