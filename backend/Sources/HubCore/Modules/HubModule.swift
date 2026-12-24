@@ -50,6 +50,8 @@ public protocol HubModule: Sendable {
     func workerPreflight(kinds: Set<String>, environment: [String: String]) async -> String?
     /// WP-ST2 (AK-ST2-2): API-Token-Scopes des Moduls, `<key>.<name>` (WP-BR1: auch `<key>.<bereich>.<name>`). Nur deklarierte Scopes lassen sich vergeben und an Token-Routen binden.
     var tokenScopes: [String] { get }
+    /// WP-K7: event types the module publishes, `<key>.<object>.<verb>`; only declared types can be subscribed by a webhook.
+    var eventTypes: [String] { get }
     /// CLI-Befehle des Moduls (`App <name>`), z. B. Nachläufe für den Bestand.
     var commands: [String: any AnyAsyncCommand] { get }
     /// MCP-Werkzeuge des Moduls (Karte 7D0C2DE4): Adapter auf die Dienste des Moduls, Namen `<key>_<aktion>`, Scope und Modulrecht je Werkzeug.
@@ -75,6 +77,7 @@ public extension HubModule {
     func jobSweeps(environment: [String: String]) -> [String: JobSweep] { [:] }
     func workerPreflight(kinds: Set<String>, environment: [String: String]) async -> String? { nil }
     var tokenScopes: [String] { [] }
+    var eventTypes: [String] { [] }
     var commands: [String: any AnyAsyncCommand] { [:] }
     var mcpTools: [MCPTool] { [] }
     func linkVisibility(tenant: UUID, permissions: Set<String>, on db: any SQLDatabase) async throws -> LinkVisibility { .visible }
@@ -86,7 +89,7 @@ public struct ModuleRegistry: Sendable {
     public let modules: [any HubModule]
     private let byKey: [ModuleKey: any HubModule]
 
-    static let reservedKeys: Set<String> = ["members", "invitations", "modules"]  // Pfadsegmente des Kerns unter /tenants/{tenant}
+    static let reservedKeys: Set<String> = ["members", "invitations", "modules", "webhooks"]  // Pfadsegmente des Kerns unter /tenants/{tenant}
 
     public init(_ modules: [any HubModule] = []) throws {
         var map: [ModuleKey: any HubModule] = [:]
@@ -128,6 +131,8 @@ public struct ModuleRegistry: Sendable {
     public var migrations: [any Migration] { modules.flatMap(\.migrations) }
     /// Alle API-Token-Scopes der installierten Module (WP-ST2).
     public var tokenScopes: Set<String> { Set(modules.flatMap(\.tokenScopes)) }
+
+    package var eventTypes: [String] { modules.flatMap(\.eventTypes).sorted() }
 
     /// Berechtigungen des Moduls für eine Rolle (Owner: alle).
     package func permissions(of role: Role, module key: ModuleKey) -> Set<String> {

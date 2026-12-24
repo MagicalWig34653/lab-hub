@@ -178,7 +178,7 @@ Ein Kernindex `search_documents(tenant_id, entity_type, entity_id, title, body, 
 
 - **Outbox**: `events(id, tenant_id, type, version, payload jsonb, occurred_at, source_module)`, geschrieben in derselben Transaktion wie die Fachänderung. Zustellung mindestens einmal; Empfänger idempotent über `event_id`.
 - Zustellung an Module: Job-Handler `event.deliver` liest per `FOR UPDATE SKIP LOCKED`; `LISTEN/NOTIFY` weckt Instanzen und PWA-Live-Updates (ADR 0003 Nr. 5), Notify ist nur Hinweis, Wahrheit ist die Tabelle.
-- Webhooks: `webhook_endpoints(url, secret_ref, event_types)`, Signatur HMAC-SHA256 im Header, Retry mit Backoff als Job, SSRF-Schutz (keine privaten Zieladressen ohne Konfiguration). Standard aus; je Kunde freigegeben.
+- Webhooks: `webhook_endpoints(url, secret_enc, event_types)`, Signatur HMAC-SHA256 im Header, Retry mit Backoff als Job, SSRF-Schutz (keine privaten Zieladressen ohne Konfiguration). Standard aus; je Kunde freigegeben.
 - Ereignisnamen: `<modul>.<objekt>.<verb>` in Vergangenheit (`invoice.document.finalized`, `dms.document.received`), Versionsnummer im Schema.
 - AK-K7-1: Fachänderung und Event atomar (Rollback verwirft beide); AK-K7-2: Event wird bei Absturz der zustellenden Instanz von einer anderen zugestellt; AK-K7-3: Handler doppelt aufgerufen = ein Effekt.
 

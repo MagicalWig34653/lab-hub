@@ -636,6 +636,100 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/webhooks:
+    get:
+      operationId: listWebhooks
+      summary: Verbundene Dienste (Webhooks) des Mandanten (Berechtigung tenant.webhook.read); event_types nennt die abonnierbaren Ereignisse
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Webhooks ohne Secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, event_types]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Webhook" } }
+                  event_types: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createWebhook
+      summary: Dienst anbinden (Berechtigung tenant.webhook.manage); die Antwort enthaelt das Signatur-Secret genau einmal
+      description: >-
+        Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern
+        X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)).
+        Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s,
+        1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der
+        Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[]: url invalid, target_not_allowed, secret_key_missing.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, event_types]
+              properties:
+                url: { type: string }
+                event_types: { type: array, minItems: 1, items: { type: string } }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, event_types, secret]
+                properties:
+                  id: { type: string, format: uuid }
+                  url: { type: string }
+                  event_types: { type: array, items: { type: string } }
+                  secret: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/webhooks/{webhook}:
+    delete:
+      operationId: deleteWebhook
+      summary: Anbindung entfernen samt offenen Zustellungen (Berechtigung tenant.webhook.manage)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Webhook" }
+      responses:
+        "204": { description: Entfernt }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/webhooks/{webhook}/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      summary: Die letzten 100 Zustellungen an einen Dienst (Berechtigung tenant.webhook.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Webhook" }
+      responses:
+        "200":
+          description: Zustellungen, neueste zuerst
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WebhookDelivery" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/system/backup:
     get:
       operationId: getBackupStatus
@@ -5340,6 +5434,11 @@ components:
       description: Korrelations-ID der Anfrage; eine gueltige eingehende ID wird uebernommen.
       schema: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9._-]+$" }
   parameters:
+    Webhook:
+      name: webhook
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     Tenant:
       name: tenant
       in: path
@@ -5453,6 +5552,28 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    Webhook:
+      type: object
+      required: [id, url, event_types, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        event_types: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+    WebhookDelivery:
+      type: object
+      required: [id, event_id, event_type, state, attempts, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        state: { type: string, enum: [pending, delivered, failed] }
+        attempts: { type: integer }
+        last_status: { type: [integer, "null"] }
+        last_error: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        delivered_at: { type: [string, "null"], format: date-time }
     BackupContent: { type: string, enum: [invoice, dms, files], description: "Abwählbare Teile. Die Grunddaten sind immer enthalten." }
     BackupS3Target:
       type: object

@@ -11,6 +11,7 @@ public enum WorkerHandlers {
     public static func registry(environment: [String: String] = ProcessInfo.processInfo.environment, modules: [any HubModule]) throws -> [String: JobHandler] {
         var map: [String: JobHandler] = [:]
         if environment["WORKER_ENABLE_SELFTEST"] == "1" { map[selftestKind] = selftest }
+        map[WebhookDelivery.kind] = WebhookDelivery.handler(box: WebhookDelivery.secretBox(environment), policy: WebhookDelivery.policy(environment))
         for module in modules {
             for (kind, handler) in module.jobHandlers(environment: environment) {
                 guard kind.hasPrefix(module.key + "."), map[kind] == nil else { throw ConfigError(description: "Job-Art \(kind) von Modul \(module.key) ungültig oder doppelt") }
@@ -73,8 +74,9 @@ public struct WorkerCommand: AsyncCommand {
 
         let environment = ProcessInfo.processInfo.environment
         let sweeps = modules.flatMap { $0.jobSweeps(environment: environment).filter { kinds.contains($0.key) }.values }
+        let coreSweeps: [JobSweep] = kinds.contains(WebhookDelivery.kind) ? [WebhookDelivery.sweep] : []
         let worker = JobWorker(db: try sql(app.db(.psql)), kinds: kinds, handlers: registry.filter { kinds.contains($0.key) }, leaseSeconds: lease,
-                               pollInterval: .milliseconds(poll), retryBackoffSeconds: backoff, logger: app.logger, sweeps: sweeps)
+                               pollInterval: .milliseconds(poll), retryBackoffSeconds: backoff, logger: app.logger, sweeps: sweeps + coreSweeps)
         signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN)
         let sources = [SIGTERM, SIGINT].map { sig -> any DispatchSourceSignal in
             let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
@@ -82,7 +84,10 @@ public struct WorkerCommand: AsyncCommand {
             s.resume()
             return s
         }
+        let wakeup = app.hubConfig.map { JobWakeup.listen($0, worker: worker, logger: app.logger) }
         await worker.run()
+        wakeup?.cancel()
+        await wakeup?.value   // closes its connection; PostgresNIO traps on an unclosed one
         for s in sources { s.cancel() }
     }
 }
