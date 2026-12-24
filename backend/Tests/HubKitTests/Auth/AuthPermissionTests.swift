@@ -49,7 +49,10 @@ final class AuthPermissionTests: AuthTestCase {
         ("DELETE", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant), ("GET", "/api/v1/tenants/{tenant}/contacts/{contact}/duplicates", .tenant),
         ("POST", "/api/v1/tenants/{tenant}/contacts/{contact}/merge", .tenant), ("GET", "/api/v1/tenants/{tenant}/links", .tenant),
         ("POST", "/api/v1/tenants/{tenant}/links", .tenant), ("DELETE", "/api/v1/tenants/{tenant}/links/{link}", .tenant),
-        ("POST", "/api/v1/tenants/{tenant}/links/{link}/restore", .tenant)
+        ("POST", "/api/v1/tenants/{tenant}/links/{link}/restore", .tenant),
+        // WP-K7: connected services (matrix in TenantTests)
+        ("GET", "/api/v1/tenants/{tenant}/webhooks", .tenant), ("POST", "/api/v1/tenants/{tenant}/webhooks", .tenant),
+        ("DELETE", "/api/v1/tenants/{tenant}/webhooks/{webhook}", .tenant), ("GET", "/api/v1/tenants/{tenant}/webhooks/{webhook}/deliveries", .tenant)
     ]
 
     /// AK-K1-*: Die Matrix deckt genau die Routen des Servers unter /api/v1 ab.
@@ -64,7 +67,7 @@ final class AuthPermissionTests: AuthTestCase {
             .replacingOccurrences(of: "{tenant}", with: UUID().uuidString).replacingOccurrences(of: "{user}", with: UUID().uuidString)
             .replacingOccurrences(of: "{module}", with: "ping").replacingOccurrences(of: "{token}", with: UUID().uuidString)
             .replacingOccurrences(of: "{contact}", with: UUID().uuidString).replacingOccurrences(of: "{link}", with: UUID().uuidString)
-            .replacingOccurrences(of: "{device}", with: UUID().uuidString)
+            .replacingOccurrences(of: "{device}", with: UUID().uuidString).replacingOccurrences(of: "{webhook}", with: UUID().uuidString)
     }
 
     private func method(_ m: String) -> HTTPMethod { HTTPMethod(rawValue: m) }
