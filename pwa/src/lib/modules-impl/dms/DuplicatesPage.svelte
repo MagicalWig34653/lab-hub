@@ -2,6 +2,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { dmsAdminApi, dmsApi, type DmsDocument, type DmsDuplicate } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -30,6 +31,7 @@
 	let nextCursor = $state<string | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let busyId = $state<string | null>(null);
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	/** Loaded documents of an expanded comparison, by duplicate id. */
@@ -40,13 +42,14 @@
 		const mine = ++seq;
 		loading = true;
 		error = null;
+		loadError = null;
 		try {
 			const page = await dmsAdminApi.duplicates(tenantId, { state: stateFilter, cursor: reset ? null : nextCursor, limit: 25 });
 			if (mine !== seq) return;
 			items = reset ? page.items : [...items, ...page.items];
 			nextCursor = page.next_cursor;
 		} catch (e) {
-			if (mine === seq) error = errorMessage(e);
+			if (mine === seq) loadError = errorMessage(e);
 		} finally {
 			if (mine === seq) loading = false;
 		}
@@ -103,6 +106,7 @@
 </script>
 
 <PageHeader title={tx('dms.duplicates.title')} lead={tx('dms.duplicates.intro')} testid="duplicates-title" />
+<ErrorBanner message={loadError} onRetry={() => load(true)} />
 <ErrorBanner message={error} />
 
 <label class="mb-4 block text-sm">
@@ -116,7 +120,8 @@
 </label>
 
 {#if loading && items.length === 0}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && items.length === 0}
 {:else if items.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="duplicates-empty">{tx('dms.duplicates.empty')}</p>
 {:else}

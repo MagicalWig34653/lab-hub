@@ -72,7 +72,9 @@
 
 <svelte:head><title>{t('settings.modules')} · {t('app.name')}</title></svelte:head>
 
-{#if !canManage && !isOperator}
+{#if workspace.error}
+	<!-- the shell reports the failed load -->
+{:else if !canManage && !isOperator}
 	<Alert.Root data-testid="modules-forbidden"><Alert.Description>{t('error.forbidden')}</Alert.Description></Alert.Root>
 {:else if canManage}
 	<Card.Root>

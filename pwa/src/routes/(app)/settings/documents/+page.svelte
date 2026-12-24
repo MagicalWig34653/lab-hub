@@ -116,7 +116,9 @@
 
 <svelte:head><title>{t('settings.documents')} · {t('app.name')}</title></svelte:head>
 
-{#if !canRead}
+{#if workspace.error}
+	<!-- the shell reports the failed load -->
+{:else if !canRead}
 	<Alert.Root data-testid="documents-forbidden"><Alert.Description>{t('error.forbidden')}</Alert.Description></Alert.Root>
 {:else}
 	<Card.Root data-testid="document-settings">

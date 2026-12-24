@@ -3,6 +3,7 @@
 	import { dmsAdminApi, type DmsRule } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -20,6 +21,7 @@
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	/** `undefined`: list; `null`: new rule; a rule: editing it. */
 	let editing = $state<DmsRule | null | undefined>(undefined);
 	let deleting = $state<DmsRule | null>(null);
@@ -30,10 +32,11 @@
 	async function load() {
 		loading = true;
 		error = null;
+		loadError = null;
 		try {
 			rules = (await dmsAdminApi.rules(tenantId)).items;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -74,11 +77,13 @@
 		{/if}
 		{/snippet}
 	</PageHeader>
+	<ErrorBanner message={loadError} onRetry={load} />
 	<ErrorBanner message={error} />
 	{#if saved}<p role="status" class="mb-3 text-sm" data-testid="rule-saved">{tx('dms.rule.saved')}</p>{/if}
 
 	{#if loading}
-		<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+		<Skeleton />
+	{:else if loadError && rules.length === 0}
 	{:else if rules.length === 0 && !error}
 		<p class="panel text-muted-foreground text-center text-sm" data-testid="rules-empty">{tx('dms.rules.empty')}</p>
 	{:else}

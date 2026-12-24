@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { invoiceApi, type InvoiceDocument, type InvoiceDocumentType, type OpenItemFilter } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate, formatMoney } from '#lib/format';
@@ -14,13 +15,14 @@
 	let items = $state<InvoiceDocument[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 
 	async function load() {
 		try {
 			items = (await (filter ? invoiceApi.openItems(tenant, filter) : invoiceApi.list(tenant))).items;
-			error = null;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -60,6 +62,7 @@
 	{/snippet}
 </PageHeader>
 
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 
 {#if needsSetup}
@@ -74,7 +77,8 @@
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && items.length === 0}
 {:else if items.length === 0 && !error}
 	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(filter ? `invoice.open.${filter}.empty` : needsSetup ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
 {:else}
@@ -97,7 +101,7 @@
 					<tr class="border-t" data-testid="invoice-row" data-kind={doc.kind}>
 						<td class="px-3 py-2 font-medium">{tx(`invoice.kind.${doc.kind}`)}</td>
 						<td data-label={tx('invoice.col.number')} class="px-3 py-2">
-							<a class="text-ui-accent-ink underline-offset-2 hover:underline" href={`/invoice/${doc.id}`} data-testid="invoice-open">
+							<a class="text-ui-accent-ink underline-offset-2 hover:underline" href={`/invoice/${doc.id}`} data-touch data-testid="invoice-open">
 								{doc.number ?? tx('invoice.number.none')}
 							</a>
 						</td>

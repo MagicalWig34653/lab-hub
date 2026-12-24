@@ -2,10 +2,12 @@
 	import { goto } from '$app/navigation';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { contactApi, foreignOrderApi, invoiceApi, type Contact, type InvoiceDocument, type InvoiceForeignOrderInput } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { formatDate } from '#lib/format';
+	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { normalizeCost } from './foreign-orders';
 
 	/** New foreign order (WP-FA1) at a finalized customer order, with a supplier contact. */
@@ -16,6 +18,7 @@
 	let suppliers = $state<Contact[]>([]);
 	let ready = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let busy = $state(false);
 	let submitted = $state(false);
 	// svelte-ignore state_referenced_locally
@@ -27,7 +30,7 @@
 			orders = o.items;
 			suppliers = s.items;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			ready = true;
 		}
@@ -66,14 +69,16 @@
 </script>
 
 <PageHeader title={tx('invoice.fo.form.title')} testid="fo-form-title" />
+<ErrorBanner message={loadError} onRetry={() => ((ready = false), load())} />
 <ErrorBanner message={error} />
 
 {#if !ready}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError}
 {:else if orders.length === 0}
 	<p class="text-muted-foreground" data-testid="fo-no-order">
 		{tx('invoice.fo.form.noOrder')}
-		<a class="text-primary underline underline-offset-4" href="/invoice" data-testid="fo-no-order-link">{tx('invoice.fo.form.toDocuments')}</a>
+		<a class="text-ui-accent-ink underline underline-offset-4" href="/invoice" data-touch data-testid="fo-no-order-link">{tx('invoice.fo.form.toDocuments')}</a>
 	</p>
 {:else if suppliers.length === 0}
 	<p class="text-muted-foreground" data-testid="fo-no-supplier">{tx('invoice.fo.form.noSupplier')}</p>
@@ -91,7 +96,7 @@
 			<span class="mb-1 block">{tx('invoice.fo.form.order')}</span>
 			<select class={selectClass} bind:value={form.document} data-testid="fo-order" aria-invalid={problems.includes('document')}>
 				<option value="">{tx('invoice.fo.form.orderChoose')}</option>
-				{#each orders as o (o.id)}<option value={o.id}>{o.number} · {o.issue_date}</option>{/each}
+				{#each orders as o (o.id)}<option value={o.id}>{o.number} · {formatDate(o.issue_date, i18n.locale)}</option>{/each}
 			</select>
 		</label>
 		<label class="block text-sm">

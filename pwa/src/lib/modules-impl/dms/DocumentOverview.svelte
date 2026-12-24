@@ -377,7 +377,7 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<PageHeader title={tx('dms.title')} lead={tx('dms.overview.lead')} />
+<PageHeader title={tx('dms.nav.overview')} lead={tx('dms.overview.lead')} />
 
 {#if workspace.can('dms.document.create')}
 	<UploadPanel tenant={tenantId} onSettled={refreshAfterUpload} />
@@ -509,7 +509,7 @@
 				<legend class="mb-1 text-sm">{tx('dms.field.tags')}</legend>
 				<div class="flex flex-wrap gap-x-4 gap-y-1">
 					{#each masters.tags as tag (tag.id)}
-						<label class="flex items-center gap-2 text-sm">
+						<label class="flex min-h-7 items-center gap-2 text-sm">
 							<input type="checkbox" checked={f.tags.includes(tag.id)} onchange={() => toggleTag(tag.id)} data-testid={`dms-filter-tag-${tag.name}`} />
 							{tag.name}
 						</label>
@@ -520,12 +520,12 @@
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap gap-x-5 gap-y-1">
 				{#if canSuggestions}
-					<label class="flex items-center gap-2 text-sm">
+					<label class="flex min-h-7 items-center gap-2 text-sm">
 						<input type="checkbox" checked={f.open} onchange={(e) => setParams({ open: e.currentTarget.checked ? '1' : null })} data-testid="dms-filter-open" />
 						{tx('dms.filter.openSuggestions')}
 					</label>
 				{/if}
-				<label class="flex items-center gap-2 text-sm">
+				<label class="flex min-h-7 items-center gap-2 text-sm">
 					<input type="checkbox" checked={f.trash} onchange={(e) => setParams({ trash: e.currentTarget.checked ? '1' : null })} data-testid="dms-trash-toggle" />
 					{tx('dms.filter.trash')}
 				</label>
@@ -732,7 +732,7 @@
 			<ul class="mt-1 flex flex-wrap gap-x-6 gap-y-1">
 				{#each totals as total (total.currency ?? '')}
 					<li class="font-medium tabular-nums" data-testid="dms-total" data-currency={total.currency ?? ''}>
-						{#if total.currency}{tx('dms.totals.item', { sum: formatMoney(total.sum, total.currency, i18n.locale), count: total.count })}{:else}{tx('dms.totals.noCurrency', { sum: total.sum, count: total.count })}{/if}
+						{#if total.currency}{tx(total.count === 1 ? 'dms.totals.itemOne' : 'dms.totals.item', { sum: formatMoney(total.sum, total.currency, i18n.locale), count: total.count })}{:else}{tx(total.count === 1 ? 'dms.totals.noCurrencyOne' : 'dms.totals.noCurrency', { sum: total.sum, count: total.count })}{/if}
 					</li>
 				{/each}
 			</ul>

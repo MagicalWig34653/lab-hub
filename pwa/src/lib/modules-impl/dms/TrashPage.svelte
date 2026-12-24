@@ -3,6 +3,7 @@
 	import { ApiError, dmsAdminApi, dmsApi, type DmsDeletionLogEntry, type DmsDocument, type DmsRetention } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format';
@@ -36,6 +37,8 @@
 	let log = $state<DmsDeletionLogEntry[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+	let logError = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let busyId = $state<string | null>(null);
 	let extendDate = $state<Record<string, string>>({});
@@ -65,6 +68,7 @@
 		const mine = ++seq;
 		loading = true;
 		error = null;
+		loadError = null;
 		try {
 			const page = await dmsApi.documents(tenantId, { trashed: true, cursor: reset ? null : nextCursor, limit: 25 });
 			if (mine !== seq) return;
@@ -72,7 +76,7 @@
 			nextCursor = page.next_cursor ?? null;
 			void loadRetention(page.items);
 		} catch (e) {
-			if (mine === seq) error = errorMessage(e);
+			if (mine === seq) loadError = errorMessage(e);
 		} finally {
 			if (mine === seq) loading = false;
 		}
@@ -81,8 +85,9 @@
 	async function loadLog() {
 		try {
 			log = (await dmsAdminApi.deletionLog(tenantId)).items;
+			logError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			logError = errorMessage(e);
 		}
 	}
 
@@ -155,11 +160,13 @@
 	<p class="text-muted-foreground mt-1 text-[13px]" data-testid="trash-gobd">{tx('dms.trash.gobdNote')}</p>
 </PageHeader>
 
+<ErrorBanner message={loadError ?? logError} onRetry={() => (void load(true), void loadLog())} />
 <ErrorBanner message={error} />
 {#if notice}<p role="status" class="mb-3 text-sm" data-testid="trash-notice">{notice}</p>{/if}
 
 {#if loading && docs.length === 0}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && docs.length === 0}
 {:else if docs.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="trash-empty">{tx('dms.list.trashEmpty')}</p>
 {:else}
@@ -228,40 +235,42 @@
 {/if}
 {#if !canPurge}<p class="text-muted-foreground mt-3 text-xs" data-testid="trash-owner-only">{tx('dms.trash.ownerOnly')}</p>{/if}
 
-<h2 class="mt-8 mb-2 panel-title">{tx('dms.trash.logTitle')}</h2>
-<p class="text-muted-foreground mb-2 text-xs">{tx('dms.trash.logIntro')}</p>
-{#if log.length === 0}
-	<p class="panel text-muted-foreground text-center text-sm" data-testid="deletion-log-empty">{tx('dms.trash.logEmpty')}</p>
-{:else}
-	<div class="panel overflow-x-auto">
-		<table class="table-cards w-full text-left text-sm" data-testid="deletion-log">
-			<caption class="sr-only">{tx('dms.trash.logTitle')}</caption>
-			<thead>
-				<tr class="text-muted-foreground border-b">
-					<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.purgedAt')}</th>
-					<th scope="col" class="py-1 pr-3">{tx('dms.field.asn')}</th>
-					<th scope="col" class="py-1 pr-3">{tx('dms.field.date')}</th>
-					<th scope="col" class="py-1 pr-3">{tx('dms.trash.retentionUntil')}</th>
-					<th scope="col" class="py-1 pr-3">{tx('dms.field.sha')}</th>
-					<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.size')}</th>
-					<th scope="col" class="py-1">{tx('dms.trash.log.files')}</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each log as e (e.id)}
-					<tr class="border-b" data-testid="deletion-log-row">
-						<td data-label={tx('dms.trash.log.purgedAt')} class="py-1 pr-3">{formatDateTime(e.purged_at, i18n.locale)}</td>
-						<td data-label={tx('dms.field.asn')} class="py-1 pr-3">{e.asn ?? '–'}</td>
-						<td data-label={tx('dms.field.date')} class="py-1 pr-3">{formatDate(e.doc_date, i18n.locale) || '–'}</td>
-						<td data-label={tx('dms.trash.retentionUntil')} class="py-1 pr-3">{formatDate(e.retention_until, i18n.locale) || '–'}</td>
-						<td data-label={tx('dms.field.sha')} class="py-1 pr-3 font-mono text-xs" title={e.original_sha256}>{shortHash(e.original_sha256)}</td>
-						<td data-label={tx('dms.trash.log.size')} class="py-1 pr-3">{formatBytes(e.original_size, i18n.locale)}</td>
-						<td data-label={tx('dms.trash.log.files')} class="py-1">{e.file_count}</td>
+{#if !logError || log.length > 0}
+	<h2 class="mt-8 mb-2 panel-title">{tx('dms.trash.logTitle')}</h2>
+	<p class="text-muted-foreground mb-2 text-xs">{tx('dms.trash.logIntro')}</p>
+	{#if log.length === 0}
+		<p class="panel text-muted-foreground text-center text-sm" data-testid="deletion-log-empty">{tx('dms.trash.logEmpty')}</p>
+	{:else}
+		<div class="panel overflow-x-auto">
+			<table class="table-cards w-full text-left text-sm" data-testid="deletion-log">
+				<caption class="sr-only">{tx('dms.trash.logTitle')}</caption>
+				<thead>
+					<tr class="text-muted-foreground border-b">
+						<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.purgedAt')}</th>
+						<th scope="col" class="py-1 pr-3">{tx('dms.field.asn')}</th>
+						<th scope="col" class="py-1 pr-3">{tx('dms.field.date')}</th>
+						<th scope="col" class="py-1 pr-3">{tx('dms.trash.retentionUntil')}</th>
+						<th scope="col" class="py-1 pr-3">{tx('dms.field.sha')}</th>
+						<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.size')}</th>
+						<th scope="col" class="py-1">{tx('dms.trash.log.files')}</th>
 					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
+				</thead>
+				<tbody>
+					{#each log as e (e.id)}
+						<tr class="border-b" data-testid="deletion-log-row">
+							<td data-label={tx('dms.trash.log.purgedAt')} class="py-1 pr-3">{formatDateTime(e.purged_at, i18n.locale)}</td>
+							<td data-label={tx('dms.field.asn')} class="py-1 pr-3">{e.asn ?? '–'}</td>
+							<td data-label={tx('dms.field.date')} class="py-1 pr-3">{formatDate(e.doc_date, i18n.locale) || '–'}</td>
+							<td data-label={tx('dms.trash.retentionUntil')} class="py-1 pr-3">{formatDate(e.retention_until, i18n.locale) || '–'}</td>
+							<td data-label={tx('dms.field.sha')} class="py-1 pr-3 font-mono text-xs" title={e.original_sha256}>{shortHash(e.original_sha256)}</td>
+							<td data-label={tx('dms.trash.log.size')} class="py-1 pr-3">{formatBytes(e.original_size, i18n.locale)}</td>
+							<td data-label={tx('dms.trash.log.files')} class="py-1">{e.file_count}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
 {/if}
 
 <ConfirmDialog

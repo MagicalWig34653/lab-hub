@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import * as Alert from '#lib/components/ui/alert';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { t } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 
@@ -8,8 +9,10 @@
 </script>
 
 <!-- A route of a module that is not effective in the active tenant shows ModuleDisabled (backend: 404 module_disabled). -->
-{#if workspace.loading || !workspace.modules}
-	<p class="text-muted-foreground text-sm">{t('common.loading')}</p>
+{#if workspace.error}
+	<!-- the shell already says why and offers to try again -->
+{:else if workspace.loading || !workspace.modules}
+	<Skeleton />
 {:else if workspace.moduleEffective(moduleKey)}
 	{@render children()}
 {:else}

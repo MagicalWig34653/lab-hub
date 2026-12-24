@@ -2,6 +2,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { ApiError, dmsAdminApi, dmsApi, dmsSourcesApi, type DmsDocument, type DmsProcessing, type DmsSource, type DmsSuggestion } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate, formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -123,13 +124,13 @@
 {/if}
 
 <ErrorBanner message={actionError} />
-{#each new Set(Object.values(errors)) as message (message)}<ErrorBanner {message} />{/each}
+{#each new Set(Object.values(errors)) as message, i (message)}<ErrorBanner {message} onRetry={i === 0 ? load : undefined} />{/each}
 
 {#if !loaded}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
 {:else}
 	<div class="grid gap-4 lg:grid-cols-2">
-		<section class="{sectionClass} lg:col-span-2" aria-labelledby="inbox-attention" data-testid="inbox-attention">
+		<section class="{sectionClass} lg:col-span-2" hidden={needsAttention === 0 && Object.keys(errors).length > 0} aria-labelledby="inbox-attention" data-testid="inbox-attention">
 			<h2 id="inbox-attention" class="mb-3 panel-title">{tx('dms.inbox.attention')}</h2>
 			{#if needsAttention === 0}
 				<p class="text-muted-foreground text-sm" data-testid="inbox-attention-empty">{tx('dms.inbox.attentionEmpty')}</p>
@@ -166,7 +167,7 @@
 						{#each failed as item (item.doc.id)}
 							<li class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3" data-testid="inbox-failed-item">
 								<span class="min-w-0 break-words">
-									<a href={`/dms/${item.doc.id}`} class="font-medium underline-offset-2 hover:underline">{item.doc.title}</a>
+									<a href={`/dms/${item.doc.id}`} class="font-medium underline-offset-2 hover:underline" data-touch>{item.doc.title}</a>
 									<span class="text-destructive ml-2 text-xs">{tx('dms.status.quarantine')} ({item.processing.error_code ?? ''})</span>
 								</span>
 								{#if canUpdate}
@@ -186,7 +187,7 @@
 					<ul class="space-y-1 text-sm">
 						{#each sourcesFailing as source (source.id)}
 							<li>
-								<a href="/dms/sources" class="font-medium underline-offset-2 hover:underline">{source.name}</a>
+								<a href="/dms/sources" class="font-medium underline-offset-2 hover:underline" data-touch>{source.name}</a>
 								<span class="text-destructive ml-2 text-xs">{source.last_error ?? ''}</span>
 							</li>
 						{/each}
@@ -206,7 +207,7 @@
 							<li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-3 text-sm" data-testid="inbox-due-item">
 								<span class="min-w-0 break-words">
 									{#if doc.extraction}<KindBadge kind={doc.extraction.kind} certain={doc.extraction.kind_certain} />{/if}
-									<a href={`/dms/${doc.id}`} class="ml-1 font-medium underline-offset-2 hover:underline">{doc.title}</a>
+									<a href={`/dms/${doc.id}`} class="ml-1 font-medium underline-offset-2 hover:underline" data-touch>{doc.title}</a>
 								</span>
 								<span class="flex flex-wrap items-center gap-3">
 									<span class="tabular-nums">{formatMoney(doc.extraction?.amount, doc.extraction?.currency, i18n.locale)}</span>
@@ -221,7 +222,7 @@
 			{/if}
 		</section>
 
-		<section class="{sectionClass} lg:col-span-2" aria-labelledby="inbox-recent" data-testid="inbox-recent">
+		<section class="{sectionClass} lg:col-span-2" hidden={Boolean(errors.recent)} aria-labelledby="inbox-recent" data-testid="inbox-recent">
 			<div class="mb-3 flex items-baseline justify-between gap-3">
 				<h2 id="inbox-recent" class="panel-title min-w-0">{tx('dms.inbox.recent')}</h2>
 				<a href="/dms" class="text-ui-accent-ink shrink-0 text-sm font-medium underline-offset-2 hover:underline" data-touch>{tx('dms.inbox.allDocuments')}</a>
@@ -234,7 +235,7 @@
 						<li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-3 text-sm" data-testid="inbox-recent-item">
 							<span class="min-w-0 break-words">
 								{#if doc.extraction}<KindBadge kind={doc.extraction.kind} certain={doc.extraction.kind_certain} />{/if}
-								<a href={`/dms/${doc.id}`} class="ml-1 font-medium underline-offset-2 hover:underline">{doc.title}</a>
+								<a href={`/dms/${doc.id}`} class="ml-1 font-medium underline-offset-2 hover:underline" data-touch>{doc.title}</a>
 							</span>
 							<span class="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
 								{#if doc.extraction?.amount}<span class="tabular-nums">{formatMoney(doc.extraction.amount, doc.extraction.currency, i18n.locale)}</span>{/if}

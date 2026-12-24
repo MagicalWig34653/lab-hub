@@ -396,7 +396,7 @@
 						<span>{original.original_name ?? ''}</span>
 						<span>{original.mime}</span>
 						<span>{formatBytes(original.size_bytes, i18n.locale)}</span>
-						{#if original.page_count}<span>{tx('dms.field.pages', { count: original.page_count })}</span>{/if}
+						{#if original.page_count}<span>{tx(original.page_count === 1 ? 'dms.field.pagesOne' : 'dms.field.pages', { count: original.page_count })}</span>{/if}
 					</dd>
 					<dt class="text-muted-foreground">{tx('dms.field.sha')}</dt>
 					<dd class="font-mono text-xs break-all">{original.sha256}</dd>
