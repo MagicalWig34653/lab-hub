@@ -40,7 +40,7 @@ enum DMSSourceIngest {
 
     static func title(fromFilename name: String?, fallback: String) -> String {
         let stem = name.map { ($0 as NSString).deletingPathExtension }?.trimmingCharacters(in: .whitespaces) ?? ""
-        return stem.isEmpty ? fallback : String(stem.prefix(300))
+        return stem.isEmpty ? fallback : stem.prefixScalars(300)
     }
 
     /// Nur Dateiname, keine Pfade/Steuerzeichen, höchstens 255 Zeichen; sonst nil.
@@ -48,7 +48,8 @@ enum DMSSourceIngest {
         guard let raw else { return nil }
         let base = raw.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
         let c = String(base.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }).trimmingCharacters(in: .whitespaces)
-        return c.isEmpty || c.count > 255 ? nil : c.precomposedStringWithCanonicalMapping
+        let name = c.precomposedStringWithCanonicalMapping
+        return name.isEmpty || name.unicodeScalars.count > 255 ? nil : name
     }
 
     /// WP-D7: Text einer Mail (Kopfzeilen + Mailtext, schon aus HTML abgeleitet) und der HTML-Teil als Derivat. Statt eines OCR-Jobs läuft der Textschritt
@@ -117,7 +118,7 @@ enum DMSSourceIngest {
                     tenant: tenant, actor: actor, requestID: requestID,
                     doc: .init(title: title, docDate: nil, typeID: nil, originalName: filename, archive: false, kind: kind, stored: stored, backend: store.kind,
                                quotaBytes: limits.quotaBytes, verifyBlob: { t in try await config.makeStore(db: t).exists(stored.key) },
-                               ocrPriority: (limits.ocrEnabled && mail == nil) ? DMSOCR.priorityBulk : nil, ingestSource: ingestSource, originRef: String(originRef.prefix(500)), sender: sender), on: tx)
+                               ocrPriority: (limits.ocrEnabled && mail == nil) ? DMSOCR.priorityBulk : nil, ingestSource: ingestSource, originRef: originRef.prefixScalars(500), sender: sender), on: tx)
                 try await t.raw("UPDATE dms_source_items SET document_id = \(bind: doc.id) WHERE source_id = \(bind: sourceID) AND item_key = \(bind: key)").run()
                 if let mail, let item = doc.ingest_item_id {
                     if let html {

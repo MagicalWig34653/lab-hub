@@ -5,6 +5,18 @@ import HubCore
 // Bewusst klein: Multipart (rekursiv, begrenzt), base64/quoted-printable, Kopfzeilen mit Encoded-Words, Dateinamen (auch RFC 2231). Kein HTML-Rendering.
 // Die Eingabe ist unvertrauenswürdig: Tiefe, Teileanzahl und Gesamtgröße sind begrenzt, es wird nichts ausgeführt oder nachgeladen.
 
+extension String {
+    /// Postgres `char_length` counts code points, `prefix` and `count` count graphemes: cut and check by code points.
+    func prefixScalars(_ max: Int) -> String { String(String.UnicodeScalarView(unicodeScalars.prefix(max))) }
+
+    /// Without control characters (Postgres rejects NUL, so a mail carrying one could never be stored). Format characters such as the emoji joiner stay.
+    func removingControls(keepingLineBreaks: Bool = false) -> String {
+        String(String.UnicodeScalarView(unicodeScalars.filter {
+            $0.properties.generalCategory != .control || (keepingLineBreaks && ($0 == "\n" || $0 == "\r" || $0 == "\t"))
+        }))
+    }
+}
+
 struct MailAttachment: Sendable, Equatable {
     var filename: String?
     var contentType: String
@@ -51,16 +63,19 @@ enum MailParser {
     static func parse(_ raw: Data) -> ParsedMail {
         let (headers, body) = split(raw)
         var mail = ParsedMail(messageID: nil, from: nil, subject: nil, date: nil, textBody: nil, htmlBody: nil, htmlText: nil, attachments: [])
-        mail.messageID = headers.first("message-id").map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : String($0.prefix(998)) }
+        mail.messageID = headers.first("message-id").map { $0.removingControls().trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0.prefixScalars(998) }
         mail.from = headers.first("from").flatMap(address)
-        mail.subject = headers.first("subject").map { decodeWords($0) }.map { String($0.prefix(300)) }
-        mail.date = headers.first("date").map { String($0.prefix(100)) }
+        mail.subject = headers.first("subject").map { decodeWords($0).removingControls().prefixScalars(300) }
+        mail.date = headers.first("date").map { $0.removingControls().prefixScalars(100) }
         var parts = 0
         walk(headers: headers, body: body, depth: 0, parts: &parts, mail: &mail)
         if let html = mail.htmlBody {
             mail.htmlText = HTMLText.extract(html)
             if mail.textBody == nil { mail.textBody = mail.htmlText }
         }
+        // After decoding, so that controls hidden in base64, quoted-printable or HTML entities are caught as well.
+        mail.textBody = mail.textBody?.removingControls(keepingLineBreaks: true)
+        mail.htmlText = mail.htmlText?.removingControls(keepingLineBreaks: true)
         return mail
     }
 
@@ -201,11 +216,11 @@ enum MailParser {
 
     /// Adresse aus `Name <a@b>` oder `a@b`; kleingeschrieben, höchstens 320 Zeichen. Ohne `@` nil.
     static func address(_ field: String) -> String? {
-        let decoded = decodeWords(field)
+        let decoded = decodeWords(field).removingControls()
         var candidate = decoded
         if let lt = decoded.lastIndex(of: "<"), let gt = decoded[lt...].firstIndex(of: ">") { candidate = String(decoded[decoded.index(after: lt)..<gt]) }
         candidate = candidate.trimmingCharacters(in: CharacterSet(charactersIn: " \t\"'<>")).lowercased()
-        guard candidate.contains("@"), candidate.count <= 320, !candidate.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        guard candidate.contains("@"), candidate.unicodeScalars.count <= 320, !candidate.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return candidate
     }
 
