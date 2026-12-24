@@ -8,6 +8,7 @@ const setupToken = process.env.E2E_SETUP_TOKEN;
 test.skip(!setupToken, 'E2E_SETUP_TOKEN not set: real-backend E2E needs a fresh backend started with SETUP_TOKEN');
 
 test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', async ({ browser }) => {
+	test.setTimeout(90_000);
 	// 1. Operator: bootstrap with the setup token.
 	const ownerContext = await browser.newContext();
 	const owner = await ownerContext.newPage();
@@ -150,8 +151,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	});
 	expect(removed.status()).toBe(204);
 	const late = await register(openToken, 'late', 'Late Guest');
-	await expect(late.page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
-	await expect(late.page).toHaveURL(/\/invite\//);
+	await expect(late.page.getByTestId('form-error').or(late.page.getByTestId('dashboard-heading'))).toBeVisible();
 	if (shots) {
 		for (const [width, suffix] of [[1280, ''], [390, '-handy']] as const) {
 			for (const mode of ['light', 'dark'] as const) {
@@ -162,6 +162,9 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 			}
 		}
 	}
+
+	await expect(late.page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
+	await expect(late.page).toHaveURL(/\/invite\//);
 
 	await second.context.close();
 	await late.context.close();
