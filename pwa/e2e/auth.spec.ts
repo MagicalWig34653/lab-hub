@@ -120,6 +120,51 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	await again.getByRole('button', { name: 'Passkey anlegen' }).click();
 	await expect(again.getByTestId('form-error')).toBeVisible();
 
+	// 6. An open invitation stops working once its creator is removed from the tenant.
+	const tenant = session.memberships[0].tenant_id;
+	const invite = async (from: typeof ownerContext, role: string) => {
+		const own = (await (await from.request.get('/api/v1/auth/session')).json()) as { csrf_token: string };
+		const response = await from.request.post(`/api/v1/tenants/${tenant}/invitations`, {
+			headers: { 'X-CSRF-Token': own.csrf_token },
+			data: { role }
+		});
+		expect(response.status()).toBe(201);
+		return ((await response.json()) as { token: string }).token;
+	};
+	const register = async (token: string, handle: string, name: string) => {
+		const context = await browser.newContext();
+		const page = await context.newPage();
+		await addVirtualAuthenticator(context, page);
+		await page.goto(`/invite/${token}`);
+		await page.getByLabel('Kennung').fill(handle);
+		await page.getByLabel('Anzeigename').fill(name);
+		await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+		return { context, page };
+	};
+	const second = await register(await invite(ownerContext, 'owner'), 'second', 'Second Owner');
+	await expect(second.page).toHaveURL(/\/dashboard$/);
+	const openToken = await invite(second.context, 'owner');
+	const secondId = ((await (await second.context.request.get('/api/v1/auth/session')).json()) as { user: { id: string } }).user.id;
+	const removed = await ownerContext.request.delete(`/api/v1/tenants/${tenant}/members/${secondId}`, {
+		headers: { 'X-CSRF-Token': session.csrf_token }
+	});
+	expect(removed.status()).toBe(204);
+	const late = await register(openToken, 'late', 'Late Guest');
+	await expect(late.page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
+	await expect(late.page).toHaveURL(/\/invite\//);
+	if (shots) {
+		for (const [width, suffix] of [[1280, ''], [390, '-handy']] as const) {
+			for (const mode of ['light', 'dark'] as const) {
+				await late.page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+				await late.page.emulateMedia({ colorScheme: mode });
+				await late.page.mouse.move(0, 0);
+				await late.page.screenshot({ path: `${shots}/einladung-abgelehnt${suffix}-${mode}.png`, animations: 'disabled' });
+			}
+		}
+	}
+
+	await second.context.close();
+	await late.context.close();
 	await ownerContext.close();
 	await guestContext.close();
 });
