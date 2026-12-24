@@ -38,7 +38,7 @@ struct ParsedMail: Sendable {
 
     /// The database rejects a text over 3,000,000 characters and a search vector over 1 MB, which hyphenated words reach
     /// with less than half that much text. The stored .eml stays complete.
-    static let maxIndexTextBytes = 300_000
+    static let maxIndexTextBytes = 200_000
 
     /// Text für Suchindex und Extraktion: Kopfzeilen (Betreff, Von, Datum) und der aussagekräftigere Mailtext (der längere aus Klartext- und HTML-Teil).
     var indexText: String {
