@@ -24,7 +24,7 @@ final class DMSKindsApiTests: DMSRulesTestBase {
             ids[c.key] = try await uploadText(w, engine, seed: "d8-\(c.key)", text: text)
         }
         try await drain(engine)
-        let outbox = try await count("dms_event_outbox")
+        let outbox = try await count("events")
         for c in cases {
             let doc = ids[c.key]!
             let first = try await call(app1, .GET, base(w.tenantA) + "/documents/\(doc)/extraction", token: w.alice.token)
@@ -38,7 +38,7 @@ final class DMSKindsApiTests: DMSRulesTestBase {
             }
             try await aEq(try await count("dms_extractions", where: "document_id = '\(doc)' AND runs = 3"), 1, c.key)
         }
-        try await aEq(try await count("dms_event_outbox"), outbox, "Neu-Läufe erzeugen keine zweiten Ereignisse")
+        try await aEq(try await count("events"), outbox, "Neu-Läufe erzeugen keine zweiten Ereignisse")
 
         // Faktentypen der Arten über die API
         func types(_ key: String) async throws -> Set<String> {

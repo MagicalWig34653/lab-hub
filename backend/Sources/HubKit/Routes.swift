@@ -21,6 +21,7 @@ public func routes(_ app: Application) throws {
     registerOAuthRoutes(app)  // Karte 7D0C2DE4
     registerBackupStatusRoute(app)  // Karte 2EB68EE8
     registerBackupSettingsRoutes(app)
+    registerWebhookRoutes(app)  // WP-K7
 }
 
 public struct Readiness: Sendable {
@@ -43,6 +44,7 @@ public func configure(_ app: Application, environment: [String: String] = Proces
     app.hubModules = try ModuleRegistry(modules)
     app.backupIntervalHours = environment["BACKUP_INTERVAL_HOURS"].flatMap { Int($0) }
     configureBackupSecret(app, environment: environment)
+    configureWebhooks(app, environment: environment)
     if let config = try HubConfig.fromEnvironment(environment) {
         try configureDatabase(app, config)
         app.hubReadiness = Readiness(check: { [unowned app] in await schemaIsCurrent(app) })

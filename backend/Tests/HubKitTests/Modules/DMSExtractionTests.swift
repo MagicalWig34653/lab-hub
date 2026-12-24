@@ -249,10 +249,10 @@ final class DMSExtractionTests: DMSRulesTestBase {
         // Verknüpfung Anhang -> Mail
         try await aEq(try await count("links", where: "from_type = 'dms.document' AND from_id = '\(attachment)' AND to_type = 'dms.document' AND to_id = '\(mail)' AND kind = 'mail_attachment' AND source = 'system' AND removed_at IS NULL"), 1)
         // Wiederholung (neu eingeliefert, gleiche Message-ID): keine neuen Dokumente, Links, Texte, Ereignisse
-        let before = try await scalar("SELECT concat_ws('|', (SELECT count(*) FROM dms_documents), (SELECT count(*) FROM links), (SELECT count(*) FROM dms_document_texts), (SELECT count(*) FROM dms_event_outbox), (SELECT count(*) FROM dms_suggestions)) AS v", as: String.self)
+        let before = try await scalar("SELECT concat_ws('|', (SELECT count(*) FROM dms_documents), (SELECT count(*) FROM links), (SELECT count(*) FROM dms_document_texts), (SELECT count(*) FROM events), (SELECT count(*) FROM dms_suggestions)) AS v", as: String.self)
         let r2 = try await ingest(raw, w, source, ocr: true)
         XCTAssertEqual(r2.ingested, 0); XCTAssertEqual(r2.duplicates, 2); XCTAssertEqual(r2.failed, 0)
-        let after = try await scalar("SELECT concat_ws('|', (SELECT count(*) FROM dms_documents), (SELECT count(*) FROM links), (SELECT count(*) FROM dms_document_texts), (SELECT count(*) FROM dms_event_outbox), (SELECT count(*) FROM dms_suggestions)) AS v", as: String.self)
+        let after = try await scalar("SELECT concat_ws('|', (SELECT count(*) FROM dms_documents), (SELECT count(*) FROM links), (SELECT count(*) FROM dms_document_texts), (SELECT count(*) FROM events), (SELECT count(*) FROM dms_suggestions)) AS v", as: String.self)
         XCTAssertEqual(before, after)
         // gleicher Anhang in einer anderen Mail: eigenes Mail-Dokument, Anhang bleibt Duplikat-Hinweis der Quelle? (anderer Message-ID-Schlüssel = neues Element)
         let other = mime(subject: "Rechnung RE-2026-0042 (Kopie)", id: "pdf-2", text: "Kopie", attachments: [("Rechnung.pdf", "application/pdf", pdf("anhang-1"))])
@@ -310,7 +310,7 @@ final class DMSExtractionTests: DMSRulesTestBase {
         try await drain(engine, workers: 2)
         try await aEq(try await count("dms_extractions"), 12)
         try await aEq(try await count("dms_extractions", where: "runs = 1"), 12)
-        try await aEq(try await count("dms_event_outbox", where: "type = 'dms.document.classified'"), 12)
+        try await aEq(try await count("events", where: "type = 'dms.document.classified'"), 12)
         for id in ids { try await aEq(try await count("dms_suggestions", where: "document_id = '\(id)' AND source = 'extraction' AND kind = 'type'"), 1, id) }
         try await aEq(try await auditCount("dms.extraction.completed", tenant: w.tenantA), 12)
     }
@@ -323,7 +323,7 @@ final class DMSExtractionTests: DMSRulesTestBase {
         let doc = try await uploadText(w, engine, seed: "rerun", text: ExtractionCorpus.invoices[0].text)
         try await drain(engine)
         let first = try await extraction(w, doc)
-        let outbox = try await count("dms_event_outbox")
+        let outbox = try await count("events")
         let suggestionsBefore = try await count("dms_suggestions")
         for _ in 0..<2 {
             let r = try await call(app2, .POST, base(w.tenantA) + "/documents/\(doc)/extraction/run", token: w.alice.token)
@@ -332,7 +332,7 @@ final class DMSExtractionTests: DMSRulesTestBase {
             XCTAssertEqual(NSDictionary(dictionary: r.json.filter { $0.key != "updated_at" }), NSDictionary(dictionary: first.json.filter { $0.key != "updated_at" }), "gleicher Text = gleiches Ergebnis")
         }
         try await aEq(try await count("dms_extractions", where: "document_id = '\(doc)' AND runs = 3"), 1)
-        try await aEq(try await count("dms_event_outbox"), outbox, "Ereignis je (Version, Text, Art) genau einmal")
+        try await aEq(try await count("events"), outbox, "Ereignis je (Version, Text, Art) genau einmal")
         try await aEq(try await count("dms_suggestions"), suggestionsBefore, "keine doppelten Vorschläge")
         try await aEq(try await auditCount("dms.extraction.rerun", tenant: w.tenantA), 2)
         try await aEq(try await scalar("SELECT extractor_version::int AS v FROM dms_extractions WHERE document_id = '\(doc)'", as: Int.self), ExtractionResult.version)
@@ -342,9 +342,9 @@ final class DMSExtractionTests: DMSRulesTestBase {
         let profile = try XCTUnwrap(facts?.invoice)
         XCTAssertEqual(profile, InvoiceProfile(number: "RE-2026-0042", issue_date: "2026-11-08", due_date: "2026-11-22", gross: "178.50", net: "150.00", tax: "28.50", currency: "EUR",
                                                 seller_name: "Muster Werkstatt GmbH", seller_iban: ExtractionCorpus.ibanDE, seller_vat_id: Self.vat))
-        let payload = try await scalar("SELECT payload::text AS v FROM dms_event_outbox WHERE subject_id = '\(doc)'", as: String.self)
+        let payload = try await scalar("SELECT payload::text AS v FROM events WHERE payload->>'document_id' = lower('\(doc)')", as: String.self)
         XCTAssertTrue(payload.contains("\"kind\": \"invoice\"") || payload.contains("\"kind\":\"invoice\""), payload)
-        try await aEq(try await count("dms_event_outbox", where: "subject_id = '\(doc)' AND delivered_at IS NULL"), 1)
+        try await aEq(try await count("events", where: "payload->>'document_id' = lower('\(doc)') AND source_module = 'dms'"), 1)
         // Nicht-Rechnung: kein Rechnungsprofil
         let other = try await uploadText(w, engine, seed: "vertrag", text: ExtractionCorpus.all.first { $0.name == "vertrag" }!.text)
         try await drain(engine)

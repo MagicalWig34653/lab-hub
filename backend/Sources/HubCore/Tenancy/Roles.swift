@@ -16,6 +16,7 @@ public enum Permissions {
     public static let catalog: [String] = [
         "tenant.tenant.read", "tenant.member.read", "tenant.member.invite", "tenant.member.manage",
         "tenant.module.read", "tenant.module.manage",
+        "tenant.webhook.read", "tenant.webhook.manage",
         "contact.contact.read", "contact.contact.create", "contact.contact.update", "contact.contact.delete", "contact.contact.merge",
         "contact.link.read", "contact.link.write"
     ]

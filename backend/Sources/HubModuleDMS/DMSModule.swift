@@ -9,6 +9,7 @@ import HubCore
 
 public struct DMSModule: HubModule {
     public let key = "dms"
+    public var eventTypes: [String] { [DMSExtraction.eventType] }
     let objectStore: Result<ObjectStoreConfig, ConfigError>
     /// Standardwerte für Dateigröße, Speichergrenze, Texterkennung und Aufbewahrung (Code, in Tests vom Aufrufer) samt Umgebungsauszug für die einmalige Übernahme.
     /// Wirksam sind die Werte aus der Datenbank (Karte 22D52A15, `DMSSettings.swift`); `DMS_MAX_UPLOAD_BYTES`, `DMS_TENANT_QUOTA_BYTES`, `DMS_OCR_ENABLED` und

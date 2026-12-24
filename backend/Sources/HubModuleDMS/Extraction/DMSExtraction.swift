@@ -7,7 +7,7 @@ import HubCore
 // WP-D7: Ingest-Schritt „Extraktion“ (zwischen ocr_done und classified, direkt nach der Klassifikation aus D3) und Speicherung.
 // - Migration `dms_024_extraction` (Modul, expand-only, `schema_version` unverändert): `dms_extractions` (je Dokument genau eine Zeile: Art, Score, Fakten als JSON mit Quelle,
 //   Extraktorversion, Text-Hash; die wichtigsten Fakten zusätzlich als Übersichtsspalten für Filter/Sortierung, bewusst ohne Vorzugsbehandlung einer Dokumentart),
-//   `dms_event_outbox` (schlanke interne Outbox für „Dokument klassifiziert“; K7/X1 lesen später mit `FOR UPDATE SKIP LOCKED` und setzen `delivered_at`),
+//   `dms_event_outbox` (vor WP-K7; seit WP-K7 schreibt der Extraktor in die Kern-Outbox `events`, die Tabelle wird nicht mehr beschrieben und später entfernt),
 //   Erweiterung von `dms_suggestions` um die Quelle `extraction`.
 // - Läuft in der Transaktion des Aufrufers (OCR-Handler, Mail-Aufnahme, Neu-Lauf) unter der Zeilensperre des Dokuments: ein Ergebnis je Dokument, auch mit zwei Workern.
 // - Nichts wird angewendet: Vorschläge (Dokumentart -> Dokumenttyp, Datum, Titel) sind `open`. Der Korrespondent kommt aus dem Kontakt-Abgleich (D3) über IBAN/USt-ID im Text.
@@ -225,14 +225,11 @@ enum DMSExtraction {
               kind_certain = EXCLUDED.kind_certain, kind_reasons = EXCLUDED.kind_reasons, scores = EXCLUDED.scores, facts = EXCLUDED.facts, amount = EXCLUDED.amount, currency = EXCLUDED.currency,
               extracted_date = EXCLUDED.extracted_date, due_date = EXCLUDED.due_date, reference = EXCLUDED.reference, runs = dms_extractions.runs + 1, updated_at = now()
             """).run()
-        // Ereignis „Dokument klassifiziert“ (Outbox): je (Version, Text, Art) genau eines
-        let payload = json(["document_id": document.uuidString.lowercased(), "kind": result.kind.rawValue, "kind_certain": result.kindCertain ? "true" : "false",
-                            "extractor_version": String(ExtractionResult.version)])
-        try await s.raw("""
-            INSERT INTO dms_event_outbox (tenant_id, type, subject_id, dedup_key, payload)
-            VALUES (\(bind: tenant), \(bind: eventType), \(bind: document), \(bind: "v\(ExtractionResult.version):\(textHash.prefix(16)):\(result.kind.rawValue):\(result.kindCertain)"), \(bind: payload)::text::jsonb)
-            ON CONFLICT DO NOTHING
-            """).run()
+        // WP-K7: one event per (document, extractor version, text, kind) in the core outbox
+        try await EventOutbox.publish(eventType, tenant: tenant, source: "dms",
+                                      data: ["document_id": document.uuidString.lowercased(), "kind": result.kind.rawValue, "kind_certain": result.kindCertain ? "true" : "false",
+                                             "extractor_version": String(ExtractionResult.version)],
+                                      dedupKey: "\(document.uuidString.lowercased()):v\(ExtractionResult.version):\(textHash.prefix(16)):\(result.kind.rawValue):\(result.kindCertain)", on: s)
         var suggestions = 0
         if !row.trashed { suggestions = try await suggest(result, row: row, document: document, tenant: tenant, ingestItem: ingestItem, on: s) }
         try await AuditLog.record(AuditEvent(action: rerun ? "dms.extraction.rerun" : "dms.extraction.completed", actor: actor, tenant: tenant, subjectType: "dms.document", subjectID: document.uuidString,

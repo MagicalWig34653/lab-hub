@@ -29,6 +29,7 @@ public final class JobWorker: @unchecked Sendable {
     public let owner: String
     private let lock = NSLock()
     private var shuttingDown = false
+    private var woken = false
 
     public init(db: any SQLDatabase, kinds: [String], handlers: [String: JobHandler], leaseSeconds: Int = 60, pollInterval: Duration = .seconds(1),
                 retryBackoffSeconds: Int = 5, logger: Logger, owner: String = JobWorker.makeOwner(), maxAttempts: Int = 3, sweeps: [JobSweep] = []) {
@@ -45,6 +46,11 @@ public final class JobWorker: @unchecked Sendable {
 
     /// Fordert ein geordnetes Ende an (SIGTERM): der laufende Job wird abgebrochen und seine Lease freigegeben, dann endet `run()`.
     public func requestShutdown() { lock.lock(); shuttingDown = true; lock.unlock() }
+
+    /// Ends the current idle wait early (WP-K7, `JobWakeup`).
+    package func wake() { lock.lock(); woken = true; lock.unlock() }
+
+    private func takeWake() -> Bool { lock.lock(); defer { lock.unlock() }; let v = woken; woken = false; return v }
 
     /// Läuft bis `requestShutdown()`.
     public func run() async {
@@ -73,7 +79,7 @@ public final class JobWorker: @unchecked Sendable {
     private func sleepInterruptibly(_ d: Duration) async {
         let slice = Duration.milliseconds(50)
         var left = d
-        while left > .zero, !isShuttingDown {
+        while left > .zero, !isShuttingDown, !takeWake() {
             let step = min(left, slice)
             try? await Task.sleep(for: step)
             left -= step
