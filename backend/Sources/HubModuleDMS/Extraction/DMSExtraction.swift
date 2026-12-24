@@ -266,13 +266,13 @@ enum DMSExtraction {
                           evidence: ev.merging(["offset": String(date.source?.offset ?? -1), "excerpt": date.source?.excerpt ?? ""]) { a, _ in a }))
         }
         let stem = row.filename.map { ($0 as NSString).deletingPathExtension }
-        if row.title == "Dokument" || row.title == stem.map({ String($0.prefix(300)) }) {
+        if row.title == "Dokument" || row.title == stem.map({ $0.prefixScalars(300) }) {
             var title: String?
             var reason = ""
             if r.kind == .invoice, let number = r.first(.invoiceNumber) {
                 title = ["Rechnung", r.first(.seller)?.value, number.value].compactMap { $0 }.joined(separator: " "); reason = "Titel aus Aussteller und Rechnungsnummer"
             } else if let t = r.first(.title) { title = t.value; reason = "Titel aus dem Betreff" }
-            if let title, let clean = try? DMSError.title(String(title.prefix(300))), clean != row.title {
+            if let title, let clean = try? DMSError.title(title.precomposedStringWithCanonicalMapping.prefixScalars(300)), clean != row.title {
                 list.append(C(kind: "title", value: ["title": clean], key: String(clean.prefix(400)), confidence: 0.6, reason: reason, evidence: ev))
             }
         }
