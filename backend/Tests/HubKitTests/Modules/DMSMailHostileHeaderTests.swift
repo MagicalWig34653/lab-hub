@@ -56,6 +56,7 @@ final class DMSMailHostileHeaderTests: DMSSourceTestBase {
 
     func testNulInTextKeepsLineBreaks() async throws {
         try await assertImported(mail(body: "Zeile eins\r\nZeile\u{0} zwei"))
+        guard try await count("dms_document_texts") > 0 else { return XCTFail("no text stored") }
         let text = try await scalar("SELECT text AS v FROM dms_document_texts LIMIT 1", as: String.self)
         XCTAssertTrue(text.replacingOccurrences(of: "\r", with: "").contains("Zeile eins\nZeile zwei"), text)
     }
