@@ -82,6 +82,53 @@ final class InvoiceLinkTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq(try await count("invoice_documents"), before + 1)
     }
 
+    /// AK-R3-7: a credit note for an invoice whose contact was merged afterwards (also twice) belongs to the surviving contact.
+    /// A draft created before the merge stays finalizable; the invoice itself is not rewritten.
+    func testAKR3_7_CreditNoteAfterContactMerge() async throws {
+        let s = try await setup()
+        let contacts = "api/v1/tenants/\(s.w.tenantA)/contacts"
+        func newContact(_ name: String) async throws -> String {
+            let r = try await call(app1, .POST, contacts, json: ["kind": "organization", "display_name": name], token: s.token)
+            return try XCTUnwrap(r.json["id"] as? String)
+        }
+        func merge(_ source: String, into target: String) async throws {
+            let r = try await call(app1, .POST, contacts + "/\(target)/merge", json: ["source_id": source], token: s.token)
+            XCTAssertEqual(r.status, .ok, "\(r.json)")
+        }
+        let small: [String: Any] = ["lines": [["kind": "item", "description": "x", "quantity": "-1", "unit_price": "10", "tax_rate": "0"]]]
+        let inv = try await invoice(s)
+        let original = try await call(app1, .GET, s.docs + "/\(inv)", token: s.token)
+        let early = try XCTUnwrap((try await creditNote(s, inv)).json["id"] as? String)
+        _ = try await call(app1, .PATCH, s.docs + "/\(early)", json: small, token: s.token)
+
+        let second = try await newContact("Kunde AG neu")
+        try await merge(s.contact, into: second)
+        let f1 = try await finalize(s, early)
+        XCTAssertEqual(f1.status, .ok, "draft from before the merge: \(f1.json)")
+        XCTAssertEqual(f1.json["contact_id"] as? String, second)
+
+        let third = try await newContact("Kunde Holding")
+        try await merge(second, into: third)
+        let late = try await creditNote(s, inv)
+        XCTAssertEqual(late.status, .created, "\(late.json)")
+        XCTAssertEqual(late.json["contact_id"] as? String, third)
+        let cid = try XCTUnwrap(late.json["id"] as? String)
+        // an unrelated contact is still rejected
+        let stranger = try await newContact("Anders")
+        var patch = small
+        patch["contact_id"] = stranger
+        _ = try await call(app1, .PATCH, s.docs + "/\(cid)", json: patch, token: s.token)
+        assertField(try await finalize(s, cid), "contact_id", "differs_from_invoice")
+        _ = try await call(app1, .PATCH, s.docs + "/\(cid)", json: ["contact_id": third], token: s.token)
+        let f2 = try await finalize(s, cid)
+        XCTAssertEqual(f2.status, .ok, "\(f2.json)")
+        XCTAssertEqual((f2.json["recipient"] as? [String: Any])?["display_name"] as? String, "Kunde Holding")
+
+        let after = try await call(app2, .GET, s.docs + "/\(inv)", token: s.token)
+        XCTAssertEqual(after.json["contact_id"] as? String, s.contact)
+        XCTAssertEqual(after.json["content_hash"] as? String, original.json["content_hash"] as? String)
+    }
+
     // MARK: AK-R3-8 Umwandlung und Verknüpfungen
 
     /// AK-R3-8: Umwandlung kopiert den finalen Beleg in einen Entwurf der Zielart und verknüpft beide; nur erlaubte Wege; Referenzen von Hand,
