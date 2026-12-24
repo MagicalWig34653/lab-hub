@@ -348,3 +348,34 @@ test('LG-13 the working motion runs on the button that was pressed, and a reject
 	await page.getByTestId('backup-save').click();
 	await expect(page.getByTestId('backup-save')).toHaveAttribute('data-done', 'fail');
 });
+
+test('LG-ICON tab, home screen and app show the flat LAB hub symbol', async ({ page }) => {
+	await page.goto('/login');
+	await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/icons/icon.svg');
+	// Colour of one point of the 200 x 200 artwork, as the browser renders the file.
+	const colorAt = (src: string, x: number, y: number) =>
+		page.evaluate(
+			async ([src, x, y]) => {
+				const image = new Image();
+				image.src = src as string;
+				await image.decode();
+				const canvas = document.createElement('canvas');
+				canvas.width = canvas.height = 200;
+				const context = canvas.getContext('2d')!;
+				context.drawImage(image, 0, 0, 200, 200);
+				return [...context.getImageData(x as number, y as number, 1, 1).data.slice(0, 3)].join(',');
+			},
+			[src, x, y]
+		);
+	const orange = '238,122,43';
+	const paper = '246,239,230';
+	const ink = '34,28,34';
+	for (const file of ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-mask.png', 'apple-180.png']) {
+		const src = `/icons/${file}`;
+		expect(await colorAt(src, 100, 6), `${file} ground`).toBe(orange);
+		expect(await colorAt(src, 100, 70), `${file} flask`).toBe(paper);
+		expect(await colorAt(src, 100, 36), `${file} stopper`).toBe(ink);
+	}
+	// cut to shape by the system: no transparent corners
+	for (const file of ['icon-mask.png', 'apple-180.png']) expect(await colorAt(`/icons/${file}`, 1, 1), file).toBe(orange);
+});
