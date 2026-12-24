@@ -423,7 +423,7 @@ export const en: Record<MessageKey, string> = {
 	'error.status_403': 'You are not allowed to do this.',
 	'error.status_404': 'Not found.',
 	'error.status_429': 'Too many requests. Please wait a moment.',
-	'error.status_500': 'Server error.',
+	'error.status_500': 'Server error. Please try again in a moment.',
 	'error.status_503': 'The server is temporarily unavailable.',
 
 	'error.api_token_unbound': 'This API token is not bound to a tenant. Please create a new token.',

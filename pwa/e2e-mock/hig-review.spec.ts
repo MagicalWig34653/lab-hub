@@ -117,3 +117,13 @@ test('HIG-8 on phone and tablet the way back and the tag checkboxes of a documen
 	const tag = page.locator('[data-testid^="dms-edit-tag-"]').first();
 	expect(await tag.evaluate((el) => el.closest('label')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(28);
 });
+
+test('HIG-9 the inbox stays usable when several of its requests fail the same way, and says what to do', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route(/\/api\/v1\/tenants\/[^/]+\/dms\/(documents|suggestions|sources)\b/, (route) =>
+		route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ status: 500, code: 'internal' }) })
+	);
+	await page.goto('/dms/inbox');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eingang');
+	await expect(page.getByRole('alert').filter({ hasText: 'Bitte versuche es gleich noch einmal.' })).toHaveCount(1);
+});
