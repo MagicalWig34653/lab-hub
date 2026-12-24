@@ -162,7 +162,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 			}
 		}
 	};
-	const untouched = await second.context.browser()!.newPage({ locale: 'de-DE' });
+	const untouched = await browser.newPage({ locale: 'de-DE' });
 	await untouched.goto(`${new URL(owner.url()).origin}/invite/${openToken}`);
 	await expect(untouched.getByRole('button', { name: 'Passkey anlegen' })).toBeVisible();
 	await pictures(untouched, 'einladung-leer');
