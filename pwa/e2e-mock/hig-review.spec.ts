@@ -129,3 +129,20 @@ test('HIG-9 the inbox stays usable when several of its requests fail the same wa
 	// the crash replaced the whole page with the status number
 	await expect(page.getByTestId('inbox-attention')).toBeVisible();
 });
+
+test('HIG-10 the list of documents on a phone shows state, a localized amount and a singular count', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice');
+	await page.getByTestId('invoice-new-order_confirmation').click();
+	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
+	await page.getByTestId('invoice-line-description').fill('Flyer A5');
+	await page.getByTestId('invoice-line-price').fill('1000');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/invoice');
+	await expect(page.getByTestId('invoice-count')).toHaveText('1 Beleg');
+	await expect(page.getByTestId('invoice-row')).toContainText('1.190,00');
+	await expect(page.getByTestId('invoice-state')).toBeInViewport({ ratio: 1 });
+});

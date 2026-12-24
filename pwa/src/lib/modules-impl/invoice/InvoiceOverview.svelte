@@ -3,7 +3,7 @@
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { invoiceApi, type InvoiceDocument, type InvoiceDocumentType, type OpenItemFilter } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
-	import { formatDate } from '#lib/format';
+	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { ENTRY_KINDS, orderStateKey, typeForKind } from './documents';
@@ -41,7 +41,6 @@
 	const needsSetup = $derived(!filter && types !== null && ENTRY_KINDS.some((kind) => !typeForKind(types!, kind)));
 
 	const canCreate = $derived(workspace.can('invoice.document.create'));
-	const money = (value: string, currency: string) => `${value} ${currency}`;
 </script>
 
 <PageHeader title={tx(filter ? `invoice.open.${filter}.title` : 'invoice.title')} lead={tx(filter ? `invoice.open.${filter}.lead` : 'invoice.lead')} testid="invoice-title">
@@ -79,9 +78,9 @@
 {:else if items.length === 0 && !error}
 	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(filter ? `invoice.open.${filter}.empty` : needsSetup ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
 {:else}
-	<p class="text-muted-foreground mb-2 text-sm" data-testid="invoice-count">{tx('invoice.list.count', { count: items.length })}</p>
+	<p class="text-muted-foreground mb-2 text-sm" data-testid="invoice-count">{tx(items.length === 1 ? 'invoice.list.countOne' : 'invoice.list.count', { count: items.length })}</p>
 	<div class="overflow-x-auto rounded-lg border">
-		<table class="w-full text-sm" data-testid="invoice-list">
+		<table class="table-cards w-full text-sm" data-testid="invoice-list">
 			<thead class="bg-muted/50 text-left">
 				<tr>
 					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.col.kind')}</th>
@@ -96,16 +95,16 @@
 				{#each items as doc (doc.id)}
 					{@const stateKey = orderStateKey(doc)}
 					<tr class="border-t" data-testid="invoice-row" data-kind={doc.kind}>
-						<td class="px-3 py-2">{tx(`invoice.kind.${doc.kind}`)}</td>
-						<td class="px-3 py-2">
+						<td class="px-3 py-2 font-medium">{tx(`invoice.kind.${doc.kind}`)}</td>
+						<td data-label={tx('invoice.col.number')} class="px-3 py-2">
 							<a class="text-ui-accent-ink underline-offset-2 hover:underline" href={`/invoice/${doc.id}`} data-testid="invoice-open">
 								{doc.number ?? tx('invoice.number.none')}
 							</a>
 						</td>
-						<td class="px-3 py-2">{formatDate(doc.issue_date, i18n.locale)}</td>
-						{#if filter}<td class="px-3 py-2">{doc.due_date ? formatDate(doc.due_date, i18n.locale) : '–'}</td>{/if}
-						<td class="px-3 py-2 text-right tabular-nums">{money(doc.gross_total, doc.currency)}</td>
-						<td class="px-3 py-2">
+						<td data-label={tx('invoice.col.date')} class="px-3 py-2">{formatDate(doc.issue_date, i18n.locale)}</td>
+						{#if filter}<td data-label={tx('invoice.col.due')} class="px-3 py-2">{doc.due_date ? formatDate(doc.due_date, i18n.locale) : '–'}</td>{/if}
+						<td data-label={tx('invoice.col.total')} class="px-3 py-2 text-right tabular-nums">{formatMoney(doc.gross_total, doc.currency, i18n.locale)}</td>
+						<td data-label={tx('invoice.col.state')} class="px-3 py-2">
 							<span class="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-medium" data-testid="invoice-state">
 								{stateKey ? tx(stateKey) : tx(`invoice.status.${doc.status}`)}
 							</span>
