@@ -62,4 +62,17 @@ jobs:
         run: |
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" dist/*
+          assets=(dist/*)
+          # A release or draft made by hand for this tag: keep its title, notes and draft state, add the files.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+            body=$(gh release view "$TAG" --json body --jq .body)
+            body=${body//$'\r'/}
+            if ! grep -qxF -- "$(head -n 1 "$RUNNER_TEMP/notes.md")" <<<"$body"; then
+              { [ -z "$body" ] || printf '%s\n\n' "$body"; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/notes-merged.md"
+              gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes-merged.md"
+            fi
+            [ ${#flags[@]} -eq 0 ] || gh release edit "$TAG" "${flags[@]}"
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" "${assets[@]}"
+          fi

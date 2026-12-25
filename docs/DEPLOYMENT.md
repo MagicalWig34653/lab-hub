@@ -17,7 +17,7 @@ Umziehen (`mv <alte Datei> <Projektordner>/.env`). Die Skripte verschieben nicht
 | Images | `ghcr.io/magicalwig34653/lab-hub:<tag>` und `…:<tag>-worker` | Multi-Arch (linux/amd64, linux/arm64), Workflow `docker` |
 | Tags | main: `:sha-<kurz>`, `:latest`; Tag `v1.2.3`: `:1.2.3`, `:1.2`, `:sha-<kurz>`, `:latest` | Vorabversionen (`v1.2.3-rc.1`) ohne `:1.2`/`:latest` |
 | Branch `deploy` | `scripts/sync-deploy-branch.sh`, Workflow `deploy-branch` | bei jeder Änderung an `deploy/**`, `scripts/swarm-deploy.sh` oder dieser Doku auf main neu geschrieben |
-| Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenzhinweisen, Deploy-Paket, SHA256SUMS |
+| Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenzhinweisen, Deploy-Paket, SHA256SUMS; ein von Hand angelegtes Release oder ein Entwurf zum Tag bleibt (Titel, Notizen), die Dateien und der Notizkopf kommen dazu |
 | Einrichtung | `deploy/swarm/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `.env` im Projektordner, startet (Migration vor dem Rollout) |
 | Einstellungen | `deploy/swarm/settings.sh` | ansehen, prüfen, ändern (Menü oder Kommandozeile), Secrets austauschen; zeigt nie einen Wert |
 | Update | `git pull --ff-only`, dann `deploy/swarm/update.sh` | sucht den neuesten Tag, zeigt was neu ist, Migration, dann rollierend Backend und Worker |

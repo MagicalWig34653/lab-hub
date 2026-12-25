@@ -8,6 +8,7 @@ export LH_SCRATCH="${LH_SCRATCH:-${TMPDIR:-/tmp}/labhub-build}"
 shellcheck --severity=warning deploy/*.sh deploy/swarm/*.sh scripts/*.sh docker-entrypoint.sh   # Stufe wie in .github/workflows/ci.yml
 scripts/test-ci-gates.sh   # WP-ST1: Prüfungen der GitHub-CI (Testprotokoll, Workflow-Regeln)
 scripts/test-swarm-deploy.sh   # WP-ST8: Swarm-Skripte (wie bei Todolino) mit Docker-Attrappe
+scripts/test-release-step.sh   # release.yml copes with a release made by hand (stub gh)
 scripts/check-env-docs.sh   # WP-H9: jede gelesene Umgebungsvariable ist dokumentiert
 scripts/backup-restore-test.sh   # WP-H2: Backup/Restore mit Hash-Prüfung (Wegwerf-Datenbanken, Postgres wie für die Tests)
 
