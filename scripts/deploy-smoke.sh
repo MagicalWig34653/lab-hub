@@ -360,7 +360,9 @@ smoke_swarm() {
   say "== Rollback: Image, dessen Worker nicht startet (Server läuft)"
   broken="lab-hub-smoke:ohneworker$$"
   copy_image "$image2" "$broken"
-  printf 'FROM %s\nENTRYPOINT ["/bin/false"]\n' "$image2-worker" | docker build -q -t "$broken-worker" - >/dev/null
+  # Break the entrypoint script itself: the stack overrides the image ENTRYPOINT for the worker.
+  printf 'FROM %s\nUSER 0\nRUN printf "#!/bin/sh\\nexit 1\\n" > /usr/local/bin/docker-entrypoint.sh\nUSER labhub\n' "$image2-worker" \
+    | docker build -q -t "$broken-worker" - >/dev/null
   EXTRA_IMAGES+=("$broken-worker")
   refused "update.sh meldet den gescheiterten Worker" ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/update.sh" --image "$broken" --yes
   check_restored "$image2"
@@ -374,6 +376,35 @@ smoke_swarm() {
   copy_image "$IMAGE" "$image2"; copy_image "$IMAGE-worker" "$image2-worker"
   run "update.sh --image $image2" "$D/deploy/swarm/update.sh" --image "$image2" --yes
   run "update.sh --rollback" "$D/deploy/swarm/update.sh" --rollback --yes
+  check_stack "$IMAGE"
+
+  # Card 6C642911: the previous version does not know the newest job kind. LH_SMOKE_PREVIOUS_IMAGE takes a real older
+  # image (backend and -worker); without it a stand-in worker refuses webhook.deliver the way an old worker does.
+  say "== update.sh --rollback auf eine Vorversion ohne die Job-Art webhook.deliver"
+  local previous="${IMAGE%:*}:vorher$$"
+  if [ -n "${LH_SMOKE_PREVIOUS_IMAGE:-}" ]; then
+    docker pull -q "$LH_SMOKE_PREVIOUS_IMAGE" >/dev/null && docker pull -q "$LH_SMOKE_PREVIOUS_IMAGE-worker" >/dev/null || die "Vorversion nicht ladbar"
+    copy_image "$LH_SMOKE_PREVIOUS_IMAGE" "$previous"; copy_image "$LH_SMOKE_PREVIOUS_IMAGE-worker" "$previous-worker"
+  else
+    copy_image "$IMAGE" "$previous"
+    docker build -q -t "$previous-worker" - >/dev/null <<OLD
+FROM $IMAGE-worker
+USER 0
+RUN mv /usr/local/bin/docker-entrypoint.sh /usr/local/bin/real-entrypoint.sh && printf '%s\\n' '#!/bin/sh' \\
+  'case ",\$3," in *,webhook.deliver,*) case "\$3" in *probe.unknown) x=,probe.unknown ;; *) x= ;; esac' \\
+  'echo "Kein Handler für: webhook.deliver\$x" >&2; exit 1 ;; esac' \\
+  'exec /usr/local/bin/real-entrypoint.sh "\$@"' > /usr/local/bin/docker-entrypoint.sh && chmod 755 /usr/local/bin/docker-entrypoint.sh
+USER labhub
+OLD
+    EXTRA_IMAGES+=("$previous-worker")
+  fi
+  EXTRA_IMAGES+=("$previous")
+  run "update.sh --image Vorversion" "$D/deploy/swarm/update.sh" --image "$previous" --yes
+  run "update.sh --image $image2" "$D/deploy/swarm/update.sh" --image "$image2" --yes
+  run "update.sh --rollback auf die Vorversion" "$D/deploy/swarm/update.sh" --rollback --yes
+  check_stack "$previous"
+  docker service logs "${STACK}_worker" 2>&1 | match 'does not know job kind webhook.deliver' && ok "Worker der Vorversion läuft ohne webhook.deliver" || fail "Worker-Log ohne Hinweis"
+  run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
 
   smoke_db_operations
