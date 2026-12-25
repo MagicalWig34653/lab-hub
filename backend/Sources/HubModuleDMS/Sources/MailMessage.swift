@@ -36,6 +36,10 @@ struct ParsedMail: Sendable {
     var htmlText: String?
     var attachments: [MailAttachment]
 
+    /// The database rejects a text over 3,000,000 characters and a search vector over 1 MB, which hyphenated words reach
+    /// with less than half that much text. The stored .eml stays complete.
+    static let maxIndexTextBytes = 200_000
+
     /// Text für Suchindex und Extraktion: Kopfzeilen (Betreff, Von, Datum) und der aussagekräftigere Mailtext (der längere aus Klartext- und HTML-Teil).
     var indexText: String {
         let plain = (textBodyIsPlain ? textBody : nil)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -45,7 +49,9 @@ struct ParsedMail: Sendable {
         if let subject, !subject.isEmpty { head += "Betreff: \(subject)\n" }
         if let from, !from.isEmpty { head += "Von: \(from)\n" }
         if let date, !date.isEmpty { head += "Datum: \(date)\n" }
-        return head + (head.isEmpty ? "" : "\n") + body
+        var bytes = 0
+        let text = head + (head.isEmpty ? "" : "\n") + body
+        return String(String.UnicodeScalarView(text.unicodeScalars.prefix { bytes += UTF8.width($0); return bytes <= Self.maxIndexTextBytes }))
     }
     fileprivate var textBodyIsPlain = false
 }
