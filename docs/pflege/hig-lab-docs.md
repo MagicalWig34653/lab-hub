@@ -9,7 +9,7 @@ Nur geprüft, kein Produktcode geändert, nichts am Mac gebaut oder gestartet. D
 
 - App-Repo `lab-hub-apple`, `main` 33d68c88 (Hülle aus APP-M0 plus App-Symbol). Sie liegt nicht in `lab-hub`.
 - Oberflächen: Verbindung (Adresse prüfen) mit den Zuständen Start, leer abgeschickt, http abgelehnt, ungültig, gültig; Seitenleiste mit drei Einträgen; Watch-Startbild; Mac-Menüleiste.
-- Belege: Branch `audit/hig-f-a3082e3a` (1868f68, Lauf 51672023774, aus dem abgebrochenen Vorlauf) und `audit/hig-f-6aa4ef5e` (2e68298, Lauf 51698248189). Beide nur für Belege, nie zusammenführen. Die Artefakte verfallen nach 3 Tagen.
+- Belege: Branch `audit/hig-f-a3082e3a` (1868f68, Lauf 51672023774, aus dem abgebrochenen Vorlauf) und `audit/hig-f-6aa4ef5e` (7da307d, Lauf 51701277283, Nachlauf; nicht ausgewertet, siehe „Ungeprüft“). Beide nur für Belege, nie zusammenführen. Die Artefakte verfallen nach 3 Tagen.
 - Bilder: `hig-lab-docs-bilder/befunde-1-iphone.png` (A, B), `befunde-2-ipad-mac.png` (C bis F), `befunde-3-mittel.png` (G, H).
 
 ## Befunde nach Schwere
@@ -105,13 +105,19 @@ Alle Zeilen:
 
 Geprüft ohne Befund: Textkontraste der eigenen Farben (berechnet aus Farbwerten: hell 5,2 bis 17,3 : 1, dunkel 8,3 bis 17,0 : 1; Knopf hell 6,0, dunkel 5,2 : 1); erhöhter Kontrast am iPhone hell und dunkel (angesehen); Mac: Tab setzt den Fokus sichtbar ins Feld, Eingabetaste prüft, ⌘N öffnet ein zweites Fenster.
 
+## Gegenprobe Linos Kritiken
+
+Zutreffend: „Willkommensbildschirm wirkt unfertig“ (viel leere Fläche, Seite heißt links „Verbindung“, oben „docs“; Befund 9) und „sieht anklickbar aus, ist es nicht“ (Befund 4). Die übrigen betreffen Funktionen, die es in der Hülle nicht gibt.
+
 ## Ungeprüft
 
 - Echte Geräte: nichts.
 - VoiceOver, Sprachsteuerung, Bedienung nur mit Tastatur am iPad: nicht ausprobiert.
 - Vision Pro, Apple TV: noch keine Apps. iPhone Duo (aufgeklappt) und iPad im geteilten Bildschirm: nicht angesehen.
 - iPhone hell „leer abgeschickt“: kein brauchbares Bild (das Ausfüll-Menü lag über dem Knopf); am iPad, am Mac und bei erhöhtem Kontrast vorhanden.
-- Watch mit größter Schrift und die Komplikation: siehe Nachlauf unten; die Komplikation gibt es noch nicht.
+- iPhone dunkel bei normalem Kontrast: nur die Liste; die Verbindungsseite ist dunkel nur mit erhöhtem Kontrast belegt. iPad dunkel: Start, „leer abgeschickt“ und Seitenleiste; „http abgelehnt“, „ungültig“, „gültig“ fehlen.
+- Nachlauf 51701277283 (diese Dunkelbilder, Apples automatische Bedienbarkeits-Prüfung, Watch mit größter Schrift): gestartet, nicht ausgewertet, weil das GitHub-Abfragelimit bis 03:08 aufgebraucht war. Die Ergebnisse liegen 3 Tage am Lauf.
+- Watch mit größter Schrift; die Komplikation gibt es noch nicht.
 - Mac: erhöhter Kontrast, große Schrift, Hilfe-Menü („docs-Hilfe“ nicht geöffnet), Fenster-Zustand nach Neustart.
 - Zustände ladend, voll, ohne Rechte, Serverfehler: gibt es in der Hülle nicht. Ab APP-M1 neu prüfen.
 - App-Symbol auf dem Home-Bildschirm (hell, dunkel, getönt).
