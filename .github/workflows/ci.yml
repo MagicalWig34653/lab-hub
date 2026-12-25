@@ -119,6 +119,7 @@ jobs:
           shellcheck --severity=warning deploy/*.sh deploy/swarm/*.sh scripts/*.sh docker-entrypoint.sh
           scripts/test-ci-gates.sh
           scripts/test-swarm-deploy.sh
+          scripts/test-release-step.sh
           scripts/check-env-docs.sh
       - name: Abhängigkeiten
         run: npm --prefix pwa ci
