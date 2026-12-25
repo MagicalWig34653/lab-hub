@@ -88,6 +88,22 @@ services:
     image: ${LABHUB_WORKER_IMAGE:-${LABHUB_IMAGE:?LABHUB_IMAGE setzen}-worker}
     # WP-D4: zusätzlich Prüf-/Export-Jobs (D5) und die Quellen Mail-Poll und Konsumordner. Mail-Passwörter werden mit SECRET_KEY entschlüsselt (Secret, nie als Wert in der Umgebung);
     # der Konsumordner ist ein Volume NUR in diesem Dienst (ADR 0003: nichts im Backend-Container): <DMS_FOLDER_ROOT>/<mandanten-uuid>/<Pfad der Quelle>, schreibbar für Nutzer 10001.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        # Rollback: a version from before the newest job kind refuses to start with the whole list. Ask the image with an
+        # extra unknown kind (it then only names what it does not know and exits) and start it without those.
+        unknown=$$(docker-entrypoint.sh worker --kinds "$$3,probe.unknown" 2>&1 | sed -n 's/^.*Kein Handler für: //p' | tr -d '\r')
+        kinds=
+        for k in $$(echo "$$3" | tr , ' '); do
+          case ",$$unknown," in
+            *",$$k,"*) echo "worker: this version does not know job kind $$k, skipping it" >&2 ;;
+            *) kinds="$$kinds$${kinds:+,}$$k" ;;
+          esac
+        done
+        exec docker-entrypoint.sh worker --kinds "$$kinds"
+      - worker-start
     command: ["worker", "--kinds", "dms.ocr,dms.thumbnail,dms.verify,dms.export,dms.advisor_export,dms.mail.poll,dms.folder.scan,dms.import.paperless,invoice.render,invoice.preview,invoice.report_pdf,webhook.deliver"]
     restart: unless-stopped
     depends_on:

@@ -82,6 +82,7 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
 - Vor jeder Änderung entsteht eine Sicherung `.env.bak.<Zeitstempel>`.
 - Mail-Abruf (IMAP): Quellen und ihre Passwörter legt man in der Anwendung an; über `settings.sh` laufen nur die Betriebsgrenzen
   (`DMS_MAIL_HOST_ALLOWLIST`, `DMS_MAIL_PORT_ALLOWLIST`, `DMS_MAIL_TLS_VERIFY`, `DMS_MAIL_CA_PATH`, `DMS_ALLOW_INTERNAL_TARGETS`).
+- Webhooks an interne Adressen oder per `http` erlaubt `WEBHOOK_ALLOW_INTERNAL_TARGETS=true` (Standard aus).
 
 ## 4. Update und Rollback
 
@@ -104,6 +105,10 @@ mit dem neuen Image, dann Backend rollierend (start-first) und Worker, zum Schlu
   Logs und für den Rückweg.
 
 Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig laufen können (ADR 0003).
+
+**Zurück auf eine ältere Version** (Swarm: `update.sh --rollback`; Compose: `deploy/update.sh --image <altes Image>`): Die Skripte
+bleiben auf dem neuen Stand. Kennt die ältere Version eine Job-Art noch nicht (z. B. `webhook.deliver`), startet der Worker ohne sie
+und schreibt das ins Log. Aufträge dieser Art bleiben liegen und laufen nach dem nächsten Update weiter.
 
 ### Sicherung
 
