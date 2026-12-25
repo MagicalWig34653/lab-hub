@@ -750,5 +750,50 @@ print(seen.decode())
 has "$out" "S3-Zugangsschlüssel (S3_ACCESS_KEY) (Eingabe wird nicht angezeigt)" "settings --secret names the key in words"
 silent "$out" "typed key is not echoed"
 
+# ---- Rollback to a version that does not know the newest job kind (card 6C642911) ----
+# Runs the worker start command of each stack file against a fake of the old image: like the real one it refuses the
+# whole list when it contains an unknown kind.
+mkdir -p "$T/oldimg"
+cat > "$T/oldimg/docker-entrypoint.sh" <<'OLD'
+#!/bin/sh
+unknown=
+for k in $(echo "$3" | tr , ' '); do
+  case " $KNOWN " in *" $k "*) ;; *) unknown="$unknown${unknown:+,}$k" ;; esac
+done
+if [ -n "$unknown" ]; then echo "Kein Handler für: $unknown" >&2; exit 1; fi
+echo "started $3"
+OLD
+chmod +x "$T/oldimg/docker-entrypoint.sh"
+# Prints entrypoint script, then "--" and the command list of the worker service (compose interpolation: $$ is $).
+worker_start() { # FILE KNOWN
+  local script list
+  script="$(awk '/^  worker:/ {w=1; next} w && /^  [^ ]/ {w=0} w && /^      - \|/ {s=1; next} s && !/^        / && !/^$/ {s=0} s {sub(/^        /,""); gsub(/\$\$/,"$"); print}' "$1")"
+  list="$(awk '/^  worker:/ {w=1; next} w && /^  [^ ]/ {w=0} w && /^    command:/' "$1" | sed 's/.*--kinds"*, "//; s/"\]$//')"
+  KNOWN="$2" PATH="$T/oldimg:$PATH" /bin/sh -c "${script:-exec docker-entrypoint.sh \"\$@\"}" worker worker --kinds "$list" 2>&1
+}
+for f in deploy/swarm/stack.yaml deploy/compose/compose.yaml; do
+  all="$(awk '/^  worker:/ {w=1; next} w && /^  [^ ]/ {w=0} w && /^    command:/' "$ROOT/$f" | sed 's/.*--kinds"*, "//; s/"\]$//' | tr , ' ')"
+  older="$(echo "$all" | tr ' ' '\n' | grep -vx webhook.deliver | tr '\n' ' ')"
+  out="$(worker_start "$ROOT/$f" "$older" || true)"
+  has "$out" "started $(echo $older | tr ' ' ,)" "$f: older worker starts with the kinds it knows"
+  has "$out" "does not know job kind webhook.deliver" "$f: skipped kind is logged"
+  out="$(worker_start "$ROOT/$f" "$all" || true)"
+  has "$out" "started $(echo $all | tr ' ' ,)" "$f: current worker starts with the full list"
+  if grep -qF "skipping" <<< "$out"; then bad "$f: current worker skips a kind"; else ok "$f: current worker skips nothing"; fi
+done
+
+# ---- Internal webhook targets: settable like the DMS switch (card 6C642911) ----
+fresh
+printf 'LABHUB_IMAGE_TAG=sha-abc1234\nDB_IN_STACK=true\n' > "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --list || true)"
+has "$out" "WEBHOOK_ALLOW_INTERNAL_TARGETS" "swarm settings --list names the webhook switch"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=true || true)"
+line "$T/w/.env" WEBHOOK_ALLOW_INTERNAL_TARGETS=true "swarm settings --set stores the webhook switch"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=vielleicht || true)"
+line "$T/w/.env" WEBHOOK_ALLOW_INTERNAL_TARGETS=true "swarm settings rejects a non-boolean webhook switch"
+printf 'LABHUB_STACK=labhub\nLABHUB_IMAGE=reg/lab-hub:x\n' > "$T/w/compose.env"
+out="$(run "$T/w/deploy/settings.sh" --env-file "$T/w/compose.env" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=vielleicht || true)"
+has "$out" "true oder false" "compose settings rejects a non-boolean webhook switch"
+
 [ "$fail" = 0 ] && echo "test-swarm-deploy: ok" || echo "test-swarm-deploy: Fehler"
 exit $fail
