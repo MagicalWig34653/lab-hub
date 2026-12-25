@@ -27,7 +27,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | S2 | Globale Suche im Kern | S1, K3 | M | P F2 | offen |
 | 3 PWA | F1 | PWA-Gerüst, Login, Shell | K1, K4 | M | P D2, S1 | fertig (ba87814; Übergabe `docs/handoff/WP-F1.md`) |
 | | F2 | Modul-Navigation, Mandantenwechsel, Einstellungen | F1, K3 | M | P S2 | fertig (538637a; Übergabe `docs/handoff/WP-F2.md`) |
-| | F3 | Service Worker, Offline-Shell, Update | F1 | M | P F2, F4 | offen |
+| | F3 | Service Worker, Offline-Shell, Update | F1 | M | P F2, F4 | umgesetzt 23.12.2026 (siehe Status unter WP-F3) |
 | | F4 | DMS-UI: Upload, Liste, Detail, Suche | F2, D2, S1 | L | P F3 | fertig (b70fab8; Übergabe `docs/handoff/WP-F4.md`) |
 | | F4b | PWA an Backend-Stand (Verarbeitungsstatus, Durchsuchen, Quota/Unterbrechung) und echter E2E mit OCR-Worker | F4, O2, H6 | S | | fertig (1e41b5f), echter E2E nur mit lokalem Backend-Patch grün (Übergabe `docs/handoff/WP-F4b.md`) |
 | 3b DMS vertiefen | D3 | Regeln, Vorschläge, Kontakt-Matching, Duplikate | O2, S1 | L | P F4 | fertig (47824cc, 677793e; Übergabe `docs/handoff/WP-D3.md`) |
@@ -88,7 +88,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | ST4 | PWA Darstellung: System/Hell/Dunkel mit Einstellungsseite | – | S | P ST1–ST3 | fertig mit ST7 (488f6f6), Nachtrag 03.12.2026: Mock-E2E unter Produktions-CSP, `theme-color` vor App-Start, Bilder 1280/390 mit Kontrast (Übergabe `docs/handoff/WP-ST4.md`) |
 |  | ST5 | PWA Grundbausteine: Fehlertexte, Versions-/Fähigkeitsprüfung, Betreiber-Modulschalter | ST4 | M | P ST2 | umgesetzt (Übergabe `docs/handoff/WP-ST5.md`) |
 |  | ST6 | PWA-Namen: „LAB hub“, Module „docs“ und „invoice“ (F-01) | – | S | P ST1–ST3 | fertig (171461b; Übergabe `docs/handoff/WP-ST6.md`) |
-|  | ST7 | PWA-Redesign nach Vorbild TimeTrack, Akzentfarbe je Benutzer | ST4 | M |  | umgesetzt (488f6f6, 1275fef), Abnahme durch den Nutzer offen (Übergabe `docs/handoff/WP-ST7.md`) |
+|  | ST7 | PWA-Redesign nach Vorbild TimeTrack, Akzentfarbe je Benutzer | ST4 | M |  | umgesetzt (488f6f6, 1275fef; Übergabe `docs/handoff/WP-ST7.md`). Die Gestaltung ist seit 23.12.2026 durch das Laborglas des Nutzers ersetzt (Karte 703A0C3B), damit entfällt die Abnahme dieses Stands; Akzentfarbe, Hell/Dunkel und Aufbau bleiben |
 |  | ST8 | Release- und Deploy-Kette wie Timetrack: Images amd64/arm64 nach GHCR (`:<sha>`, `:latest`, `-worker`), Release bei `v*`, Branch `deploy`, `settings.sh`, Swarm als Hauptweg | ST1 | M |  | fertig (b633e8d; Swarm- und Compose-Smoke amd64/arm64 in `docker.yml`, Anleitung `docs/DEPLOYMENT.md`) |
 | 8 Scan-Bridge | BR1 | Hub: Scan-Aufträge, Geräte, Bridge-Routen, Scope und Rechte | ST2 | M |  | fertig (fa2707f, 14c16bf; Übergabe `docs/handoff/WP-BR1.md`) |
 |  | BR2 | Bridge-Dienst (SANE, sane-airscan), Container, E2E mit `test`-Gerät | BR1 | L |  | fertig 04.12.2026 (`bridge/`, Image amd64/arm64 nur lokal und CI; Übergabe `docs/handoff/WP-BR2.md`) |
