@@ -16,10 +16,17 @@
 
 	/** Below this many unused recovery codes the dashboard asks the user to create new ones. */
 	const RECOVERY_LOW = 3;
+	/** After this long the page stops waiting for the code status; a later answer is dropped so nothing moves. */
+	const RECOVERY_WAIT_MS = 8000;
+	/** Fast answers show no placeholder, so it does not flicker. */
+	const PLACEHOLDER_DELAY_MS = 200;
 
 	let error = $state<string | null>(null);
 	let pending = $state(false);
 	let recoveryRemaining = $state<number | null>(null);
+	// The warning sits between tappable things; whatever follows it waits for the answer so nothing jumps away.
+	let recoveryChecked = $state(false);
+	let showPlaceholder = $state(false);
 
 	const tenants = $derived(session.current?.memberships ?? []);
 	const invoices = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
@@ -35,15 +42,20 @@
 
 	async function loadRecoveryStatus() {
 		try {
-			recoveryRemaining = (await meApi.recoveryCodeStatus()).remaining;
+			const timeout = new Promise<null>((resolve) => setTimeout(resolve, RECOVERY_WAIT_MS, null));
+			recoveryRemaining = (await Promise.race([meApi.recoveryCodeStatus(), timeout]))?.remaining ?? null;
 		} catch {
 			recoveryRemaining = null; // the hint is optional
+		} finally {
+			recoveryChecked = true;
 		}
 	}
 
 	// A recovery (emergency) session may only add a passkey until it has been upgraded.
 	onMount(() => {
 		if (!session.isRecovery) void loadRecoveryStatus();
+		const timer = setTimeout(() => (showPlaceholder = true), PLACEHOLDER_DELAY_MS);
+		return () => clearTimeout(timer);
 	});
 
 	async function addPasskey() {
@@ -87,30 +99,6 @@
 		</Alert.Description>
 	</Alert.Root>
 {:else}
-	{#if recoveryRemaining !== null && recoveryRemaining < RECOVERY_LOW}
-		{@const none = recoveryRemaining === 0}
-		<div
-			class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border-2 p-4 md:px-6 {none
-				? 'border-red-600 bg-red-50 dark:border-red-500 dark:bg-red-950'
-				: 'border-amber-500 bg-amber-50 dark:border-amber-400 dark:bg-amber-950'}"
-			role={none ? 'alert' : 'status'}
-			data-testid="recovery-hint"
-			data-level={none ? 'none' : 'low'}
-		>
-			<TriangleAlert class="size-5 shrink-0 {none ? 'text-red-700 dark:text-red-300' : 'text-amber-700 dark:text-amber-300'}" aria-hidden="true" />
-			<div class="min-w-0 flex-1 basis-60">
-				<p class="font-semibold">{t(none ? 'dashboard.recoveryHint.titleNone' : 'dashboard.recoveryHint.title')}</p>
-				<p class="text-sm">
-					{none
-						? t('dashboard.recoveryHint.textNone')
-						: recoveryRemaining === 1
-							? t('dashboard.recoveryHint.textOne')
-							: t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
-				</p>
-			</div>
-			<Button class="max-sm:w-full" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
-		</div>
-	{/if}
 	{#if tenants.length === 0}
 		<p class="text-muted-foreground mb-5 text-sm">{t('dashboard.noTenants')}</p>
 	{/if}
@@ -124,33 +112,71 @@
 			{/if}
 		</nav>
 	{/if}
-	{#if showEmpty}
-		<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
-			<h2 id="dashboard-empty-title" class="text-lg font-semibold">
-				{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
-			</h2>
-			<p class="text-muted-foreground mt-2 max-w-prose">
-				{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
-			</p>
-			{#if !anyModuleOn && canManageModules}
-				<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
-			{/if}
-		</section>
-	{/if}
-	{#if workspace.activeId}
-		{#key workspace.activeId}
-			{#if invoices && workspace.can('invoice.payment.read')}
-				<OpenItems tenant={workspace.activeId} />
-			{/if}
-			<div class="grid gap-4 min-[1101px]:grid-cols-2">
-				{#if invoices}
-					<RecentDocumentsCard tenant={workspace.activeId} />
-					<ForeignOrderCard tenant={workspace.activeId} />
-				{/if}
-				{#if documents}
-					<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
-				{/if}
+	{#if recoveryRemaining !== null && recoveryRemaining < RECOVERY_LOW}
+		{@const none = recoveryRemaining === 0}
+		<div
+			class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] p-4 md:px-6 {none ? 'bg-destructive/10' : 'bg-warning text-warning-foreground'}"
+			role={none ? 'alert' : 'status'}
+			data-testid="recovery-hint"
+			data-level={none ? 'none' : 'low'}
+		>
+			<TriangleAlert class="size-5 shrink-0 {none ? 'text-destructive' : ''}" aria-hidden="true" />
+			<div class="min-w-0 flex-1 basis-60">
+				<p class="font-semibold">{t(none ? 'dashboard.recoveryHint.titleNone' : 'dashboard.recoveryHint.title')}</p>
+				<p class="text-sm">
+					{none
+						? t('dashboard.recoveryHint.textNone')
+						: recoveryRemaining === 1
+							? t('dashboard.recoveryHint.textOne')
+							: t('dashboard.recoveryHint.text', { count: recoveryRemaining })}
+				</p>
 			</div>
-		{/key}
+			<Button class="max-sm:w-full {none ? '' : 'bg-warning-foreground text-warning hover:bg-warning-foreground/90'}" href="/settings/security">{t('dashboard.recoveryHint.link')}</Button>
+		</div>
 	{/if}
+	<div class="relative">
+		{#if !recoveryChecked && showPlaceholder}
+			<div class="absolute inset-x-0 top-0" role="status" data-testid="dashboard-loading">
+				<span class="sr-only">{t('common.loading')}</span>
+				<div class="grid grid-cols-3 gap-3 md:gap-4" aria-hidden="true">
+					{#each [1, 2, 3] as tile (tile)}<div class="bg-muted h-28 rounded-[10px] motion-safe:animate-pulse"></div>{/each}
+				</div>
+				<div class="mt-5 grid gap-4 min-[1101px]:grid-cols-2" aria-hidden="true">
+					{#each [1, 2] as card (card)}<div class="bg-muted h-52 rounded-[10px] motion-safe:animate-pulse"></div>{/each}
+				</div>
+			</div>
+		{/if}
+		<!-- Hidden instead of unmounted: the cards below load their data in the meantime. -->
+		<div class:invisible={!recoveryChecked}>
+			{#if showEmpty}
+				<section class="rounded-[10px] border p-5 md:p-6" data-testid="dashboard-empty" aria-labelledby="dashboard-empty-title">
+					<h2 id="dashboard-empty-title" class="text-lg font-semibold">
+						{t(anyModuleOn ? 'dashboard.empty.noAccessTitle' : 'dashboard.empty.noModuleTitle')}
+					</h2>
+					<p class="text-muted-foreground mt-2 max-w-prose">
+						{t(anyModuleOn ? 'dashboard.empty.noAccessText' : canManageModules ? 'dashboard.empty.noModuleText' : 'dashboard.empty.noModuleTextMember')}
+					</p>
+					{#if !anyModuleOn && canManageModules}
+						<Button class="mt-4 max-sm:w-full" size="lg" href="/settings/modules">{t('dashboard.empty.openModules')}</Button>
+					{/if}
+				</section>
+			{/if}
+			{#if workspace.activeId}
+				{#key workspace.activeId}
+					{#if invoices && workspace.can('invoice.payment.read')}
+						<OpenItems tenant={workspace.activeId} />
+					{/if}
+					<div class="grid gap-4 min-[1101px]:grid-cols-2">
+						{#if invoices}
+							<RecentDocumentsCard tenant={workspace.activeId} />
+							<ForeignOrderCard tenant={workspace.activeId} />
+						{/if}
+						{#if documents}
+							<div class="min-[1101px]:col-span-2"><ProcessingCard tenant={workspace.activeId} /></div>
+						{/if}
+					</div>
+				{/key}
+			{/if}
+		</div>
+	</div>
 {/if}

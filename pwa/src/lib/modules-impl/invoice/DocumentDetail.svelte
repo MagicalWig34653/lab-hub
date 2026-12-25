@@ -88,7 +88,7 @@
 
 <ErrorBanner message={error} />
 {#if missingSender}
-	<p role="alert" class="mb-4 rounded-lg border border-amber-600/40 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="invoice-missing-sender">
+	<p role="alert" class="mb-4 rounded-lg bg-warning px-3 py-2 text-sm text-warning-foreground" data-testid="invoice-missing-sender">
 		{tx('invoice.detail.missingSender')}
 	</p>
 {/if}
@@ -145,7 +145,7 @@
 			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx('invoice.detail.edit')}</Button>
 		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button type="button" disabled={busy || missingSender} onclick={finalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
+			<Button working={busy} failed={!!error || missingSender} type="button" disabled={busy || missingSender} onclick={finalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHint')}</span>
 		{/if}
 		{#if targets.length > 0 && workspace.can('invoice.document.create')}

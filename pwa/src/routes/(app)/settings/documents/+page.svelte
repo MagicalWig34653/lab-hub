@@ -153,7 +153,7 @@
 					<div class="text-sm">
 						<span class="mb-1 block font-medium">{t('docset.ocr')}</span>
 						{#if settings.ocr_allowed}
-							<label class="flex items-center gap-2">
+							<label class="flex min-h-7 items-center gap-2">
 								<input type="checkbox" class="size-4" bind:checked={ocr} disabled={!canManage || confirmShorter} data-testid="docset-ocr" />
 								<span>{ocr ? t('docset.ocrOn') : t('docset.ocrOff')}</span>
 							</label>
@@ -171,7 +171,7 @@
 
 					{#if canManage}
 						{#if confirmShorter}
-							<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border p-3 text-sm" data-testid="docset-shorter">
+							<div role="alert" class="bg-destructive/10 border-transparent space-y-3 rounded-lg border p-3 text-sm" data-testid="docset-shorter">
 								<p>{t('docset.shorterWarning', { from: yearsNow })}</p>
 								<div class="flex flex-wrap gap-3">
 									<Button type="button" variant="destructive" size="sm" onclick={save} data-testid="docset-shorter-confirm">{t('docset.shorterConfirm')}</Button>
@@ -180,7 +180,7 @@
 							</div>
 						{/if}
 						<div class="flex flex-wrap items-center gap-3">
-							<Button type="submit" disabled={saving} data-testid="docset-save">{t('docset.save')}</Button>
+							<Button working={saving} failed={!!saveError || fieldErrors.length > 0} type="submit" disabled={saving} data-testid="docset-save">{t('docset.save')}</Button>
 							{#if saved}<span role="status" class="text-sm" data-testid="docset-saved">{t('docset.saved')}</span>{/if}
 						</div>
 					{/if}

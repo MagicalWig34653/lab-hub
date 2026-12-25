@@ -11,6 +11,7 @@ import HubCore
 
 public struct InvoiceModule: HubModule {
     public let key = "invoice"
+    public var eventTypes: [String] { ["invoice.document.finalized"] }
     /// WP-R6c: Objektspeicher für die Auslieferung der Beleg-PDF (wie das DMS aus `OBJECT_STORE*`); ein ungültiger Wert wirkt erst beim Abruf (500), nicht beim Start.
     let objectStore: Result<ObjectStoreConfig, ConfigError>
 

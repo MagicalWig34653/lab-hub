@@ -175,7 +175,7 @@ test('re-check 2: sub pages share the card pattern for lists and empty states; t
 	]) {
 		await page.goto(path);
 		await expect(page.getByTestId(testid)).toBeVisible();
-		expect(await radius(testid), path).toBe('10px');
+		expect(await radius(testid), path).toBe('16px'); // the glass plate (card 703A0C3B)
 	}
 	await page.goto('/dms/masters');
 	await expect(page.getByTestId('masters-new')).toBeVisible();

@@ -2,78 +2,107 @@
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/national-park';
 
 @custom-variant dark (&:is(.dark *));
 
-/* Design tokens (Zinc, OKLCH), design language after TimeTrack (FRONTEND.md section 6). Central place for colors and radius. */
+/*
+ * Design tokens: laboratory glass (design-languages, catalogs/lab-glass.html). Central place for colors and radius.
+ * Orange is what you act on or have chosen; docs blue and invoices green are small marks only; a warning is a yellow
+ * plate, an error crimson, never orange. Edges and shadows stay neutral.
+ */
 :root {
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.141 0.005 285.823);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.141 0.005 285.823);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.141 0.005 285.823);
-	--primary: oklch(0.21 0.006 285.885);
-	--primary-foreground: oklch(0.985 0 0);
-	--secondary: oklch(0.967 0.001 286.375);
-	--secondary-foreground: oklch(0.21 0.006 285.885);
-	--muted: oklch(0.967 0.001 286.375);
-	--muted-foreground: oklch(0.45 0.016 285.938);
-	--accent: oklch(0.967 0.001 286.375);
-	--accent-foreground: oklch(0.21 0.006 285.885);
-	--destructive: oklch(0.52 0.235 27.325);
-	--border: oklch(0.92 0.004 286.32);
-	--input: oklch(0.92 0.004 286.32);
-	--ring: oklch(0.705 0.015 286.067);
-	--radius: 0.625rem;
-	--sidebar: #fafafa;
-	/* accent per user (WP-ST7): defaults for #2563eb, overwritten at runtime by theme/theme.svelte.ts */
-	--ui-accent: #2563eb;
-	--ui-accent-foreground: #ffffff;
-	--ui-accent-ink: #2563eb;
-	--ui-accent-soft: color-mix(in srgb, #2563eb 10%, var(--background));
+	--background: oklch(0.9385 0.0064 197.05);
+	--foreground: oklch(0.2652 0.0279 211.14);
+	--card: oklch(0.9866 0.0021 197.12);
+	--card-foreground: oklch(0.2652 0.0279 211.14);
+	--popover: oklch(0.9866 0.0021 197.12);
+	--popover-foreground: oklch(0.2652 0.0279 211.14);
+	--secondary: #14292d12;
+	--secondary-foreground: oklch(0.2652 0.0279 211.14);
+	--muted: #14292d0d;
+	--muted-foreground: oklch(0.4733 0.0282 216.24);
+	--accent: #14292d0d;
+	--accent-foreground: oklch(0.2652 0.0279 211.14);
+	--destructive: oklch(0.4814 0.1851 13.06);
+	--border: #14292d1f;
+	--input: #14292d40;
+	/* edge of text fields, choices and checkboxes: 3:1 against ground and card (WCAG 1.4.11) */
+	--field-edge: #6c7f82;
+	--warning: #ffe15c;
+	--warning-foreground: #3b3100;
+	--warning-ink: #7d5200;
+	--module-dms: #1f5c9e;
+	--module-invoice: #0a6a55;
+	--radius: 0.75rem;
+	--radius-plate: 1rem;
+	--sidebar: #f7fafa;
+	/* accent per user (WP-ST7): defaults for the LAB orange, overwritten at runtime by theme/theme.svelte.ts */
+	--ui-accent: #f4822f;
+	--ui-accent-foreground: #241003;
+	--ui-accent-ink: #a03f00;
+	--ui-accent-soft: #f4822f24;
+	--ring: var(--ui-accent-ink);
 	--primary: var(--ui-accent);
 	--primary-foreground: var(--ui-accent-foreground);
-	--primary-hover: color-mix(in srgb, var(--ui-accent) 88%, #000);
-	--shadow-card: 0 1px 2px #00000008;
-	--glass-sidebar: color-mix(in srgb, var(--sidebar) 88%, transparent);
-	--glass-header: color-mix(in srgb, var(--background) 85%, transparent);
+	--primary-hover: color-mix(in srgb, var(--ui-accent) 90%, #fff);
+	--shadow-card: 0 10px 22px -18px #12292d66;
+	--shadow-lift: 0 8px 12px -8px #12292d66;
+	--glass-sidebar: #f7fafab8;
+	--glass-header: color-mix(in srgb, var(--background) 80%, transparent);
 	--bf-sidebar: blur(22px) saturate(1.15);
 	--bf-header: blur(18px) saturate(1.1);
+	/* motion, values from design-languages catalogs/motion/lab.md */
+	--fast: 90ms;
+	--ctrl: 220ms;
+	--move: 380ms;
+	--ease-glass: cubic-bezier(0.22, 0.8, 0.26, 1);
+	--spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+	--crack: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M16 2l-5 2 1 3-5 2 1 3-4 2M11 4L9 1M7 9L3 8' fill='none' stroke='%23b0143c' stroke-width='1.4'/%3E%3C/svg%3E");
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23a03f00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 	color-scheme: light;
 }
 
 .dark {
-	--background: oklch(0.141 0.005 285.823);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.141 0.005 285.823);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.141 0.005 285.823);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.92 0.004 286.32);
-	--primary-foreground: oklch(0.21 0.006 285.885);
-	--secondary: oklch(0.274 0.006 286.033);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.274 0.006 286.033);
-	--muted-foreground: oklch(0.75 0.015 286.067);
-	--accent: oklch(0.274 0.006 286.033);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.552 0.016 285.938);
-	--sidebar: #18181b;
-	--ui-accent-ink: #7ea6f3;
-	--ui-accent-soft: color-mix(in srgb, #2563eb 20%, var(--background));
-	--primary: var(--ui-accent);
-	--primary-foreground: var(--ui-accent-foreground);
-	--primary-hover: color-mix(in srgb, var(--ui-accent) 88%, #000);
-	--shadow-card: 0 1px 2px #0003;
+	--background: oklch(0.1723 0.0102 220.18);
+	--foreground: oklch(0.9567 0.0106 196.98);
+	--card: oklch(0.2233 0.0143 220.26);
+	--card-foreground: oklch(0.9567 0.0106 196.98);
+	--popover: oklch(0.2233 0.0143 220.26);
+	--popover-foreground: oklch(0.9567 0.0106 196.98);
+	--secondary: #ffffff14;
+	--secondary-foreground: oklch(0.9567 0.0106 196.98);
+	--muted: #ffffff10;
+	--muted-foreground: oklch(0.7551 0.0239 210.41);
+	--accent: #ffffff10;
+	--accent-foreground: oklch(0.9567 0.0106 196.98);
+	--destructive: oklch(0.7835 0.1319 6.3);
+	--border: #ffffff1c;
+	--input: #ffffff40;
+	--field-edge: #6b7f84;
+	--warning: #f5d548;
+	--warning-foreground: #2e2600;
+	--warning-ink: #ecb765;
+	--module-dms: #86bdf5;
+	--module-invoice: #5bcfb2;
+	--sidebar: #182225;
+	--ui-accent: #ff9a4f;
+	--ui-accent-ink: #ffb07a;
+	--ui-accent-soft: #ff9a4f26;
+	--crack: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M16 2l-5 2 1 3-5 2 1 3-4 2M11 4L9 1M7 9L3 8' fill='none' stroke='%23ff9aa8' stroke-width='1.4'/%3E%3C/svg%3E");
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23ffb07a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--shadow-card: 0 10px 22px -18px #000;
+	--shadow-lift: 0 8px 12px -8px #000;
+	--glass-sidebar: #18222599;
 	color-scheme: dark;
 }
 
 @theme inline {
 	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-heading: 'National Park Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--color-warning: var(--warning);
+	--color-warning-foreground: var(--warning-foreground);
+	--color-warning-ink: var(--warning-ink);
 	--color-ring: var(--ring);
 	--color-input: var(--input);
 	--color-border: var(--border);
@@ -123,6 +152,7 @@
 	h1,
 	h2,
 	h3 {
+		font-family: var(--font-heading);
 		text-wrap: balance;
 	}
 	:focus-visible {
@@ -147,13 +177,12 @@
 	.page-title {
 		font-size: 28px;
 		line-height: 1.2;
-		font-weight: 650;
-		letter-spacing: -0.8px;
+		font-weight: 700;
 		overflow-wrap: anywhere;
 	}
 	@media (min-width: 761px) {
 		.page-title {
-			font-size: 32px;
+			font-size: 36px;
 		}
 	}
 	/* lead line under the page title */
@@ -165,7 +194,7 @@
 	.panel {
 		background: var(--card);
 		border: 1px solid var(--border);
-		border-radius: 10px;
+		border-radius: var(--radius-plate);
 		box-shadow: var(--shadow-card);
 		padding: 17px;
 	}
@@ -180,16 +209,17 @@
 		}
 	}
 	.panel-title {
-		font-size: 17px;
-		line-height: 1.4;
-		font-weight: 600;
+		font-family: var(--font-heading);
+		font-size: 20px;
+		line-height: 1.3;
+		font-weight: 700;
 	}
 	/* KPI value */
 	.kpi-value {
+		font-family: var(--font-heading);
 		font-size: 34px;
 		line-height: 1.15;
-		font-weight: 600;
-		letter-spacing: -0.7px;
+		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 	}
 	/*
@@ -207,6 +237,7 @@
 		inset: 0;
 		z-index: -1;
 		pointer-events: none;
+		border-radius: inherit;
 	}
 	.glass-sidebar::before {
 		background: var(--glass-sidebar);
@@ -317,4 +348,448 @@
 	html {
 		scroll-padding-bottom: 8rem;
 	}
+}
+
+/*
+ * Laboratory glass shapes and operating motion. Unlayered on purpose: they win over the utility classes of the components.
+ */
+[data-slot='button'] {
+	border-radius: 999px;
+	transition:
+		transform var(--fast) var(--ease-glass),
+		box-shadow var(--fast) var(--ease-glass),
+		background-color var(--fast) var(--ease-glass),
+		color var(--fast) var(--ease-glass);
+}
+/* a button sinks 2 px when pressed and lifts 1 px under the pointer */
+[data-slot='button']:not(:disabled):active {
+	translate: none;
+	transform: translateY(2px);
+}
+@media (hover: hover) and (pointer: fine) {
+	[data-slot='button']:not(:disabled):hover:not(:active) {
+		transform: translateY(-1px);
+		box-shadow: var(--shadow-lift);
+	}
+}
+.rounded-\[10px\],
+[data-slot='card'] {
+	border-radius: var(--radius-plate);
+}
+/*
+ * A text field draws an orange line from its middle while it is in use, a tick once a required entry is good, and a
+ * crack into its corner when it is wrong; the crack heals while typing.
+ */
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
+textarea,
+select {
+	background-image: linear-gradient(var(--line, var(--ui-accent)), var(--line, var(--ui-accent))), var(--tick), var(--crack);
+	background-repeat: no-repeat;
+	background-position:
+		50% 100%,
+		right 0.6rem center,
+		right top;
+	background-size:
+		var(--line-size, 0%) 3px,
+		var(--tick-size, 0px) var(--tick-size, 0px),
+		var(--crack-size, 0px) var(--crack-size, 0px);
+	transition:
+		background-size var(--ctrl) var(--ease-glass),
+		border-color var(--ctrl) var(--ease-glass);
+}
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']):focus,
+textarea:focus,
+select:focus {
+	--line-size: 100%;
+}
+input:required:user-valid:not([type='checkbox'], [type='radio'], [type='number'], [type='date'], [type='file']) {
+	--tick-size: 14px;
+	padding-right: 2rem;
+}
+input:user-invalid,
+textarea:user-invalid,
+[aria-invalid='true'] {
+	--crack-size: 16px;
+}
+[aria-invalid='true']:focus {
+	--crack-size: 0px;
+}
+/* a choice field sits on the card like the text fields beside it, not on the page ground */
+select {
+	background-color: var(--card);
+}
+[aria-invalid='true'] {
+	--line: var(--destructive);
+}
+input:is([type='checkbox'], [type='radio'], [type='range']),
+progress {
+	accent-color: var(--ui-accent);
+}
+/* the glass of a running upload or import */
+progress {
+	-webkit-appearance: none;
+	appearance: none;
+	overflow: hidden;
+	border-radius: 999px;
+	border: 0;
+	background: var(--muted);
+}
+progress::-webkit-progress-bar {
+	background: var(--muted);
+}
+progress::-webkit-progress-value {
+	background: var(--ui-accent);
+	transition: width 0.16s linear;
+}
+progress::-moz-progress-bar {
+	background: var(--ui-accent);
+}
+progress:indeterminate {
+	background: linear-gradient(90deg, transparent, var(--ui-accent), transparent) 0 0 / 40% 100% no-repeat var(--muted);
+	animation: glass-swirl 1.05s ease-in-out infinite alternate;
+}
+@keyframes glass-swirl {
+	to {
+		background-position: 100% 0;
+	}
+}
+/* lists and cards: rows lift like slides on a light table */
+@media (hover: hover) and (pointer: fine) {
+	table.table-cards tbody tr {
+		transition: transform var(--fast) var(--ease-glass);
+	}
+	table.table-cards tbody tr:hover {
+		transform: translateY(-1.5px);
+	}
+}
+/* main lists: one glass plate per row instead of ruled lines */
+@media (min-width: 761px) {
+	table.table-cards {
+		border-collapse: separate;
+		border-spacing: 0 7px;
+		margin-block: -7px;
+	}
+	table.table-cards tbody td {
+		border: 0;
+		background: color-mix(in srgb, var(--card) 60%, var(--background));
+		box-shadow:
+			inset 0 1px 0 var(--border),
+			inset 0 -1px 0 var(--border);
+	}
+	table.table-cards tbody td:first-child {
+		border-radius: 8px 0 0 8px;
+		padding-left: 0.625rem;
+		box-shadow:
+			inset 1px 1px 0 var(--border),
+			inset 0 -1px 0 var(--border);
+	}
+	table.table-cards tbody td:last-child {
+		border-radius: 0 8px 8px 0;
+		padding-right: 0.625rem;
+		box-shadow:
+			inset -1px 1px 0 var(--border),
+			inset 0 -1px 0 var(--border);
+	}
+	table.table-cards tbody tr:hover td {
+		background: var(--card);
+	}
+}
+/* a confirmation stands up */
+dialog[open] {
+	border-radius: var(--radius-plate);
+	animation: dialog-rise 340ms var(--ease-glass);
+}
+/* and tips away backwards when it closes */
+dialog {
+	transition:
+		transform 170ms ease-in,
+		overlay 170ms allow-discrete,
+		display 170ms allow-discrete;
+}
+dialog:not([open]) {
+	transform: perspective(800px) rotateX(24deg) translateY(-12px);
+}
+/* no fade: text keeps its full contrast from the first frame */
+@keyframes dialog-rise {
+	from {
+		transform: perspective(800px) rotateX(-24deg) translateY(16px);
+	}
+}
+/* active page: a tinted plate with a neutral edge, the icon in orange */
+.nav-active {
+	background: var(--ui-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--border);
+	color: var(--foreground);
+}
+.nav-active svg {
+	color: var(--ui-accent-ink);
+}
+/* docs blue and invoices green: small marks only */
+[data-module] > button > span::before {
+	content: '';
+	display: inline-block;
+	width: 9px;
+	height: 9px;
+	margin-right: 8px;
+	border-radius: 3px;
+	background: var(--module);
+}
+[data-module='dms'] {
+	--module: var(--module-dms);
+}
+[data-module='invoice'] {
+	--module: var(--module-invoice);
+}
+/* an icon button gets smaller under the finger */
+[data-slot='button'][data-size^='icon']:not(:disabled):active {
+	transform: scale(0.95);
+}
+/* a working button: the liquid rises and sways, then a tick, or it drains when the work failed */
+[data-slot='button'][aria-busy='true'],
+[data-slot='button'][data-done='fail'] {
+	--liquid: color-mix(in srgb, #fff 40%, var(--ui-accent));
+	background-image: linear-gradient(var(--liquid), var(--liquid));
+	background-repeat: no-repeat;
+	background-position: bottom;
+}
+[data-slot='button']:not([data-variant='default'])[aria-busy='true'],
+[data-slot='button']:not([data-variant='default'])[data-done='fail'] {
+	--liquid: var(--ui-accent-soft);
+}
+[data-slot='button'][aria-busy='true'] {
+	opacity: 1;
+	background-size: 100% 55%;
+	animation: liquid-rise 900ms ease-in-out infinite alternate;
+}
+@keyframes liquid-rise {
+	from {
+		background-size: 100% 30%;
+	}
+	to {
+		background-size: 100% 75%;
+	}
+}
+[data-slot='button'][data-done='fail'] {
+	background-size: 100% 0;
+	animation: liquid-drain var(--move) ease-in;
+}
+@keyframes liquid-drain {
+	from {
+		background-size: 100% 55%;
+	}
+}
+[data-slot='button'][data-done='ok'] {
+	position: relative;
+}
+[data-slot='button'][data-done='ok']::after {
+	/* a badge on the corner, so it never touches the label and the button keeps its width */
+	content: '';
+	position: absolute;
+	right: -0.375rem;
+	top: -0.375rem;
+	width: 1.125rem;
+	height: 1.125rem;
+	border: 2px solid var(--background);
+	border-radius: 9999px;
+	background: var(--foreground) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.5 3.5 7-8' fill='none' stroke='%23888' stroke-width='2.6'/%3E%3C/svg%3E") center / 0.7rem no-repeat;
+	animation: draw-tick var(--ctrl) var(--ease-glass);
+}
+@keyframes draw-tick {
+	from {
+		clip-path: inset(0 100% 0 0);
+	}
+}
+/* a choice dot grows from the middle */
+input[type='radio'] {
+	appearance: none;
+	flex: none;
+	width: 1.25rem;
+	height: 1.25rem;
+	border: 1.5px solid var(--field-edge);
+	border-radius: 999px;
+	background: radial-gradient(circle closest-side, var(--ui-accent-ink) 96%, transparent) center / 0 0 no-repeat var(--card);
+	transition: background-size var(--ctrl) var(--spring);
+}
+input[type='radio']:checked {
+	border-color: var(--ui-accent-ink);
+	background-size: 60% 60%;
+}
+input[type='radio']:disabled {
+	opacity: 0.5;
+}
+@media (forced-colors: active) {
+	input[type='radio'] {
+		appearance: auto;
+	}
+}
+/* a chosen filter: a breath of orange rises from the bottom */
+.filter-chip {
+	background-image: linear-gradient(var(--ui-accent-soft), var(--ui-accent-soft));
+	background-repeat: no-repeat;
+	background-position: bottom;
+	background-size: 100% 0;
+	transition: background-size var(--ctrl) var(--ease-glass);
+}
+.filter-chip[aria-pressed='true'] {
+	background-size: 100% 100%;
+}
+/* a number that changed comes from below */
+.count-in {
+	display: inline-block;
+	animation: count-up var(--ctrl) var(--spring);
+}
+p.count-in {
+	display: block;
+}
+@keyframes count-up {
+	from {
+		translate: 0 60%;
+	}
+}
+/* a card you can take hold of lifts, pressed it lies down */
+[draggable='true'] {
+	transition:
+		translate var(--fast) var(--ease-glass),
+		box-shadow var(--fast) var(--ease-glass);
+}
+@media (hover: hover) and (pointer: fine) {
+	[draggable='true']:hover:not(:active) {
+		translate: 0 -2px;
+		box-shadow: var(--shadow-lift);
+	}
+}
+/* a fold-out opens and the rest makes room */
+:root {
+	interpolate-size: allow-keywords;
+}
+details::details-content {
+	block-size: 0;
+	overflow: clip;
+	overflow-clip-margin: 6px;
+	transition: block-size var(--move) var(--ease-glass);
+}
+details[open]::details-content {
+	block-size: auto;
+}
+/* an opened menu group unfolds line by line */
+ul.unfolding > li {
+	animation: unfold var(--ctrl) var(--ease-glass) backwards;
+}
+ul.unfolding > li:nth-child(2) {
+	animation-delay: 30ms;
+}
+ul.unfolding > li:nth-child(3) {
+	animation-delay: 60ms;
+}
+ul.unfolding > li:nth-child(n + 4) {
+	animation-delay: 90ms;
+}
+@keyframes unfold {
+	from {
+		translate: 0 -8px;
+		clip-path: inset(0 0 100% 0);
+	}
+}
+/* the content of a tab comes from the side its mark came from */
+.content-from {
+	animation: content-from var(--ctrl) var(--ease-glass);
+}
+@keyframes content-from {
+	from {
+		translate: var(--from) 0;
+	}
+}
+/* loading that takes more than a second sloshes to and fro */
+.animate-pulse {
+	background-image: linear-gradient(90deg, transparent, var(--ui-accent-soft), transparent);
+	background-size: 40% 100%;
+	background-repeat: no-repeat;
+	background-position: -80% 0;
+	animation:
+		pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite,
+		glass-swirl 1.05s ease-in-out 1s infinite alternate both;
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		transition-duration: 0s !important;
+		animation: none !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [aria-invalid='true'], :focus),
+textarea:not([aria-invalid='true'], :focus),
+select:not([aria-invalid='true'], :focus) {
+	border-color: var(--field-edge);
+}
+/* a checkbox fills from the bottom and draws its tick (catalogue motion) */
+input[type='checkbox']:not([role='switch']) {
+	appearance: none;
+	flex: none;
+	width: 1.25rem;
+	height: 1.25rem;
+	border: 1.5px solid var(--field-edge);
+	border-radius: 5px;
+	background:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23241003' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 0 0 no-repeat,
+		linear-gradient(var(--ui-accent), var(--ui-accent)) bottom / 100% 0 no-repeat var(--card);
+	transition: background-size var(--ctrl) var(--ease-glass);
+}
+input[type='checkbox']:not([role='switch']):checked {
+	border-color: var(--ui-accent);
+	background-size:
+		100% 100%,
+		100% 100%;
+}
+input[type='checkbox']:not([role='switch']):indeterminate {
+	background-size:
+		0 0,
+		100% 45%;
+}
+input[type='checkbox']:disabled {
+	opacity: 0.5;
+}
+@media (forced-colors: active) {
+	input[type='checkbox'] {
+		appearance: auto;
+	}
+}
+/* the gliding plate under the chosen time range, tab or menu entry (lib/motion/glide.ts) */
+[data-glide] {
+	position: relative;
+	isolation: isolate;
+}
+.glide-mark {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: -1;
+	width: 0;
+	pointer-events: none;
+	border-radius: 8px;
+	background: var(--card);
+	box-shadow:
+		inset 0 0 0 1px var(--border),
+		0 1px 2px #0000001f;
+}
+.glide-mark[data-placed] {
+	transition:
+		transform 260ms var(--ease-glass),
+		width 260ms var(--ease-glass),
+		height 260ms var(--ease-glass);
+}
+[data-glide] [aria-pressed='true'],
+[data-glide] [aria-checked='true'] {
+	background: transparent;
+	box-shadow: none;
+}
+[data-glide] .nav-active {
+	background: transparent;
+	box-shadow: none;
+}
+nav[data-glide] > .glide-mark {
+	background: var(--ui-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--border);
 }

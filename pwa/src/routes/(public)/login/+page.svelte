@@ -25,7 +25,7 @@
 </script>
 
 <AuthCard title={t('login.title')} description={t('login.description')} {error}>
-	<Button size="lg" class="w-full" disabled={pending} onclick={signIn} data-testid="login-passkey">
+	<Button working={pending} failed={!!error} size="lg" class="w-full" disabled={pending} onclick={signIn} data-testid="login-passkey">
 		{pending ? t('login.pending') : t('login.passkey')}
 	</Button>
 	<p class="text-center text-sm">

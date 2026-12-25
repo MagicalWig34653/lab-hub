@@ -7,6 +7,11 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import { dmsApi, type DmsCurrencyTotal, type DmsDocument, type DmsDocumentSource, type DmsExtraction, type DmsFacets, type DmsProcessing, type DmsSearchHit } from '#lib/api/client';
+	import { flip } from 'svelte/animate';
+	import { cubicIn } from 'svelte/easing';
+	import { fly } from 'svelte/transition';
+	import { glide } from '#lib/motion/glide';
+	import { motionMs } from '#lib/motion/duration';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -366,7 +371,7 @@
 	const activeFilters = $derived([f.kind, f.min, f.max, f.due, f.type, f.corr, f.tags.length, f.from || f.to, f.trash, f.open, f.cur, f.source].filter(Boolean).length);
 	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm';
 	// time range: one segmented control (a scroll row on a phone, never a second line)
-	const presetClass = 'text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm h-8 shrink-0 rounded-md px-3 text-[13px] font-medium whitespace-nowrap';
+	const presetClass = 'text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-ui-accent-ink aria-pressed:shadow-sm h-8 shrink-0 rounded-md px-3 max-sm:px-2.5 text-[13px] font-medium whitespace-nowrap';
 	const thClass = 'px-3 py-2 text-left font-medium';
 </script>
 
@@ -400,7 +405,7 @@
 	<SavedViews tenant={tenantId} current={viewFilter(new URLSearchParams(page.url.search))} canSave={hasAnyFilter(f)} />
 
 	<div class="flex flex-wrap items-center gap-2">
-	<div class="bg-muted flex max-w-full gap-1 overflow-x-auto rounded-lg p-1" role="group" aria-label={tx('dms.preset.label')} data-testid="dms-presets">
+	<div class="bg-muted flex max-w-full gap-1 overflow-x-auto rounded-lg p-1" role="group" aria-label={tx('dms.preset.label')} data-testid="dms-presets" use:glide={'[aria-pressed="true"]'}>
 		{#each [['today', 'dms.preset.today'], ['week', 'dms.preset.week'], ['month', 'dms.preset.month'], ['year', 'dms.preset.year']] as const as [key, label] (key)}
 			<button type="button" class={presetClass} aria-pressed={preset === key} onclick={() => applyPreset(key)} data-testid={`dms-preset-${key}`}>{tx(label)}</button>
 		{/each}
@@ -542,12 +547,12 @@
 					{#each entries ?? [] as entry (entry.value)}
 						<button
 							type="button"
-							class="hover:bg-muted aria-pressed:bg-ui-accent-soft aria-pressed:text-ui-accent-ink aria-pressed:border-ui-accent min-h-8 rounded-full border px-3 py-1 text-xs"
+							class="filter-chip hover:bg-muted aria-pressed:text-ui-accent-ink min-h-8 rounded-full border px-3 py-1 text-xs"
 							aria-pressed={facetPressed(kind, entry.value)}
 							onclick={() => facetToggle(kind, entry.value)}
 							data-testid={`dms-facet-${kind}`}
 						>
-							{facetName(kind, entry.value)} ({entry.count})
+							{facetName(kind, entry.value)} {#key entry.count}<span class="count-in">({entry.count})</span>{/key}
 						</button>
 					{/each}
 				</div>
@@ -556,6 +561,9 @@
 	{/if}
 
 	<ErrorBanner message={error} />
+	{#if error && !loading}
+		<div><Button type="button" variant="outline" onclick={() => load(true)} data-testid="dms-retry">{tx('common.retry')}</Button></div>
+	{/if}
 
 	<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
 		{#if canBulk && rows.length > 0}
@@ -564,7 +572,7 @@
 				{tx('dms.bulk.selectAll')}
 			</label>
 		{/if}
-		<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-testid="dms-count">
+		<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-testid="dms-count" hidden={Boolean(error) && rows.length === 0}>
 			{#if loading && rows.length === 0}
 				{tx('common.loading')}
 			{:else if f.trash}
@@ -592,6 +600,12 @@
 		</div>
 	{/if}
 
+	{#if loading && rows.length === 0}
+		<div class="panel grid gap-3" data-testid="dms-skeleton" aria-hidden="true">
+			{#each [1, 2, 3, 4] as line (line)}<p class="bg-muted h-9 animate-pulse rounded-md"></p>{/each}
+		</div>
+	{/if}
+
 	{#if !loading && rows.length === 0 && !error}
 		<p class="text-muted-foreground rounded-md border p-6 text-center" data-testid="dms-empty">
 			{#if searching}{tx('dms.list.noHits', { query: f.q })}{:else if f.trash}{tx('dms.list.trashEmpty')}{:else if hasAnyFilter(f)}{tx('dms.list.noMatch')}{:else}{tx('dms.list.empty')}{/if}
@@ -609,7 +623,7 @@
 						<th scope="col" class={thClass}>{tx('dms.col.title')}</th>
 						{#each [['date', 'dms.col.date', 'hidden md:table-cell'], ['amount', 'dms.col.amount', 'hidden text-right md:table-cell'], ['due', 'dms.col.due', 'hidden lg:table-cell']] as const as [key, label, cls] (key)}
 							<th scope="col" class="{thClass} {cls}" aria-sort={ariaSort(key)}>
-								<button type="button" class="hover:text-foreground focus-visible:ring-ring/50 inline-flex items-center gap-1 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none" onclick={() => cycleSort(key)} data-testid={`dms-sort-${key}`}>
+								<button type="button" class="hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-6 items-center gap-1 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none" onclick={() => cycleSort(key)} data-testid={`dms-sort-${key}`}>
 									{tx(label)}
 									{#if f.sort === key}
 										{#if f.order === 'asc'}<ArrowUp class="size-3" aria-hidden="true" />{:else}<ArrowDown class="size-3" aria-hidden="true" />{/if}
@@ -628,18 +642,20 @@
 						{@const date = row.doc_date ?? ex?.extracted_date}
 						{@const money = formatMoney(ex?.amount, ex?.currency, i18n.locale)}
 						{@const overdue = isOverdue(ex?.due_date, today) && !f.trash}
-						<tr class="hover:bg-muted/40 border-t align-top {selectedIds.includes(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
+						<tr animate:flip={{ duration: motionMs(380) }} out:fly={{ x: 64, duration: motionMs(200), easing: cubicIn }} class="hover:bg-muted/40 border-t align-top {selectedIds.includes(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
 							<td class="px-3 py-2">
 								<div class="flex items-center gap-2">
 									{#if canBulk}
-										<input
-											type="checkbox"
-											class="accent-ui-accent m-0.5 size-5 shrink-0"
-											checked={selectedIds.includes(row.id)}
-											onchange={() => toggleRow(row.id)}
-											aria-label={tx('dms.bulk.select', { title: row.title })}
-											data-testid="dms-row-select"
-										/>
+										<label class="-m-1 inline-flex size-7 shrink-0 items-center justify-center">
+											<input
+												type="checkbox"
+												class="accent-ui-accent size-5 shrink-0"
+												checked={selectedIds.includes(row.id)}
+												onchange={() => toggleRow(row.id)}
+												aria-label={tx('dms.bulk.select', { title: row.title })}
+												data-testid="dms-row-select"
+											/>
+										</label>
 									{/if}
 									{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
 								</div>
@@ -650,7 +666,7 @@
 									<div class="min-w-0 flex-1">
 										<a
 											href={`/dms/${row.id}`}
-											class="focus-visible:ring-ring/50 block rounded-md font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:outline-none"
+											class="focus-visible:ring-ring/50 block min-h-7 rounded-md font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:outline-none"
 											tabindex={index === active ? 0 : -1}
 											data-row-link
 											onfocus={() => (active = index)}
@@ -671,7 +687,7 @@
 										{#if row.snippet}
 											<!-- Snippet markers become <mark>; the text itself is inserted as text, never as HTML. -->
 											<p class="mt-1 text-sm" data-testid="dms-snippet">
-												{#each parseSnippet(row.snippet) as part, i (i)}{#if part.mark}<mark class="rounded-sm bg-amber-200 px-0.5 text-black dark:bg-amber-400">{part.text}</mark>{:else}{part.text}{/if}{/each}
+												{#each parseSnippet(row.snippet) as part, i (i)}{#if part.mark}<mark class="rounded-sm bg-ui-accent-soft text-foreground px-0.5">{part.text}</mark>{:else}{part.text}{/if}{/each}
 											</p>
 										{/if}
 									</div>
@@ -694,7 +710,7 @@
 								{:else if processing[row.id] && !isProcessingOver(processing[row.id])}
 									<span data-testid="dms-row-status">{tx('dms.status.processing')}</span>
 								{:else}
-									<span data-testid="dms-row-status">{tx(statusText[row.status])}</span>
+									<span class={row.status === 'needs_review' ? 'bg-warning text-warning-foreground inline-block rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap' : ''} data-testid="dms-row-status">{tx(statusText[row.status])}</span>
 								{/if}
 								{#if (row.open_suggestions ?? 0) > 0}
 									<span class="bg-secondary text-secondary-foreground mt-1 block w-fit rounded-md px-1.5 py-0.5 text-xs" data-testid="dms-row-suggestions">

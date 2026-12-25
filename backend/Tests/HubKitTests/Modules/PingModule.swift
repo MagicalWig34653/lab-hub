@@ -9,6 +9,7 @@ import SQLKit
 /// Beispielmodul nur für Tests (WP-K3): eigene Tabelle, Berechtigungen, Navigation, Routen, Aktivierungs-Hook.
 struct PingModule: HubModule {
     let key = "ping"
+    var eventTypes: [String] { ["ping.item.created"] }
     var permissions: [PermissionDefinition] {
         [PermissionDefinition("ping.item.read", roles: [.accountant, .member, .taxAdvisor]),
          PermissionDefinition("ping.item.write", roles: [.accountant, .member])]

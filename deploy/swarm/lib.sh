@@ -173,6 +173,14 @@ restore_services() {
   return $rc
 }
 
+# With OBJECT_STORE=s3 a ready backend can still be unable to store anything: ask a replica on this node (secrets.sh: storage_check).
+check_object_store() { # STACK
+  local cid
+  cid="$(docker ps -q --filter "label=com.docker.swarm.service.name=$1_backend" | sed -n 1p)"
+  [ -n "$cid" ] || { say "Hinweis: Kein Backend auf diesem Knoten, der Speicher wurde nicht geprüft."; return 0; }
+  storage_check docker exec "$cid" docker-entrypoint.sh
+}
+
 # ---- Bereitschaft ----
 # check_ready PUBLIC_URL PORT STACK: öffentliche Adresse, sonst der Port auf diesem Knoten, sonst ein Replikat von innen.
 # lab-hubs /ready antwortet ohne Text, darum zählt der Statuscode. Rückgabe 1: nirgends bereit.

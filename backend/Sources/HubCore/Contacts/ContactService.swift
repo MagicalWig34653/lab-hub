@@ -290,4 +290,17 @@ package enum ContactService {
     package static func exists(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
         try await s.raw("SELECT 1 AS x FROM contacts WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND deleted_at IS NULL AND merged_into IS NULL FOR SHARE").first() != nil
     }
+
+    /// The surviving contact of a merge chain (A into B, later B into C gives C); `id` itself if it was never merged.
+    /// Cycles cannot occur: `merge` rejects contacts that are already merged.
+    package static func mergeTarget(of id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> UUID {
+        try await s.raw("""
+            WITH RECURSIVE chain AS (
+              SELECT id, merged_into FROM contacts WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
+              UNION ALL
+              SELECT c.id, c.merged_into FROM contacts c JOIN chain ON c.id = chain.merged_into WHERE c.tenant_id = \(bind: tenant)
+            )
+            SELECT id FROM chain WHERE merged_into IS NULL
+            """).first()?.decode(column: "id", as: UUID.self) ?? id
+    }
 }

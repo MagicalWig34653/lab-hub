@@ -310,6 +310,6 @@
 				</select>
 			</label>
 		</div>
-		<Button type="submit" class="w-full sm:w-auto" disabled={busy || block !== null} data-testid="scan-start">{tx('dms.scan.start')}</Button>
+		<Button working={busy} failed={!!actionError} type="submit" class="w-full sm:w-auto" disabled={busy || block !== null} data-testid="scan-start">{tx('dms.scan.start')}</Button>
 	</form>
 {/if}

@@ -572,9 +572,64 @@ export interface paths {
         put?: never;
         /**
          * Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert.
+         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf.
          */
         post: operations["createInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verbundene Dienste (Webhooks) des Mandanten (Berechtigung tenant.webhook.read); event_types nennt die abonnierbaren Ereignisse */
+        get: operations["listWebhooks"];
+        put?: never;
+        /**
+         * Dienst anbinden (Berechtigung tenant.webhook.manage); die Antwort enthaelt das Signatur-Secret genau einmal
+         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[]: url invalid, target_not_allowed, secret_key_missing.
+         */
+        post: operations["createWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/webhooks/{webhook}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Anbindung entfernen samt offenen Zustellungen (Berechtigung tenant.webhook.manage) */
+        delete: operations["deleteWebhook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/webhooks/{webhook}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Die letzten 100 Zustellungen an einen Dienst (Berechtigung tenant.webhook.read) */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3708,6 +3763,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Webhook: {
+            /** Format: uuid */
+            id: string;
+            url: string;
+            event_types: string[];
+            /** Format: date-time */
+            created_at: string;
+        };
+        WebhookDelivery: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            event_id: string;
+            event_type: string;
+            /** @enum {string} */
+            state: "pending" | "delivered" | "failed";
+            attempts: number;
+            last_status?: number | null;
+            last_error?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            next_attempt_at?: string | null;
+            /** Format: date-time */
+            delivered_at?: string | null;
+        };
         /**
          * @description Abwählbare Teile. Die Grunddaten sind immer enthalten.
          * @enum {string}
@@ -4030,7 +4111,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -6312,6 +6393,7 @@ export interface components {
         };
     };
     parameters: {
+        Webhook: string;
         /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
         Tenant: string;
         Limit: number;
@@ -7274,6 +7356,129 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    listWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhooks ohne Secret */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Webhook"][];
+                        event_types: string[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    event_types: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        url: string;
+                        event_types: string[];
+                        secret: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                webhook: components["parameters"]["Webhook"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entfernt */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                webhook: components["parameters"]["Webhook"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zustellungen, neueste zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WebhookDelivery"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     getBackupStatus: {

@@ -25,6 +25,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/swarm/forward.sh"
 # shellcheck source=swarm/takeover.sh
 . "$HERE/swarm/takeover.sh"
+# shellcheck source=swarm/secrets.sh
+. "$HERE/swarm/secrets.sh"
 if is_swarm_install "$HERE" "$@"; then forward_settings "$HERE" "$@"; exit $?; fi
 ROOT="$(cd "$HERE/.." && pwd)"
 ENV_FILE=""; DRY=0; APPLY=0; SHOW=0; CHECK=0; RP_CHANGE=0; TOKEN=""
@@ -195,6 +197,11 @@ check() {
   if [ "$(get OBJECT_STORE)" = s3 ]; then
     for n in S3_ENDPOINT S3_BUCKET; do [ -n "$(get "$n")" ] || { echo "  $n fehlt (OBJECT_STORE=s3)" >&2; bad=1; }; done
     for s in lh_s3_access_key lh_s3_secret_key; do [ -s "$HERE/compose/secrets/$s" ] || { echo "  Secret-Datei $s fehlt oder ist leer" >&2; bad=1; }; done
+    # Format alone says nothing about a wrong key or address: ask the server, with the saved settings, if the stack is running.
+    local compose=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml" -f "$HERE/compose/compose.s3.yaml")
+    if [ "$bad" = 0 ] && command -v docker >/dev/null 2>&1 && [ -n "$("${compose[@]}" ps -q backend 2>/dev/null)" ]; then
+      storage_check "${compose[@]}" run --rm --no-deps -T backend || bad=1
+    fi
   fi
   [ -z "$(get SETUP_TOKEN)" ] || say "  Hinweis: SETUP_TOKEN ist gesetzt; nach der Einrichtung des ersten Owners entfernen (--setup-token off)"
   if [ "$bad" = 0 ]; then say "Prüfung: ok"; else say "Prüfung: Fehler (siehe oben)"; fi
@@ -277,5 +284,10 @@ COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml")
 # Changed key files alone do not make Compose recreate a container: do it for the services that read them.
 [ "${OBJECT_STORE:-}" != s3 ] || "${COMPOSE[@]}" up -d --force-recreate --no-deps backend worker
 url="http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}/ready"
-for _ in $(seq 1 60); do curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { say "Angewendet, /ready antwortet."; exit 0; }; sleep 2; done
-die "Backend meldet nicht /ready: docker compose -f $HERE/compose/compose.yaml logs backend"
+ready=0
+for _ in $(seq 1 60); do curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { ready=1; break; }; sleep 2; done
+[ "$ready" = 1 ] || die "Backend meldet nicht /ready: docker compose -f $HERE/compose/compose.yaml logs backend"
+if [ "${OBJECT_STORE:-}" = s3 ] && ! storage_check "${COMPOSE[@]}" exec -T backend docker-entrypoint.sh; then
+  die "Angewendet, aber der S3-Speicher funktioniert nicht: Hochladen schlägt fehl. Angaben korrigieren und erneut anwenden (docs/ANLEITUNG-S3.md)."
+fi
+say "Angewendet, /ready antwortet."

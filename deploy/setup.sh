@@ -213,4 +213,9 @@ set -a
 . "$ENV_FILE"
 set +a
 docker compose --env-file "$ENV_FILE" "${COMPOSE_FILES[@]}" up -d
+if [ "$OBJECT_STORE" = s3 ]; then
+  for _ in $(seq 1 60); do curl -fsS --max-time 3 "http://$BACKEND_BIND:$BACKEND_PORT/ready" >/dev/null 2>&1 && break; sleep 2; done
+  storage_check docker compose --env-file "$ENV_FILE" "${COMPOSE_FILES[@]}" exec -T backend docker-entrypoint.sh ||
+    die "Gestartet, aber der S3-Speicher funktioniert nicht: Hochladen schlägt fehl. Angaben mit deploy/settings.sh korrigieren (docs/ANLEITUNG-S3.md)."
+fi
 say "Gestartet: $PUBLIC_URL (lokal ${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}); Reverse Proxy mit TLS davorschalten."

@@ -25,6 +25,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.upload.state.waiting': 'Wartet auf Upload …',
 			'dms.upload.state.uploading': 'Wird hochgeladen … {percent} %',
 			'dms.upload.state.processing': 'Wird verarbeitet …',
+			'dms.upload.state.storing': 'Wird gespeichert …',
 			'dms.upload.state.done': 'Fertig.',
 			'dms.upload.state.duplicate': 'Duplikat: Ein Dokument mit identischem Inhalt existiert bereits. Die Datei wurde trotzdem gespeichert.',
 			'dms.upload.state.quarantine': 'Quarantäne: Die Verarbeitung ist dauerhaft fehlgeschlagen ({code}). Das Original bleibt erhalten.',
@@ -90,6 +91,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.preview.title': 'Vorschau',
 			'dms.preview.frame': 'Vorschau von {title}',
 			'dms.preview.none': 'Keine Vorschau verfügbar.',
+			'dms.preview.loading': 'Vorschau wird geladen …',
 
 			'dms.edit.title': 'Metadaten',
 			'dms.edit.save': 'Speichern',
@@ -125,6 +127,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.upload.state.waiting': 'Waiting to upload …',
 			'dms.upload.state.uploading': 'Uploading … {percent} %',
 			'dms.upload.state.processing': 'Processing …',
+			'dms.upload.state.storing': 'Saving …',
 			'dms.upload.state.done': 'Done.',
 			'dms.upload.state.duplicate': 'Duplicate: a document with identical content already exists. The file was stored anyway.',
 			'dms.upload.state.quarantine': 'Quarantine: processing failed permanently ({code}). The original is kept.',
@@ -190,6 +193,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.preview.title': 'Preview',
 			'dms.preview.frame': 'Preview of {title}',
 			'dms.preview.none': 'No preview available.',
+			'dms.preview.loading': 'Loading preview …',
 
 			'dms.edit.title': 'Metadata',
 			'dms.edit.save': 'Save',

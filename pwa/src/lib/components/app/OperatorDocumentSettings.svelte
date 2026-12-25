@@ -170,7 +170,7 @@
 			<form class="space-y-5" novalidate onsubmit={save}>
 				<div class="text-sm">
 					<span class="mb-1 block font-medium">{t('docop.ocr')}</span>
-					<label class="flex items-center gap-2">
+					<label class="flex min-h-7 items-center gap-2">
 						<input type="checkbox" class="size-4" bind:checked={ocr} disabled={confirmShorter} data-testid="docop-ocr" />
 						<span>{ocr ? t('docop.ocrOn') : t('docop.ocrOff')}</span>
 					</label>
@@ -194,7 +194,7 @@
 					{#each errorsOf('default_retention_years') as message (message)}<span role="alert" class="text-destructive mt-1 block text-xs">{message}</span>{/each}
 				</label>
 				{#if confirmShorter}
-					<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border p-3 text-sm" data-testid="docop-shorter">
+					<div role="alert" class="bg-destructive/10 border-transparent space-y-3 rounded-lg border p-3 text-sm" data-testid="docop-shorter">
 						<p>{t('docop.shorterWarning', { from: yearsNow })}</p>
 						<div class="flex flex-wrap gap-3">
 							<Button type="button" variant="destructive" size="sm" onclick={() => save()} data-testid="docop-shorter-confirm">{t('docop.shorterConfirm')}</Button>
@@ -203,7 +203,7 @@
 					</div>
 				{/if}
 				<div class="flex flex-wrap items-center gap-3">
-					<Button type="submit" disabled={saving} data-testid="docop-save">{t('docop.save')}</Button>
+					<Button working={saving} failed={!!error || fieldErrors.length > 0} type="submit" disabled={saving} data-testid="docop-save">{t('docop.save')}</Button>
 					{#if saved}<span role="status" class="text-sm" data-testid="docop-saved">{t('docop.saved')}</span>{/if}
 				</div>
 			</form>

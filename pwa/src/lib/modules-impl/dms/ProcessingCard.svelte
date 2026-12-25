@@ -72,7 +72,7 @@
 							<span class="min-w-0 flex-1 break-words">{tx(row.label)}</span>
 							<span
 								class="tabular min-w-7 rounded-full px-2 py-0.5 text-center text-xs font-semibold {row.alert ? 'bg-destructive/10 text-destructive' : 'bg-muted'}"
-								data-testid={`dms-card-${row.id}`}>{row.count}</span
+								data-testid={`dms-card-${row.id}`}>{#key row.count}<span class="count-in">{row.count}</span>{/key}</span
 							>
 							<ChevronRight class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
 						</a>

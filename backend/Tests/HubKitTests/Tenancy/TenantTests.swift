@@ -9,6 +9,11 @@ import SQLKit
 /// WP-K2: Mandanten, Mitgliedschaften, Rollen, Berechtigungen. Alle Daten synthetisch.
 final class TenantTests: AuthTestCase {
     override var testModules: [any HubModule] { [PingModule()] }  // WP-K3: die Moduleschalter-Routen brauchen ein registriertes Modul
+    override class func makeEnv() -> [String: String] {
+        var env = super.makeEnv()
+        env["SECRET_KEY"] = webhookSecretKey
+        return env
+    }
 
     // MARK: Hilfen
 
@@ -51,6 +56,11 @@ final class TenantTests: AuthTestCase {
         return try await call(app, HTTPMethod(rawValue: method), path, json: body ?? (method == "GET" || method == "DELETE" ? nil : [:]), token: token)
     }
 
+    func webhookEndpoint(_ tenant: String, token: String) async throws -> String {
+        let r = try await call(app1, .POST, "api/v1/tenants/\(tenant)/webhooks", json: ["url": "https://hooks.example.org/x", "event_types": ["ping.item.created"]], token: token)
+        return try XCTUnwrap(r.json["id"] as? String, "\(r.json)")
+    }
+
     // MARK: Berechtigungskatalog
 
     /// AK-K2-1: Standardrollen und Katalog sind im Code fest (F-12); der Besitzer hat alles, niemand hat unbekannte Berechtigungen.
@@ -85,6 +95,8 @@ final class TenantTests: AuthTestCase {
             "GET /api/v1/tenants/{tenant}": .ok, "GET /api/v1/tenants/{tenant}/members": .ok,
             "POST /api/v1/tenants/{tenant}/invitations": .created,
             "PATCH /api/v1/tenants/{tenant}/members/{user}": .ok, "DELETE /api/v1/tenants/{tenant}/members/{user}": .noContent,
+            "GET /api/v1/tenants/{tenant}/webhooks": .ok, "POST /api/v1/tenants/{tenant}/webhooks": .created,
+            "DELETE /api/v1/tenants/{tenant}/webhooks/{webhook}": .noContent, "GET /api/v1/tenants/{tenant}/webhooks/{webhook}/deliveries": .ok,
             "GET /api/v1/tenants/{tenant}/modules": .ok, "PUT /api/v1/tenants/{tenant}/modules/{module}": .ok]
         XCTAssertEqual(Set(routes.map { "\($0.method) \($0.path)" }), Set(expectedSuccess.keys))
         XCTAssertTrue(routes.allSatisfy { Permissions.catalog.contains($0.permission) })
@@ -97,8 +109,11 @@ final class TenantTests: AuthTestCase {
                 if route.method == "PATCH" { body = ["role": "customer_viewer"] }
                 if route.path.hasSuffix("/invitations") { body = ["role": "member"] }
                 if route.method == "PUT" { body = ["enabled": true] }
+                if route.method == "POST", route.path.hasSuffix("/webhooks") { body = ["url": "https://hooks.example.org/x", "event_types": ["ping.item.created"]] }
+                var path = route.path
+                if path.contains("{webhook}") { path = path.replacingOccurrences(of: "{webhook}", with: try await webhookEndpoint(tenant, token: alice.token)) }
                 let app = cells % 2 == 0 ? app1! : app2!  // abwechselnd beide Instanzen
-                let r = try await send(app, route.method, route.path, tenant: tenant, user: user, body: body, token: sessions[role]!.token)
+                let r = try await send(app, route.method, path, tenant: tenant, user: user, body: body, token: sessions[role]!.token)
                 cells += 1
                 if Permissions.of(role).contains(route.permission) {
                     XCTAssertEqual(r.status, expectedSuccess["\(route.method) \(route.path)"], "\(role.rawValue) \(route.method) \(route.path): \(r.json)")
@@ -227,6 +242,43 @@ final class TenantTests: AuthTestCase {
         XCTAssertEqual(role, "tax_advisor")
     }
 
+    /// An invitation is only redeemable while its creator may still invite into the tenant.
+    func testInvitationDiesWithTheInvitersPermission() async throws {
+        let alice = try await bootstrap(app1, VirtualAuthenticator())
+        let tenant = try await tenantOf(alice)
+        let list = "api/v1/tenants/\(tenant)/members"
+        func options(_ token: String, _ handle: String) async throws -> Resp {
+            try await call(app2, .POST, "api/v1/auth/register/options", json: ["invite_token": token, "handle": handle, "display_name": "Synthetic"])
+        }
+        for (index, change) in ["demoted", "removed", "disabled"].enumerated() {
+            let inviter = try await addUser("owner", handle: "inviter\(index)", tenant: tenant, by: alice)
+            let token = try await invite(app1, by: inviter, tenant: tenant, role: "owner")
+            // A registration that already started must not survive the change either.
+            let started = try await options(token, "late\(index)")
+            XCTAssertEqual(started.status, .ok)
+            switch change {
+            case "demoted":
+                let r = try await call(app1, .PATCH, "\(list)/\(inviter.userID)", json: ["role": "accountant"], token: alice.token)
+                XCTAssertEqual(r.status, .ok)
+            case "removed":
+                let r = try await call(app1, .DELETE, "\(list)/\(inviter.userID)", token: alice.token)
+                XCTAssertEqual(r.status, .noContent)
+            default:
+                try await db.raw("UPDATE users SET disabled_at = now() WHERE id = \(bind: UUID(uuidString: inviter.userID)!)").run()
+            }
+            let fresh = try await options(token, "fresh\(index)")
+            XCTAssertEqual(fresh.status, .gone, change)
+            XCTAssertEqual(fresh.problemCode, "invitation_invalid", change)
+            let credential = try VirtualAuthenticator().registration(try XCTUnwrap(started.json["public_key"] as? [String: Any]))
+            let verified = try await call(app2, .POST, "api/v1/auth/register/verify",
+                                          json: ["challenge_id": started.json["challenge_id"]!, "credential": credential], headers: ["X-Auth-Transport": "bearer"])
+            XCTAssertEqual(verified.status, .gone, change)
+            XCTAssertEqual(verified.problemCode, "invitation_invalid", change)
+        }
+        let created = try await scalar("SELECT count(*)::bigint AS v FROM users WHERE handle LIKE 'late%' OR handle LIKE 'fresh%'", as: Int64.self)
+        XCTAssertEqual(created, 0)
+    }
+
     // MARK: Mitgliedschaftsänderungen
 
     /// Zwei Instanzen: Rollen- und Mitgliedschaftsänderungen wirken sofort auf der jeweils anderen Instanz (kein Cache).
@@ -304,6 +356,7 @@ final class TenantTests: AuthTestCase {
         let v = try await scalar("SELECT max(version)::bigint AS v FROM schema_version", as: Int64.self)
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let database = app1.db(.psql)
+        try await CreateEventsAndWebhooks().revert(on: database)  // WP-K7 (029): references tenants
         try await CreateOAuth().revert(on: database)  // Karte 7D0C2DE4 (026) zuerst: verweist auf users/tenants
         try await CreateMcpAudit().revert(on: database)  // Karte 7D0C2DE4 (025)
         try await CreateDeviceLogins().revert(on: database)  // WP-AB1 (024) zuerst: verweist auf users/tenants

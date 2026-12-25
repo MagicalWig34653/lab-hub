@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { glide } from '#lib/motion/glide';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { ApiError, dmsAdminApi, type DmsMaster, type MasterResource } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
@@ -85,6 +86,8 @@
 	];
 
 	let active = $state<MasterResource>('types');
+	/** side the newly chosen tab came from: its content slides in from there */
+	let from = $state(0);
 	const section = $derived(sections.find((s) => s.resource === active) as Section);
 	const canManage = $derived(workspace.can(section.permission));
 
@@ -126,6 +129,7 @@
 	}
 
 	function select(resource: MasterResource) {
+		from = Math.sign(sections.findIndex((x) => x.resource === resource) - sections.findIndex((x) => x.resource === active));
 		active = resource;
 		editing = undefined;
 		saved = false;
@@ -223,11 +227,11 @@
 	{/snippet}
 </PageHeader>
 
-<div role="group" aria-label={tx('dms.masters.sections')} class="bg-muted mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-lg p-1">
+<div role="group" aria-label={tx('dms.masters.sections')} use:glide={'[aria-pressed="true"]'} class="bg-muted mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-lg p-1">
 	{#each sections as s (s.resource)}
 		<button
 			type="button"
-			class="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground h-8 rounded-md px-3 text-[13px] font-medium aria-pressed:shadow-sm"
+			class="text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-ui-accent-ink h-8 rounded-md px-3 text-[13px] font-medium aria-pressed:shadow-sm"
 			aria-pressed={active === s.resource}
 			onclick={() => select(s.resource)}
 			data-testid={`masters-tab-${s.resource}`}
@@ -283,7 +287,7 @@
 			</ul>
 		{/if}
 		<div class="flex gap-2">
-			<Button type="submit" disabled={saving} data-testid="masters-save">{tx('dms.edit.save')}</Button>
+			<Button working={saving} failed={!!formError} type="submit" disabled={saving} data-testid="masters-save">{tx('dms.edit.save')}</Button>
 			<Button type="button" variant="outline" onclick={() => (editing = undefined)} data-testid="masters-cancel">{tx('common.cancel')}</Button>
 		</div>
 	</form>
@@ -296,7 +300,7 @@
 {:else if items.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="masters-empty">{tx('dms.masters.empty')}</p>
 {:else}
-	<div class="panel overflow-x-auto">
+	<div class="panel overflow-x-auto {from ? 'content-from' : ''}" style="--from: {from * 24}px">
 		<table class="table-cards w-full text-left text-sm" data-testid="masters-table">
 			<caption class="sr-only">{tx(section.label)}</caption>
 			<thead>

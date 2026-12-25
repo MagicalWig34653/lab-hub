@@ -61,6 +61,6 @@
 			<Label for="setup-tenant-name">{t('setup.tenantName')}</Label>
 			<Input id="setup-tenant-name" maxlength={80} bind:value={tenantName} />
 		</div>
-		<Button type="submit" class="w-full" disabled={pending}>{t('setup.submit')}</Button>
+		<Button working={pending} failed={!!error} type="submit" class="w-full" disabled={pending}>{t('setup.submit')}</Button>
 	</form>
 </AuthCard>

@@ -103,6 +103,21 @@ jobs:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-start.sh
+      - name: E2E sign-in and invitation (card 58EDCA46)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-auth
+        run: E2E_SPEC=e2e/auth.spec.ts DMS_OCR_ENABLED=false scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the invitation pictures
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: invitation-pictures
+          path: ${{ runner.temp }}/shots-auth/einladung-*.png
+          retention-days: 14
       - name: E2E backup target and "back up now" (SFTP, S3)
         if: success() || failure()
         timeout-minutes: 10

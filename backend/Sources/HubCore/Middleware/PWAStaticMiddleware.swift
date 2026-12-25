@@ -191,6 +191,8 @@ public struct PWAStaticMiddleware: AsyncMiddleware {
         } else {
             response = request.fileio.streamFile(at: real)
         }
+        // Vapor does not know the manifest extension; with `nosniff` the type has to be right.
+        if relative.hasSuffix(".webmanifest") { response.headers.replaceOrAdd(name: .contentType, value: "application/manifest+json") }
         apply(&response.headers, cache: Self.cacheControl(for: relative))
         return response
     }

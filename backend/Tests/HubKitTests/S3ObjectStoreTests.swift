@@ -114,3 +114,57 @@ final class DMSS3StoreTests: DMSTestBase, @unchecked Sendable {
         try await aTrue(try await !layered.exists(stored.key))
     }
 }
+
+/// A broken S3 setup must reach the user as "storage unavailable", quickly, not as an internal error after minutes.
+final class DMSS3FailureTests: DMSTestBase, @unchecked Sendable {
+    private var overrides: [String: String] = [:]
+    override var testModules: [any HubModule] {
+        [DMSModule(maxUploadBytes: Self.uploadLimit, environment: (TestS3.environment ?? [:]).merging(overrides) { $1 })]
+    }
+
+    private func assertUploadReportsStorage(_ change: [String: String], file: StaticString = #filePath, line: UInt = #line) async throws {
+        _ = try TestS3.config()
+        let w = try await world()
+        overrides = change
+        let broken = try await makeApp()
+        do {
+            let started = Date()
+            let response = try await upload(w.alice, w.tenantA, pdf("broken-\(UUID().uuidString)", padding: 1_000), query: "filename=x.pdf", via: broken)
+            XCTAssertEqual(response.status, .serviceUnavailable, "\(response.json)", file: file, line: line)
+            XCTAssertEqual(response.json["code"] as? String, "storage_unavailable", file: file, line: line)
+            XCTAssertLessThan(Date().timeIntervalSince(started), 20, file: file, line: line)
+        } catch { try await broken.asyncShutdown(); throw error }
+        try await broken.asyncShutdown()
+    }
+
+    func testWrongSecretKey() async throws { try await assertUploadReportsStorage(["S3_SECRET_KEY": String(repeating: "9", count: 64)]) }
+    func testUnknownBucket() async throws { try await assertUploadReportsStorage(["S3_BUCKET": "no-such-bucket"]) }
+    func testRefusedConnection() async throws { try await assertUploadReportsStorage(["S3_ENDPOINT": "http://127.0.0.1:1"]) }
+    func testUnknownHost() async throws { try await assertUploadReportsStorage(["S3_ENDPOINT": "http://s3.invalid:3900"]) }
+    func testSilentHost() async throws { try await assertUploadReportsStorage(["S3_ENDPOINT": "http://10.255.255.1:3900"]) }
+}
+
+/// `App storage-check`: the operator learns what is wrong.
+final class StorageCheckTests: XCTestCase {
+    private func problem(_ change: [String: String]) async throws -> String? {
+        _ = try TestS3.config()
+        return await StorageCheckCommand.problem(environment: (TestS3.environment ?? [:]).merging(change) { $1 })
+    }
+
+    func testWorkingStoreHasNoProblemAndLeavesNothing() async throws {
+        let none = try await problem([:])
+        XCTAssertNil(none)
+        let left = try await TestS3.store().list(prefix: ".check/")
+        XCTAssertEqual(left.map(\.key), [])
+    }
+
+    func testEachFailureNamesItsSetting() async throws {
+        let secret = String(repeating: "9", count: 64)
+        for (change, expected) in [(["S3_SECRET_KEY": secret], "S3_SECRET_KEY"), (["S3_BUCKET": "no-such-bucket"], "S3_BUCKET"),
+                                   (["S3_ENDPOINT": "http://127.0.0.1:1"], "S3_ENDPOINT")] {
+            let text = try await problem(change) ?? ""
+            XCTAssertTrue(text.contains(expected), "\(change.keys): \(text)")
+            XCTAssertFalse(text.contains(secret))
+        }
+    }
+}

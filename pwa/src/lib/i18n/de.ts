@@ -113,6 +113,7 @@ export const de = {
 	'appearance.accent.reset': 'Standardfarbe',
 	'appearance.accent.saved': 'Akzentfarbe gespeichert.',
 	'appearance.accent.invalid': 'Bitte eine Farbe im Format #RRGGBB eingeben.',
+	'appearance.accent.color.lab': 'LAB-Orange',
 	'appearance.accent.color.blue': 'Blau',
 	'appearance.accent.color.indigo': 'Indigo',
 	'appearance.accent.color.violet': 'Violett',
@@ -321,6 +322,12 @@ export const de = {
 	'webauthn.failed': 'Der Passkey konnte nicht verarbeitet werden.',
 
 	'error.reference': '(Referenz: {id})',
+	'offline.title': 'Keine Verbindung',
+	'offline.text': 'LAB hub erreicht den Server gerade nicht. Bitte prüfe WLAN oder Mobilfunk.',
+	'offline.hint': 'Deine Daten liegen auf dem Server und werden auf diesem Gerät nicht zwischengespeichert. Sobald die Verbindung wieder da ist, geht es weiter.',
+	'offline.retry': 'Erneut versuchen',
+	'update.available': 'Neue Version von LAB hub verfügbar. Nicht gespeicherte Eingaben gehen beim Neuladen verloren.',
+	'update.later': 'Später',
 	'version.mismatch': 'Die Oberfläche passt nicht zum Stand des Servers. Bitte neu laden. Bleibt der Hinweis, muss der Betreiber Server und Oberfläche auf denselben Stand bringen.',
 	'version.reload': 'Neu laden',
 
@@ -414,7 +421,7 @@ export const de = {
 	'error.status_403': 'Dafür fehlt die Berechtigung.',
 	'error.status_404': 'Nicht gefunden.',
 	'error.status_429': 'Zu viele Anfragen. Bitte warte einen Moment.',
-	'error.status_500': 'Serverfehler.',
+	'error.status_500': 'Serverfehler. Bitte versuche es gleich noch einmal.',
 	'error.status_503': 'Der Server ist vorübergehend nicht erreichbar.',
 
 	'error.api_token_unbound': 'Dieses API-Token ist keinem Mandanten zugeordnet. Bitte ein neues Token erstellen.',
@@ -463,6 +470,7 @@ export const de = {
 	'error.idempotency_key_reused': 'Der Idempotenzschlüssel wurde mit einer anderen Anfrage verwendet.',
 	'error.ingest_not_failed': 'Die Verarbeitung ist nicht fehlgeschlagen, es gibt nichts zu wiederholen.',
 	'error.storage_quota_exceeded': 'Der Speicherplatz dieses Mandanten ist aufgebraucht.',
+	'error.storage_unavailable': 'Der Dokumentenspeicher ist gerade nicht erreichbar. Bitte später erneut versuchen; bleibt es so, den Betreiber informieren.',
 	'error.upload_interrupted': 'Der Upload wurde unterbrochen. Bitte erneut versuchen.',
 	'error.scan_device_busy': 'Für dieses Gerät läuft bereits ein Scan.',
 	'error.scan_bridge_offline': 'Die Scan-Bridge dieses Geräts ist gerade nicht erreichbar.',

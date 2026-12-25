@@ -73,7 +73,7 @@ enum DMSClassify {
 
     /// Titel gilt als „leer“ (nur dann überschreibt `auto`), wenn er dem Standardtitel aus dem Upload entspricht.
     private static func titleIsDefault(_ title: String, filename: String?) -> Bool {
-        title == "Dokument" || title == DMSRuleEngine.stem(filename).map { String($0.prefix(300)) }
+        title == "Dokument" || title == DMSRuleEngine.stem(filename).map { $0.prefixScalars(300) }
     }
 
     /// Führt Regeln und Kontakt-Matching aus, speichert die Vorschläge, wendet `auto`-Regeln an, sucht Duplikate (Stufe 2). In der Transaktion des Aufrufers.

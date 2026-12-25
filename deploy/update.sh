@@ -20,6 +20,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/swarm/forward.sh"
 # shellcheck source=swarm/takeover.sh
 . "$HERE/swarm/takeover.sh"
+# shellcheck source=swarm/secrets.sh
+. "$HERE/swarm/secrets.sh"
 if is_swarm_install "$HERE" "$@"; then
   echo "Hinweis: deploy/update.sh heißt jetzt deploy/swarm/update.sh (Docker Swarm). Ich rufe es jetzt auf."
   args=()
@@ -102,7 +104,8 @@ wait_ready() {
 
 COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$HERE/compose/compose.yaml")
 # OBJECT_STORE=s3: the access data come from the secret files of compose.s3.yaml (docs/ANLEITUNG-S3.md)
-if grep -q '^OBJECT_STORE=s3[[:space:]]*$' "$ENV_FILE"; then COMPOSE+=(-f "$HERE/compose/compose.s3.yaml"); fi
+S3=0
+if grep -q '^OBJECT_STORE=s3[[:space:]]*$' "$ENV_FILE"; then S3=1; COMPOSE+=(-f "$HERE/compose/compose.s3.yaml"); fi
 say "Image ziehen …"
 if ! "${COMPOSE[@]}" pull migrate backend; then
   docker image inspect "$TARGET" >/dev/null 2>&1 || die "Image $TARGET weder ladbar noch lokal vorhanden (.env ggf. aus $ENV_FILE.bak zurückholen)"
@@ -114,4 +117,7 @@ wait_ready "http://${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}" || die "Bac
 # WP-O2: OCR-Worker (eigenes Image <Image>-worker, Dockerfile.worker). Ein Fehler hier stoppt das Backend-Update nicht, OCR-Aufträge warten dann in der Warteschlange.
 say "OCR-Worker aktualisieren …"
 { "${COMPOSE[@]}" pull worker && "${COMPOSE[@]}" up -d --no-deps worker; } || say "Hinweis: Worker-Image nicht ladbar oder Start fehlgeschlagen (docker build -f Dockerfile.worker -t ${TARGET}-worker .); OCR-Aufträge bleiben in der Warteschlange."
+if [ "$S3" = 1 ]; then
+  storage_check "${COMPOSE[@]}" exec -T backend docker-entrypoint.sh || die "Aktualisiert, aber der S3-Speicher funktioniert nicht: deploy/settings.sh --check, siehe docs/ANLEITUNG-S3.md."
+fi
 say "Fertig."

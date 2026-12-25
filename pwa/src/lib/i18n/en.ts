@@ -115,6 +115,7 @@ export const en: Record<MessageKey, string> = {
 	'appearance.accent.reset': 'Default colour',
 	'appearance.accent.saved': 'Accent colour saved.',
 	'appearance.accent.invalid': 'Please enter a colour as #RRGGBB.',
+	'appearance.accent.color.lab': 'LAB orange',
 	'appearance.accent.color.blue': 'Blue',
 	'appearance.accent.color.indigo': 'Indigo',
 	'appearance.accent.color.violet': 'Violet',
@@ -323,6 +324,12 @@ export const en: Record<MessageKey, string> = {
 	'webauthn.failed': 'The passkey could not be processed.',
 
 	'error.reference': '(Reference: {id})',
+	'offline.title': 'No connection',
+	'offline.text': 'LAB hub cannot reach the server right now. Please check your Wi-Fi or mobile data.',
+	'offline.hint': 'Your data lives on the server and is not stored on this device. You can carry on as soon as the connection is back.',
+	'offline.retry': 'Try again',
+	'update.available': 'A new version of LAB hub is available. Unsaved input is lost when the page reloads.',
+	'update.later': 'Later',
 	'version.mismatch': 'This interface does not match the server version. Please reload. If the notice stays, the operator has to bring server and interface to the same version.',
 	'version.reload': 'Reload',
 
@@ -416,7 +423,7 @@ export const en: Record<MessageKey, string> = {
 	'error.status_403': 'You are not allowed to do this.',
 	'error.status_404': 'Not found.',
 	'error.status_429': 'Too many requests. Please wait a moment.',
-	'error.status_500': 'Server error.',
+	'error.status_500': 'Server error. Please try again in a moment.',
 	'error.status_503': 'The server is temporarily unavailable.',
 
 	'error.api_token_unbound': 'This API token is not bound to a tenant. Please create a new token.',
@@ -465,6 +472,7 @@ export const en: Record<MessageKey, string> = {
 	'error.idempotency_key_reused': 'The idempotency key was used with a different request.',
 	'error.ingest_not_failed': 'Processing has not failed, there is nothing to retry.',
 	'error.storage_quota_exceeded': 'This tenant has run out of storage.',
+	'error.storage_unavailable': 'The document storage cannot be reached at the moment. Please try again later; if it persists, tell the operator.',
 	'error.upload_interrupted': 'The upload was interrupted. Please try again.',
 	'error.scan_device_busy': 'A scan is already running on this device.',
 	'error.scan_bridge_offline': 'The scan bridge of this device is currently not reachable.',

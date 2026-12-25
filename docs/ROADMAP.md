@@ -18,7 +18,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | K4 | OpenAPI-Vertrag, Fehlerformat, Pagination, Vertragstest | K0 | M | P K1, D1 | fertig (fff8f2f, 01a8722; Übergabe `docs/handoff/WP-K4.md`) |
 | | K5 | Kontakte und `links` | K2, K4 | M | P K6, K7 | fertig (435ab05, 8dbdb3d; Übergabe `docs/handoff/WP-K5.md`) |
 | | K6 | Zähler-Erweiterung (transaktional, Schlüsselraum) | K0 | S | P K3, K5 | fertig (0c9af59; Übergabe `docs/handoff/WP-K6.md`) |
-| | K7 | Events/Outbox, Webhooks | K3 | M | P K5 | offen |
+| | K7 | Events/Outbox, Webhooks | K3 | M | P K5 | fertig (Branch brain/webhooks-6c642911) |
 | 1 DMS M1 | D1 | ObjectStore (FS, DB, S3), `files`, Hash | K0 | M | P K1, K4 | fertig (235378a; S3 17.12., `docs/ANLEITUNG-S3.md`; Übergabe `docs/handoff/WP-D1.md`) |
 | | D2 | DMS-Kern: Dokumente, Upload, Stammdaten, Papierkorb | K3, K5, D1 | L | | fertig (d356350; Übergabe `docs/handoff/WP-D2.md`) |
 | 2 OCR/Suche | O1 | Job-Erweiterung, Ingest-Zustandsautomat, Worker-Befehl | D2 | M | | fertig (96cbed9; Übergabe `docs/handoff/WP-O1.md`) |
@@ -141,6 +141,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 **WP-K6 Zähler (S).** Akzeptanz: `CounterService.next(on: tx)` innerhalb fremder Transaktion; Rollback gibt Nummer frei (Zählerstand rollt zurück); `ensureAtLeast(tenant,key,value)` für Importe mit Audit; Test mit 2 Verbindungen parallel 1000 Nummern ohne Doppel/Lücke. Abh.: K0.
 
 **WP-K7 Events/Outbox/Webhooks (M).** Akzeptanz: AK-K7-1…3 (`ARCHITEKTUR.md` 4.9); Webhook-Signatur, Retry/Backoff, SSRF-Schutz getestet; `LISTEN/NOTIFY` als Weckruf. Abh.: K3.
+*Status WP-K7 (24.12.2026): umgesetzt und getestet (`WebhookTests.swift`): Kern-Outbox `events`, `webhook_endpoints`, `event_deliveries` (Migration `029_events_webhooks`), Job `webhook.deliver`, API und Vertrag, keine Oberfläche, keine MCP-Werkzeuge. Ereignisse: `dms.document.classified`, `invoice.document.finalized`. Offen: Zustellung an Module (kommt mit dem ersten Modul, das ein Ereignis abnimmt), Aufräumen alter Ereignisse, PWA-Live-Updates, weitere Ereignisarten; Tabelle `dms_event_outbox` wird nicht mehr beschrieben und später entfernt (Contract-Schritt).*
 
 ## Phase 1 – DMS M1
 
@@ -173,6 +174,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 *Status WP-F2: umgesetzt und getestet (Branch wp-F2): Modulnavigation, Mandantenwechsel, Einstellungen (Profil, Passkeys, Recovery-Codes, Sitzungen, Module, Mitglieder/Einladungen), Platzhalter `/dms`; siehe `docs/handoff/WP-F2.md`.*
 
 **WP-F3 PWA/Offline (M).** AK siehe `FRONTEND.md` Abschnitt 7; Manifest, Icons, Service Worker, Update-Hinweis. Test: Playwright-PWA-Lauf. Abh.: F1.
+
+*Status WP-F3 (23.12.2026): umgesetzt; `pwa/e2e-mock/pwa.spec.ts` belegt Installierbarkeit, Offline-Hinweis, Cache ohne private Daten und Update-Hinweis. Beschreibung: `FRONTEND.md` Abschnitt 7.*
 
 **WP-F4 DMS-UI (L).** Upload (Dropzone, Fortschritt), Liste + Suche + Filter, Detail + Vorschau, Metadaten bearbeiten, Papierkorb. Akzeptanz: AK-F4-1 E2E Upload → Verarbeitung abgeschlossen → Treffer in Suche; F4-2 a11y (axe) ohne serious/critical; F4-3 Tastaturbedienung der Liste; F4-4 Fehlerzustände (Quarantäne, Duplikat) sichtbar. Abh.: F2, D2, S1.
 

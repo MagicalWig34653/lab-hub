@@ -203,7 +203,7 @@
 			</div>
 		{/if}
 		{#if problems.length > 0}
-			<div bind:this={problemBox} tabindex="-1" role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="invoice-problems">
+			<div bind:this={problemBox} tabindex="-1" role="alert" class="bg-destructive/10 border-transparent text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="invoice-problems">
 				<p class="font-medium">{tx('invoice.form.problems')}</p>
 				<ul class="list-disc pl-5">
 					{#each problems as p, i (i)}<li>{describe(p)}</li>{/each}
@@ -308,7 +308,7 @@
 		{/if}
 
 		{#if conflict && draft}
-			<div role="alert" class="border-destructive/50 space-y-3 rounded-lg border px-3 py-3 text-sm" data-testid="invoice-conflict">
+			<div role="alert" class="bg-destructive/10 border-transparent space-y-3 rounded-lg border px-3 py-3 text-sm" data-testid="invoice-conflict">
 				<p class="text-destructive font-medium">{tx('invoice.conflict.title')}</p>
 				<p>{tx(conflict === 'final' ? 'invoice.conflict.finalText' : 'invoice.conflict.text')}</p>
 				<div class="flex flex-wrap gap-2">
@@ -339,7 +339,7 @@
 
 		<div class="flex flex-wrap gap-2">
 			{#if !conflict}
-				<Button type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
+				<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="invoice-save">{busy ? tx('invoice.form.saving') : tx(draft ? 'invoice.form.saveEdit' : 'invoice.form.save')}</Button>
 			{/if}
 			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>

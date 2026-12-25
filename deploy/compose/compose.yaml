@@ -62,6 +62,7 @@ services:
       DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
       DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
       DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
+      WEBHOOK_ALLOW_INTERNAL_TARGETS: ${WEBHOOK_ALLOW_INTERNAL_TARGETS:-false}
       DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
       DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
       # WP-PA7: false = Uploads reihen keinen OCR-Job ein (z. B. während eines großen Imports oder einer Messung); Standard an
@@ -87,7 +88,7 @@ services:
     image: ${LABHUB_WORKER_IMAGE:-${LABHUB_IMAGE:?LABHUB_IMAGE setzen}-worker}
     # WP-D4: zusätzlich Prüf-/Export-Jobs (D5) und die Quellen Mail-Poll und Konsumordner. Mail-Passwörter werden mit SECRET_KEY entschlüsselt (Secret, nie als Wert in der Umgebung);
     # der Konsumordner ist ein Volume NUR in diesem Dienst (ADR 0003: nichts im Backend-Container): <DMS_FOLDER_ROOT>/<mandanten-uuid>/<Pfad der Quelle>, schreibbar für Nutzer 10001.
-    command: ["worker", "--kinds", "dms.ocr,dms.thumbnail,dms.verify,dms.export,dms.advisor_export,dms.mail.poll,dms.folder.scan,dms.import.paperless,invoice.render,invoice.preview,invoice.report_pdf"]
+    command: ["worker", "--kinds", "dms.ocr,dms.thumbnail,dms.verify,dms.export,dms.advisor_export,dms.mail.poll,dms.folder.scan,dms.import.paperless,invoice.render,invoice.preview,invoice.report_pdf,webhook.deliver"]
     restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -108,6 +109,7 @@ services:
       DMS_IMPORT_ROOT: /mnt/import
       DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
       DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
+      WEBHOOK_ALLOW_INTERNAL_TARGETS: ${WEBHOOK_ALLOW_INTERNAL_TARGETS:-false}
       DMS_MAIL_TLS_VERIFY: ${DMS_MAIL_TLS_VERIFY:-true}
       DMS_MAIL_CA_PATH: ${DMS_MAIL_CA_PATH:-}
       DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}

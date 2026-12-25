@@ -48,7 +48,7 @@
 <dialog
 	bind:this={dialog}
 	aria-labelledby={`${testid}-title`}
-	class="bg-background text-foreground m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border p-5 shadow-lg backdrop:bg-black/50"
+	class="bg-card text-foreground m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border p-5 shadow-lg backdrop:bg-black/50"
 	data-testid={testid}
 	oncancel={(event) => {
 		event.preventDefault();
@@ -63,16 +63,10 @@
 		{/if}
 	</div>
 	<div class="mt-5 flex justify-end gap-2">
-		<button
-			bind:this={cancelButton}
-			type="button"
-			class="border-border bg-background hover:bg-muted focus-visible:ring-ring/50 h-10 rounded-lg border px-3 text-sm font-medium focus-visible:ring-3"
-			onclick={oncancel}
-			data-testid={`${testid}-cancel`}
-		>
+		<Button bind:ref={cancelButton} type="button" variant="outline" onclick={oncancel} data-testid={`${testid}-cancel`}>
 			{cancelLabel ?? tx('common.cancel')}
-		</button>
-		<Button type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
+		</Button>
+		<Button working={busy} failed={!!error} type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
 			{confirmLabel}
 		</Button>
 	</div>

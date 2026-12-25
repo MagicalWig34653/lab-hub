@@ -71,13 +71,16 @@
 {#if !ready}
 	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
 {:else if orders.length === 0}
-	<p class="text-muted-foreground" data-testid="fo-no-order">{tx('invoice.fo.form.noOrder')}</p>
+	<p class="text-muted-foreground" data-testid="fo-no-order">
+		{tx('invoice.fo.form.noOrder')}
+		<a class="text-primary underline underline-offset-4" href="/invoice" data-testid="fo-no-order-link">{tx('invoice.fo.form.toDocuments')}</a>
+	</p>
 {:else if suppliers.length === 0}
 	<p class="text-muted-foreground" data-testid="fo-no-supplier">{tx('invoice.fo.form.noSupplier')}</p>
 {:else}
 	<form class="max-w-2xl space-y-5" onsubmit={save} novalidate data-testid="fo-form">
 		{#if problems.length > 0}
-			<div role="alert" class="border-destructive/50 text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="fo-problems">
+			<div role="alert" class="bg-destructive/10 border-transparent text-destructive rounded-lg border px-3 py-2 text-sm" data-testid="fo-problems">
 				<p class="font-medium">{tx('invoice.fo.form.problems')}</p>
 				<ul class="list-disc pl-5">
 					{#each problems as p (p)}<li>{tx(`invoice.fo.form.problem.${p}`)}</li>{/each}
@@ -121,7 +124,7 @@
 			<Input bind:value={form.note} maxlength={2000} data-testid="fo-form-note" />
 		</label>
 		<div class="flex flex-wrap gap-2">
-			<Button type="submit" disabled={busy} data-testid="fo-save">{busy ? tx('invoice.fo.form.saving') : tx('invoice.fo.form.save')}</Button>
+			<Button working={busy} failed={!!error} type="submit" disabled={busy} data-testid="fo-save">{busy ? tx('invoice.fo.form.saving') : tx('invoice.fo.form.save')}</Button>
 			<Button href="/invoice/foreign-orders" variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
 	</form>

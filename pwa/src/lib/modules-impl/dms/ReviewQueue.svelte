@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
+	import { fly } from 'svelte/transition';
+	import { motionMs } from '#lib/motion/duration';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -23,6 +26,8 @@
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	let rules = $state<DmsRule[]>([]);
 	let items = $state<DmsSuggestion[]>([]);
+	/** how the leaving suggestion was decided; only picks its exit motion */
+	let lastDecision = $state<'accept' | 'reject'>('accept');
 	let nextCursor = $state<string | null>(null);
 	let total = $state<number | null>(null);
 	let loading = $state(true);
@@ -75,11 +80,13 @@
 	async function focusRow(index: number) {
 		active = Math.max(0, Math.min(items.length - 1, index));
 		await tick();
-		(listEl?.querySelectorAll<HTMLElement>('[data-row-link]')[active] ?? null)?.focus();
+		// by id: a decided row is still in the list while it slides out
+		listEl?.querySelector<HTMLElement>(`[data-suggestion="${items[active]?.id}"] [data-row-link]`)?.focus();
 	}
 
 	async function decide(s: DmsSuggestion, how: 'accept' | 'reject') {
 		if (!canDecide || busyId) return;
+		lastDecision = how;
 		busyId = s.id;
 		error = null;
 		const label = `${s.document_title}: ${tx(KIND_TEXT[s.kind])}`;
@@ -136,7 +143,7 @@
 			{#each kinds as k (k)}<option value={k}>{tx(KIND_TEXT[k])}</option>{/each}
 		</select>
 	</label>
-	<p class="text-muted-foreground text-sm" data-testid="review-count">{tx('dms.review.count', { count: total ?? items.length })}</p>
+	<p class="text-muted-foreground text-sm" data-testid="review-count">{tx((total ?? items.length) === 1 ? 'dms.review.countOne' : 'dms.review.count', { count: total ?? items.length })}</p>
 </div>
 
 <p class="text-muted-foreground mb-3 text-xs" data-testid="review-shortcuts">{tx('dms.review.shortcuts')}</p>
@@ -151,7 +158,10 @@
 	<ul bind:this={listEl} class="space-y-2" aria-label={tx('dms.review.listLabel')} onkeydown={onKeydown} data-testid="review-list">
 		{#each items as s, i (s.id)}
 			<li
+				animate:flip={{ duration: motionMs(380) }}
+				out:fly={lastDecision === 'accept' ? { x: 120, duration: motionMs(320) } : { y: -24, duration: motionMs(240) }}
 				data-testid="review-row"
+				data-suggestion={s.id}
 				data-state={isStale(s) ? 'stale' : 'open'}
 				class="focus-within:border-ring bg-card rounded-[10px] border p-4 data-[active=true]:bg-muted/40"
 				data-active={i === active}

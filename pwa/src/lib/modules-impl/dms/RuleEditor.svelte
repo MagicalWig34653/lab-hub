@@ -339,7 +339,7 @@
 	{/if}
 
 	<div class="flex flex-wrap gap-2">
-		<Button type="submit" disabled={saving || needsPreview} data-testid="rule-save">{tx('dms.rule.save')}</Button>
+		<Button working={saving} failed={!!error || fieldErrors.length > 0} type="submit" disabled={saving || needsPreview} data-testid="rule-save">{tx('dms.rule.save')}</Button>
 		<Button type="button" variant="outline" onclick={oncancel} data-testid="rule-cancel">{tx('common.cancel')}</Button>
 	</div>
 </form>

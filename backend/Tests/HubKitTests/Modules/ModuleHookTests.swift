@@ -81,12 +81,12 @@ final class ModuleHookTests: JobTestBase {
     /// AK-ST2-1: Job-Handler kommen aus den Modulen; der Worker führt einen Modul-Job aus. Fremde oder doppelte Job-Arten sind ein Registrierungsfehler.
     func testAKST2_1_jobHandlersComeFromModules() async throws {
         let handlers = try WorkerHandlers.registry(environment: [:], modules: app1.hubModules.modules)
-        XCTAssertEqual(Set(handlers.keys), ["hook.job"])
+        XCTAssertEqual(Set(handlers.keys), ["hook.job", "webhook.deliver"])
         let withSelftest = try WorkerHandlers.registry(environment: ["WORKER_ENABLE_SELFTEST": "1"], modules: app1.hubModules.modules)
-        XCTAssertEqual(Set(withSelftest.keys), ["hook.job", "worker.selftest"])
+        XCTAssertEqual(Set(withSelftest.keys), ["hook.job", "webhook.deliver", "worker.selftest"])
         // Die Arten liefern die Module selbst (WP-R6c/R6d: auch das Rechnungsmodul, `invoice.render` und `invoice.preview`)
         let dms = try WorkerHandlers.registry(environment: [:], modules: InstalledModules.all)
-        XCTAssertEqual(Set(dms.keys), ["dms.advisor_export", "dms.export", "dms.folder.scan", "dms.import.paperless", "dms.mail.poll", "dms.ocr", "dms.thumbnail", "dms.verify", "invoice.preview", "invoice.render", "invoice.report_pdf"])
+        XCTAssertEqual(Set(dms.keys), ["dms.advisor_export", "dms.export", "dms.folder.scan", "dms.import.paperless", "dms.mail.poll", "dms.ocr", "dms.thumbnail", "dms.verify", "invoice.preview", "invoice.render", "invoice.report_pdf", "webhook.deliver"])
         XCTAssertThrowsError(try WorkerHandlers.registry(environment: [:], modules: [BadJobModule()]))
         XCTAssertThrowsError(try WorkerHandlers.registry(environment: [:], modules: [HookModule(), TwinJobModule()]))
         // Vorabprüfung des Moduls für die gewählten Arten

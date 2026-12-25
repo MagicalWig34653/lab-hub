@@ -8,6 +8,7 @@ const setupToken = process.env.E2E_SETUP_TOKEN;
 test.skip(!setupToken, 'E2E_SETUP_TOKEN not set: real-backend E2E needs a fresh backend started with SETUP_TOKEN');
 
 test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', async ({ browser }) => {
+	test.setTimeout(90_000);
 	// 1. Operator: bootstrap with the setup token.
 	const ownerContext = await browser.newContext();
 	const owner = await ownerContext.newPage();
@@ -74,7 +75,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	await owner.getByTestId('installation-toggle-dms').click();
 	await expect(owner.getByTestId('installation-toggle-dms')).toHaveAttribute('aria-pressed', 'true');
 	// AK-ST5-2: the real backend speaks the API this build expects.
-	await expect(owner.getByTestId('api-version-notice')).toHaveCount(0);
+	await expect(owner.getByTestId('update-notice')).toHaveCount(0);
 
 	// Pictures of WP-ST5 (real PWA, real backend, synthetic names), only with E2E_SCREENSHOT_DIR. The server error and the
 	// other API version are provoked by intercepting that one request; everything else is the real answer.
@@ -105,7 +106,7 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 				await owner.unroute('**/api/v1/modules/invoice');
 				await owner.route('**/api/version', (route) => route.fulfill({ json: { server: '9.0.0', api: '2', schema: null } }));
 				await owner.goto('/dashboard');
-				await expect(owner.getByTestId('api-version-notice')).toBeVisible();
+				await expect(owner.getByTestId('update-notice')).toBeVisible();
 				await shot('api-stand');
 				await owner.unroute('**/api/version');
 			}
@@ -120,6 +121,60 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 	await again.getByRole('button', { name: 'Passkey anlegen' }).click();
 	await expect(again.getByTestId('form-error')).toBeVisible();
 
+	// 6. An open invitation stops working once its creator is removed from the tenant.
+	const tenant = session.memberships[0].tenant_id;
+	const invite = async (from: typeof ownerContext, role: string) => {
+		const own = (await (await from.request.get('/api/v1/auth/session')).json()) as { csrf_token: string };
+		const response = await from.request.post(`/api/v1/tenants/${tenant}/invitations`, {
+			headers: { 'X-CSRF-Token': own.csrf_token },
+			data: { role }
+		});
+		expect(response.status()).toBe(201);
+		return ((await response.json()) as { token: string }).token;
+	};
+	const register = async (token: string, handle: string, name: string) => {
+		const context = await browser.newContext();
+		const page = await context.newPage();
+		await addVirtualAuthenticator(context, page);
+		await page.goto(`/invite/${token}`);
+		await page.getByLabel('Kennung').fill(handle);
+		await page.getByLabel('Anzeigename').fill(name);
+		await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+		return { context, page };
+	};
+	const second = await register(await invite(ownerContext, 'owner'), 'second', 'Second Owner');
+	await expect(second.page).toHaveURL(/\/dashboard$/);
+	const openToken = await invite(second.context, 'owner');
+	const secondId = ((await (await second.context.request.get('/api/v1/auth/session')).json()) as { user: { id: string } }).user.id;
+	const removed = await ownerContext.request.delete(`/api/v1/tenants/${tenant}/members/${secondId}`, {
+		headers: { 'X-CSRF-Token': session.csrf_token }
+	});
+	expect(removed.status()).toBe(204);
+	// Pictures of the invitation page on phone, tablet and desktop, light and dark, only with E2E_SCREENSHOT_DIR.
+	const pictures = async (page: typeof owner, name: string) => {
+		if (!shots) return;
+		for (const [width, height, suffix] of [[1280, 800, ''], [820, 1180, '-tablet'], [390, 844, '-handy']] as const) {
+			for (const mode of ['light', 'dark'] as const) {
+				await page.setViewportSize({ width, height });
+				await page.emulateMedia({ colorScheme: mode });
+				await page.mouse.move(0, 0);
+				await page.screenshot({ path: `${shots}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
+			}
+		}
+	};
+	const untouched = await browser.newPage({ locale: 'de-DE' });
+	await untouched.goto(`${new URL(owner.url()).origin}/invite/${openToken}`);
+	await expect(untouched.getByRole('button', { name: 'Passkey anlegen' })).toBeVisible();
+	await pictures(untouched, 'einladung-leer');
+	await untouched.close();
+	const late = await register(openToken, 'late', 'Late Guest');
+	await expect(late.page.getByTestId('form-error').or(late.page.getByTestId('dashboard-heading'))).toBeVisible();
+	await pictures(late.page, 'einladung-abgelehnt');
+	await expect(late.page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
+	await expect(late.page).toHaveURL(/\/invite\//);
+
+	await second.context.close();
+	await late.context.close();
 	await ownerContext.close();
 	await guestContext.close();
 });

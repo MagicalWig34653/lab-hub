@@ -98,9 +98,9 @@ test('quick actions, open items and both cards, each one click away', async ({ p
 	await expect(page.getByTestId('recent-documents').getByRole('listitem')).toHaveCount(5);
 	await expect(page.getByTestId('fo-card-link')).toHaveText('Alle Fremdaufträge anzeigen');
 
-	// Order on the page: greeting, strip, quick actions, open items, cards.
+	// Order on the page: greeting, quick actions, strip, open items, cards.
 	const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
-	const order = ['dashboard-heading', 'recovery-hint', 'quick-actions', 'open-items', 'recent-documents'];
+	const order = ['dashboard-heading', 'quick-actions', 'recovery-hint', 'open-items', 'recent-documents'];
 	const positions = [];
 	for (const id of order) positions.push(await top(id));
 	expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -222,4 +222,86 @@ test('phone: bar at the bottom replaces the menu button in the header', async ({
 	await expect(page.getByTestId('menu-close')).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(bar.getByTestId('menu-toggle')).toBeFocused();
+});
+
+// Card D0BA7A9F: the recovery-code status arrives late and must not push anything tappable away.
+for (const [device, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+	test(`${device}: a late recovery-code warning moves no button`, async ({ page, context }) => {
+		await bootstrap(page, context);
+		await enableModules(page);
+		await setCodes(page, 0);
+		await seedInvoices(page, [-12, 4, 30]);
+		await page.setViewportSize(viewport);
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/me/recovery-codes', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto('/dashboard');
+
+		const hint = page.getByTestId('recovery-hint');
+		const actions = [page.getByTestId('quick-new-document'), page.getByTestId('quick-upload')];
+		await expect(actions[0]).toBeVisible();
+		await page.evaluate(() => document.fonts.ready);
+		const before = await Promise.all(actions.map((a) => a.boundingBox()));
+		await expect(hint).toHaveCount(0);
+		// Whatever sits below the warning is not offered before the warning state is known.
+		await expect.soft(page.getByTestId('open-items-overdue')).toBeHidden();
+		// A slow answer is said with a placeholder, not with an empty page.
+		await expect.soft(page.getByTestId('dashboard-loading')).toBeVisible();
+		// Not shots(): it waits for an idle network, which the held request never gives.
+		if (shotDir) {
+			for (const scheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme: scheme });
+				await page.screenshot({ path: `${shotDir}/start-${device}-status-pending-${scheme}.png`, animations: 'disabled' });
+			}
+			await page.emulateMedia({ colorScheme: 'light' });
+		}
+
+		release();
+		await expect(hint).toBeVisible();
+		expect.soft(await Promise.all(actions.map((a) => a.boundingBox()))).toEqual(before);
+		await expect(page.getByTestId('open-items-overdue')).toBeVisible();
+		await expect(page.getByTestId('dashboard-loading')).toHaveCount(0);
+		await shots(page, `start-${device}-status-arrived`, false);
+	});
+}
+
+test('a failing recovery-code request leaves the start page usable, without a warning', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await page.route('**/me/recovery-codes', (route) => route.fulfill({ status: 500, body: '' }));
+	await page.goto('/dashboard');
+	await expect(page.getByTestId('open-items-open')).toBeVisible();
+	await expect(page.getByTestId('recovery-hint')).toHaveCount(0);
+});
+
+test('a recovery-code request that never answers does not keep the start page empty', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await enableModules(page);
+	await setCodes(page, 0);
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/me/recovery-codes', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto('/dashboard');
+	const action = page.getByTestId('quick-new-document');
+	await expect(action).toBeVisible();
+	const before = await action.boundingBox();
+	await expect(page.getByTestId('open-items-open')).toBeVisible({ timeout: 12_000 });
+	await expect(page.getByTestId('dashboard-loading')).toHaveCount(0);
+	if (shotDir) await page.screenshot({ path: `${shotDir}/start-desktop-status-unanswered.png` });
+
+	// The answer that comes after all must not push the content away any more.
+	const tile = await page.getByTestId('open-items-open').boundingBox();
+	const answered = page.waitForResponse('**/me/recovery-codes');
+	release();
+	await (await answered).finished();
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await expect(page.getByTestId('recovery-hint')).toHaveCount(0);
+	expect(await action.boundingBox()).toEqual(before);
+	expect(await page.getByTestId('open-items-open').boundingBox()).toEqual(tile);
 });

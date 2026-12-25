@@ -478,17 +478,16 @@ enum InvoiceDocuments {
                 FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
                 """).first() else { throw InvoiceError.notFound }
             if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
-            guard let contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
+            guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
             guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
             guard let seriesID = try doc.decode(column: "series_id", as: UUID?.self) ?? doc.decode(column: "default_series", as: UUID?.self) else { throw InvoiceError.invalid("series_id", "required") }
             guard let series = try await s.raw("SELECT number_format, active FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
             guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }
             guard let settings = try await senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
+            // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird. Follows contact merges, so this runs before the recipient is read.
+            if try doc.decode(column: "kind", as: String.self) == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
             guard let recipientJSON = try await recipientJSON(contact: contact, tenant: tenant, on: s) else { throw InvoiceError.invalid("contact_id", "not_found") }
             let senderJSON = settings.json
-
-            // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird
-            if try doc.decode(column: "kind", as: String.self) == "credit_note" { try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) }
 
             // Nummer: Format der Serie, Zähler im Kern (Schlüssel je Serie und Zeitraum nach Belegdatum), in dieser Transaktion
             let parsed: InvoiceNumberFormat
@@ -524,6 +523,7 @@ enum InvoiceDocuments {
             }
             // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
             try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
+            try await EventOutbox.publish("invoice.document.finalized", tenant: tenant, source: "invoice", data: ["document_id": id.uuidString.lowercased()], on: s)
             try await AuditLog.record(AuditEvent(action: "invoice.document.finalized", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
             return try await fetch(id, tenant: tenant, on: s)
         }

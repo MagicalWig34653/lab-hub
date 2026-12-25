@@ -233,12 +233,12 @@
 					{#if status.state === 'off'}<p class="text-sm" data-testid="backup-no-effect">{t('bkset.noEffect')}</p>{/if}
 					<fieldset class="space-y-2 text-sm">
 						<legend class="mb-1 font-medium">{t('bkset.content')}</legend>
-						<label class="flex min-h-6 items-start gap-2">
+						<label class="flex min-h-7 items-start gap-2">
 							<input type="checkbox" class="mt-0.5 size-4 shrink-0" checked disabled data-testid="backup-part-base" />
 							<span>{t('bkset.part.base')}</span>
 						</label>
 						{#each PARTS as part (part)}
-							<label class="flex min-h-6 items-start gap-2">
+							<label class="flex min-h-7 items-start gap-2">
 								<input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={include[part]} data-testid="backup-part-{part}" />
 								<span>
 									{t(`bkset.part.${part}`)}
@@ -304,7 +304,7 @@
 					<p class="text-muted-foreground text-xs">{t('bkset.note')}</p>
 					{#if saveError}<p role="alert" class="text-destructive text-sm" data-testid="backup-save-error">{saveError}</p>{/if}
 					<div class="flex flex-wrap items-center gap-3">
-						<Button type="submit" variant={dirty ? 'default' : 'outline'} disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>
+						<Button working={saving} failed={!!saveError || fieldErrors.length > 0} type="submit" variant={dirty ? 'default' : 'outline'} disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>
 						{#if dirty}
 							<span role="status" class="text-sm" data-testid="backup-unsaved">{t('bkset.unsaved')}</span>
 						{:else if saved}
