@@ -2,7 +2,7 @@ import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { openSync, readdirSync } from 'node:fs';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 2EB68EE8 (review 18.12.): target, content and "back up now" in the PWA against the real backend, database, backup
@@ -45,7 +45,8 @@ async function capture(page: Page, name: string, caption = '') {
 const complete = () => readdirSync(backupDir!).filter((n) => /^\d{4}-\d{2}-\d{2}_\d{6}$/.test(n)).sort();
 const inSftp = (path: string) => execFileSync('docker', ['exec', sftpContainer!, 'ls', `/home/backup/upload/${path}`]).toString().split('\n').filter(Boolean);
 const tableData = (name: string) =>
-	execFileSync('docker', ['exec', '-i', dbContainer!, 'pg_restore', '--list'], { input: readFileSync(`${backupDir}/${name}/db.dump`), maxBuffer: 1 << 24 }).toString();
+	// The dump goes in as a file: pg_restore --list stops reading early, and writing it as `input` then fails with EPIPE.
+	execFileSync('docker', ['exec', '-i', dbContainer!, 'pg_restore', '--list'], { stdio: [openSync(`${backupDir}/${name}/db.dump`, 'r'), 'pipe', 'pipe'], maxBuffer: 1 << 24 }).toString();
 
 test('target and content set in the PWA, a backup started there arrives on SFTP and S3', async ({ browser }) => {
 	test.setTimeout(300_000);
