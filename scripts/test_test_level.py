@@ -31,11 +31,11 @@ class Selection(unittest.TestCase):
         for path in tl.CHECKED_DOCS:
             self.assertTrue((ROOT / path).is_file(), path)
             got = self.select(path)
-            self.assertEqual((got['level'], got['e2e'], got['backend']), ('small', False, False), path)
+            self.assertEqual((got['level'], got['e2e']), ('small', False), path)
 
     def test_small_pwa_change_runs_only_its_specs(self):
         got = self.select('pwa/src/lib/modules-impl/dms/InboxPage.svelte', 'docs/FRONTEND.md')
-        self.assertEqual((got['level'], got['e2e'], got['backend']), ('small', True, False))
+        self.assertEqual((got['level'], got['e2e']), ('small', True))
         self.assertEqual(got['specs'], r'e2e-mock/(dms[^/]*)\.spec')
         got = self.select('pwa/src/lib/modules-impl/invoice/Totals.svelte')
         self.assertEqual(got['specs'], r'e2e-mock/(invoice[^/]*|foreign-orders)\.spec')
@@ -46,11 +46,11 @@ class Selection(unittest.TestCase):
             got = self.select(path, 'pwa/src/lib/modules-impl/dms/InboxPage.svelte')
             self.assertEqual((got['level'], got['specs']), ('small', ''), path)
 
-    def test_small_backend_change(self):
-        for path in (*tl.SMALL_BACKEND, 'backend/Tests/HubKitTests/Modules/InvoiceReportTests.swift'):
+    def test_backend_is_full(self):
+        # a Swift build alone takes longer than the 10 minutes of a small change
+        for path in ('backend/Sources/HubModuleInvoice/InvoiceCalculator.swift', 'backend/Tests/HubKitTests/Modules/InvoiceReportTests.swift'):
             self.assertTrue((ROOT / path).is_file(), path)
-            got = self.select(path)
-            self.assertEqual((got['level'], got['e2e'], got['backend']), ('small', False, True), path)
+            self.assertEqual(self.level(path), 'full', path)
 
     def test_every_risk_area_is_full(self):
         risk = {
@@ -88,13 +88,12 @@ class Selection(unittest.TestCase):
     def test_risky_content_is_full(self):
         for text in ('await api.DELETE(path)', 'if (workspace.can("dms.document.update"))', 'type="password"', 'remove(id)'):
             self.assertEqual(self.level('pwa/src/lib/modules-impl/dms/InboxPage.svelte', read=lambda p: text), 'full', text)
-        self.assertEqual(self.level('backend/Sources/HubModuleInvoice/InvoiceCalculator.swift', read=lambda p: 'try await row.delete()'), 'full')
 
     def test_removed_or_renamed_code_is_full(self):
         self.assertEqual(self.level('pwa/src/lib/modules-impl/dms/InboxPage.svelte', read=lambda p: None), 'full')
 
     def test_removed_tests_and_texts_are_full(self):
-        for path in ('pwa/e2e-mock/shell.spec.ts', 'backend/Tests/HubKitTests/Modules/InvoiceReportTests.swift', 'pwa/src/lib/i18n/de.ts'):
+        for path in ('pwa/e2e-mock/shell.spec.ts', 'pwa/src/lib/i18n/de.ts'):
             self.assertEqual(self.level(path, read=lambda p: None), 'full', path)
 
     def test_nothing_to_compare_with_is_full(self):
@@ -111,9 +110,9 @@ class Selection(unittest.TestCase):
         self.assertEqual(tl.changed_paths('push', {}, 'refs/tags/v1.0.0'), [])
 
 
-def needs(level, e2e='false', small_backend='false', **results):
+def needs(level, e2e='false', **results):
     jobs = {job: {'result': 'skipped', 'outputs': {}} for job in tl.JOBS}
-    jobs['level'] = {'result': 'success', 'outputs': {'level': level, 'e2e': e2e, 'backend': small_backend}}
+    jobs['level'] = {'result': 'success', 'outputs': {'level': level, 'e2e': e2e}}
     for job, result in results.items():
         jobs[job.replace('_', '-')] = {'result': result, 'outputs': {}}
     return jobs
@@ -128,7 +127,7 @@ class Gate(unittest.TestCase):
 
     def test_small(self):
         self.assertEqual(tl.gate(needs('small', 'true', docs='success', pwa='success', pwa_e2e='success')), [])
-        self.assertTrue(tl.gate(needs('small', small_backend='true', docs='success', pwa='success')))
+        self.assertTrue(tl.gate(needs('small', 'true', docs='success', pwa='success')))
 
     def test_full_needs_every_job(self):
         self.assertEqual(tl.gate(needs('full', **self.FULL)), [])

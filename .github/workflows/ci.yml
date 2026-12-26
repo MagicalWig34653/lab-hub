@@ -34,7 +34,6 @@ jobs:
       level: ${{ steps.select.outputs.level }}
       e2e: ${{ steps.select.outputs.e2e }}
       specs: ${{ steps.select.outputs.specs }}
-      backend: ${{ steps.select.outputs.backend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,38 +55,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check_docs.py
-
-  # small backend change: only the invoice tests (and PostgresTests as database proof), amd64
-  backend-small:
-    needs: level
-    if: needs.level.outputs.level == 'small' && needs.level.outputs.backend == 'true'
-    name: Invoice tests (Postgres 17)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          # throwaway database of this run, not a secret
-          POSTGRES_USER: labhub
-          POSTGRES_PASSWORD: devtest-pw
-          POSTGRES_DB: labhub
-        ports:
-          - 127.0.0.1:15432:5432
-        options: >-
-          --health-cmd "pg_isready -U labhub -d labhub"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Invoice tests in the worker test image
-        env:
-          LH_MAX_SKIPPED: "0"
-          LH_CI_TEST_FILTER: Invoice|PostgresTests
-        run: scripts/ci-backend.sh
 
   backend:
     needs: level
@@ -278,7 +245,7 @@ jobs:
 
   gate:
     name: test-scope (${{ needs.level.outputs.level || 'unknown' }})
-    needs: [level, docs, pwa, pwa-e2e, backend, backend-small, render-arm64, images, bridge, backend-e2e]
+    needs: [level, docs, pwa, pwa-e2e, backend, render-arm64, images, bridge, backend-e2e]
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
