@@ -4,14 +4,15 @@
 # Alle Workflows: Actions auf Commit gepinnt, oberste Ebene `permissions` mit `contents: read` und ohne Schreibrecht,
 #   kein pull_request_target.
 # Prüf-Workflows (alle außer den publizierenden): keine Secrets, kein Schreibrecht, kein Image-Push, kein Release.
-# Publizierende Workflows (WP-ST8: docker.yml, release.yml, deploy-branch.yml):
+# Publizierende Workflows (WP-ST8: ci.yml, docker.yml, release.yml, deploy-branch.yml):
 #   Schreibrecht nur auf Job-Ebene und nur `contents` oder `packages`; als Secret nur GITHUB_TOKEN;
 #   mit `contents: write` kein Auslöser pull_request (Fremdcode darf nie mit Schreibrecht laufen).
+# nightly.yml: only `actions: write` on job level (starts ci.yml) and the workflow token; no pull_request.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dir="${1:-.github/workflows}"
-PUBLISH=" docker.yml release.yml deploy-branch.yml "
+PUBLISH=" ci.yml docker.yml release.yml deploy-branch.yml "
 fail=0
 err() { echo "FEHLER: $*" >&2; fail=1; }
 
@@ -30,8 +31,10 @@ for f in "${files[@]}"; do
   ! grep -Eq 'write' <<< "$top" || err "$f: Schreibrecht auf oberster Ebene"
   ! grep -q 'pull_request_target' <<< "$code" || err "$f: pull_request_target"
 
-  case "$PUBLISH" in
-    *" $(basename "$f") "*)
+  name=" $(basename "$f") "
+  [[ "$PUBLISH" != *"$name"* ]] || name=" publish "
+  case "$name" in
+    " publish ")
       bad=$(grep -E ':[[:space:]]*write(-all)?([[:space:],}]|$)' <<< "$code" | grep -Ev '^[[:space:]]{4,}(contents|packages):[[:space:]]*write[[:space:]]*$' || true)
       [ -z "$bad" ] || err "$f: Schreibrecht außer contents/packages auf Job-Ebene:"$'\n'"$bad"
       other=$(grep -oE '(^|[^A-Za-z0-9_-])secrets(\.[A-Za-z0-9_]+|\[|[^A-Za-z0-9_.-]|$)' <<< "$code" | grep -Ev 'secrets\.GITHUB_TOKEN$' || true)
@@ -39,6 +42,12 @@ for f in "${files[@]}"; do
       if grep -Eq '^[[:space:]]+contents:[[:space:]]*write' <<< "$code" && grep -Eq '(^|[[:space:],\[])pull_request([[:space:]]*:|[],[:space:]]|$)' <<< "$code"; then
         err "$f: contents: write mit Auslöser pull_request"
       fi
+      ;;
+    " nightly.yml ")
+      bad=$(grep -E ':[[:space:]]*write(-all)?([[:space:],}]|$)' <<< "$code" | grep -Ev '^[[:space:]]{4,}actions:[[:space:]]*write[[:space:]]*$' || true)
+      [ -z "$bad" ] || err "$f: only actions: write on job level"
+      ! grep -Eq '(^|[^A-Za-z0-9_-])secrets([^A-Za-z0-9_-]|$)' <<< "$code" || err "$f: Secret"
+      ! grep -Eq 'pull_request' <<< "$code" || err "$f: nightly with pull_request"
       ;;
     *)
       ! grep -Eq ':[[:space:]]*write(-all)?([[:space:],}]|$)' <<< "$code" || err "$f: Schreibrecht"

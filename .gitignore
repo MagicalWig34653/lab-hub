@@ -13,3 +13,4 @@ deploy/swarm/stack.env*
 !deploy/swarm/stack.env.example
 deploy/bridge/secrets/
 deploy/bridge/airscan.conf
+__pycache__/

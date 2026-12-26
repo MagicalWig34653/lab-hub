@@ -4,39 +4,15 @@
 # Read-only, no secrets, no image push, no release.
 name: Backend E2E
 
+# Called by ci.yml on full runs only (scripts/test_level.py).
 on:
-  push:
-    branches: [main]
-    paths: &paths
-      - "backend/Package.*"
-      - "backend/Sources/**"
-      - "pwa/**"
-      - "Dockerfile"
-      - "scripts/e2e-dms-ocr-failure.sh"
-      - "scripts/e2e-dms-views-bulk.sh"
-      - "scripts/e2e-start.sh"
-      - "scripts/e2e-backup.sh"
-      - "scripts/test-sftp-server.sh"
-      - "scripts/test-s3-server.sh"
-      - "deploy/backup*.sh"
-      - "deploy/restore.sh"
-      - "deploy/swarm/*.sh"
-      - ".github/workflows/dms-ocr-failure.yml"
-  pull_request:
-    # Draft PRs skip the job; "Ready for review" starts it.
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths: *paths
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: dms-ocr-failure-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   e2e:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: PWA flows against the real backend
     runs-on: ubuntu-24.04
     timeout-minutes: 45

@@ -1,51 +1,18 @@
-# WP-ST8: Container-Images für linux/amd64 und linux/arm64, nativ auf passenden Runnern gebaut (kein QEMU) und zu je einem
-# Multi-Arch-Tag zusammengeführt: ghcr.io/<owner>/lab-hub (Backend inkl. PWA) und dieselben Tags mit Endung -worker (Dockerfile.worker).
+# WP-ST8: Container-Images für linux/amd64 und linux/arm64, nativ auf passenden Runnern gebaut (kein QEMU).
+# ghcr.io/<owner>/lab-hub (Backend inkl. PWA) und dieselben Tags mit Endung -worker (Dockerfile.worker).
 # Jede Architektur läuft vor dem Push durch scripts/deploy-smoke.sh (Swarm: setup.sh, Migration, /ready, settings.sh, Update-Rollout).
-# Pull Requests bauen und prüfen nur (kein Login, kein Push). main: Tags :sha-<kurz> und :latest (übergangsweise auch :<kurz>); Tag v1.2.3: :1.2.3, :1.2, :latest.
-# Publizierender Workflow: Ausnahme in scripts/check-workflows.sh (Schreibrecht nur auf Job-Ebene, nur GITHUB_TOKEN). Doku: docs/DEPLOYMENT.md.
+# Called by ci.yml on full runs only. Here: build, smoke, push by digest (main and v* tags). The tags (:sha-<kurz>, :latest,
+# version) are created by the job `publish` in ci.yml after `test-scope (full)` is green. Doku: docs/DEPLOYMENT.md.
 name: Docker
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
-  pull_request:
-    # Entwurfs-PRs überspringen jeden Job; „Ready for review“ startet den vollen Lauf (Karte 19549773, wie Todolino 57A7D9C0)
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "Dockerfile"
-      - "Dockerfile.worker"
-      - ".dockerignore"
-      - "docker-entrypoint.sh"
-      - "backend/**"
-      - "pwa/**"
-      - "legal/**"
-      - "deploy/**"
-      - ".env.example"
-      - "scripts/deploy-smoke.sh"
-      - "scripts/swarm-deploy.sh"
-      - "scripts/image-changes.sh"
-      - "scripts/test-update.sh"
-      - "scripts/test-backup-service.sh"
-      - "scripts/e2e-swarm-cluster.sh"
-      - "scripts/e2e-invoice-stack.sh"
-      - "scripts/sync-deploy-branch.sh"
-      - ".github/workflows/docker.yml"
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Bauen und prüfen (${{ matrix.platform }}, ${{ matrix.suite }})
     strategy:
       fail-fast: false
@@ -64,7 +31,7 @@ jobs:
       contents: read
       packages: write
     env:
-      PUSH: ${{ github.event_name != 'pull_request' }}
+      PUSH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - name: Image-Name in Kleinbuchstaben (Registry-Pflicht)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lab-hub" >> "$GITHUB_ENV"
@@ -209,56 +176,3 @@ jobs:
           path: ${{ runner.temp }}/digests/
           if-no-files-found: error
           retention-days: 1
-
-  merge:
-    name: Multi-Arch-Tags veröffentlichen
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Image-Name in Kleinbuchstaben (Registry-Pflicht)
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lab-hub" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
-          merge-multiple: true
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Tags bestimmen
-        id: tags
-        run: |
-          # ${GITHUB_SHA::7} ohne Präfix noch eine Version lang: die alten Server-Skripte finden nur diesen Tag (71E3020A).
-          tags=("sha-${GITHUB_SHA::7}" "${GITHUB_SHA::7}" latest)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            v="${GITHUB_REF_NAME#v}"; tags=("$v" "sha-${GITHUB_SHA::7}" "${GITHUB_SHA::7}")
-            # Vorabversionen (1.2.0-rc.1) bekommen weder :1.2 noch :latest
-            if [[ "$v" != *-* ]]; then tags+=("${v%.*}" latest); fi
-          fi
-          echo "list=${tags[*]}" >> "$GITHUB_OUTPUT"
-      - name: Manifest-Listen anlegen (Backend und Worker)
-        env:
-          TAGS: ${{ steps.tags.outputs.list }}
-        run: |
-          for kind in backend worker; do
-            suffix=""; [ "$kind" = worker ] && suffix="-worker"
-            args=()
-            for t in $TAGS; do args+=(-t "${IMAGE}:${t}${suffix}"); done
-            refs=()
-            for d in "$RUNNER_TEMP/digests/$kind"/*; do refs+=("${IMAGE}@sha256:$(basename "$d")"); done
-            [ "${#refs[@]}" = 2 ] || { echo "erwartet 2 Architekturen für $kind, gefunden ${#refs[@]}"; exit 1; }
-            docker buildx imagetools create "${args[@]}" "${refs[@]}"
-          done
-      - name: Prüfen (beide Architekturen je Image)
-        run: |
-          for ref in "${IMAGE}:sha-${GITHUB_SHA::7}" "${IMAGE}:sha-${GITHUB_SHA::7}-worker"; do
-            docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -e \
-              '[.manifests[].platform | select(.os == "linux") | .architecture] | (index("amd64") != null and index("arm64") != null)'
-          done
