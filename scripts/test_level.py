@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Selects the test level of a change and judges the result (.github/workflows/ci.yml).
 
-docs: only texts. small: script and unit checks, plus the mock E2E specs of the touched screens or the invoice backend
-tests. full: everything. Anything that is not clearly harmless is full (sign-in, rights, secrets, encryption,
+docs: only texts. small: script and unit checks, plus the mock E2E specs of the touched screens. full: everything (every
+backend change too: a Swift build alone takes longer than the 10 minutes of a small change). Anything that is not clearly harmless is full (sign-in, rights, secrets, encryption,
 migrations, deleting, mail, deploy, CI and test tools, dependencies, shared code, removed files, unknown files).
 
-    test_level.py select      write level/e2e/specs/backend of the current GitHub event to GITHUB_OUTPUT
+    test_level.py select      write level/e2e/specs of the current GitHub event to GITHUB_OUTPUT
     test_level.py gate        exit 1 unless every job needed for the level succeeded (env NEEDS = toJSON(needs))
     test_level.py nightly     start a full run unless the current main commit already has one
 """
@@ -16,22 +16,11 @@ import re
 import subprocess
 import sys
 
-JOBS = ('level', 'docs', 'pwa', 'pwa-e2e', 'backend', 'backend-small', 'render-arm64', 'images', 'bridge', 'backend-e2e')
+JOBS = ('level', 'docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'images', 'bridge', 'backend-e2e')
 FULL_JOBS = ('docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'images', 'bridge', 'backend-e2e')
 
 # Documents that a script check or the deploy tests read: they run the script checks of a small change.
 CHECKED_DOCS = ('docs/LIZENZEN.md', 'docs/DEPLOYMENT.md', 'docs/BETRIEB.md', 'docs/ANLEITUNG-S3.md', 'deploy/README.md')
-# Pure invoice code (no database writes, no rights). Everything else in the backend is full.
-SMALL_BACKEND = (
-    'backend/Sources/HubModuleInvoice/InvoiceCalculator.swift',
-    'backend/Sources/HubModuleInvoice/Reports/InvoiceListPage.swift',
-    'backend/Sources/HubModuleInvoice/Reports/InvoiceReportCalculator.swift',
-    'backend/Sources/HubModuleInvoice/Render/InvoiceLayoutModel.swift',
-    'backend/Sources/HubModuleInvoice/Render/InvoiceStandardLayout.swift',
-    'backend/Sources/HubModuleInvoice/Render/FacturXMetadata.swift',
-)
-_BACKEND_TEST = re.compile(r'backend/Tests/HubKitTests/Modules/Invoice\w*Tests\.swift')
-
 # Screens of the two modules; names that stand for rights, secrets, deleting, mail or imports stay full.
 _SCREEN = re.compile(r'pwa/src/(?:lib/modules-impl|routes/\(app\))/(dms|invoice)/[^ ]*\.(?:svelte|ts)')
 _RISKY_NAME = re.compile(r'(?i)token|trash|source|scan|import|permission|manifest|retention|integrity|member|session|security')
@@ -54,7 +43,7 @@ def _harmless_code(path, read):
 
 
 def _small(path, read):
-    """(kind, spec pattern) of a harmless file, or None = full. Kind: docs, script, pwa, backend."""
+    """(kind, spec pattern) of a harmless file, or None = full. Kind: docs, script, pwa."""
     if is_docs(path):
         return 'docs', None
     if path in CHECKED_DOCS:
@@ -69,8 +58,6 @@ def _small(path, read):
     screen = _SCREEN.fullmatch(path)
     if screen and not _RISKY_NAME.search(path.rsplit('/', 1)[-1]) and _harmless_code(path, read):
         return 'pwa', 'dms[^/]*' if screen[1] == 'dms' else 'invoice[^/]*|foreign-orders'
-    if _BACKEND_TEST.fullmatch(path) or (path in SMALL_BACKEND and _harmless_code(path, read)):
-        return 'backend', None
     return None
 
 
@@ -78,12 +65,12 @@ def select(paths, force=False, read=lambda path: None):
     """read(path) = content before and after the change, or None if the file is gone."""
     found = [_small(p, read) for p in paths]
     if force or not paths or None in found:
-        return {'level': 'full', 'e2e': True, 'specs': '', 'backend': False}
+        return {'level': 'full', 'e2e': True, 'specs': ''}
     if all(kind == 'docs' for kind, _ in found):
-        return {'level': 'docs', 'e2e': False, 'specs': '', 'backend': False}
+        return {'level': 'docs', 'e2e': False, 'specs': ''}
     specs = [spec for kind, spec in found if kind == 'pwa']
     pattern = '' if not specs or '' in specs else 'e2e-mock/(%s)\\.spec' % '|'.join(sorted(set(specs)))
-    return {'level': 'small', 'e2e': bool(specs), 'specs': pattern, 'backend': any(k == 'backend' for k, _ in found)}
+    return {'level': 'small', 'e2e': bool(specs), 'specs': pattern}
 
 
 def expected(outputs):
@@ -96,8 +83,6 @@ def expected(outputs):
     jobs = ['docs', 'pwa']
     if outputs.get('e2e') == 'true':
         jobs.append('pwa-e2e')
-    if outputs.get('backend') == 'true':
-        jobs.append('backend-small')
     return jobs
 
 
@@ -181,8 +166,7 @@ def main(argv):
         labels = [label['name'] for label in event.get('pull_request', {}).get('labels', [])]
         got = select(changed_paths(name, event, ref), force='full-tests' in labels,
                      read=content_reader(base_revision(name, event, ref)))
-        lines = (f'level={got["level"]}\ne2e={str(got["e2e"]).lower()}\nspecs={got["specs"]}\n'
-                 f'backend={str(got["backend"]).lower()}\n')
+        lines = f'level={got["level"]}\ne2e={str(got["e2e"]).lower()}\nspecs={got["specs"]}\n'
         print(lines, end='')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as handle:
             handle.write(lines)
