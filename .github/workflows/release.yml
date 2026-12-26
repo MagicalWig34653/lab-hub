@@ -1,6 +1,6 @@
-# WP-ST8: Release bei einem Tag v*: erst die vollständige CI (ci.yml), dann ein GitHub-Release mit erzeugten Notizen,
+# WP-ST8: Release bei einem Tag v*: erst die vollständige CI (ci.yml, baut und veröffentlicht auch die Images), dann ein GitHub-Release mit erzeugten Notizen,
 # Quellcode-Archiv (AGPL), API-Vertrag, Drittanbieter-Hinweisen, Deploy-Paket (Inhalt des Branches deploy) und SHA256SUMS.
-# Die Images desselben Tags baut docker.yml. Publizierender Workflow: Ausnahme in scripts/check-workflows.sh. Doku: docs/DEPLOYMENT.md.
+# Publizierender Workflow: Ausnahme in scripts/check-workflows.sh. Doku: docs/DEPLOYMENT.md.
 name: Release
 
 on:
@@ -20,6 +20,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
+      packages: write
 
   release:
     name: GitHub-Release

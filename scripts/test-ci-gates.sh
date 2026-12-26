@@ -77,7 +77,7 @@ wf() { # wf <Verzeichnis> <zusätzliche Zeile>
   {
     printf '%s\n' 'on: [push, pull_request]' 'permissions:' '  contents: read' 'jobs:' '  a:' '    runs-on: ubuntu-24.04' '    steps:'
     printf '%s\n' '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1' "$2"
-  } > "$W/$1/ci.yml"
+  } > "$W/$1/check.yml"
 }
 wf good '      - run: echo ok'
 wf tag '      - uses: actions/setup-node@v7'
@@ -86,11 +86,11 @@ wf push '      - run: docker push example/image'
 wf bpush '      - run: docker buildx build --push .'
 wf release '      - run: gh release create v1'
 wf write '      - run: echo ok'
-sed 's/contents: read/contents: write/' "$W/write/ci.yml" > "$W/write/w" && mv "$W/write/w" "$W/write/ci.yml"
+sed 's/contents: read/contents: write/' "$W/write/check.yml" > "$W/write/w" && mv "$W/write/w" "$W/write/check.yml"
 wf noperm '      - run: echo ok'
-grep -v -e '^permissions:' -e 'contents: read' "$W/noperm/ci.yml" > "$W/noperm/n" && mv "$W/noperm/n" "$W/noperm/ci.yml"
+grep -v -e '^permissions:' -e 'contents: read' "$W/noperm/check.yml" > "$W/noperm/n" && mv "$W/noperm/n" "$W/noperm/check.yml"
 wf target '      - run: echo ok'
-sed 's/pull_request]/pull_request_target]/' "$W/target/ci.yml" > "$W/target/t" && mv "$W/target/t" "$W/target/ci.yml"
+sed 's/pull_request]/pull_request_target]/' "$W/target/check.yml" > "$W/target/t" && mv "$W/target/t" "$W/target/check.yml"
 wf flow '      - { uses: actions/setup-node@v7 }'
 wf flowok '      - { uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 }'
 wf tojson '      - run: echo ${{ toJSON(secrets) }}'
@@ -158,6 +158,10 @@ expect 1 "AK-ST8 contents: write mit Auslöser pull_request" scripts/check-workf
 expect 1 "AK-ST8 Schreibrecht außer contents/packages" scripts/check-workflows.sh "$W/pubscope"
 expect 1 "AK-ST8 Schreibrecht auf oberster Ebene" scripts/check-workflows.sh "$W/pubtop"
 expect 1 "AK-ST8 Push nur in den benannten publizierenden Workflows" scripts/check-workflows.sh "$W/pubother"
+pub nightok nightly.yml '[workflow_dispatch]' 'actions: write' '      - run: echo ${{ github.token }}'
+pub nightbad nightly.yml '[workflow_dispatch]' 'contents: write' '      - run: echo ok'
+expect 0 "nightly may start workflows" scripts/check-workflows.sh "$W/nightok"
+expect 1 "nightly may not write contents" scripts/check-workflows.sh "$W/nightbad"
 
 # ---- WP-ST8: Inhalt des Deploy-Branches ----
 expect 0 "AK-ST8 Deploy-Inhalt exportieren" env LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$W/deploy-export"
@@ -223,19 +227,22 @@ contains "storage-check: Zugriff verweigert" "72787880 update.sh nennt die Ursac
 expect 0 "72787880 update.sh mit funktionierendem Speicher" s3_update "storage-check: Objektspeicher ist in Ordnung."
 
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
-for f in ci.yml docker.yml bridge.yml; do
-  code=$(sed 's/^[[:space:]]*#.*$//' ".github/workflows/$f")
-  # Karte 19549773 (CI-Lärm 5.12.): Entwurfs-PRs überspringen jeden Job, „Ready for review“ startet den vollen Lauf
-  if grep -Eq '^    types: \[.*ready_for_review' <<< "$code"; then ok "19549773 $f: ready_for_review startet den Lauf"; else fail "19549773 $f: pull_request ohne types/ready_for_review"; fi
-  jobs=$(awk '/^jobs:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:/' <<< "$code" | wc -l)
-  guarded=$(grep -Ec "^    if: .*(pull_request\.draft|github\.event_name != 'pull_request')" <<< "$code" || true)
-  if [ "$jobs" -gt 0 ] && [ "$jobs" -eq "$guarded" ]; then ok "19549773 $f: jeder Job überspringt Entwurfs-PRs"; else fail "19549773 $f: $guarded von $((jobs)) Jobs mit Entwurfs-Bedingung"; fi
-  push_block=$(awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code") # erst ganz lesen: grep in der Pipe gäbe manchmal SIGPIPE
-  if grep -qx '    branches: \[main\]' <<< "$push_block"; then ok "3ADDF454 $f: push nur auf main"; else fail "3ADDF454 $f: push nicht auf main begrenzt"; fi
-  if grep -q '^  pull_request:' <<< "$code" && grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 $f: PR-Läufe mit concurrency"; else fail "3ADDF454 $f: pull_request oder concurrency fehlt"; fi
+code=$(sed 's/^[[:space:]]*#.*$//' .github/workflows/ci.yml)
+# Karte 19549773 (CI-Lärm 5.12.): Entwurfs-PRs überspringen jeden Job, „Ready for review“ startet den Lauf
+if grep -Eq '^    types: \[.*ready_for_review' <<< "$code"; then ok "19549773 ci.yml: ready_for_review starts the run"; else fail "19549773 ci.yml: pull_request without ready_for_review"; fi
+level_block=$(awk '/^  level:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code")
+if grep -q 'pull_request.draft' <<< "$level_block"; then ok "19549773 ci.yml: drafts skip the level job and with it every job"; else fail "19549773 ci.yml: level job runs on drafts"; fi
+push_block=$(awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code") # erst ganz lesen: grep in der Pipe gäbe manchmal SIGPIPE
+if grep -qx '    branches: \[main\]' <<< "$push_block"; then ok "3ADDF454 ci.yml: push nur auf main"; else fail "3ADDF454 ci.yml: push nicht auf main begrenzt"; fi
+if grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 ci.yml: PR-Läufe mit concurrency"; else fail "3ADDF454 ci.yml: concurrency fehlt"; fi
+# the called workflows have no trigger of their own, otherwise they would run twice and past the level
+for f in docker.yml bridge.yml dms-ocr-failure.yml; do
+  triggers=$(awk '/^on:/ { p = 1; next } p && /^[^ ]/ { p = 0 } p && NF' ".github/workflows/$f")
+  if [ "$triggers" = "  workflow_call:" ] && grep -qF "uses: ./.github/workflows/$f" .github/workflows/ci.yml; then ok "$f runs only from ci.yml"; else fail "$f has own triggers or is not called by ci.yml"; fi
 done
-# Karte 19549773: keine Zeitpläne, keine macOS-Runner (Actions-Budget)
-if grep -Eq '^[[:space:]]*(schedule:|runs-on:.*macos|- macos)' .github/workflows/*.yml; then fail "19549773 Zeitplan oder macOS-Runner in .github/workflows"; else ok "19549773 keine Zeitpläne, keine macOS-Runner"; fi
+# Karte 19549773 and Lino 25.12.2026: the only schedule is the nightly full run; no macOS runners (Actions budget)
+schedules=$(grep -lE '^[[:space:]]*schedule:' .github/workflows/*.yml || true)
+if [ "$schedules" = .github/workflows/nightly.yml ] && ! grep -Eq '^[[:space:]]*(runs-on:.*macos|- macos)' .github/workflows/*.yml; then ok "19549773 only nightly is scheduled, no macOS runners"; else fail "19549773 schedule outside nightly.yml or macOS runner"; fi
 
 # ---- Karte 3ADDF454: ein roter Test steht am Ende von ci-backend.sh, nicht nur tausende Zeilen weiter oben (CI 2.12.) ----
 # docker ist hier ein Ersatz, der nur den Testlauf nachstellt; alles danach läuft wie echt durch das Skript.

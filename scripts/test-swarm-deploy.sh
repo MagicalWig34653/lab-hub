@@ -418,7 +418,7 @@ echo "$REPO_IMG:latest" > "$T/fake/svc/labhub_backend/image"; update --tag sha-0
 if grep -q '^LABHUB_IMAGE_TAG_PREVIOUS=' "$T/w/.env"; then bad "von latest: veralteter Vorgänger bleibt"; else ok "von latest: veralteter Vorgänger entfernt"; fi
 
 # ---- Übergang von den alten Server-Skripten: sie kennen nur blanke 7-Zeichen-Tags (Abnahme f-3cf09065) ----
-tagblock="$(sed -n '/- name: Tags bestimmen/,/- name: Manifest-Listen/p' "$ROOT/.github/workflows/docker.yml" | sed -n '/run: |/,$p' | sed '1d;$d')"
+tagblock="$(sed -n '/- name: Tags bestimmen/,/- name: Manifest-Listen/p' "$ROOT/.github/workflows/ci.yml" | sed -n '/run: |/,$p' | sed '1d;$d')"
 for ref in refs/heads/main refs/tags/v1.2.3; do
   : > "$T/gh-out"
   GITHUB_SHA=abcdef1234567 GITHUB_REF="$ref" GITHUB_REF_NAME="${ref##*/}" GITHUB_OUTPUT="$T/gh-out" bash -c "$tagblock"

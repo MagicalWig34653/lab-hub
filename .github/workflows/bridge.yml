@@ -5,45 +5,15 @@
 # Nur Leserechte, keine Secrets, kein Image-Push (für die Bridge hat der Nutzer kein Image-Ziel festgelegt), kein Release.
 name: Bridge
 
+# Called by ci.yml on full runs only (scripts/test_level.py).
 on:
-  push:
-    branches: [main]
-    paths:
-      - "bridge/**"
-      - "deploy/bridge/**"
-      - "scripts/bridge-image-smoke.sh"
-      - "LICENSE"
-      - "scripts/e2e-scan-bridge-sane.sh"
-      - "backend/Sources/HubModuleDMS/Scan/**"
-      - "pwa/e2e/scan.spec.ts"
-      - "pwa/src/lib/modules-impl/dms/*[Ss]can*"
-      - "pwa/src/routes/(app)/dms/scan/**"
-      - ".github/workflows/bridge.yml"
-  pull_request:
-    # Entwurfs-PRs überspringen jeden Job; „Ready for review“ startet den vollen Lauf (Karte 19549773, wie Todolino 57A7D9C0)
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "bridge/**"
-      - "deploy/bridge/**"
-      - "scripts/bridge-image-smoke.sh"
-      - "LICENSE"
-      - "scripts/e2e-scan-bridge-sane.sh"
-      - "backend/Sources/HubModuleDMS/Scan/**"
-      - "pwa/e2e/scan.spec.ts"
-      - "pwa/src/lib/modules-impl/dms/*[Ss]can*"
-      - "pwa/src/routes/(app)/dms/scan/**"
-      - ".github/workflows/bridge.yml"
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: bridge-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   bridge:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Bridge (${{ matrix.platform }})
     strategy:
       fail-fast: false
