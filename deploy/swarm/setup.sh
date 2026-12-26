@@ -282,7 +282,7 @@ else
 fi
 ask LABHUB_IMAGE_TAG "Image-Tag (${IMAGE_BASE})" "$tag_default" valid_tag "Empfohlen: ein fest gepinntes <commit>- oder Versions-Tag statt 'latest'."
 [ -z "$TAG_ARG" ] || LABHUB_IMAGE_TAG="$TAG_ARG"
-[ "$LABHUB_IMAGE_TAG" != latest ] || warn "'latest' folgt jedem Push auf main; für Produktion ein festes Tag wählen."
+[ "$LABHUB_IMAGE_TAG" != latest ] || warn "'latest' folgt jedem voll geprüften Stand von main; für Produktion ein festes Tag wählen."
 
 # ---------------------------------------------------------------- Step 3: public address and passkeys
 step "Öffentliche Adresse und Passkeys"
