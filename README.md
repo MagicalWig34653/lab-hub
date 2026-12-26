@@ -49,6 +49,8 @@ LAB hub im Browser öffnen (über HTTPS) und dann:
 
 ## Entwickeln
 
+Pull Requests werden in drei Stufen geprüft (Doku, klein, voll), je nach geänderten Dateien; das Ergebnis heißt `test-scope (…)`. Das Label `full-tests` erzwingt den vollen Lauf. Einzelheiten: `AGENTS.md` Abschnitt 3.
+
 Build-Artefakte immer außerhalb des Repos (Scratch-Pfad), siehe `AGENTS.md` Abschnitt 3.
 
 ```
