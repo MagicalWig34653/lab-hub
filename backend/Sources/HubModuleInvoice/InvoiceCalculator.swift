@@ -1,11 +1,11 @@
 import Foundation
 import HubCore
 
-// WP-R2: Rechenkern des Rechnungsmoduls (MODUL-RECHNUNG.md Abschnitt 3, F-27: Neuimplementierung gegen die gemeinsamen Testvektoren
-// `Tests/Fixtures/invoice-vectors/`). Rein und deterministisch: keine Datenbank, keine Uhr, kein Gleitkomma.
-// Gerundet wird nur auf Belegebene je Steuersatz (nie je Position); Summen netto/Steuer/brutto sind die Summen der gerundeten Steuersatz-Summen.
+// WP-R2: calculation core of the invoice module (MODUL-RECHNUNG.md section 3, F-27: reimplemented against the shared test
+// vectors in `Tests/Fixtures/invoice-vectors/`). Pure and deterministic: no database, no clock, no floating point.
+// Rounding happens only per tax rate on document level (never per line); net/tax/gross are the sums of the rounded rate sums.
 
-/// Rundungsregel eines Belegs (Modus und Nachkommastellen). Standard: kaufmännisch auf Cent.
+/// Rounding rule of a document (mode and decimal places). Default: commercial rounding to cents.
 struct InvoiceRounding: Sendable, Equatable {
     enum Mode: String, Sendable, Equatable, CaseIterable { case halfAwayFromZero, halfEven, towardZero }
 
