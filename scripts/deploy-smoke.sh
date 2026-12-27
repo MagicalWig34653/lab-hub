@@ -14,6 +14,7 @@
 #   LH_SMOKE_OLD_IMAGE   Image der Bestandsinstallation (takeover; Standard IMAGE)
 #   LH_SMOKE_NEWEST=1    takeover aktualisiert ohne --image, also auf den neuesten Tag der Registry (IMAGE muss dieser sein)
 #   LH_SMOKE_DB_NODE     zweiter Swarm-Knoten (Hostname), auf den move-db.sh die Datenbank umzieht (scripts/e2e-swarm-cluster.sh)
+#   LH_SMOKE_MONITOR     update monitor per replica outside the failed-rollout cases (15s; production 60s)
 #   LH_SMOKE_STEP_TIMEOUT  Zeitlimit in Sekunden je Skriptaufruf (900; braucht `timeout`).
 # Braucht: docker, curl, openssl, git. Bricht ab, wenn es den Stack oder seine Secrets schon gibt, statt etwas zu überschreiben.
 # shellcheck disable=SC2015  # ok/fail geben immer 0 zurück, A && ok || fail ist hier eindeutig
@@ -31,6 +32,7 @@ done
 case "$MODE" in 1|takeover|3) ;; *) echo "--mode 1, takeover oder 3" >&2; exit 64 ;; esac
 PORT="${LH_SMOKE_PORT:-18480}"
 STACK="${LH_SMOKE_STACK:-lhsmoke$$}"
+SHORT_MONITOR="${LH_SMOKE_MONITOR:-15s}"
 OLD_IMAGE="${LH_SMOKE_OLD_IMAGE:-$IMAGE}"
 # Letzter Stand von main mit den alten Skripten (deploy/.env, lh_*-Secrets).
 LEGACY_REF="${LH_SMOKE_LEGACY_REF:-46c389c151e8619e93c833e8c71182acb5e4c404}"
@@ -155,6 +157,15 @@ copy_image() { # Quelle Ziel : gleiches Programm, anderer Digest
   EXTRA_IMAGES+=("$2")
 }
 export_deploy() { LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$1" >/dev/null; }
+# Card DCDF05FC: every rolling update waits `monitor` per replica, about 2 minutes each with the production 60s. The smoke
+# shortens that window in its own copy of the stack files only; the failed-rollout cases run with the production value.
+update_monitor() { # DURATION
+  local f
+  for f in "$D"/deploy/swarm/stack.yaml "$D"/deploy/swarm/stack.pinned.yaml; do
+    sed -i.bak -E "s/^( *monitor:) .*/\1 $1/" "$f" && rm "$f.bak"
+    grep -q " monitor: $1\$" "$f" || die "no update monitor in $f"
+  done
+}
 
 # Genau der Befehl aus der Anleitung (`deploy/backup.sh`, ohne Angaben), danach Test-Restore dieser Sicherung.
 backup_and_verify() {
@@ -290,6 +301,7 @@ smoke_swarm() {
   local envf="$D/.env" f image2 broken setup_env=() setup_args
   export_deploy "$D"
   [ -x "$D/deploy/swarm/setup.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
+  update_monitor "$SHORT_MONITOR"
 
   say "== Ersteinrichtung (Stack $STACK, Port $PORT)"
   setup_args=(--non-interactive --tag "${IMAGE##*:}" --save-generated "$W/saved")
@@ -345,6 +357,7 @@ smoke_swarm() {
   [ "$PROBE_ERRS" = 0 ] && ok "Update unterbrechungsfrei" || fail "Update mit $PROBE_ERRS Fehlern"
   check_stack "$image2"
 
+  update_monitor 60s
   say "== Rollback: Image, dessen Server nicht startet (Migration läuft durch)"
   broken="lab-hub-smoke:kaputt$$"
   printf 'FROM %s\nENTRYPOINT ["/bin/sh","-c","[ \\"$1\\" = migrate ] && exec /usr/local/bin/docker-entrypoint.sh \\"$@\\"; echo smoke: Server startet nicht >&2; exit 1","--"]\n' "$IMAGE" \
@@ -367,6 +380,7 @@ smoke_swarm() {
   refused "update.sh meldet den gescheiterten Worker" ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/update.sh" --image "$broken" --yes
   check_restored "$image2"
 
+  update_monitor "$SHORT_MONITOR"
   say "== Rückweg auf das erste Image von Hand"
   run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
@@ -429,6 +443,7 @@ smoke_takeover() {
 
   say "== git pull: neue Skripte, deploy/.env bleibt"
   export_deploy "$W/new"; cp -R "$W/new"/. "$D"/
+  update_monitor "$SHORT_MONITOR"
   say "== Sicherung vor der Umstellung"
   backup_and_verify
   if [ "$target" = "$OLD_IMAGE" ] && [ "${LH_SMOKE_NEWEST:-0}" != 1 ]; then
