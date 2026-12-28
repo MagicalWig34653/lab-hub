@@ -326,6 +326,10 @@ export const de = {
 	'webauthn.failed': 'Der Passkey konnte nicht verarbeitet werden.',
 
 	'error.reference': '(Referenz: {id})',
+	'removal.failed': '{name} wurde nicht entfernt. {reason}',
+	'removal.tryLater': 'Bitte versuche es in ein paar Minuten noch einmal.',
+	'removal.unknown': 'Ob {name} entfernt wurde, ist gerade unklar. Bitte lade die Seite neu und sieh in der Liste nach.',
+	'removal.passkey': 'Passkey „{name}“',
 	'offline.title': 'Keine Verbindung',
 	'offline.text': 'LAB hub erreicht den Server gerade nicht. Bitte prüfe WLAN oder Mobilfunk.',
 	'offline.hint': 'Deine Daten liegen auf dem Server und werden auf diesem Gerät nicht zwischengespeichert. Sobald die Verbindung wieder da ist, geht es weiter.',

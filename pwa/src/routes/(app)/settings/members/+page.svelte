@@ -7,7 +7,7 @@
 	import * as Card from '#lib/components/ui/card';
 	import { Label } from '#lib/components/ui/label';
 	import { formatDateTime, invitationLink } from '#lib/format';
-	import { errorMessage, i18n, t, type MessageKey } from '#lib/i18n/index.svelte';
+	import { errorMessage, i18n, removalError, t, type MessageKey } from '#lib/i18n/index.svelte';
 	import { session } from '#lib/session.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 
@@ -36,8 +36,10 @@
 		try {
 			const items = (await tenantApi.members(tenant)).items;
 			if (tenant === workspace.activeId) members = items;
+			return items;
 		} catch (e) {
 			error = errorMessage(e);
+			return null;
 		}
 	}
 
@@ -69,7 +71,11 @@
 			removing = null;
 			await load(tenant);
 		} catch (e) {
-			removeError = errorMessage(e);
+			// The answer may have been lost after the server did it: the list decides.
+			const items = await load(tenant);
+			const stillListed = items && items.some((item) => item.user_id === member.user_id);
+			if (stillListed === false) removing = null;
+			else removeError = removalError(member.display_name, e, stillListed);
 		} finally {
 			removeBusy = false;
 		}

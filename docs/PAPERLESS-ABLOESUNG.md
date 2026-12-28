@@ -66,7 +66,7 @@ Scan-Bridge (BR1–BR4) und App (APP-M0 ff.) sind **nicht** Voraussetzung, auße
 
 ## 5. Probelauf (PA3)
 
-**Entschieden (Nutzer, 25.11.2026, F-34):** API-Token nur zum Lesen, **vom Nutzer selbst direkt im Hub eingetragen**. Start erst nach PA1 und PA2 (beide erledigt; die Eingabeseite ist unter docs → Import). Der Export mit `document_exporter` bleibt möglich, etwa zur Gegenprüfung von Prüfsummen, ist aber nicht der gewählte Weg.
+**Entschieden (Nutzer, 25.11.2026, F-34):** API-Token nur zum Lesen, **vom Nutzer selbst direkt im Hub eingetragen**. Start erst nach PA1 und PA2 (beide erledigt; die Eingabeseite ist unter Verwaltung → Import). Der Export mit `document_exporter` bleibt möglich, etwa zur Gegenprüfung von Prüfsummen, ist aber nicht der gewählte Weg.
 
 Ablauf (die Anleitung steht in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, geprüft in PA1/PA1R/PA3V; Netzvoraussetzungen, interne Ziele und Allowlist dort Abschnitt 3):
 
