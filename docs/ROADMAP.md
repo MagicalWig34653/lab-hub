@@ -97,7 +97,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | 9 Ablösung | PA1 | Paperless-Import gegen echte Instanz (lokal, erfundene Daten) und Sicherheitsprüfung | D6 | M | P ST4 | fertig (bac77a2; Übergabe `docs/handoff/WP-PA1.md`; echter E2E gegen paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA2 | PWA: Import anlegen, Trockenlauf, Bericht, Notizen | PA1, F2 | M |  | fertig (Übergabe `docs/handoff/WP-PA2.md`; E2E gegen echtes Backend und lokale paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA3 | Probelauf mit API-Lese-Token gegen die echte Instanz und Inventur der Eingangswege (Nutzer) | PA1, PA2, PA7 (Teil 1) | S |  | offen |
-|  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | in Arbeit (Agent, Branch `k8/miniaturen-pa4`) |
+|  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | fertig (PR #41, 06.12.2026) |
 |  | PA5 | Gespeicherte Ansichten, Mehrfachauswahl, Massenbearbeitung | F4c, S1 | L | P PA4 | umgesetzt (PR #42, 07.12.2026) |
 |  | PA6 | Lücken aus dem Probelauf (Dateitypen, signierte PDFs, Import-Abbildung) | PA3 | M–L |  | offen |
 |  | PA7 | Betriebsreife: Zielrechner, Restore, Zeitplan Prüflauf, Aufräumen Exporte | H2, H9 | M |  | fertig 28.11.2026 (PA7-1 bis PA7-3; Übergabe `docs/handoff/WP-PA7.md`) |
