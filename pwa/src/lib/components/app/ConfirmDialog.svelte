@@ -14,6 +14,7 @@
 		confirmLabel,
 		cancelLabel,
 		busy = false,
+		disabled = false,
 		error = null,
 		destructive = false,
 		testid = 'confirm',
@@ -26,6 +27,8 @@
 		confirmLabel: string;
 		cancelLabel?: string;
 		busy?: boolean;
+		/** Blocks only the confirm button (e.g. a missing acknowledgement); cancelling stays possible. */
+		disabled?: boolean;
 		error?: string | null;
 		destructive?: boolean;
 		testid?: string;
@@ -75,7 +78,7 @@
 		<Button bind:ref={cancelButton} type="button" variant="outline" disabled={busy} onclick={oncancel} data-testid={`${testid}-cancel`}>
 			{cancelLabel ?? tx('common.cancel')}
 		</Button>
-		<Button working={busy} failed={!!error} type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
+		<Button working={busy} failed={!!error} type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy || disabled} onclick={onconfirm} data-testid={`${testid}-confirm`}>
 			{confirmLabel}
 		</Button>
 	</div>

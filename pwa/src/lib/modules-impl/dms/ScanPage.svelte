@@ -230,7 +230,7 @@
 		confirmLabel={tx('dms.scan.cancelConfirm')}
 		cancelLabel={tx('dms.scan.cancelKeep')}
 		destructive
-		{busy}
+		disabled={busy}
 		testid="scan-cancel-dialog"
 		oncancel={() => (confirmCancel = false)}
 		onconfirm={() => {
