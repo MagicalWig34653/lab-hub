@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { meApi, type PasskeyInfo } from '#lib/api/client';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import RecoveryCodes from '#lib/components/app/RecoveryCodes.svelte';
 	import { Button } from '#lib/components/ui/button';
@@ -15,6 +16,9 @@
 	let name = $state('');
 	let pending = $state(false);
 	let error = $state<string | null>(null);
+	let removing = $state<PasskeyInfo | null>(null);
+	let removeBusy = $state(false);
+	let removeError = $state<string | null>(null);
 
 	async function load() {
 		try {
@@ -40,13 +44,23 @@
 		}
 	}
 
-	async function remove(id: string) {
-		error = null;
+	function askRemove(passkey: PasskeyInfo) {
+		removeError = null;
+		removing = passkey;
+	}
+
+	async function confirmRemove() {
+		if (!removing) return;
+		removeBusy = true;
+		removeError = null;
 		try {
-			await meApi.revokePasskey(id);
+			await meApi.revokePasskey(removing.id);
+			removing = null;
 			await load();
 		} catch (e) {
-			error = errorMessage(e);
+			removeError = errorMessage(e);
+		} finally {
+			removeBusy = false;
 		}
 	}
 </script>
@@ -75,7 +89,7 @@
 							variant="destructive"
 							size="sm"
 							disabled={passkeys.length <= 1}
-							onclick={() => remove(passkey.id)}
+							onclick={() => askRemove(passkey)}
 							aria-label={t('passkeys.removeNamed', { name: passkey.name })}
 						>
 							{t('passkeys.remove')}
@@ -98,3 +112,17 @@
 
 	<RecoveryCodes />
 </div>
+
+<ConfirmDialog
+	open={removing !== null}
+	title={t('passkeys.removeTitle')}
+	confirmLabel={t('passkeys.remove')}
+	destructive
+	busy={removeBusy}
+	error={removeError}
+	testid="passkey-remove-dialog"
+	onconfirm={confirmRemove}
+	oncancel={() => (removing = null)}
+>
+	<p>{t('passkeys.removeText', { name: removing?.name ?? '' })}</p>
+</ConfirmDialog>
