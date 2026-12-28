@@ -269,7 +269,8 @@
 	title={tx('dms.trash.purgeTitle')}
 	confirmLabel={tx('dms.trash.purgeConfirm')}
 	destructive
-	busy={purgeBusy || !purgeAck}
+	busy={purgeBusy}
+	disabled={!purgeAck}
 	error={purgeError}
 	testid="purge-dialog"
 	onconfirm={confirmPurge}

@@ -97,3 +97,17 @@ export function errorMessage(error: unknown): string {
 	if (error instanceof WebAuthnError) return i18n.t(`webauthn.${error.kind}` as MessageKey);
 	return i18n.t('error.generic');
 }
+
+/**
+ * Message for a removal that failed. `stillListed` comes from reloading the list afterwards; `null` means the reload
+ * failed too, so nobody knows. A refusal (4xx) names its reason; anything else only helps by trying again.
+ */
+export function removalError(name: string, error: unknown, stillListed: boolean | null): string {
+	if (stillListed === null) return i18n.t('removal.unknown', { name });
+	let reason = errorMessage(error);
+	if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
+		reason = i18n.t('removal.tryLater');
+		if (error instanceof ApiError && error.requestId) reason += ` ${i18n.t('error.reference', { id: error.requestId })}`;
+	}
+	return i18n.t('removal.failed', { name, reason });
+}

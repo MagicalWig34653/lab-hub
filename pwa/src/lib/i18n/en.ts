@@ -327,6 +327,10 @@ export const en: Record<MessageKey, string> = {
 	'webauthn.already_registered': 'This device already has a passkey for this account.',
 	'webauthn.failed': 'The passkey could not be processed.',
 
+	'removal.failed': '{name} was not removed. {reason}',
+	'removal.tryLater': 'Please try again in a few minutes.',
+	'removal.unknown': 'It is unclear whether {name} was removed. Please reload the page and check the list.',
+	'removal.passkey': 'Passkey “{name}”',
 	'error.reference': '(Reference: {id})',
 	'offline.title': 'No connection',
 	'offline.text': 'LAB hub cannot reach the server right now. Please check your Wi-Fi or mobile data.',

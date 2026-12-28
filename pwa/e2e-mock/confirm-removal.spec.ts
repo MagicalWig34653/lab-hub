@@ -22,6 +22,33 @@ async function bootstrap(page: Page) {
 	return authenticator;
 }
 
+/** Holds the next DELETE until the returned function is called with what should happen to it. */
+async function holdDelete(page: Page) {
+	let settle!: (outcome: 'fail' | 'done-but-fail') => void;
+	const outcome = new Promise<'fail' | 'done-but-fail'>((resolve) => (settle = resolve));
+	await page.route('**/api/v1/**', async (route) => {
+		if (route.request().method() !== 'DELETE') return route.fallback();
+		if ((await outcome) === 'done-but-fail') await route.fetch();
+		await route.fulfill({
+			status: 500,
+			contentType: 'application/problem+json',
+			json: { status: 500, code: 'internal_error', title: 'Internal error' }
+		});
+	});
+	return settle;
+}
+
+/** While the removal runs there is no way out of the dialog that would look like a cancel. */
+async function expectLocked(page: Page, testid: string) {
+	await expect(page.getByTestId(`${testid}-confirm`)).toBeDisabled();
+	await expect(page.getByTestId(`${testid}-cancel`)).toBeDisabled();
+	// Chromium lets a second Escape through even when the first one was cancelled.
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId(testid)).toBeVisible();
+}
+
 async function pictures(page: Page, name: string) {
 	if (!dir) return;
 	mkdirSync(dir, { recursive: true });
@@ -72,6 +99,19 @@ test('removing a member asks first; cancel keeps them, confirm removes them', as
 	await expect(list.locator('li')).toHaveCount(2);
 
 	await open.click();
+	const settle = await holdDelete(page);
+	await page.getByTestId('member-remove-dialog-confirm').click();
+	await expectLocked(page, 'member-remove-dialog');
+	await pictures(page, 'member-busy');
+	settle('fail');
+	const failure = page.getByTestId('member-remove-dialog-error');
+	await expect(failure).toContainText('Erika Muster wurde nicht entfernt.');
+	await expect(failure).toContainText('noch einmal');
+	await expect(failure).not.toContainText('Serverfehler');
+	await expect(page.getByTestId('member-remove-dialog-cancel')).toBeEnabled();
+	await pictures(page, 'member-error');
+
+	await page.unroute('**/api/v1/**');
 	await page.getByTestId('member-remove-dialog-confirm').click();
 	await expect(dialog).toBeHidden();
 	await expect(list.locator('li')).toHaveCount(1);
@@ -99,7 +139,21 @@ test('removing a passkey asks first; cancel keeps it, confirm removes it', async
 	await expect(list.locator('li')).toHaveCount(2);
 
 	await open.click();
+	const settle = await holdDelete(page);
 	await page.getByTestId('passkey-remove-dialog-confirm').click();
+	await expectLocked(page, 'passkey-remove-dialog');
+	await pictures(page, 'passkey-busy');
+	settle('fail');
+	const failure = page.getByTestId('passkey-remove-dialog-error');
+	await expect(failure).toContainText('Passkey „Zweitgerät“ wurde nicht entfernt.');
+	await expect(failure).not.toContainText('Serverfehler');
+	await pictures(page, 'passkey-error');
+
+	// The server removed it but the answer got lost: the list decides, no false "not removed".
+	await page.unroute('**/api/v1/**');
+	const lose = await holdDelete(page);
+	await page.getByTestId('passkey-remove-dialog-confirm').click();
+	lose('done-but-fail');
 	await expect(dialog).toBeHidden();
 	await expect(list.locator('li')).toHaveCount(1);
 });

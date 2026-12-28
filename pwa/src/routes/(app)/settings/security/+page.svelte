@@ -9,7 +9,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { formatDateTime } from '#lib/format';
-	import { errorMessage, i18n, t } from '#lib/i18n/index.svelte';
+	import { errorMessage, i18n, removalError, t } from '#lib/i18n/index.svelte';
 	import { session } from '#lib/session.svelte';
 
 	let passkeys = $state<PasskeyInfo[]>([]);
@@ -23,8 +23,10 @@
 	async function load() {
 		try {
 			passkeys = (await meApi.passkeys()).items;
+			return passkeys;
 		} catch (e) {
 			error = errorMessage(e);
+			return null;
 		}
 	}
 	onMount(() => void load());
@@ -50,15 +52,20 @@
 	}
 
 	async function confirmRemove() {
-		if (!removing) return;
+		const passkey = removing;
+		if (!passkey) return;
 		removeBusy = true;
 		removeError = null;
 		try {
-			await meApi.revokePasskey(removing.id);
+			await meApi.revokePasskey(passkey.id);
 			removing = null;
 			await load();
 		} catch (e) {
-			removeError = errorMessage(e);
+			// The answer may have been lost after the server did it: the list decides.
+			const items = await load();
+			const stillListed = items && items.some((item) => item.id === passkey.id);
+			if (stillListed === false) removing = null;
+			else removeError = removalError(t('removal.passkey', { name: passkey.name }), e, stillListed);
 		} finally {
 			removeBusy = false;
 		}
