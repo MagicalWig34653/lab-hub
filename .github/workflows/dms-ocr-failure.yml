@@ -93,7 +93,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: invitation-pictures
-          path: ${{ runner.temp }}/shots-auth/einladung-*.png
+          path: |
+            ${{ runner.temp }}/shots-auth/einladung-*.png
+            ${{ runner.temp }}/shots-auth/member-remove-*.png
           retention-days: 3
       - name: E2E backup target and "back up now" (SFTP, S3)
         if: success() || failure()

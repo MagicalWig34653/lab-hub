@@ -184,6 +184,7 @@ test('passkeys: add a second one, remove it; the last one cannot be removed', as
 	expect(await authenticator.credentialCount()).toBe(2);
 
 	await list.getByRole('button', { name: 'Passkey Zweitgerät entfernen' }).click();
+	await page.getByTestId('passkey-remove-dialog-confirm').click();
 	await expect(list.locator('li')).toHaveCount(1);
 });
 

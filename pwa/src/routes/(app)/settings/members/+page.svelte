@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tenantApi, type InvitationCreated, type Member, type Role } from '#lib/api/client';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
@@ -17,6 +18,9 @@
 	let inviteRole = $state<Role>('member');
 	let invitation = $state<{ created: InvitationCreated; link: string } | null>(null);
 	let copied = $state(false);
+	let removing = $state<Member | null>(null);
+	let removeBusy = $state(false);
+	let removeError = $state<string | null>(null);
 
 	const canRead = $derived(workspace.can('tenant.member.read'));
 	const canInvite = $derived(workspace.can('tenant.member.invite'));
@@ -49,16 +53,26 @@
 		await load(tenant);
 	}
 
-	async function remove(member: Member) {
+	function askRemove(member: Member) {
+		removeError = null;
+		removing = member;
+	}
+
+	async function confirmRemove() {
 		const tenant = workspace.activeId;
-		if (!tenant) return;
-		error = null;
+		const member = removing;
+		if (!tenant || !member) return;
+		removeBusy = true;
+		removeError = null;
 		try {
 			await tenantApi.removeMember(tenant, member.user_id);
+			removing = null;
+			await load(tenant);
 		} catch (e) {
-			error = errorMessage(e);
+			removeError = errorMessage(e);
+		} finally {
+			removeBusy = false;
 		}
-		await load(tenant);
 	}
 
 	async function invite(event: SubmitEvent) {
@@ -117,7 +131,7 @@
 										{/each}
 									</select>
 									{#if member.user_id !== session.current?.user.id}
-										<Button variant="destructive" size="sm" onclick={() => remove(member)} aria-label={t('members.removeNamed', { name: member.display_name })}>
+										<Button variant="destructive" size="sm" onclick={() => askRemove(member)} aria-label={t('members.removeNamed', { name: member.display_name })}>
 											{t('members.remove')}
 										</Button>
 									{/if}
@@ -167,3 +181,17 @@
 		{/if}
 	</div>
 {/if}
+
+<ConfirmDialog
+	open={removing !== null}
+	title={t('members.removeTitle')}
+	confirmLabel={t('members.remove')}
+	destructive
+	busy={removeBusy}
+	error={removeError}
+	testid="member-remove-dialog"
+	onconfirm={confirmRemove}
+	oncancel={() => (removing = null)}
+>
+	<p>{t('members.removeText', { name: removing?.display_name ?? '', tenant: workspace.detail?.name ?? '' })}</p>
+</ConfirmDialog>
