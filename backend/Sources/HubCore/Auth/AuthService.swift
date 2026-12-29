@@ -134,7 +134,7 @@ struct AuthService: Sendable {
     func beginBootstrap(setupToken: String, handle: String, displayName: String, tenantName: String? = nil, on db: any Database) async throws -> Options {
         guard let expected = settings.setupToken else { throw HubError(.notFound, "not_found") }
         try Self.validate(handle: handle, displayName: displayName)
-        if let tenantName, !(1...80).contains(tenantName.count) {
+        if let tenantName, TenancyService.cleanName(tenantName) == nil {
             throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "tenant_name", code: "invalid")])
         }
         let lock = Self.bootstrapLock
@@ -291,19 +291,24 @@ struct AuthService: Sendable {
 
     struct CreatedInvitation: Sendable { let id: UUID; let token: String; let expiresAt: Date }
 
-    func createInvitation(by c: AuthContext, tenant: UUID, role: Role, ttlSeconds: Int?, requestID: String, on db: any Database) async throws -> CreatedInvitation {
+    func createInvitation(by user: UUID, tenant: UUID, role: Role, ttlSeconds: Int?, requestID: String, on db: any Database) async throws -> CreatedInvitation {
+        try await inTransaction(db) { s in
+            try await createInvitation(by: user, tenant: tenant, role: role, ttlSeconds: ttlSeconds, requestID: requestID, on: s)
+        }
+    }
+
+    /// Variant inside the caller's transaction (a company and the invitation of its owner are created together).
+    func createInvitation(by user: UUID, tenant: UUID, role: Role, ttlSeconds: Int?, requestID: String, on s: any SQLDatabase) async throws -> CreatedInvitation {
         let token = AuthSecrets.token()
         let ttl = ttlSeconds ?? settings.invitationTTL
-        return try await inTransaction(db) { s in
-            guard let row = try await s.raw("""
-                INSERT INTO invitations (token_hash, created_by, tenant_id, role, expires_at)
-                VALUES (\(bind: AuthSecrets.hash(token)), \(bind: c.user.id), \(bind: tenant), \(bind: role.rawValue), now() + (\(bind: ttl)::bigint * interval '1 second')) RETURNING id, expires_at
-                """).first() else { throw Abort(.internalServerError) }
-            let id = try row.decode(column: "id", as: UUID.self)
-            try await AuditLog.record(AuditEvent(action: "auth.invitation_created", actor: c.user.id, tenant: tenant, subjectType: "invitation", subjectID: id.uuidString,
-                                                 meta: ["ttl_seconds": .number(Int64(ttl)), "role": .safe(role.rawValue)], requestID: requestID), on: s)
-            return CreatedInvitation(id: id, token: token, expiresAt: try row.decode(column: "expires_at", as: Date.self))
-        }
+        guard let row = try await s.raw("""
+            INSERT INTO invitations (token_hash, created_by, tenant_id, role, expires_at)
+            VALUES (\(bind: AuthSecrets.hash(token)), \(bind: user), \(bind: tenant), \(bind: role.rawValue), now() + (\(bind: ttl)::bigint * interval '1 second')) RETURNING id, expires_at
+            """).first() else { throw Abort(.internalServerError) }
+        let id = try row.decode(column: "id", as: UUID.self)
+        try await AuditLog.record(AuditEvent(action: "auth.invitation_created", actor: user, tenant: tenant, subjectType: "invitation", subjectID: id.uuidString,
+                                             meta: ["ttl_seconds": .number(Int64(ttl)), "role": .safe(role.rawValue)], requestID: requestID), on: s)
+        return CreatedInvitation(id: id, token: token, expiresAt: try row.decode(column: "expires_at", as: Date.self))
     }
 
     // MARK: Recovery-Codes

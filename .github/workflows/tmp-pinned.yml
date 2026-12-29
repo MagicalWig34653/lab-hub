@@ -3,7 +3,7 @@ name: Tmp pinned
 on:
   push:
     branches: [brain/two-tenants-startup-2197cf55]
-    paths: ["deploy/**", "scripts/**", ".github/workflows/tmp-pinned.yml"]
+    paths: ["deploy/**", "scripts/**", "backend/**", ".github/workflows/tmp-pinned.yml"]
 permissions:
   contents: read
 jobs:
@@ -20,3 +20,51 @@ jobs:
           docker tag ghcr.io/magicalwig34653/lab-hub:latest labhub-ci:smoke
           docker tag ghcr.io/magicalwig34653/lab-hub:latest-worker labhub-ci:smoke-worker
           scripts/e2e-swarm-cluster.sh labhub-ci:smoke pinned
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 200
+      - run: scripts/test-swarm-deploy.sh
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        # `old`: the new tests against the sources of main, to prove that they are red without the change
+        sources: [new, old]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: labhub
+          POSTGRES_PASSWORD: devtest-pw
+          POSTGRES_DB: labhub
+        ports:
+          - 127.0.0.1:15432:5432
+        options: >-
+          --health-cmd "pg_isready -U labhub -d labhub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 200
+      - if: matrix.sources == 'old'
+        run: git fetch -q origin main && git checkout origin/main -- backend/Sources
+      - env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: "15432"
+          TEST_DB_NAME: labhub
+          TEST_DB_USER: labhub
+          TEST_DB_PASSWORD: devtest-pw
+          LH_MAX_SKIPPED: "0"
+          LH_DB_PROOF: TwoCompaniesTests
+          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests' || 'TwoCompaniesTests|TenantTests|MCP|OAuthTests|DMSSettings|ContractTests|ArchitectureTests|AuthTests|AuthPermission' }}
+          LH_CI_TEST_SKIP: NoSuchTest
+        run: scripts/ci-backend.sh

@@ -7,6 +7,16 @@ private struct CreateTenantBody: Content { let name: String? }
 private struct RoleBody: Content { let role: String? }
 private struct InvitationBody: Content { let role: String?; let expires_in_hours: Int? }
 
+/// The one place that shows an invitation token (REST and MCP); without a public address there is no link.
+struct InvitationResponse: Content {
+    let id, token, expires_at, role: String
+    let link: String?
+    init(_ i: AuthService.CreatedInvitation, role: Role, origin: String) {
+        id = i.id.uuidString; token = i.token; expires_at = iso(i.expiresAt); self.role = role.rawValue
+        link = origin.isEmpty ? nil : "\(origin)/invite/\(i.token)"
+    }
+}
+
 private func parseRole(_ raw: String?, default fallback: Role? = nil) throws -> Role {
     if let raw {
         guard let role = Role(rawValue: raw) else { throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "role", code: "invalid")]) }
@@ -28,8 +38,8 @@ package func registerTenancyRoutes(_ app: Application) {
     // Betreiber legen Mandanten an und werden deren Owner
     api.grouped(RequireSession(operator: true)).post("tenants") { req async throws -> Response in
         let name = (try? req.content.decode(CreateTenantBody.self))?.name ?? ""
-        let id = try await TenancyService.createTenant(name: name, owner: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
-        return try jsonResponse(["id": id.uuidString, "name": name, "role": Role.owner.rawValue], status: .created)
+        let company = try await TenancyService.createTenant(name: name, owner: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
+        return try jsonResponse(["id": company.id.uuidString, "name": company.name, "role": Role.owner.rawValue], status: .created)
     }
 
     // Mit Mandant in der URL: Guard + Berechtigung
@@ -69,10 +79,10 @@ package func registerTenancyRoutes(_ app: Application) {
             throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "expires_in_hours", code: "invalid")])
         }
         let service = try req.application.authService()
-        let inv = try await service.createInvitation(by: try req.requireAuth(), tenant: try req.requireTenant().tenantID, role: role,
+        let inv = try await service.createInvitation(by: try req.requireAuth().user.id, tenant: try req.requireTenant().tenantID, role: role,
                                                      ttlSeconds: body?.expires_in_hours.map { $0 * 3600 }, requestID: req.requestId, on: req.db)
-        var out: [String: Any] = ["id": inv.id.uuidString, "token": inv.token, "expires_at": iso(inv.expiresAt), "role": role.rawValue]
-        if !service.settings.origin.isEmpty { out["link"] = "\(service.settings.origin)/invite/\(inv.token)" }
-        return try jsonResponse(out, status: .created)
+        let response = Response(status: .created)
+        try response.content.encode(InvitationResponse(inv, role: role, origin: service.settings.origin))
+        return response
     }
 }
