@@ -191,10 +191,14 @@ struct InvoicePositionalData: Encodable, Sendable {
 
         // MARK: Pages
 
-        let pages = layout.layout.pages.compactMap { page -> Page? in
-            guard let bounds = page.bounds, let table = page.elements.first(where: { $0.kind == "table" })?.frame else { return nil }
-            return Page(width: bounds.width, height: bounds.height, table: Table(x: table.x, y: table.y, w: table.width, h: table.height),
-                        elements: page.elements.compactMap { fill($0, values, onPage: true) })
+        var pages: [Page] = []
+        for page in layout.layout.pages {
+            guard let bounds = page.bounds, let table = page.elements.first(where: { $0.kind == "table" })?.frame else { continue }
+            let before = printed
+            pages.append(Page(width: bounds.width, height: bounds.height, table: Table(x: table.x, y: table.y, w: table.width, h: table.height),
+                              elements: page.elements.compactMap { fill($0, values, onPage: true) }))
+            // A one-page invoice never shows the sheet for following pages, so what stands only there does not count as printed
+            if pages.count > 1 { printed = before }
         }
         let header = row("Header")
 

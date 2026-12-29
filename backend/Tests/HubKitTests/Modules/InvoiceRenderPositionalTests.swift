@@ -158,7 +158,13 @@ final class InvoicePositionalLayoutTests: XCTestCase {
         return try InvoicePositionalData.prepare(PositionalFixture.document(change), attach: false, layout: imported.layout, assets: layout.assets).data
     }
     private func texts(_ d: InvoicePositionalData) -> [String: [String]] {
-        Dictionary(grouping: (d.pages.flatMap(\.elements) + ([d.header].compactMap { $0 } + d.rows).flatMap(\.elements)).filter { $0.kind == "text" }, by: \.id).mapValues { $0.map { $0.text ?? "" } }
+        // In steps: as one expression it is too much for the type checker on Linux
+        var elements: [InvoicePositionalData.Element] = d.pages.flatMap(\.elements)
+        if let header = d.header { elements += header.elements }
+        for row in d.rows { elements += row.elements }
+        var out: [String: [String]] = [:]
+        for element in elements where element.kind == "text" { out[element.id, default: []].append(element.text ?? "") }
+        return out
     }
 
     func testDocumentFillsTheLetterhead() throws {
@@ -316,6 +322,40 @@ final class InvoiceRenderPositionalTests: XCTestCase {
         let words = try await PositionalFixture.words(pdf)
         XCTAssertEqual(Set(words.map(\.page)), [1])
         for text in ["997,60", "ZAHLUNGSZIEL", "Sternwarte."] { XCTAssertTrue(words.contains { $0.text == text }, text) }
+    }
+
+    /// The date of supply is required by law (§ 14 UStG): it is printed exactly once and readable, wherever the layout file has a field for it, or none at all.
+    func testDateOfSupplyIsPrintedWhateverTheLayoutOffers() async throws {
+        try await RenderFixtures.requireTools()
+        for (name, place) in [("none", nil), ("hidden", "hidden"), ("following-pages", "next"), ("end-note", "row")] as [(String, String?)] {
+            let file = try PositionalFixture.file { o in
+                guard place != "row" else { return }
+                var l = o["layout"] as! [String: Any], rows = l["rowTemplates"] as! [[String: Any]], pages = l["pages"] as! [[String: Any]]
+                let r = rows.firstIndex { $0["identifier"] as? String == "_$(EntryEndNote)" }!
+                var elements = rows[r]["elements"] as! [[String: Any]]
+                let i = elements.firstIndex { $0["id"] as? String == "service" }!
+                var service = elements.remove(at: i)
+                if place == "hidden" { service["visibility"] = ["hidden": true]; elements.append(service) }
+                if place == "next" { service["frame"] = ["x": 100.0, "y": 60.0, "width": 300.0, "height": 40.0]; pages[1]["elements"] = (pages[1]["elements"] as! [[String: Any]]) + [service] }
+                rows[r]["elements"] = elements; l["rowTemplates"] = rows; l["pages"] = pages; o["layout"] = l
+            }
+            let imported = try InvoicePositionalLayout.read(file: file)
+            let pdf = try await render(PositionalFixture.document { o in
+                o["delivery_date"] = "2031-05-02"; o["lines"] = [PositionalFixture.item("PLAKAT\nEin Entwurf", "1", "Stk.", "860.0000")]
+            }, layout: imported.layout)
+            try RenderFixtures.keep(pdf, as: "positional-supply-\(name)")
+            let words = try await PositionalFixture.words(pdf)
+            XCTAssertEqual(Set(words.map(\.page)), [1], name)
+            XCTAssertEqual(words.filter { $0.text == "Liefer-/Leistungsdatum:" }.count, 1, name)
+            let date = try XCTUnwrap(words.first { $0.text == "02.05.31" }, name)
+            let covering = words.filter { (word: PositionalFixture.Word) -> Bool in
+                let beside = word.x1 <= date.x0 || word.x0 >= date.x1
+                let aboveOrBelow = word.y1 <= date.y0 + 3 || word.y0 >= date.y1 - 3
+                return word != date && !beside && !aboveOrBelow
+            }
+            XCTAssertEqual(covering, [], "\(name): another text lies on the date")
+            XCTAssertLessThan(date.y1, 780, name)
+        }
     }
 
     /// Long texts and numbers: every word is there, nothing leaves the page or runs into the next column.
