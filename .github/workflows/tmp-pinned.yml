@@ -3,7 +3,7 @@ name: Tmp pinned
 on:
   push:
     branches: [brain/totals-customers-2197cf55]
-    paths: ["deploy/**", "scripts/**", "backend/**", ".github/workflows/tmp-pinned.yml"]
+    paths: ["deploy/**", "scripts/**", "backend/**", "pwa/e2e/two-companies.spec.ts", ".github/workflows/tmp-pinned.yml"]
 permissions:
   contents: read
 jobs:
@@ -47,3 +47,30 @@ jobs:
           LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests|testWebhookOfSomeoneWhoLeft' || 'InvoiceTakeoverTests|InvoiceMCPTests|InvoiceMasterTests|InvoiceDocumentTests|ContactTests|MCPTests|Webhook|TwoCompaniesTests|MigrationNamesTests|ObjectStoreTests|ContractTests|ArchitectureTests' }}
           LH_CI_TEST_SKIP: NoSuchTest
         run: scripts/ci-backend.sh
+  flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          docker build -t labhub-ci:smoke . &
+          docker build -f Dockerfile.worker -t labhub-ci:smoke-worker . &
+          wait -n; wait -n
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: |
+          npm --prefix pwa ci
+          (cd pwa && npx playwright install --with-deps chromium)
+          sed -i -e '/E2E_INVOICE_EDITOR\|E2E_INVOICE_CUSTOMERS/d' -e '/^E2E_INVOICE=1/,/invoice-masters/d' scripts/e2e-invoice-stack.sh
+          scripts/e2e-invoice-stack.sh labhub-ci:smoke "$RUNNER_TEMP/shots" labhub-ci:smoke-worker
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: two-companies
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: ignore
+          retention-days: 3
