@@ -38,7 +38,7 @@ async function both(page: Page, name: string) {
 	for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
 		for (const mode of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
-			await page.emulateMedia({ colorScheme: mode });
+			await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
 			await page.waitForLoadState('networkidle');
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 			const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();

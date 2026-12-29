@@ -85,6 +85,7 @@
 				<tr>
 					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.col.kind')}</th>
 					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.col.number')}</th>
+					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.detail.customer')}</th>
 					<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.col.date')}</th>
 					{#if filter}<th scope="col" class="px-3 py-2 font-medium">{tx('invoice.col.due')}</th>{/if}
 					<th scope="col" class="px-3 py-2 text-right font-medium">{tx('invoice.col.total')}</th>
@@ -101,6 +102,7 @@
 								{doc.number ?? tx('invoice.number.none')}
 							</a>
 						</td>
+						<td data-label={tx('invoice.detail.customer')} class="min-w-32 px-3 py-2 break-words">{doc.contact_name ?? '–'}</td>
 						<td data-label={tx('invoice.col.date')} class="px-3 py-2">{formatDate(doc.issue_date, i18n.locale)}</td>
 						{#if filter}<td data-label={tx('invoice.col.due')} class="px-3 py-2">{doc.due_date ? formatDate(doc.due_date, i18n.locale) : '–'}</td>{/if}
 						<td data-label={tx('invoice.col.total')} class="px-3 py-2 text-right tabular-nums">{formatMoney(doc.gross_total, doc.currency, i18n.locale)}</td>
