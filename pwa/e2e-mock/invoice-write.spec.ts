@@ -359,6 +359,8 @@ for (const mode of ['light', 'dark'] as const) {
 				if (!overlay) await page.evaluate(() => window.scrollTo(0, 0));
 				const full = await page.evaluate(() => document.documentElement.scrollHeight);
 				if (!overlay && full > height) await page.setViewportSize({ width, height: full });
+				await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+				await page.waitForTimeout(150); // the grown page is laid out before the picture
 				await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
 			}
 			await page.setViewportSize({ width: 1280, height: 900 });
