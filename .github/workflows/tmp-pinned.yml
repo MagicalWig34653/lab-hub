@@ -44,7 +44,7 @@ jobs:
           TEST_DB_PASSWORD: devtest-pw
           LH_MAX_SKIPPED: "0"
           LH_DB_PROOF: InvoiceTakeoverTests
-          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests|testWebhookOfSomeoneWhoLeft' || 'InvoiceTakeoverTests|InvoiceMCPTests|InvoiceMasterTests|InvoiceDocumentTests|ContactTests|MCPTests|Webhook|TwoCompaniesTests|MigrationNamesTests|ObjectStoreTests|ContractTests|ArchitectureTests' }}
+          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests|testWebhookOfSomeoneWhoLeft' || 'InvoiceTakeoverTests|OAuthTests|InvoiceMCPTests|InvoiceMasterTests|InvoiceDocumentTests|ContactTests|MCPTests|Webhook|TwoCompaniesTests|MigrationNamesTests|ObjectStoreTests|ContractTests|ArchitectureTests' }}
           LH_CI_TEST_SKIP: NoSuchTest
         run: scripts/ci-backend.sh
   flow:
