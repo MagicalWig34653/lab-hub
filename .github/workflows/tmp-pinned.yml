@@ -61,6 +61,6 @@ jobs:
           TEST_DB_PASSWORD: devtest-pw
           LH_MAX_SKIPPED: "0"
           LH_DB_PROOF: TwoCompaniesTests
-          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests' || 'TwoCompaniesTests|TenantTests|MCP|OAuthTests|DMSSettings|ContractTests|ArchitectureTests|AuthTests|AuthPermission' }}
+          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests|testWebhookOfSomeoneWhoLeft' || 'Webhook|TwoCompaniesTests|TenantTests|MCP|OAuthTests|DMSSettings|ContractTests|ArchitectureTests|AuthTests|AuthPermission' }}
           LH_CI_TEST_SKIP: NoSuchTest
         run: scripts/ci-backend.sh

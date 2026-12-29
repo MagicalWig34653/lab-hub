@@ -72,9 +72,15 @@ func systemMCPTools(intervalHours: Int?, auth: AuthService? = nil) -> [MCPTool] 
         },
         MCPTool(name: "company_leave", title: "Leave this company",
                 description: "Ends the operator's own membership in the company this token belongs to. Access ends at once, also for this token, and cannot be taken back. "
-                    + "Refused while no other owner is left. Ask the person before calling it.",
-                scope: SystemScope.companyManage, permission: "", readOnly: false, inputSchema: schema) { context, arguments in
-            try arguments.only([])
+                    + "Refused while no other owner is left. Ask the person before calling it and pass the name of the company they confirmed.",
+                scope: SystemScope.companyManage, permission: "", readOnly: false, destructive: true,
+                inputSchema: #"{"type":"object","properties":{"company_name":{"type":"string","description":"Name of the company to leave, exactly as shown in the app"}},"required":["company_name"],"additionalProperties":false}"#) { context, arguments in
+            try arguments.only(["company_name"])
+            let name = try arguments.requiredString("company_name", max: 80)
+            guard let s = context.db as? any SQLDatabase else { throw Abort(.internalServerError) }
+            guard try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: context.tenant) AND name = \(bind: name)").first() != nil else {
+                throw HubError.invalid("company_name")
+            }
             try await TenancyService.removeMember(tenant: context.tenant, target: context.user, actor: context.user, requestID: context.requestID, on: context.db)
             return try mcpResult(["left": true])
         }

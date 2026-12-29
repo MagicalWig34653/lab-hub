@@ -5557,11 +5557,12 @@ components:
   schemas:
     Webhook:
       type: object
-      required: [id, url, event_types, created_at]
+      required: [id, url, event_types, active, created_at]
       properties:
         id: { type: string, format: uuid }
         url: { type: string }
         event_types: { type: array, items: { type: string } }
+        active: { type: boolean, description: "false, sobald die Person, die den Dienst angebunden hat, nicht mehr Mitglied ist; dann wird nichts mehr gesendet" }
         created_at: { type: string, format: date-time }
     WebhookDelivery:
       type: object

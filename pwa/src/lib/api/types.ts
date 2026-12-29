@@ -3771,6 +3771,8 @@ export interface components {
             id: string;
             url: string;
             event_types: string[];
+            /** @description false, sobald die Person, die den Dienst angebunden hat, nicht mehr Mitglied ist; dann wird nichts mehr gesendet */
+            active: boolean;
             /** Format: date-time */
             created_at: string;
         };

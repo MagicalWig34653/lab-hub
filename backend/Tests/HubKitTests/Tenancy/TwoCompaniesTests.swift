@@ -277,15 +277,25 @@ final class TwoCompaniesTests: InvoicePaymentTestBase, @unchecked Sendable {
         // Leaving works on the company of the token only.
         let inBReply = try await apiToken(w.alice, tenant: b, scopes: ["company.manage"])
         let inB = try XCTUnwrap(inBReply.json["token"] as? String)
-        try await aEq(code(try await tool(inB, "company_leave", ["tenant_id": w.tenantA])), "invalid_arguments")
-        let left = try await tool(inB, "company_leave")
+        let me = try await call(app1, .GET, "api/v1/tenants", token: w.alice.token)
+        let nameOfA = try XCTUnwrap(items(me).first { ($0["id"] as? String)?.lowercased() == w.tenantA.lowercased() }?["name"] as? String)
+        // Without the confirmed name of exactly this company nothing happens.
+        for bad in [[:], ["company_name": nameOfA], ["company_name": "Birkenhof GmbH", "tenant_id": w.tenantA]] as [[String: Any]] {
+            try await aEq(code(try await tool(inB, "company_leave", bad)), "invalid_arguments", "\(bad)")
+        }
+        let listed = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 1, "method": "tools/list"], token: inB)
+        let hints = ((listed.json["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []).reduce(into: [String: Bool]()) {
+            $0[$1["name"] as? String ?? ""] = ($1["annotations"] as? [String: Any])?["destructiveHint"] as? Bool
+        }
+        XCTAssertEqual(hints, ["company_create": false, "company_leave": true])
+        let left = try await tool(inB, "company_leave", ["company_name": "Birkenhof GmbH"])
         XCTAssertFalse(left.error, "\(left.value)")
         try await aEq(try await count("memberships", where: "user_id = '\(w.alice.userID)' AND tenant_id = '\(b)'"), 0)
         try await aEq(try await count("memberships", where: "user_id = '\(w.alice.userID)' AND tenant_id = '\(w.tenantA)'"), 1)
 
         // The last owner stays; without the operator role both tools are closed.
         try await db.raw("DELETE FROM memberships WHERE user_id = \(bind: UUID(uuidString: bob.userID)!)").run()
-        try await aEq(code(try await tool(token, "company_leave")), "last_owner")
+        try await aEq(code(try await tool(token, "company_leave", ["company_name": nameOfA])), "last_owner")
         try await db.raw("UPDATE users SET is_operator = false WHERE id = \(bind: UUID(uuidString: w.alice.userID)!)").run()
         try await aEq(code(try await tool(token, "company_create", ["name": "Dritte"])), "forbidden")
         try await aEq(try await count("tenants"), 2)
