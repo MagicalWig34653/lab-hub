@@ -101,12 +101,10 @@ LH_BACKEND_PORT=18480 LH_START=no LH_PROCEED=y \
 
 ## 5. Starten und erste Anmeldung
 
-Die Ersteinrichtung braucht ein einmaliges `SETUP_TOKEN` (nur für das Anlegen des ersten Nutzers; danach entfernen):
+Die Ersteinrichtung braucht ein einmaliges Einrichtungs-Token (nur für das Anlegen des ersten Nutzers; danach entfernen):
 
 ```
-echo "SETUP_TOKEN=$(openssl rand -hex 16)" >> .env
-grep SETUP_TOKEN .env                                   # für den Browser
-docker compose --env-file .env -f deploy/compose/compose.yaml up -d
+deploy/settings.sh --setup-token new --apply                  # zeigt das Token an und startet
 docker compose --env-file .env -f deploy/compose/compose.yaml ps
 curl -fsS http://127.0.0.1:18480/ready                        # 200, sobald die Migration durch ist
 ```
@@ -127,11 +125,10 @@ hub.example.org {
 
 und `TRUSTED_PROXIES` in `.env` auf die Adresse des Proxys (siehe `deploy/README.md`, Abschnitt Härtung). **Dieser Weg ist in der Prüfung nicht ausgeführt** (er braucht eine echte Domain und ein Zertifikat).
 
-**Erster Nutzer:** `/setup` im Browser, Setup-Token aus `.env`, Kennung, Anzeigename, „Passkey anlegen und starten“. Danach unter **Einstellungen → Module** bei „docs“ auf „Einschalten“ tippen; im Menü erscheinen die Abschnitte „docs“ und „Verwaltung“ (am Handy über **Mehr**). **Dann das Token entfernen** und das Backend neu erstellen:
+**Erster Nutzer:** `/setup` im Browser (z. B. `http://localhost:18480/setup`), Einrichtungs-Token von oben, Kennung, Anzeigename, „Passkey anlegen und starten“. Danach unter **Einstellungen → Module** bei „docs“ auf „Einschalten“ tippen; im Menü erscheinen die Abschnitte „docs“ und „Verwaltung“ (am Handy über **Mehr**). **Dann das Token entfernen:**
 
 ```
-sed -i '/^SETUP_TOKEN=/d' .env
-docker compose --env-file .env -f deploy/compose/compose.yaml up -d backend
+deploy/settings.sh --setup-token off --apply
 ```
 
 **Funktionsprobe** (Entwicklerweg, benötigt Node im Repository, Playwright und Chromium am Rechner, von dem aus der Browser läuft): `cd pwa && npm ci && E2E_PORT=18480 E2E_SETUP_TOKEN=<token> npm run test:e2e:stack` richtet einen frischen Stack komplett per Passkey ein, lädt ein erfundenes Scan-PDF hoch, wartet auf die Texterkennung, sucht, öffnet Vorschau und Papierkorb. Er braucht einen Stack ohne bereits angelegten Nutzer (nur eine Einrichtung je Datenbank) und das Setup-Token aus Schritt 5. Für den Probelauf des Nutzers genügt von Hand: ein PDF unter docs → Übersicht hochladen und nach einem Wort daraus suchen.
