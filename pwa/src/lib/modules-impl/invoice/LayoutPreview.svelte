@@ -64,10 +64,10 @@
 	<p class="text-muted-foreground text-sm">{tx('invoice.layouts.preview.text')}</p>
 	{#if status === 'working'}
 		<p class="text-sm" role="status" data-testid="layout-preview-working">{tx('invoice.layouts.preview.working')}</p>
-		<div class="bg-muted aspect-[210/297] w-full animate-pulse rounded-lg max-md:hidden" aria-hidden="true"></div>
+		{#if inline}<div class="bg-muted aspect-[210/297] w-full animate-pulse rounded-lg" aria-hidden="true"></div>{/if}
 	{:else if status === 'ready'}
 		{#if inline && blobUrl}
-			<iframe src={`${blobUrl}#toolbar=0&navpanes=0&view=FitH`} title={tx('invoice.layouts.preview.frame', { name })} class="aspect-[210/297] w-full rounded-lg border bg-white max-md:hidden" data-testid="layout-preview-frame"></iframe>
+			<iframe src={`${blobUrl}#toolbar=0&navpanes=0&view=FitH`} title={tx('invoice.layouts.preview.frame', { name })} class="aspect-[210/297] w-full rounded-lg border bg-white" data-testid="layout-preview-frame"></iframe>
 		{/if}
 	{:else}
 		<p role="alert" class="text-sm font-medium" data-testid={`layout-preview-${status}`}>{tx(`invoice.layouts.preview.${status}`)}</p>
