@@ -47,6 +47,10 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 			id: 'bf7e4570-10fd-4da5-8a46-6cb2f1850bf6', event_id: id, event_type: eventType,
 			state: 'pending', attempts: 2, last_status: 503, last_error: 'http_status',
 			created_at: '2026-12-29T10:00:00Z', next_attempt_at: '2026-12-29T10:10:00Z', delivered_at: null
+		}, {
+			id: '41808808-a509-403b-b22b-578d770dc25f', event_id: id, event_type: eventType,
+			state: 'failed', attempts: 8, last_status: 403, last_error: 'http_status',
+			created_at: '2026-12-28T10:00:00Z', next_attempt_at: null, delivered_at: null
 		}] } });
 	});
 
@@ -69,16 +73,45 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 	await expect(page.getByText(exampleSecret)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Zustellungen anzeigen' }).click();
 	await expect(page.getByText('Erneuter Versuch geplant')).toBeVisible();
-	await expect(page.getByText(/Der Dienst antwortete mit HTTP 503/)).toBeVisible();
+	await expect(page.getByText(/Der Dienst war vorübergehend nicht verfügbar/)).toBeVisible();
+	await expect(page.getByText('Endgültig fehlgeschlagen')).toBeVisible();
+	await expect(page.getByText('Der Dienst hat die Anfrage abgelehnt.')).toBeVisible();
+	await expect(page.getByText(/HTTP 50[0-9]/)).toHaveCount(0);
 	await expect(page.getByText('http_status', { exact: true })).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Verbindung löschen' }).click();
-	const removal = page.getByRole('alertdialog');
+	const removal = page.getByRole('dialog', { name: 'Verbindung löschen?' });
 	await expect(removal).toContainText(url);
 	await removal.getByRole('button', { name: 'Abbrechen' }).click();
 	await expect(page.getByText(url, { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Verbindung löschen' }).click();
 	await removal.getByRole('button', { name: 'Löschen', exact: true }).click();
+	await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
+});
+
+test('a failed load can be retried and does not masquerade as an empty list', async ({ page }) => {
+	await bootstrap(page);
+	let attempt = 0;
+	let reply!: () => void;
+	const firstReply = new Promise<void>((resolve) => (reply = resolve));
+	await page.route(webhooks, async (route) => {
+		if (++attempt === 1) {
+			await firstReply;
+			return route.fulfill({ status: 503, json: { code: 'internal_error' } });
+		}
+		return route.fulfill({ json: { items: [], event_types: [eventType] } });
+	});
+
+	try {
+		await page.goto('/settings/webhooks');
+		await expect(page.getByTestId('webhooks-loading')).toBeVisible();
+		await expect(page.getByText('Noch keine Dienste verbunden.')).toHaveCount(0);
+	} finally {
+		reply();
+	}
+	await expect(page.getByRole('alert')).toContainText('Die verbundenen Dienste konnten nicht geladen werden.');
+	await expect(page.getByText('Noch keine Dienste verbunden.')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Erneut versuchen' }).click();
 	await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
 });
 

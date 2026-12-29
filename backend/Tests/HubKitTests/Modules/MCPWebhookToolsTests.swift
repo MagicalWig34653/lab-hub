@@ -88,6 +88,8 @@ final class MCPWebhookToolsTests: WebhookTestBase {
 
         let owner = try await addUser("owner", handle: "owner2", tenant: w.tenantA, by: w.alice)
         let access = try await token(owner, tenant: w.tenantA, scopes: [readScope, manageScope])
+        let before = try await names(access)
+        XCTAssertEqual(before, toolNames)
         let path = "api/v1/tenants/\(w.tenantA)/members/\(owner.userID)"
         let changed = try await call(app1, .PATCH, path, json: ["role": "member"], token: w.alice.token)
         XCTAssertEqual(changed.status, .ok)

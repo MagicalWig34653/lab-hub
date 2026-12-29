@@ -121,7 +121,9 @@ const OWNER_PERMISSIONS = [
 	'tenant.member.invite',
 	'tenant.member.manage',
 	'tenant.module.read',
-	'tenant.module.manage'
+	'tenant.module.manage',
+	'tenant.webhook.read',
+	'tenant.webhook.manage'
 ];
 const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE];
 /** Reader without download right: sees metadata, cannot fetch the original (AK: original download only with permission). */
