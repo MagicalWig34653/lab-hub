@@ -4,7 +4,7 @@ import HubCore
 /// Card 2197CF55: where a customer or an article came from, so that taking over the same file again creates nothing twice.
 /// `record_id` points to `contacts` or `invoice_items`; a row whose record is gone is replaced by the next run.
 struct CreateInvoiceTakeover: AsyncMigration {
-    let name = "invoice_052_takeover"
+    let name = "invoice_053_takeover"
 
     func prepare(on db: any Database) async throws {
         try await run(db, ["""
