@@ -19,8 +19,9 @@ enum Webhooks {
 
     static func list(tenant: UUID, eventTypes: [String], on db: any Database) async throws -> Data {
         let items = try await rows("""
-            SELECT id, url, event_types, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
-            FROM webhook_endpoints WHERE tenant_id = \(bind: tenant) ORDER BY created_at, id
+            SELECT w.id, w.url, w.event_types, \(unsafeRaw: WebhookDelivery.creatorIsMember) AS active,
+              to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+            FROM webhook_endpoints w WHERE w.tenant_id = \(bind: tenant) ORDER BY w.created_at, w.id
             """, on: try sql(db))
         let types = String(decoding: try JSONEncoder().encode(eventTypes), as: UTF8.self)
         return Data("{\"items\":\(items),\"event_types\":\(types)}".utf8)

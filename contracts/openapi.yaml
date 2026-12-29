@@ -492,6 +492,9 @@ paths:
     post:
       operationId: createTenant
       summary: Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner.
+      description: >-
+        Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber
+        seine eigene Mitgliedschaft beenden (DELETE members/{user} mit der eigenen ID) und sieht den Mandanten nicht mehr.
       security: [{ bearer: [] }, { cookie: [] }]
       requestBody:
         required: true
@@ -888,7 +891,7 @@ paths:
       description: |
         Karte 22D52A15: Texterkennung insgesamt, Obergrenze der Dateigroesse, Standard-Speichergrenze je Mandant und Standard der Aufbewahrung. null = Standard des Programms (siehe defaults).
         env_import nennt die Umgebungsvariablen, die beim ersten Gebrauch einmal uebernommen wurden (leer: nichts war gesetzt); danach gilt nur noch die Datenbank.
-        tenants: je Mandant eigene und wirksame Speichergrenze und der belegte Speicher.
+        tenants: eigene und wirksame Speichergrenze und belegter Speicher, nur fuer Mandanten, in denen der Betreiber Mitglied ist.
       security: [{ bearer: [] }, { cookie: [] }]
       responses:
         "200": { description: Einstellungen, content: { application/json: { schema: { $ref: "#/components/schemas/DmsOperatorSettings" } } } }
@@ -919,7 +922,7 @@ paths:
     put:
       operationId: updateDmsTenantQuota
       summary: Speichergrenze eines Mandanten festlegen (nur Betreiber)
-      description: quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert.
+      description: quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert. 404, wenn der Betreiber kein Mitglied des Mandanten ist.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -2933,7 +2936,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, tenant.webhook.read, tenant.webhook.manage] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -5559,11 +5562,12 @@ components:
   schemas:
     Webhook:
       type: object
-      required: [id, url, event_types, created_at]
+      required: [id, url, event_types, active, created_at]
       properties:
         id: { type: string, format: uuid }
         url: { type: string }
         event_types: { type: array, items: { type: string } }
+        active: { type: boolean, description: "false, sobald die Person, die den Dienst angebunden hat, nicht mehr Mitglied ist; dann wird nichts mehr gesendet" }
         created_at: { type: string, format: date-time }
     WebhookDelivery:
       type: object
@@ -6663,7 +6667,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, tenant.webhook.read, tenant.webhook.manage] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }

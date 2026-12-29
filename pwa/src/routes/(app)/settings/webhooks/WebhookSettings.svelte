@@ -204,8 +204,9 @@
 								{/if}
 							</div>
 						</div>
+						{#if item.active === false}<p class="text-warning-ink mt-3 text-sm">{t('webhooks.inactive')}</p>{/if}
 						<div id={`webhook-history-${item.id}`} hidden={!expanded}>
-							{#if expanded}<WebhookDeliveries {tenant} id={item.id} />{/if}
+							{#if expanded}<WebhookDeliveries {tenant} id={item.id} active={item.active !== false} />{/if}
 						</div>
 					</Card.Content>
 				</Card.Root>

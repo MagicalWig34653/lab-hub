@@ -51,6 +51,7 @@ final class MCPWebhookToolsTests: WebhookTestBase {
         XCTAssertEqual(list["event_types"] as? [String], rest.json["event_types"] as? [String])
         let items = try XCTUnwrap(list["items"] as? [[String: Any]])
         XCTAssertEqual(items.first?["id"] as? String, id)
+        XCTAssertEqual(items.first?["active"] as? Bool, true)
         XCTAssertNil(items.first?["secret"])
 
         try await publish(w.tenantA)

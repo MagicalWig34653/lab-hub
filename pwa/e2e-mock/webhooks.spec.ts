@@ -29,7 +29,7 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 	await bootstrap(page);
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	const id = '1c2a1058-4beb-47f3-987d-1c3e66c64c6c';
-	const endpoint = { id, url, event_types: [eventType], created_at: '2026-12-29T10:00:00Z' };
+	const endpoint = { id, url, event_types: [eventType], active: true, created_at: '2026-12-29T10:00:00Z' };
 	let connected = false;
 	await page.route(webhooks, async (route) => {
 		if (route.request().method() === 'POST') {
@@ -90,6 +90,14 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 	await webhookPictures(page, 'endgueltig-fehlgeschlagen');
 	const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 	expect(a11y.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? '')).map((violation) => violation.id)).toEqual([]);
+
+	endpoint.active = false;
+	await page.reload();
+	await expect(page.getByText('Der Dienst erhält keine weiteren Nachrichten. Die Person, die ihn verbunden hat, gehört nicht mehr zur Firma.')).toBeVisible();
+	await page.getByRole('button', { name: 'Zustellungen anzeigen' }).click();
+	await expect(page.getByText('Zustellung pausiert')).toBeVisible();
+	await expect(page.getByText(/Nächster Versuch/)).toHaveCount(0);
+	await webhookPictures(page, 'inaktiv');
 
 	await page.getByRole('button', { name: 'Verbindung löschen' }).click();
 	const removal = page.getByRole('dialog', { name: 'Verbindung löschen?' });

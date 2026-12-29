@@ -159,6 +159,8 @@ export function createMockApi(): MockApi {
 	let sessions = new Map<string, MockSession>();
 	let challenges = new Map<string, { purpose: string; handle?: string; displayName?: string; inviteToken?: string }>();
 	let tenants: MockTenant[] = [];
+	/** Name typed into the setup form; the default is what the tests without a name expect. */
+	let firstTenantName = '';
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
 	const docSettings = createSettingsMock((tenantId) => dms.usedBytes(tenantId));
@@ -182,6 +184,7 @@ export function createMockApi(): MockApi {
 		sessions = new Map();
 		challenges = new Map();
 		tenants = [];
+		firstTenantName = '';
 		dms.reset();
 		docSettings.reset();
 		invoice.reset();
@@ -193,8 +196,8 @@ export function createMockApi(): MockApi {
 	function ensureTenants(): [MockTenant, MockTenant] {
 		if (tenants.length === 0) {
 			tenants = [
-				{ id: randomUUID(), name: 'Hauptmandant', modules: new Set(), roles: new Map() },
-				{ id: randomUUID(), name: 'Zweitmandant', modules: new Set(), roles: new Map() }
+				{ id: randomUUID(), name: firstTenantName || 'Hauptmandant', modules: new Set(), roles: new Map() },
+				{ id: randomUUID(), name: firstTenantName ? 'Praxis Linde' : 'Zweitmandant', modules: new Set(), roles: new Map() }
 			];
 		}
 		return [tenants[0], tenants[1]];
@@ -382,6 +385,7 @@ export function createMockApi(): MockApi {
 		if (method === 'POST' && path === '/api/v1/auth/bootstrap/options') {
 			if (users.length > 0) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
 			if (body.setup_token !== MOCK_SETUP_TOKEN) throw new ProblemError(403, 'setup_token_invalid', 'Setup-Token ungueltig');
+			firstTenantName = typeof body.tenant_name === 'string' ? body.tenant_name.trim() : '';
 			return send(res, 200, passkeyOptions('bootstrap', String(body.handle), String(body.display_name)));
 		}
 		if (method === 'POST' && path === '/api/v1/auth/bootstrap/verify') {
@@ -657,7 +661,7 @@ export function createMockApi(): MockApi {
 				method,
 				parts.slice(3),
 				body,
-				tenants.map((t) => ({ id: t.id, name: t.name })),
+				tenants.filter((t) => t.roles.has(user.id)).map((t) => ({ id: t.id, name: t.name })),
 				(status, payload) => send(res, status, payload),
 				(status, code, title) => {
 					throw new ProblemError(status, code, title);
@@ -667,6 +671,16 @@ export function createMockApi(): MockApi {
 		if (method === 'GET' && path === '/api/v1/tenants') {
 			const { user } = auth();
 			return send(res, 200, { items: membershipsOf(user).map((m) => ({ id: m.tenant_id, name: m.name, role: m.role })) });
+		}
+
+		if (method === 'POST' && path === '/api/v1/tenants') {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Keine Berechtigung');
+			const name = typeof body.name === 'string' ? body.name.trim() : '';
+			if (name.length < 1 || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
+			const created: MockTenant = { id: randomUUID(), name, modules: new Set(), roles: new Map([[user.id, 'owner']]) };
+			tenants.push(created);
+			return send(res, 201, { id: created.id, name, role: 'owner' });
 		}
 
 		if (parts[0] === 'tenants' && parts.length >= 2) {

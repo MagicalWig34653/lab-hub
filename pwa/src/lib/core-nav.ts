@@ -1,3 +1,4 @@
+import Building2 from '@lucide/svelte/icons/building-2';
 import FileText from '@lucide/svelte/icons/file-text';
 import HardDriveDownload from '@lucide/svelte/icons/hard-drive-download';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
@@ -25,6 +26,7 @@ export function coreSettings(can: (permission: string) => boolean, isOperator = 
 		{ id: 'devices', labelKey: 'settings.devices', icon: Smartphone },
 		{ id: 'modules', labelKey: 'settings.modules', icon: Puzzle, permission: 'tenant.module.manage' },
 		{ id: 'documents', labelKey: 'settings.documents', icon: FileText, permission: 'dms.settings.read' },
+		{ id: 'companies', labelKey: 'settings.companies', icon: Building2 },
 		{ id: 'members', labelKey: 'settings.members', icon: Users, permission: 'tenant.member.read' },
 		{ id: 'webhooks', labelKey: 'settings.webhooks', icon: Plug, permission: 'tenant.webhook.read' },
 		{ id: 'backup', labelKey: 'settings.backup', icon: HardDriveDownload, operatorOnly: true }

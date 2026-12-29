@@ -28,6 +28,7 @@ export function deliveryReason(delivery: WebhookDelivery): MessageKey {
 		case 'secret_unreadable': return 'webhooks.delivery.signature';
 		case 'module_disabled': return 'webhooks.delivery.module';
 		case 'worker_crashed': return 'webhooks.delivery.interrupted';
+		case 'creator_left': return 'webhooks.delivery.creatorLeft';
 		default: return 'webhooks.delivery.unknown';
 	}
 }

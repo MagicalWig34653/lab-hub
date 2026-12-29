@@ -7,7 +7,7 @@
 	import { i18n, t } from '#lib/i18n/index.svelte';
 	import { deliveryReason, deliveryStatus, eventLabel } from './webhooks';
 
-	let { tenant, id }: { tenant: string; id: string } = $props();
+	let { tenant, id, active }: { tenant: string; id: string; active: boolean } = $props();
 	let items = $state<WebhookDelivery[]>([]);
 	let loading = $state(true);
 	let failed = $state(false);
@@ -44,20 +44,20 @@
 					<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
 						<p class="font-medium">{t(eventLabel(item.event_type), { type: item.event_type })}</p>
 						<p class="font-semibold" class:text-destructive={item.state === 'failed'} class:text-warning-ink={item.state === 'pending'}>
-							{t(deliveryStatus(item))}
+							{t(item.state === 'pending' && !active ? 'webhooks.state.paused' : deliveryStatus(item))}
 						</p>
 					</div>
 					<p class="text-muted-foreground">
 						<time datetime={date}>{formatDateTime(date, i18n.locale)}</time>
 						· {t(item.attempts === 0 ? 'webhooks.noAttempts' : item.attempts === 1 ? 'webhooks.oneAttempt' : 'webhooks.attempts', { count: item.attempts })}
-						{#if item.state === 'pending' && item.last_error && item.next_attempt_at}
+						{#if active && item.state === 'pending' && item.last_error && item.next_attempt_at}
 							· {t('webhooks.nextAttempt', { date: formatDateTime(item.next_attempt_at, i18n.locale) })}
 						{/if}
 					</p>
 					{#if item.last_error}
 						<p class="text-muted-foreground">{t(deliveryReason(item))}</p>
 					{/if}
-					{#if item.state === 'failed'}
+					{#if item.state === 'failed' && item.last_error !== 'creator_left'}
 						<p class="text-muted-foreground">{t('webhooks.delivery.checkTarget')}</p>
 					{/if}
 				</li>
