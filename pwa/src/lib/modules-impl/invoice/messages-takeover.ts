@@ -4,9 +4,14 @@ export const takeoverDe = {
 	'invoice.takeover.lead': 'Kunden und Artikel aus deinem bisherigen Rechnungsprogramm. Alte Belege bleiben dort.',
 	'invoice.takeover.open': 'Aus anderem Programm übernehmen',
 	'invoice.takeover.choose.title': 'Datei wählen',
-	'invoice.takeover.choose.text': 'Du brauchst die Datei mit deinen Kunden und Artikeln, die auf deinem Mac aus dem bisherigen Programm erstellt wurde. Zuerst siehst du nur eine Vorschau.',
+	'invoice.takeover.choose.text': 'Du brauchst eine Datei mit den Kunden und Artikeln aus deinem bisherigen Programm. Zuerst siehst du nur eine Vorschau.',
 	'invoice.takeover.choose': 'Datei wählen',
 	'invoice.takeover.chooseOther': 'Andere Datei wählen',
+	'invoice.takeover.how.title': 'So entsteht die Datei auf dem Mac',
+	'invoice.takeover.how.1': 'Beende dein bisheriges Rechnungsprogramm.',
+	'invoice.takeover.how.2': 'Starte das Programm „totals-export“ und wähle den Datenbestand. Er wird nur gelesen. Das Programm und eine Anleitung bekommst du von der Person, die LAB hub eingerichtet hat.',
+	'invoice.takeover.how.3': 'Wähle hier die Datei, die dabei entsteht, z. B. kunden.json.',
+	'invoice.takeover.file': 'Datei: {name}',
 	'invoice.takeover.reading': 'Datei wird geprüft …',
 	'invoice.takeover.foreign': 'Diese Datei passt nicht. Wähle die Datei, die für die Übernahme in LAB hub erstellt wurde.',
 	'invoice.takeover.emptyFile': 'In dieser Datei stehen keine Kunden und keine Artikel.',
@@ -35,7 +40,7 @@ export const takeoverDe = {
 	'invoice.takeover.note.number_taken.text': 'Diese Artikel kommen ohne Nummer.',
 	'invoice.takeover.note.linked': 'Mit vorhandenen verbunden ({count})',
 	'invoice.takeover.note.linked.text': 'Es gibt hier schon einen Eintrag mit diesem Namen. Er bleibt, nur fehlende Angaben kommen dazu.',
-	'invoice.takeover.note.entry': '{name}: {field}',
+	'invoice.takeover.note.entry': '{name}: {field} ungültig',
 	'invoice.takeover.note.more': 'und {count} weitere',
 	'invoice.takeover.noName': 'Eintrag ohne Namen',
 	'invoice.takeover.field.name': 'Name',
@@ -52,7 +57,7 @@ export const takeoverDe = {
 	'invoice.takeover.nothingNew': 'Aus dieser Datei gibt es nichts Neues zu übernehmen.',
 	'invoice.takeover.done.title': 'Übernahme fertig',
 	'invoice.takeover.done.text': 'Kommen im bisherigen Programm noch Kunden dazu, wiederhole die Übernahme mit einer neuen Datei. Es kommt nur Neues dazu, nichts doppelt.',
-	'invoice.takeover.done.items': 'Die Artikel sind gespeichert. Eine eigene Seite für Artikel gibt es in LAB hub noch nicht.'
+	'invoice.takeover.done.items': 'Die Artikel sind gespeichert.'
 } as const;
 
 export const takeoverEn: Record<keyof typeof takeoverDe, string> = {
@@ -60,9 +65,14 @@ export const takeoverEn: Record<keyof typeof takeoverDe, string> = {
 	'invoice.takeover.lead': 'Customers and articles from your previous invoice program. Old documents stay there.',
 	'invoice.takeover.open': 'Take over from another program',
 	'invoice.takeover.choose.title': 'Choose a file',
-	'invoice.takeover.choose.text': 'You need the file with your customers and articles that was made on your Mac from the previous program. First you only see a preview.',
+	'invoice.takeover.choose.text': 'You need a file with the customers and articles from your previous program. First you only see a preview.',
 	'invoice.takeover.choose': 'Choose file',
 	'invoice.takeover.chooseOther': 'Choose another file',
+	'invoice.takeover.how.title': 'How to make the file on the Mac',
+	'invoice.takeover.how.1': 'Quit your previous invoice program.',
+	'invoice.takeover.how.2': 'Start the program “totals-export” and choose the database. It is only read. You get the program and its guide from the person who set up LAB hub.',
+	'invoice.takeover.how.3': 'Choose the file it makes here, e.g. kunden.json.',
+	'invoice.takeover.file': 'File: {name}',
 	'invoice.takeover.reading': 'Checking the file …',
 	'invoice.takeover.foreign': 'This file does not fit. Choose the file that was made for taking over into LAB hub.',
 	'invoice.takeover.emptyFile': 'This file has no customers and no articles.',
@@ -91,7 +101,7 @@ export const takeoverEn: Record<keyof typeof takeoverDe, string> = {
 	'invoice.takeover.note.number_taken.text': 'These articles come without a number.',
 	'invoice.takeover.note.linked': 'Connected with existing ones ({count})',
 	'invoice.takeover.note.linked.text': 'There is an entry with this name here already. It stays, only missing details are added.',
-	'invoice.takeover.note.entry': '{name}: {field}',
+	'invoice.takeover.note.entry': '{name}: {field} is not valid',
 	'invoice.takeover.note.more': 'and {count} more',
 	'invoice.takeover.noName': 'Entry without a name',
 	'invoice.takeover.field.name': 'Name',
@@ -108,5 +118,5 @@ export const takeoverEn: Record<keyof typeof takeoverDe, string> = {
 	'invoice.takeover.nothingNew': 'There is nothing new to take over from this file.',
 	'invoice.takeover.done.title': 'Taken over',
 	'invoice.takeover.done.text': 'If customers are added in the previous program, repeat this with a new file. Only new ones are added, nothing twice.',
-	'invoice.takeover.done.items': 'The articles are saved. LAB hub does not have a page of its own for articles yet.'
+	'invoice.takeover.done.items': 'The articles are saved.'
 };

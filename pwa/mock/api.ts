@@ -198,8 +198,8 @@ export function createMockApi(): MockApi {
 	function ensureTenants(): [MockTenant, MockTenant] {
 		if (tenants.length === 0) {
 			tenants = [
-				{ id: randomUUID(), name: firstTenantName || 'Hauptmandant', modules: new Set(), roles: new Map() },
-				{ id: randomUUID(), name: firstTenantName ? 'Praxis Linde' : 'Zweitmandant', modules: new Set(), roles: new Map() }
+				{ id: randomUUID(), name: firstTenantName || 'Meine Firma', modules: new Set(), roles: new Map() },
+				{ id: randomUUID(), name: firstTenantName ? 'Praxis Linde' : 'Zweite Firma', modules: new Set(), roles: new Map() }
 			];
 		}
 		return [tenants[0], tenants[1]];

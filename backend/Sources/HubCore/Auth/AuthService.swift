@@ -10,7 +10,7 @@ struct AuthService: Sendable {
 
     static let handlePattern = "^[a-z0-9][a-z0-9._-]{2,31}$"
     static let challengeTTLSeconds = 300
-    static let defaultTenantName = "Hauptmandant"
+    static let defaultTenantName = "Meine Firma"
     static let bootstrapLock: Int64 = 0x4C41_4248_5553  // Advisory-Lock: genau ein erster Nutzer
 
     struct Options: Sendable { let challengeID: UUID; let options: PasskeyOptions }

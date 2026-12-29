@@ -5868,7 +5868,7 @@ components:
         setup_token: { type: string }
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
         display_name: { type: string, minLength: 1, maxLength: 80 }
-        tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Hauptmandant); der Nutzer wird Betreiber und Owner" }
+        tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner" }
     RegisterOptionsRequest:
       type: object
       required: [invite_token, handle, display_name]

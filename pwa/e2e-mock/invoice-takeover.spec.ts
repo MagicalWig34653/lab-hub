@@ -41,7 +41,9 @@ async function shots(page: Page, name: string) {
 		await page.emulateMedia({ colorScheme });
 		for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 800]] as const) {
 			await page.setViewportSize({ width, height });
-			await page.screenshot({ path: `${shotDir}/${name}-${device}-${colorScheme}.png`, fullPage: true });
+			// the side bar slides in after the change of width
+			await page.waitForTimeout(400);
+			await page.screenshot({ path: `${shotDir}/${name}-${device}-${colorScheme}.png`, fullPage: true, animations: 'disabled' });
 		}
 	}
 	await page.setViewportSize({ width: 1280, height: 800 });
@@ -52,7 +54,12 @@ test('take over: preview first, tax rate for articles without one, then only new
 	await bootstrap(page, context);
 	await helper(page, 'contacts', { contacts: [{ name: 'Beispiel Verlag GmbH', addresses: [] }], clear: true });
 	await page.goto('/invoice/customers');
+	// one way in, also with customers in the list
+	await expect(page.getByTestId('customer-row')).toHaveCount(1);
+	await expect(page.getByTestId('customers-take-over')).toHaveCount(1);
+	await shots(page, 'uebernahme-einstieg-liste');
 	await page.getByTestId('customers-take-over').click();
+	await expect(page.getByTestId('takeover-how')).toContainText('totals-export');
 	await expect(page.getByTestId('takeover-title')).toHaveText('Kunden übernehmen');
 	await shots(page, 'uebernahme-datei');
 
@@ -65,7 +72,7 @@ test('take over: preview first, tax rate for articles without one, then only new
 	await expect(preview).toContainText('Noch ist nichts gespeichert.');
 	await expect(page.getByTestId('takeover-customers')).toHaveText(/2 neu\s*1 mit vorhandenen verbunden\s*1 nicht übernehmbar/);
 	await expect(page.getByTestId('takeover-items')).toHaveText(/1 neu\s*1 nicht übernehmbar/);
-	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Falsch AG: USt-IdNr.');
+	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Falsch AG: USt-IdNr. ungültig');
 	await shots(page, 'uebernahme-vorschau');
 	await page.getByTestId('takeover-tax').selectOption('19');
 	await expect(page.getByTestId('takeover-items')).toHaveText(/2 neu/);
@@ -73,6 +80,7 @@ test('take over: preview first, tax rate for articles without one, then only new
 
 	await page.getByTestId('takeover-take').click();
 	await expect(page.getByTestId('takeover-done')).toContainText('Übernahme fertig');
+	await expect(page.getByTestId('takeover-done')).toContainText('Die Artikel sind gespeichert.');
 	await expect(page.getByRole('heading', { name: 'Übernahme fertig' })).toBeFocused();
 	await shots(page, 'uebernahme-fertig');
 	await page.getByTestId('takeover-to-customers').click();
@@ -110,6 +118,9 @@ test('take over: foreign, empty and failing files are explained, nothing is writ
 	await page.route(route, (r) => r.abort());
 	await choose(page, data([customer(1, 'Birkenhof GmbH')]));
 	await expect(error).toContainText('Die Vorschau hat nicht geklappt. Es wurde nichts übernommen.');
+	// one card: trying again is the main action
+	await expect(page.getByTestId('takeover-choose')).toHaveCount(1);
+	await expect(page.getByTestId('takeover-how')).toHaveCount(0);
 	await shots(page, 'uebernahme-fehler');
 	await page.unroute(route);
 	await page.getByTestId('takeover-retry').click();

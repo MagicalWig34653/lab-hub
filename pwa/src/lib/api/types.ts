@@ -4046,7 +4046,7 @@ export interface components {
             setup_token: string;
             handle: string;
             display_name: string;
-            /** @description Name des ersten Mandanten (Standard Hauptmandant); der Nutzer wird Betreiber und Owner */
+            /** @description Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner */
             tenant_name?: string;
         };
         RegisterOptionsRequest: {

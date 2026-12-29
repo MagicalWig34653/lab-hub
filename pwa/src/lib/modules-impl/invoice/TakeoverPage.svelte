@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { invoiceMasterApi, type InvoiceTakeoverReport } from '#lib/api/client';
 	import FormField from '#lib/components/app/FormField.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -70,6 +71,10 @@
 
 <input bind:this={input} type="file" hidden accept=".json,application/json" onchange={pick} data-testid="takeover-file" />
 
+{#snippet otherFile()}
+	<Button type="button" variant="outline" class="max-sm:w-full" disabled={busy !== null} onclick={() => input?.click()} data-testid="takeover-choose">{tx('invoice.takeover.chooseOther')}</Button>
+{/snippet}
+
 {#snippet counts(kind: 'customers' | 'items')}
 	{@const c = report![kind]}
 	{@const parts = (['created', 'linked', 'present', 'rejected'] as const).filter((k) => c[k] > 0)}
@@ -86,18 +91,27 @@
 {/snippet}
 
 <div class="max-w-2xl space-y-4">
-	{#if error}
+	{#if !report && error?.retry}
 		<div role="alert" class="panel space-y-3" data-testid="takeover-error">
 			<p class="text-destructive text-sm">{error.text}</p>
-			{#if error.retry}<Button type="button" variant="outline" onclick={() => send(true)} data-testid="takeover-retry">{tx('invoice.takeover.again')}</Button>{/if}
+			<p class="text-sm break-all">{tx('invoice.takeover.file', { name: fileName })}</p>
+			<div class="flex flex-wrap gap-2">
+				<Button type="button" class="max-sm:w-full" onclick={() => send(true)} data-testid="takeover-retry">{tx('invoice.takeover.again')}</Button>
+				{@render otherFile()}
+			</div>
 		</div>
-	{/if}
-
-	{#if !report}
+	{:else if !report}
 		<section class="panel space-y-3" aria-labelledby="takeover-choose-title">
 			<h2 id="takeover-choose-title" class="panel-title">{tx('invoice.takeover.choose.title')}</h2>
 			<p class="text-muted-foreground text-sm">{tx('invoice.takeover.choose.text')}</p>
-			{#if fileName}<p class="text-sm break-all">{fileName}</p>{/if}
+			<div class="text-sm" data-testid="takeover-how">
+				<h3 class="font-medium">{tx('invoice.takeover.how.title')}</h3>
+				<ol class="text-muted-foreground mt-1 list-decimal space-y-1 pl-5">
+					{#each ['1', '2', '3'] as step (step)}<li>{tx(`invoice.takeover.how.${step}`)}</li>{/each}
+				</ol>
+			</div>
+			{#if fileName}<p class="text-sm break-all">{tx('invoice.takeover.file', { name: fileName })}</p>{/if}
+			{#if error}<p role="alert" class="text-destructive text-sm" data-testid="takeover-error">{error.text}</p>{/if}
 			<Button type="button" class="max-sm:w-full" disabled={busy !== null} onclick={() => input?.click()} data-testid="takeover-choose">
 				{tx(busy ? 'invoice.takeover.reading' : fileName ? 'invoice.takeover.chooseOther' : 'invoice.takeover.choose')}
 			</Button>
@@ -107,7 +121,10 @@
 		<section class="panel space-y-4" aria-labelledby="takeover-report-title" aria-busy={busy !== null} data-testid={done ? 'takeover-done' : 'takeover-preview'}>
 			<div>
 				<h2 id="takeover-report-title" class="panel-title outline-none" tabindex="-1" bind:this={doneTitle}>{tx(done ? 'invoice.takeover.done.title' : 'invoice.takeover.preview.title')}</h2>
-				{#if !done}<p class="text-muted-foreground text-sm">{tx('invoice.takeover.preview.text')} <span class="break-all">{fileName}</span></p>{/if}
+				{#if !done}
+					<p class="text-muted-foreground text-sm">{tx('invoice.takeover.preview.text')}</p>
+					<p class="mt-2 text-sm break-all">{tx('invoice.takeover.file', { name: fileName })}</p>
+				{/if}
 			</div>
 			<dl>{@render counts('customers')}{@render counts('items')}</dl>
 
@@ -125,8 +142,10 @@
 			{/if}
 
 			{#each noteGroups(report.notes) as group (group.code)}
-				<details class="rounded-lg border p-3 text-sm" open={group.code === 'rejected'} data-testid={`takeover-note-${group.code}`}>
-					<summary class="cursor-pointer font-medium">{tx(`invoice.takeover.note.${group.code}`, { count: group.notes.length })}</summary>
+				<details class="group rounded-lg border p-3 text-sm" open={group.code === 'rejected'} data-testid={`takeover-note-${group.code}`}>
+					<summary class="focus-visible:ring-ring/50 -m-1 flex cursor-pointer list-none items-center justify-between gap-2 rounded-md p-1 font-medium focus-visible:ring-3 [&::-webkit-details-marker]:hidden">
+						{tx(`invoice.takeover.note.${group.code}`, { count: group.notes.length })}<ChevronDown class="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+					</summary>
 					<p class="text-muted-foreground mt-2">{tx(`invoice.takeover.note.${group.code}.text`)}</p>
 					<ul class="mt-2 space-y-1">
 						{#each group.notes.slice(0, SHOWN) as note, i (i)}
@@ -145,11 +164,12 @@
 				<Button href="/invoice/customers" class="max-sm:w-full" data-testid="takeover-to-customers">{tx('invoice.customers.toList')}</Button>
 			{:else}
 				{#if !anything}<p class="text-sm" role="status" data-testid="takeover-nothing">{tx('invoice.takeover.nothingNew')}</p>{/if}
+				{#if error}<p role="alert" class="text-destructive text-sm" data-testid="takeover-error">{error.text}</p>{/if}
 				<div class="flex flex-wrap gap-2">
 					{#if anything}
 						<Button type="button" class="max-sm:w-full" disabled={busy !== null} onclick={() => send(false)} data-testid="takeover-take">{tx(busy === 'take' ? 'invoice.takeover.taking' : 'invoice.takeover.take')}</Button>
 					{/if}
-					<Button type="button" variant="outline" class="max-sm:w-full" disabled={busy !== null} onclick={() => input?.click()} data-testid="takeover-choose">{tx('invoice.takeover.chooseOther')}</Button>
+					{@render otherFile()}
 				</div>
 			{/if}
 		</section>
