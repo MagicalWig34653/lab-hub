@@ -102,6 +102,7 @@
 			<section class={card} aria-labelledby={`${uid}-company`}>
 				<h2 id={`${uid}-company`} class="panel-title">{tx('invoice.sender.company')}</h2>
 				<FormField {...field('sender_name')} label={tx('invoice.sender.name')} bind:value={form.sender_name} error={text('sender_name')} required autocomplete="organization" />
+				<FormField {...field('sender_addition')} label={tx('invoice.sender.addition')} hint={tx('invoice.sender.additionHint')} bind:value={form.sender_addition} error={text('sender_addition')} autocomplete="off" />
 				<FormField {...field('street')} label={tx('invoice.field.street')} bind:value={form.street} error={text('street')} autocomplete="street-address" />
 				<div class="grid grid-cols-[2fr_3fr] gap-3">
 					<FormField {...field('postal_code')} label={tx('invoice.field.postalCode')} bind:value={form.postal_code} error={text('postal_code')} autocomplete="postal-code" />
@@ -126,6 +127,8 @@
 					<h2 id={`${uid}-contact`} class="panel-title">{tx('invoice.sender.contact')}</h2>
 					<FormField {...field('email')} label={tx('invoice.field.email')} bind:value={form.email} error={text('email')} type="email" autocomplete="email" />
 					<FormField {...field('phone')} label={tx('invoice.sender.phone')} bind:value={form.phone} error={text('phone')} type="tel" autocomplete="tel" />
+					<FormField {...field('mobile')} label={tx('invoice.sender.mobile')} bind:value={form.mobile} error={text('mobile')} type="tel" autocomplete="off" />
+					<FormField {...field('fax')} label={tx('invoice.sender.fax')} bind:value={form.fax} error={text('fax')} type="tel" autocomplete="off" />
 					<FormField {...field('website')} label={tx('invoice.sender.website')} bind:value={form.website} error={text('website')} inputmode="url" autocomplete="url" autocapitalize="none" spellcheck={false} />
 				</section>
 				<details class="group {sheet ? 'border-t pt-4' : 'panel'}" data-testid="sender-more">

@@ -352,7 +352,7 @@ final class InvoiceLayoutTests: InvoiceLayoutTestBase {
 
 final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
 
-    /// AK-R6d-3: Nur PNG und JPEG mit passenden Bytes, höchstens 512 KiB und 2000×2000 Pixel. Abgelehnte Fälle speichern nichts.
+    /// AK-R6d-3: Nur PNG und JPEG mit passenden Bytes, höchstens 4 MiB und 6000×6000 Pixel. Abgelehnte Fälle speichern nichts.
     func testAKR6d_3_logoUploadAcceptsOnlyCheckedFormatsAndSizes() async throws {
         let s = try await setup()
         let png = try await upload(s, TestImages.png(width: 20, height: 10), type: "image/png")
@@ -368,7 +368,7 @@ final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
         let assetsBefore = try await count("invoice_layout_assets"), filesBefore = try await count("files")
 
         var big = TestImages.png().prefix(33)   // Signatur und IHDR
-        big.append(Data(repeating: 0, count: 600 * 1024))
+        big.append(Data(repeating: 0, count: 4 << 20))
         let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".utf8)
         let gif = Data("GIF89a".utf8) + Data(repeating: 0, count: 20)
         var truncated = TestImages.png(); truncated.removeLast(12)
@@ -381,7 +381,7 @@ final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
             ("JPEG als PNG", TestImages.jpeg(), "image/png", .unprocessableEntity, "type_mismatch"),
             ("PNG abgeschnitten", truncated, "image/png", .unprocessableEntity, "invalid"),
             ("PNG Prüfsumme", badCRC, "image/png", .unprocessableEntity, "invalid"),
-            ("zu viele Pixel", TestImages.png(declared: (5000, 10)), "image/png", .unprocessableEntity, "dimensions"),
+            ("zu viele Pixel", TestImages.png(declared: (6001, 10)), "image/png", .unprocessableEntity, "dimensions"),
             ("leer", Data(), "image/png", .unprocessableEntity, "invalid"),
             ("zu groß", Data(big), "image/png", .payloadTooLarge, nil),
         ]

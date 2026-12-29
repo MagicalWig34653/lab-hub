@@ -1,10 +1,12 @@
 import Building2 from '@lucide/svelte/icons/building-2';
+import FileType from '@lucide/svelte/icons/file-type';
 import Hash from '@lucide/svelte/icons/hash';
 import ReceiptText from '@lucide/svelte/icons/receipt-text';
 import Truck from '@lucide/svelte/icons/truck';
 import Users from '@lucide/svelte/icons/users';
 import type { ModuleManifest } from '#lib/modules/manifest';
 import { customersDe, customersEn } from './messages-customers';
+import { layoutsDe, layoutsEn } from './messages-layouts';
 import { mastersDe, mastersEn } from './messages-masters';
 import { writingDe, writingEn } from './messages-writing';
 
@@ -23,6 +25,7 @@ export const invoiceManifest: ModuleManifest = {
 				{ id: 'foreign', path: '/invoice/foreign-orders', labelKey: 'invoice.nav.foreign', icon: Truck, permission: 'invoice.document.read', testId: 'invoice-nav-foreign' },
 				{ id: 'customers', path: '/invoice/customers', labelKey: 'invoice.nav.customers', icon: Users, permission: 'contact.contact.read', testId: 'invoice-nav-customers' },
 				{ id: 'sender', path: '/invoice/sender', labelKey: 'invoice.nav.sender', icon: Building2, permission: 'invoice.master.read', testId: 'invoice-nav-sender' },
+				{ id: 'layouts', path: '/invoice/layouts', labelKey: 'invoice.nav.layouts', icon: FileType, permission: 'invoice.master.read', testId: 'invoice-nav-layouts' },
 				{ id: 'masters', path: '/invoice/masters', labelKey: 'invoice.nav.masters', icon: Hash, permission: 'invoice.master.read', testId: 'invoice-nav-masters' }
 			]
 		}
@@ -32,6 +35,7 @@ export const invoiceManifest: ModuleManifest = {
 			...mastersDe,
 			...customersDe,
 			...writingDe,
+			...layoutsDe,
 			'nav.invoice': 'invoice',
 			'invoice.open.open.title': 'Offene Rechnungen',
 			'invoice.open.open.lead': 'Fertige Rechnungen, die noch nicht vollständig bezahlt sind.',
@@ -244,6 +248,7 @@ export const invoiceManifest: ModuleManifest = {
 			...mastersEn,
 			...customersEn,
 			...writingEn,
+			...layoutsEn,
 			'nav.invoice': 'invoice',
 			'invoice.open.open.title': 'Open invoices',
 			'invoice.open.open.lead': 'Final invoices that are not fully paid yet.',

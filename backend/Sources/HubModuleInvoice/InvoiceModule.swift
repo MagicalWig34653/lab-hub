@@ -33,6 +33,11 @@ public struct InvoiceModule: HubModule {
         declaredPermissions.map { d in roleOverrides[d.name].map { PermissionDefinition(d.name, roles: $0) } ?? d }
     }
 
+    var layoutService: InvoiceLayoutService {
+        let store = objectStore
+        return InvoiceLayoutService { s in try store.get().makeStore(db: s) }
+    }
+
     /// Nur für Tests (WP-R4c-Rest): ersetzt die Rollen einzelner Berechtigungen, damit sich Rechte je Art des Änderungs-Feeds trennen lassen. Produktiv leer.
     var roleOverrides: [String: Set<Role>] = [:]
 
@@ -54,7 +59,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoiceSeriesStart()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceSeriesStart()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -116,12 +121,23 @@ public struct InvoiceModule: HubModule {
         // WP-R6d: Layouts (Stammdaten), Logos, Zuordnung, Vorschau eines Entwurfs über den Worker (`invoice.preview`)
         routes.on(.GET, "layouts", permission: "invoice.master.read") { req in try await InvoiceLayouts.list(req) }
         routes.on(.POST, "layouts", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.create(req) }
-        routes.on(.POST, "layouts", "logos", permission: "invoice.master.manage", body: .collect(maxSize: "1mb")) { req in
+        routes.on(.POST, "layouts", "logos", permission: "invoice.master.manage", body: .collect(maxSize: "5mb")) { req in
             try await InvoiceLayouts.uploadLogo(req) { s in try module.objectStore.get().makeStore(db: s) }
         }
         routes.on(.GET, "layouts", ":id", permission: "invoice.master.read") { req in try await InvoiceLayouts.get(req) }
         routes.on(.POST, "layouts", ":id", "versions", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.createVersion(req) }
         routes.on(.GET, "layouts", ":id", "versions", ":version", permission: "invoice.master.read") { req in try await InvoiceLayouts.getVersion(req) }
+        // Layouts imported from a `.taxlayout` file, fonts of the tenant, default for invoices, preview with invented data
+        let layouts = layoutService
+        routes.on(.POST, "layouts", "import", permission: "invoice.master.manage", body: .collect(maxSize: "21mb")) { req in try await InvoiceLayouts.importFile(req, layouts) }
+        routes.on(.GET, "layouts", "fonts", permission: "invoice.master.read") { req in try await InvoiceLayouts.listFonts(req, layouts) }
+        routes.on(.POST, "layouts", "fonts", permission: "invoice.master.manage", body: .collect(maxSize: "6mb")) { req in try await InvoiceLayouts.uploadFont(req, layouts) }
+        routes.on(.DELETE, "layouts", "fonts", ":sha256", permission: "invoice.master.manage") { req in try await InvoiceLayouts.deleteFont(req, layouts) }
+        routes.on(.PATCH, "layouts", ":id", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.update(req, layouts) }
+        routes.on(.DELETE, "layouts", ":id", permission: "invoice.master.manage") { req in try await InvoiceLayouts.delete(req, layouts) }
+        routes.on(.GET, "layouts", ":id", "export", permission: "invoice.master.read") { req in try await InvoiceLayouts.export(req, layouts) }
+        routes.on(.POST, "layouts", ":id", "preview", permission: "invoice.master.read") { req in try await InvoiceLayouts.preview(req, layouts) }
+        routes.on(.PUT, "layout-assignments", "invoice", permission: "invoice.master.manage", body: .collect(maxSize: "16kb")) { req in try await InvoiceLayouts.putDefault(req, layouts) }
         routes.on(.GET, "layout-assignments", permission: "invoice.master.read") { req in try await InvoiceLayouts.getAssignments(req) }
         routes.on(.PUT, "layout-assignments", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.putAssignments(req) }
         routes.on(.POST, "documents", ":id", "preview", permission: "invoice.document.update") { req in try await InvoicePreviewJob.create(req) }
