@@ -401,10 +401,12 @@ enum InvoiceSettings {
     }
 
     static func read(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID
-        let s = try sql(req.db)
+        invoiceJSONResponse(try await load(tenant: try req.requireTenant().tenantID, on: try sql(req.db)), status: .ok)
+    }
+
+    static func load(tenant: UUID, on s: any SQLDatabase) async throws -> String {
         if let row = try await s.raw("SELECT (\(unsafeRaw: jsonSQL)) AS j FROM invoice_settings r WHERE r.tenant_id = \(bind: tenant)").first() {
-            return invoiceJSONResponse(try row.decode(column: "j", as: String.self), status: .ok)
+            return try row.decode(column: "j", as: String.self)
         }
         // noch nicht eingerichtet: Standardwerte, nichts wird angelegt
         var object: [String: Any] = ["configured": false, "rev": 0]
@@ -416,32 +418,47 @@ enum InvoiceSettings {
             default: object[f.name] = NSNull()
             }
         }
-        return invoiceJSONResponse(String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self), status: .ok)
+        return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
     }
 
-    /// Ersetzt die Einstellungen (nicht genannte Felder werden leer bzw. auf den Standard gesetzt). Gleichzeitige Aufrufe serialisieren auf der Zeile; `rev` zählt jede Änderung.
-    static func replace(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let body = try InvoiceValidation.body(req)
-        let out: String = try await invoiceTransaction(req.db) { s in
-            let values = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
-            var columns: [SQLQueryString] = [], binds: [SQLQueryString] = [], updates: [SQLQueryString] = []
-            for f in spec.fields {
-                let v = values[f.name] ?? f.defaultValue ?? .null
-                columns.append("\(unsafeRaw: f.name)"); binds.append(v.sql); updates.append("\(unsafeRaw: f.name) = EXCLUDED.\(unsafeRaw: f.name)")
+    /// Ersetzt die Einstellungen (nicht genannte Felder werden leer bzw. auf den Standard gesetzt).
+    static func replace(_ req: Request) async throws -> Response { try await write(req, partial: false) }
+    /// Changes only the given fields; everything else stays as it is.
+    static func update(_ req: Request) async throws -> Response { try await write(req, partial: true) }
+
+    private static func write(_ req: Request, partial: Bool) async throws -> Response {
+        let out = try await write(try InvoiceValidation.body(req), partial: partial, tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
+                                  requestID: req.requestId, on: req.db)
+        return invoiceJSONResponse(out, status: .ok)
+    }
+
+    /// Gleichzeitige Aufrufe serialisieren auf der Zeile; `rev` zählt jede Änderung.
+    static func write(_ body: [String: InvoiceJSON], partial: Bool, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> String {
+        try await invoiceTransaction(db) { s in
+            // Without a row there is nothing to keep: the first save needs the mandatory fields. Two first saves at once meet on the primary key below.
+            let exists = try await s.raw("SELECT 1 AS x FROM invoice_settings WHERE tenant_id = \(bind: tenant) FOR UPDATE").first() != nil
+            let values = try await spec.checked(body, requireAll: !(partial && exists), tenant: tenant, on: s)
+            if partial, values.isEmpty { return try await load(tenant: tenant, on: s) }
+            let written = partial ? spec.fields.filter { values[$0.name] != nil } : spec.fields
+            func value(_ f: InvoiceMasterSpec.Field) -> InvoiceValue { values[f.name] ?? f.defaultValue ?? .null }
+            var q: SQLQueryString
+            if partial, exists {
+                q = "UPDATE invoice_settings SET rev = rev + 1, updated_at = now()"
+                for f in written { q += ", \(unsafeRaw: f.name) = "; q += value(f).sql }
+                q += " WHERE tenant_id = \(bind: tenant)"
+            } else {
+                q = "INSERT INTO invoice_settings (tenant_id"
+                for f in spec.fields { q += ", \(unsafeRaw: f.name)" }
+                q += ") VALUES (\(bind: tenant)"
+                for f in spec.fields { q += ", "; q += value(f).sql }
+                q += ") ON CONFLICT (tenant_id) DO UPDATE SET rev = invoice_settings.rev + 1, updated_at = now()"
+                for f in written { q += ", \(unsafeRaw: f.name) = EXCLUDED.\(unsafeRaw: f.name)" }
             }
-            var q: SQLQueryString = "INSERT INTO invoice_settings (tenant_id"
-            for c in columns { q += ", "; q += c }
-            q += ") VALUES (\(bind: tenant)"
-            for b in binds { q += ", "; q += b }
-            q += ") ON CONFLICT (tenant_id) DO UPDATE SET rev = invoice_settings.rev + 1, updated_at = now()"
-            for u in updates { q += ", "; q += u }
             _ = try await s.raw(q).run()
             try await AuditLog.record(AuditEvent(action: "invoice.settings.updated", actor: actor, tenant: tenant, subjectType: "invoice.settings", subjectID: tenant.uuidString,
                                                  requestID: requestID), on: s)
             guard let row = try await s.raw("SELECT (\(unsafeRaw: jsonSQL)) AS j FROM invoice_settings r WHERE r.tenant_id = \(bind: tenant)").first() else { throw Abort(.internalServerError) }
             return try row.decode(column: "j", as: String.self)
         }
-        return invoiceJSONResponse(out, status: .ok)
     }
 }

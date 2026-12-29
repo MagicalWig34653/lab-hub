@@ -3,6 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { chooseCustomer } from '../e2e/choose-customer';
 
 // WP-FA1 against the mock backend (mock/invoice.ts): foreign orders at a final customer order, kanban board, status moves with
 // note rules, traffic light, history, dashboard card. Synthetic data only.
@@ -46,7 +47,7 @@ async function shot(page: Page, name: string) {
 /** A final customer order; the page stays on its detail. */
 async function finalOrder(page: Page) {
 	await page.getByTestId('invoice-new-order_confirmation').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('100');
@@ -70,7 +71,7 @@ test('AK-FA1-UI-1 a foreign order is created at a final order, shows the traffic
 	await bootstrap(page, context);
 	// a draft has no block
 	await page.getByTestId('invoice-new-order_confirmation').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5');
 	await page.getByTestId('invoice-line-price').fill('100');

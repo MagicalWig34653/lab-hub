@@ -17,6 +17,7 @@
 		disabled = false,
 		error = null,
 		destructive = false,
+		emphasis = 'confirm',
 		testid = 'confirm',
 		onconfirm,
 		oncancel,
@@ -31,6 +32,8 @@
 		disabled?: boolean;
 		error?: string | null;
 		destructive?: boolean;
+		/** Which button looks like the main one; `cancel` for steps that cannot be taken back. */
+		emphasis?: 'confirm' | 'cancel' | 'none';
 		testid?: string;
 		onconfirm: () => void;
 		oncancel: () => void;
@@ -75,10 +78,10 @@
 		{/if}
 	</div>
 	<div class="mt-5 flex justify-end gap-2">
-		<Button bind:ref={cancelButton} type="button" variant="outline" disabled={busy} onclick={oncancel} data-testid={`${testid}-cancel`}>
+		<Button bind:ref={cancelButton} type="button" variant={emphasis === 'cancel' ? 'default' : 'outline'} disabled={busy} onclick={oncancel} data-testid={`${testid}-cancel`}>
 			{cancelLabel ?? tx('common.cancel')}
 		</Button>
-		<Button working={busy} failed={!!error} type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy || disabled} onclick={onconfirm} data-testid={`${testid}-confirm`}>
+		<Button working={busy} failed={!!error} type="button" variant={destructive || emphasis !== 'confirm' ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy || disabled} onclick={onconfirm} data-testid={`${testid}-confirm`}>
 			{confirmLabel}
 		</Button>
 	</div>

@@ -95,12 +95,14 @@ const DMS_READ = [
 	'contact.link.read'
 ];
 const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.payment.read', 'invoice.document.create', 'invoice.document.update'];
+const CONTACT_WRITE = ['contact.contact.create', 'contact.contact.update'];
 const OWNER_PERMISSIONS = [
 	...DMS_READ,
 	...INVOICE_WRITE,
 	'invoice.document.finalize',
 	'invoice.master.manage',
-	'contact.contact.read',
+	...CONTACT_WRITE,
+	'contact.contact.delete',
 	'dms.document.trash',
 	'dms.document.purge',
 	'dms.document.retention',
@@ -123,7 +125,9 @@ const OWNER_PERMISSIONS = [
 	'tenant.module.read',
 	'tenant.module.manage'
 ];
-const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE];
+const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE, ...CONTACT_WRITE];
+const ACCOUNTANT_PERMISSIONS = [...MEMBER_PERMISSIONS, 'contact.contact.delete', 'invoice.master.manage', 'invoice.document.finalize', 'dms.settings.read'];
+const TAX_ADVISOR_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'contact.contact.read', 'invoice.master.read', 'invoice.document.read', 'invoice.payment.read'];
 /** Reader without download right: sees metadata, cannot fetch the original (AK: original download only with permission). */
 const VIEWER_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'dms.document.read'];
 
@@ -219,7 +223,7 @@ export function createMockApi(): MockApi {
 	let mastersDenied = false;
 
 	function permissionsOf(role: string): string[] {
-		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : role === 'accountant' ? [...MEMBER_PERMISSIONS, 'dms.settings.read'] : MEMBER_PERMISSIONS;
+		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : role === 'accountant' ? ACCOUNTANT_PERMISSIONS : role === 'tax_advisor' ? TAX_ADVISOR_PERMISSIONS : MEMBER_PERMISSIONS;
 		return all.filter((p) => !(importsDenied && p.startsWith('dms.import.')) && !(mastersDenied && p.startsWith('invoice.master.')));
 	}
 
@@ -705,7 +709,7 @@ export function createMockApi(): MockApi {
 				else tenant.modules.delete(parts[3]);
 				return send(res, 200, moduleState(tenant, parts[3]));
 			}
-			if (parts[2] === 'dms' || parts[2] === 'invoice' || (method === 'GET' && (sub === 'contacts' || sub === 'links'))) {
+			if (parts[2] === 'dms' || parts[2] === 'invoice' || parts[2] === 'contacts' || (method === 'GET' && sub === 'links')) {
 				// Contacts and links belong to the core; they are served while the DMS or the invoice module is on.
 				const owner = parts[2] === 'invoice' ? 'invoice' : 'dms';
 				const active = parts[2] === 'dms' || parts[2] === 'invoice' ? tenant.modules.has(owner) : tenant.modules.has('dms') || tenant.modules.has('invoice');
@@ -732,10 +736,7 @@ export function createMockApi(): MockApi {
 					require(user, tenant, 'contact.link.read');
 					return dms.links(ctx);
 				}
-				if (sub === 'contacts') {
-					require(user, tenant, 'contact.contact.read');
-					return dms.contacts(ctx);
-				}
+				if (parts[2] === 'contacts') return dms.contacts(ctx);
 				if (parts[2] === 'invoice') {
 					if (invoice.handle(ctx)) return;
 				} else if (docSettings.handleTenant(ctx) || dms.handle(ctx)) return;
@@ -808,6 +809,26 @@ export function createMockApi(): MockApi {
 			if (path === '/api/__mock/invoice/deny-masters' && req.method === 'POST') {
 				// Test helper: take the invoice master data permissions away (page shows the missing permission).
 				mastersDenied = true;
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/role' && req.method === 'POST') {
+				// Test helper: everyone in the main tenant gets this role (also the last owner).
+				const { role } = JSON.parse((await readRaw(req)).toString('utf8')) as { role: string };
+				for (const id of tenants[0].roles.keys()) tenants[0].roles.set(id, role);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/contacts' && req.method === 'POST') {
+				// Test helper: `{ contacts: [{ name, … }], clear }` for the main tenant.
+				const { contacts = [], clear = false } = JSON.parse((await readRaw(req)).toString('utf8') || '{}');
+				dms.seedContacts(ensureTenants()[0].id, contacts, clear);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/invoice/sender' && req.method === 'POST') {
+				// Test helper: changes the stored sender data, also what the page does not show.
+				invoice.setSender(JSON.parse((await readRaw(req)).toString('utf8') || '{}'));
 				send(res, 204);
 				return true;
 			}
