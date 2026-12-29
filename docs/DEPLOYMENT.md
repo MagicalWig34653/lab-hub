@@ -64,8 +64,8 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   Zähler im Rate-Limit.
 - **Healthchecks:** Backend `GET /ready` (503, bis das Schema passt); Swarm nimmt eine neue Replik erst bei grünem Healthcheck in Betrieb.
 
-Erster Owner: Die Einrichtung zeigt das Einrichtungs-Token einmal an; in der PWA eingeben. Ein neues setzt man mit
-`openssl rand -hex 24 | deploy/swarm/settings.sh --secret SETUP_TOKEN`, danach `deploy/swarm/update.sh --force`.
+Erstes Konto (Betreiber): Die Einrichtung zeigt das Einrichtungs-Token einmal an; im Browser `<Adresse>/setup` öffnen und dort eingeben.
+Ein neues setzt man mit `openssl rand -hex 24 | tee /dev/stderr | deploy/swarm/settings.sh --secret SETUP_TOKEN` (zeigt es dabei an), danach `deploy/swarm/update.sh --force`.
 
 ## 3. Einstellungen ändern
 
@@ -236,6 +236,18 @@ oder als Volume mit NFS-Treiber) oder S3. Auf einem einzelnen Knoten ist `fs` oh
 Betriebsart 3 in `deploy/setup.sh`: gleiche Images und Einstellungen in `.env`, Secrets als Dateien in `deploy/compose/secrets/`
 (0644 in einem 0700-Verzeichnis, weil die Container als UID 10001 laufen). `deploy/settings.sh` (`--show`, `--check`, `--set … --apply`,
 `--setup-token new|off`) und `deploy/update.sh` (`--image repo:tag`; das Backend wird neu erstellt, kurze Unterbrechung).
+
+Erstes Konto (Betreiber): `deploy/setup.sh` erzeugt hier kein Einrichtungs-Token. Nach der Einrichtung:
+
+```
+deploy/settings.sh --setup-token new --apply     # zeigt das Token an und startet damit
+```
+
+Dann im Browser `<Adresse>/setup` öffnen (die Adresse steht als `PUBLIC_URL` in `.env`), Token eingeben, Konto anlegen. Danach:
+
+```
+deploy/settings.sh --setup-token off --apply     # Token entfernen
+```
 
 ## 7. Nach dem ersten Merge (einmalig, Repository-Besitzer)
 
