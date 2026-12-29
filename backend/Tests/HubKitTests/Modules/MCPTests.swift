@@ -404,6 +404,56 @@ final class MCPTests: DMSTestBase {
         XCTAssertFalse(dump.contains("streng"))
         XCTAssertFalse(dump.contains(d.id))
     }
+
+    // MARK: Audit log retention and visible write errors (card 853517F7)
+
+    func testAuditEntriesOlderThanRetentionAreRemoved() async throws {
+        let w = try await world()
+        let t = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
+        for (tool, age) in [("expired", 91), ("kept", 89)] {
+            try await db.raw("INSERT INTO mcp_audit (method, tool, ok, occurred_at) VALUES ('tools/call', \(bind: tool), true, now() - make_interval(days => \(bind: age)::int))").run()
+        }
+        let r = try await rpc(t, "ping")
+        XCTAssertEqual(r.status, .ok)
+        let tools = try await auditRows().compactMap(\.tool)
+        XCTAssertEqual(tools, ["kept"])
+    }
+
+    func testAuditWriteFailureIsLoggedAndTheCallStillSucceeds() async throws {
+        let w = try await world()
+        let t = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
+        let lines = CapturedLog()
+        app1.logger = Logger(label: "test.mcp") { _ in CapturingLogHandler(lines: lines) }
+        try await db.raw("ALTER TABLE mcp_audit ADD CONSTRAINT mcp_audit_test_reject CHECK (false) NOT VALID").run()
+        let r = try await rpc(t, "ping")
+        try await db.raw("ALTER TABLE mcp_audit DROP CONSTRAINT mcp_audit_test_reject").run()
+        XCTAssertEqual(r.status, .ok)
+        let warnings = lines.all.filter { $0.contains("mcp_audit") }
+        XCTAssertEqual(warnings.count, 1, "\(lines.all)")
+        // 23514 = check_violation: enough to find the cause, without the bound values or the token
+        XCTAssertTrue(warnings.first?.hasPrefix("warning ") == true && warnings.first?.contains("23514") == true, "\(warnings)")
+        XCTAssertFalse(warnings.contains { $0.contains(t) || $0.contains(w.tenantA.lowercased()) })
+    }
+}
+
+private final class CapturedLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func append(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
+}
+
+private struct CapturingLogHandler: LogHandler {
+    let lines: CapturedLog
+    var metadata: Logger.Metadata = [:]
+    var logLevel: Logger.Level = .info
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { metadata[key] }
+        set { metadata[key] = newValue }
+    }
+    func log(level: Logger.Level, message: Logger.Message, metadata: Logger.Metadata?, source: String, file: String, function: String, line: UInt) {
+        lines.append("\(level) \(message) \(self.metadata.merging(metadata ?? [:]) { _, new in new })")
+    }
 }
 
 private extension String {
