@@ -123,6 +123,11 @@ enum ApiTokens {
             days = d
         } else { days = defaultDays }
         let tenant = try await bindingTenant(user: user, body: body, on: db)
+        let webhookScopes = WebhookPermission.all.intersection(requested)
+        if !webhookScopes.isEmpty {
+            guard let role = try await TenancyService.role(of: user, in: tenant, on: db),
+                  webhookScopes.isSubset(of: Permissions.of(role)) else { throw HubError.invalid("scopes", "unknown_scope") }
+        }
         let token = newToken()
         let scopeList = Array(Set(requested)).sorted()
         return try await inTransaction(db) { s in
@@ -212,7 +217,9 @@ package func registerApiTokenRoutes(_ app: Application) {
         guard let buffer = req.body.data, let body = StrictJSON.object(Data(buffer: buffer)) else { throw HubError.invalid("body") }
         let user = try req.requireAuth().user
         // The system scopes (backup over MCP) are for the instance operator only.
-        let scopes = req.application.hubModules.tokenScopes.union(user.isOperator ? SystemScope.all : [])
+        let scopes = req.application.hubModules.tokenScopes
+            .union(user.isOperator ? SystemScope.all : [])
+            .union(WebhookPermission.all)
         let created = try await ApiTokens.create(user: user.id, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
         return try jsonResponse(try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)), status: .created)
     }

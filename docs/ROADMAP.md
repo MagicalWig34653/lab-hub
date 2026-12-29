@@ -145,6 +145,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 **WP-K7 Events/Outbox/Webhooks (M).** Akzeptanz: AK-K7-1…3 (`ARCHITEKTUR.md` 4.9); Webhook-Signatur, Retry/Backoff, SSRF-Schutz getestet; `LISTEN/NOTIFY` als Weckruf. Abh.: K3.
 *Status WP-K7 (24.12.2026): umgesetzt und getestet (`WebhookTests.swift`): Kern-Outbox `events`, `webhook_endpoints`, `event_deliveries` (Migration `029_events_webhooks`), Job `webhook.deliver`, API und Vertrag, keine Oberfläche, keine MCP-Werkzeuge. Ereignisse: `dms.document.classified`, `invoice.document.finalized`. Offen: Zustellung an Module (kommt mit dem ersten Modul, das ein Ereignis abnimmt), Aufräumen alter Ereignisse, PWA-Live-Updates, weitere Ereignisarten; Tabelle `dms_event_outbox` wird nicht mehr beschrieben und später entfernt (Contract-Schritt).*
 
+*Nachtrag B970F69A (29.12.2026): Einstellungen → Verbundene Dienste und die MCP-Werkzeuge setzen AK-K7-4/5 mit denselben Mandantenrechten um. Stand und Tests stehen in [der Übergabe zu WP-K7](handoff/WP-K7.md).*
+
 ## Phase 1 – DMS M1
 
 **WP-D1 ObjectStore (M).** Ziel: Protokoll `ObjectStore`, Implementierungen FS und DB (`bytea`/Large Object), S3 (nach F-06 priorisieren), Tabelle `files`. Akzeptanz: AK-D1-1 Contract-Test gegen alle Backends (put/get/exists/delete, Hash-Prüfung, Streaming ohne Vollpuffern bei 1 GiB synthetisch, Speicherverbrauch begrenzt); D1-2 `put` mit falschem Hash scheitert; D1-3 gleiche Bytes → eine Speicherung (Dedup); D1-4 FS-Backend nur mit Konfigurationswarnung bei Replikas>1 (Test der Konfigurationsprüfung). Test: S3 gegen lokalen Garage/MinIO in Testprofil (Docker), sonst übersprungen mit Ausgabe. Abh.: K0. **P**.

@@ -12,7 +12,7 @@
 <!-- The settings pages are listed in the sidebar group "Einstellungen" (WP-F4c). -->
 {#if current}
 	<PageHeader title={t(`settings.${current}` as MessageKey)} lead={t(`settings.lead.${current}` as MessageKey)} />
-{:else}
+{:else if page.url.pathname !== '/settings/webhooks'}
 	<PageHeader title={t('settings.title')} />
 {/if}
 {@render children()}
