@@ -146,7 +146,7 @@
 					<summary class="focus-visible:ring-ring/50 -m-1 flex cursor-pointer list-none items-center justify-between gap-2 rounded-md p-1 font-medium focus-visible:ring-3 [&::-webkit-details-marker]:hidden">
 						{tx(`invoice.takeover.note.${group.code}`, { count: group.notes.length })}<ChevronDown class="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
 					</summary>
-					<p class="text-muted-foreground mt-2">{tx(`invoice.takeover.note.${group.code}.text`)}</p>
+					<p class="text-muted-foreground mt-2">{tx(done && group.code === 'tax_rate_missing' ? 'invoice.takeover.note.tax_rate_missing.done' : `invoice.takeover.note.${group.code}.text`)}</p>
 					<ul class="mt-2 space-y-1">
 						{#each group.notes.slice(0, SHOWN) as note, i (i)}
 							{@const name = note.name || tx('invoice.takeover.noName')}

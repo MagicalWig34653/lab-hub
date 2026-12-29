@@ -73,6 +73,9 @@ test('take over: preview first, tax rate for articles without one, then only new
 	await expect(page.getByTestId('takeover-customers')).toHaveText(/2 neu\s*1 mit vorhandenen verbunden\s*1 nicht übernehmbar/);
 	await expect(page.getByTestId('takeover-items')).toHaveText(/1 neu\s*1 nicht übernehmbar/);
 	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Falsch AG: USt-IdNr. ungültig');
+	// both groups that stay behind carry the word of the counters above
+	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Nicht übernehmbar: Angabe ungültig (1)');
+	await expect(page.getByTestId('takeover-note-tax_rate_missing')).toContainText('Nicht übernehmbar: Artikel ohne Steuersatz (1)');
 	await shots(page, 'uebernahme-vorschau');
 	await page.getByTestId('takeover-tax').selectOption('19');
 	await expect(page.getByTestId('takeover-items')).toHaveText(/2 neu/);
@@ -91,9 +94,13 @@ test('take over: preview first, tax rate for articles without one, then only new
 	await choose(page, data([customer(1, 'Birkenhof GmbH')], [article(1, 'Brett')]));
 	await expect(page.getByTestId('takeover-nothing')).toBeVisible();
 	await expect(page.getByTestId('takeover-take')).toHaveCount(0);
-	await choose(page, data([customer(1, 'Birkenhof GmbH'), customer(5, 'Neu dabei OHG')]));
+	await choose(page, data([customer(1, 'Birkenhof GmbH'), customer(5, 'Neu dabei OHG')], [article(3, 'Ohne Satz')]));
 	await expect(page.getByTestId('takeover-customers')).toHaveText(/1 neu\s*1 schon übernommen/);
 	await page.getByTestId('takeover-take').click();
+	// the choice is gone on the last page, so the hint says how to get the article after all
+	await expect(page.getByTestId('takeover-done')).toBeVisible();
+	await page.getByTestId('takeover-note-tax_rate_missing').locator('summary').click();
+	await expect(page.getByTestId('takeover-note-tax_rate_missing')).toContainText('Wähle dieselbe Datei noch einmal');
 	await page.getByTestId('takeover-to-customers').click();
 	await expect(page.getByTestId('customer-row')).toHaveCount(4);
 });
