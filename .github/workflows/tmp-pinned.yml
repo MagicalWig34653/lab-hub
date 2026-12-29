@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - run: |
           docker build -t labhub-ci:smoke . &
-          docker build -f Dockerfile.worker -t labhub-ci:smoke-worker . &
+          docker build -f Dockerfile.worker --target worker -t labhub-ci:smoke-worker . &
           wait -n; wait -n
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
