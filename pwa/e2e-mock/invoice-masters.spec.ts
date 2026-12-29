@@ -394,7 +394,7 @@ test('AK-F6m-11 new order without customers and finalize without sender data say
 	await page.getByTestId('invoice-line-description').fill('Druck');
 	await page.getByTestId('invoice-line-price').fill('10');
 	await page.getByTestId('invoice-save').click();
-	await page.route('**/finalize', (route) =>
+	await page.route((url) => url.pathname.endsWith('/finalize'), (route) =>
 		route.fulfill({
 			status: 422,
 			contentType: 'application/problem+json',
