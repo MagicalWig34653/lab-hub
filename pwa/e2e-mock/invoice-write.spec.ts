@@ -56,6 +56,7 @@ async function fillInvoice(page: Page, price = '1000') {
 	await page.getByTestId('invoice-line-description').first().fill('Katalog, 48 Seiten');
 	await page.getByTestId('invoice-line-quantity').first().fill('10');
 	await page.getByTestId('invoice-line-price').first().fill(String(Number(price) / 10));
+	await page.getByTestId('invoice-delivery-date').fill(iso(-1));
 }
 const term = (page: Page, name: string) => page.getByTestId('invoice-term').getByText(name, { exact: true }).click();
 async function finalInvoice(page: Page, reference = '') {
@@ -89,7 +90,6 @@ for (const [device, viewport] of [
 		await expect(page.getByTestId('invoice-due')).toHaveText(`Fällig am ${shown(iso(14))}`);
 		await expect(page.getByTestId('invoice-preview-totals')).toHaveCount(0);
 		await fillInvoice(page);
-		await page.getByTestId('invoice-delivery-date').fill(iso(-1));
 		await page.getByTestId('invoice-buyer-reference').fill('04011000-1234512345-06');
 		await expect(page.getByTestId('preview-gross')).toHaveText(euro('1.190,00 €'));
 		await term(page, '30 Tage');
@@ -370,7 +370,6 @@ for (const mode of ['light', 'dark'] as const) {
 		await expect(page.getByTestId('invoice-problems')).toBeVisible();
 		await both('rechnung-pruefen');
 		await fillInvoice(page);
-		await page.getByTestId('invoice-delivery-date').fill(iso(-1));
 		await page.getByTestId('invoice-buyer-reference').fill('04011000-1234512345-06');
 		await expect(page.getByTestId('preview-gross')).toHaveText(euro('1.190,00 €'));
 		await both('rechnung-neu');

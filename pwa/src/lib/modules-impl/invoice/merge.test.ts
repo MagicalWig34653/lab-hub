@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLine, mergeForm, type DraftForm } from './documents';
 
-const base: DraftForm = { contactId: 'a', issueDate: '2026-12-05', deliveryDate: '', dueDate: '', buyerReference: '', note: '', lines: [emptyLine()] };
+const base: DraftForm = { contactId: 'a', issueDate: '2026-12-05', deliveryDate: '', dueDate: '', buyerReference: '', headerText: '', footerText: '', note: '', lines: [emptyLine()] };
 
 describe('mergeForm (save conflict)', () => {
 	it('puts only the own changes on the stored version', () => {

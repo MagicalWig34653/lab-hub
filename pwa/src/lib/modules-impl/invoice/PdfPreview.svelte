@@ -4,8 +4,8 @@
 	import { Button } from '#lib/components/ui/button';
 	import { tx } from '#lib/i18n/index.svelte';
 
-	/** A sample invoice in this layout, made by the server when the page opens and after every saved change (the parent keys by version). */
-	let { tenant, id, name }: { tenant: string; id: string; name: string } = $props();
+	/** A PDF the server makes for looking at only: `ask` orders it when this block appears (the parent keys it to make a new one). */
+	let { tenant, ask, text, frame, testid }: { tenant: string; ask: () => Promise<{ id: string; expires_at: string }>; text: string; frame: string; testid: string } = $props();
 
 	const POLL_MS = 1500;
 	const MAX_POLLS = 60;
@@ -22,7 +22,7 @@
 		clearTimeout(timer);
 		status = 'working';
 		try {
-			const asked = await invoiceLayoutApi.preview(tenant, id);
+			const asked = await ask();
 			await poll(asked.id, new Date(asked.expires_at).getTime(), 0);
 		} catch (e) {
 			if (!gone) status = e instanceof ApiError && e.status === 429 ? 'tooMany' : 'failed';
@@ -54,23 +54,23 @@
 	});
 </script>
 
-<section class="panel space-y-3" aria-labelledby="layout-preview-title" data-testid="layout-preview">
+<section class="panel space-y-3" aria-labelledby={`${testid}-title`} data-testid={testid}>
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h2 id="layout-preview-title" class="panel-title">{tx('invoice.layouts.preview')}</h2>
+		<h2 id={`${testid}-title`} class="panel-title">{tx('invoice.layouts.preview')}</h2>
 		{#if status === 'ready'}
-			<Button href={link} target="_blank" rel="noopener" variant="outline" data-testid="layout-preview-open">{tx('invoice.layouts.preview.open')}</Button>
+			<Button href={link} target="_blank" rel="noopener" variant="outline" data-testid={`${testid}-open`}>{tx('invoice.layouts.preview.open')}</Button>
 		{/if}
 	</div>
-	<p class="text-muted-foreground text-sm">{tx('invoice.layouts.preview.text')}</p>
+	<p class="text-muted-foreground text-sm">{text}</p>
 	{#if status === 'working'}
-		<p class="text-sm" role="status" data-testid="layout-preview-working">{tx('invoice.layouts.preview.working')}</p>
+		<p class="text-sm" role="status" data-testid={`${testid}-working`}>{tx('invoice.layouts.preview.working')}</p>
 		{#if inline}<div class="bg-muted aspect-[210/297] w-full animate-pulse rounded-lg" aria-hidden="true"></div>{/if}
 	{:else if status === 'ready'}
 		{#if inline && blobUrl}
-			<iframe src={`${blobUrl}#toolbar=0&navpanes=0&view=FitH`} title={tx('invoice.layouts.preview.frame', { name })} class="aspect-[210/297] w-full rounded-lg border bg-white" data-testid="layout-preview-frame"></iframe>
+			<iframe src={`${blobUrl}#toolbar=0&navpanes=0&view=FitH`} title={frame} class="aspect-[210/297] w-full rounded-lg border bg-white" data-testid={`${testid}-frame`}></iframe>
 		{/if}
 	{:else}
-		<p role="alert" class="text-sm font-medium" data-testid={`layout-preview-${status}`}>{tx(`invoice.layouts.preview.${status}`)}</p>
-		<Button type="button" variant="outline" onclick={start} data-testid="layout-preview-again">{tx('invoice.layouts.preview.again')}</Button>
+		<p role="alert" class="text-sm font-medium" data-testid={`${testid}-${status}`}>{tx(`invoice.layouts.preview.${status}`)}</p>
+		<Button type="button" variant="outline" onclick={start} data-testid={`${testid}-again`}>{tx('invoice.layouts.preview.again')}</Button>
 	{/if}
 </section>

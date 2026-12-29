@@ -109,7 +109,7 @@ export const staysAsContact = (c: Contact): boolean => c.is_supplier || c.is_cor
 // ---- sender data ----
 
 export const SENDER_FIELDS = [
-	'sender_name', 'sender_addition', 'street', 'postal_code', 'city', 'country', 'tax_number', 'vat_id', 'email', 'phone', 'mobile', 'fax', 'website', 'bank_name', 'iban', 'bic', 'currency', 'abbreviation', 'payment_term_days'
+	'sender_name', 'sender_addition', 'street', 'postal_code', 'city', 'country', 'tax_number', 'vat_id', 'email', 'phone', 'mobile', 'fax', 'website', 'bank_name', 'iban', 'bic', 'currency', 'abbreviation', 'payment_term_days', 'header_text', 'footer_text'
 ] as const;
 export type SenderField = (typeof SENDER_FIELDS)[number];
 export type SenderForm = Record<SenderField, string>;

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import X from '@lucide/svelte/icons/x';
 	import LeaveGuard, { Leave } from '#lib/components/app/LeaveGuard.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
@@ -8,14 +11,16 @@
 	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
+	import { Textarea } from '#lib/components/ui/textarea';
 	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { addDays, draftProblems, emptyForm, emptyLine, formFromDocument, mergeForm, previewLines, termOf, termOptions, toInput, toPatch, todayIso, typeForKind, type Carry, type DraftForm, type DraftProblem, type EntryKind } from './documents';
+	import { addDays, draftProblems, emptyForm, emptyHeading, emptyLine, formFromDocument, itemNumber, mergeForm, previewLines, serviceText, termOf, termOptions, toInput, toPatch, todayIso, typeForKind, UNITS, type Carry, type DraftForm, type DraftProblem, type EntryKind, type LineDraft } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
 	import CustomerPicker from './CustomerPicker.svelte';
 	import { sameVat } from './customers';
 	import SameVatHint from './SameVatHint.svelte';
+	import ServiceDate from './ServiceDate.svelte';
 	import Totals from './Totals.svelte';
 
 	/** New quote, order or invoice (`kind`), or the editor of a stored draft (`draft`, WP-F6b); both with the totals the server calculates. */
@@ -43,7 +48,8 @@
 	const storedValue = (k: keyof DraftForm): string => {
 		if (k === 'lines') return '';
 		if (k === 'contactId') return known[stored.contactId]?.display_name ?? '';
-		if (k === 'note' || k === 'buyerReference') return stored[k];
+		if (k === 'note' || k === 'buyerReference' || k === 'headerText' || k === 'footerText') return stored[k];
+		if (k === 'deliveryDate' && stored[k].length === 7) return serviceText(`${stored[k]}-01`, 'month', i18n.locale);
 		return stored[k] ? formatDate(stored[k], i18n.locale) : '';
 	};
 
@@ -92,24 +98,29 @@
 		form.issueDate = value;
 		if (isInvoice && term !== 'date') form.dueDate = addDays(value, term);
 	}
-	async function loadTerm() {
+	/** Texts every new invoice of the company starts with; `null`: not known here, then the server puts them in. */
+	let companyTexts = $state<{ headerText: string; footerText: string } | null>(null);
+	async function loadCompany() {
 		if (workspace.can('invoice.master.read')) {
 			try {
-				companyTerm = (await invoiceMasterApi.settings(tenant)).payment_term_days;
+				const settings = await invoiceMasterApi.settings(tenant);
+				companyTerm = settings.payment_term_days;
+				companyTexts = { headerText: settings.header_text ?? '', footerText: settings.footer_text ?? '' };
 			} catch {
 				// the usual term stays; it can be changed right here
 			}
 		}
 		if (draft) return void (term = termOf(form.issueDate, form.dueDate, terms));
 		setTerm(companyTerm);
-		// the suggested due date is no input of the person: leaving asks nothing
-		initial = JSON.stringify({ ...stored, dueDate: form.dueDate });
+		Object.assign(form, companyTexts ?? {});
+		// what is only suggested is no input of the person: leaving asks nothing
+		initial = JSON.stringify({ ...stored, dueDate: form.dueDate, ...companyTexts });
 	}
 
 	async function load() {
 		try {
 			const ids = [...new Set([form.contactId, stored.contactId])].filter(Boolean);
-			const [t] = await Promise.all([invoiceApi.types(tenant), isInvoice ? loadTerm() : null, ...ids.map(loadContact)]);
+			const [t] = await Promise.all([invoiceApi.types(tenant), isInvoice ? loadCompany() : null, ...ids.map(loadContact)]);
 			types = t.items;
 		} catch (e) {
 			error = errorMessage(e);
@@ -170,17 +181,44 @@
 	/** A new invoice can be finalized from here; every other document is stored first. */
 	const finalizes = $derived(!draft && isInvoice && workspace.can('invoice.document.finalize'));
 	let finalizing = $state(false);
-	const problems = $derived(submitted ? draftProblems(form) : []);
+	/** The last click wanted to finalize: that needs more than a draft. */
+	let wantsFinal = $state(false);
+	const problems = $derived(submitted ? draftProblems(form, wantsFinal) : []);
 	const fieldLabel = (field: string) => tx(`invoice.form.line.${field === 'unitPrice' ? 'unitPrice' : field}`);
 	const describe = (p: DraftProblem): string =>
-		typeof p === 'string' ? tx(`invoice.form.problem.${p}`) : tx('invoice.form.problem.line', { n: p.line + 1, field: fieldLabel(p.field) });
+		typeof p === 'string' ? tx(`invoice.form.problem.${p}`) : tx('invoice.form.problem.line', { n: itemNumber(form.lines, p.line), field: fieldLabel(p.field) });
 	const lineInvalid = (index: number, field: string) => problems.some((p) => typeof p !== 'string' && p.line === index && p.field === field);
+
+	// ---- lines: add, move, remove; the focus stays with what was changed ----
+	let lineList = $state<HTMLFieldSetElement | null>(null);
+	async function focusLine(index: number, ...selectors: string[]) {
+		await tick();
+		const row = lineList?.querySelectorAll('[data-line]')[index];
+		selectors.map((s) => row?.querySelector<HTMLElement>(s)).find((e) => e)?.focus();
+	}
+	function addLine(line: LineDraft) {
+		form.lines = [...form.lines, line];
+		void focusLine(form.lines.length - 1, '[data-first]');
+	}
+	function moveLine(index: number, by: 1 | -1) {
+		const lines = [...form.lines];
+		[lines[index], lines[index + by]] = [lines[index + by], lines[index]];
+		form.lines = lines;
+		void focusLine(index + by, `[data-move="${by}"]:enabled`, '[data-move]:enabled');
+	}
+	function removeLine(index: number) {
+		form.lines = form.lines.filter((_, i) => i !== index);
+		void focusLine(Math.min(index, form.lines.length - 1), '[data-first]');
+	}
+	const lineName = (line: LineDraft, index: number) =>
+		line.kind === 'heading' ? tx('invoice.form.line.heading') : line.kind === 'text' ? tx('invoice.form.line.text') : tx('invoice.form.line.item', { n: itemNumber(form.lines, index) });
 
 	/** `finalize`: the new invoice is stored and the document page goes on with what finalizing asks. */
 	async function save(finalize = false) {
 		if (conflict || busy) return;
 		submitted = true;
-		if ((!draft && !documentType) || draftProblems(form).length > 0 || contactGone) {
+		wantsFinal = finalize;
+		if ((!draft && !documentType) || draftProblems(form, finalize).length > 0 || contactGone) {
 			// the message sits at the top; on a phone the button is far below it
 			await tick();
 			problemBox?.focus();
@@ -200,7 +238,7 @@
 						toPatch(form, draft.kind),
 						draft.rev
 					)
-				: await invoiceApi.create(tenant, toInput(form, documentType!.id, documentKind));
+				: await invoiceApi.create(tenant, toInput(form, documentType!.id, documentKind, isInvoice && !companyTexts));
 			leave.free = true;
 			await goto(`/invoice/${saved.id}`, draft ? { state: { invoiceSaved: true } } : finalize ? { state: { finalize: true }, replaceState: true } : undefined);
 		} catch (e) {
@@ -287,10 +325,15 @@
 				<span class="mb-1 block">{tx(isInvoice ? 'invoice.form.invoiceDate' : 'invoice.form.issueDate')}</span>
 				<Input type="date" bind:value={() => form.issueDate, setIssueDate} data-testid="invoice-issue-date" aria-invalid={problems.includes('issueDate')} />
 			</label>
-			<label class="block text-sm">
-				<span class="mb-1 block">{tx(isInvoice || isCredit ? 'invoice.form.serviceDate' : 'invoice.form.deliveryDate')}</span>
-				<Input type="date" bind:value={form.deliveryDate} data-testid="invoice-delivery-date" />
-			</label>
+			<div class="sm:col-span-2">
+				<ServiceDate
+					bind:value={form.deliveryDate}
+					label={tx(isInvoice || isCredit ? 'invoice.form.serviceDate' : 'invoice.form.deliveryDate')}
+					hint={isInvoice ? tx('invoice.form.serviceHint') : undefined}
+					year={Number(form.issueDate.slice(0, 4)) || new Date().getFullYear()}
+					invalid={problems.includes('serviceDate')}
+				/>
+			</div>
 		</div>
 
 		{#if isInvoice}
@@ -317,48 +360,83 @@
 			</fieldset>
 		{/if}
 
-		<fieldset class="space-y-3">
+		<div class="text-sm">
+			<label class="block">
+				<span class="mb-1 block">{tx('invoice.form.headerText')}</span>
+				<Textarea bind:value={form.headerText} lines={2} maxlength={5000} aria-describedby="invoice-header-text-hint" data-testid="invoice-header-text" />
+			</label>
+			<p id="invoice-header-text-hint" class="text-muted-foreground mt-1 text-xs">
+				{tx('invoice.form.headerTextHint')}
+				{#if !draft && companyTexts && !companyTexts.headerText && !companyTexts.footerText && workspace.can('invoice.master.manage')}
+					<a class="text-ui-accent-ink underline underline-offset-2" href="/invoice/sender" data-testid="invoice-texts-link">{tx('invoice.form.textsLink')}</a>
+				{/if}
+			</p>
+		</div>
+
+		<fieldset bind:this={lineList} class="space-y-3">
 			<legend class="mb-1 text-sm font-medium">{tx('invoice.form.lines')}</legend>
+			<p class="text-muted-foreground text-xs">{tx('invoice.form.linesHint')}</p>
 			{#each form.lines as line, index (index)}
-				<div class="grid items-end gap-2 sm:grid-cols-[1fr_6rem_8rem_5rem_auto]" data-testid="invoice-line">
-					<label class="block text-sm" class:sm:col-span-4={line.kind === 'text'}>
-						<span class="mb-1 block">{tx(line.kind === 'text' ? 'invoice.form.line.text' : 'invoice.form.line.description')}</span>
-						<Input bind:value={line.description} data-testid="invoice-line-description" aria-invalid={lineInvalid(index, 'description')} />
-					</label>
-					{#if line.kind !== 'text'}
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.form.line.quantity')}</span>
-						<Input inputmode="decimal" bind:value={line.quantity} data-testid="invoice-line-quantity" aria-invalid={lineInvalid(index, 'quantity')} />
-					</label>
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.form.line.unitPrice')}</span>
-						<Input inputmode="decimal" bind:value={line.unitPrice} data-testid="invoice-line-price" aria-invalid={lineInvalid(index, 'unitPrice')} />
-					</label>
-					<label class="block text-sm">
-						<span class="mb-1 block">{tx('invoice.form.line.taxRate')}</span>
-						<Input inputmode="decimal" bind:value={line.taxRate} data-testid="invoice-line-tax" aria-invalid={lineInvalid(index, 'taxRate')} />
-					</label>
+				{@const name = lineName(line, index)}
+				<div class={['space-y-3 rounded-lg border p-3', line.kind === 'heading' && 'bg-muted/50']} role="group" aria-label={name} data-line data-testid="invoice-line">
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-sm font-medium" aria-hidden="true">{name}</span>
+						<div class="-my-1 flex gap-1">
+							<Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={tx('invoice.form.line.up', { name })} onclick={() => moveLine(index, -1)} data-move="-1" data-testid="invoice-line-up"><ArrowUp aria-hidden="true" /></Button>
+							<Button type="button" variant="ghost" size="icon" disabled={index === form.lines.length - 1} aria-label={tx('invoice.form.line.down', { name })} onclick={() => moveLine(index, 1)} data-move="1" data-testid="invoice-line-down"><ArrowDown aria-hidden="true" /></Button>
+							<Button type="button" variant="ghost" size="icon" disabled={form.lines.length === 1} aria-label={tx('invoice.form.line.remove', { name })} onclick={() => removeLine(index)} data-testid="invoice-line-remove"><X aria-hidden="true" /></Button>
+						</div>
+					</div>
+					{#if line.kind === 'heading'}
+						<Input bind:value={line.description} maxlength={5000} class="font-medium" aria-label={name} data-first data-testid="invoice-line-heading" />
+					{:else}
+						<label class="block text-sm">
+							<span class={line.kind === 'text' ? 'sr-only' : 'mb-1 block'}>{line.kind === 'text' ? name : tx('invoice.form.line.description')}</span>
+							<Textarea bind:value={line.description} maxlength={5000} aria-invalid={lineInvalid(index, 'description')} data-first data-testid="invoice-line-description" />
+						</label>
 					{/if}
-					<Button
-						type="button"
-						variant="outline"
-						disabled={form.lines.length === 1}
-						aria-label={tx('invoice.form.line.remove', { n: index + 1 })}
-						onclick={() => (form.lines = form.lines.filter((_, i) => i !== index))}
-					>
-						<span class="hidden sm:inline" aria-hidden="true">×</span>
-						<span class="sm:hidden">{tx('invoice.form.line.remove', { n: index + 1 })}</span>
-					</Button>
+					{#if line.kind !== 'text' && line.kind !== 'heading'}
+						<div class="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1.4fr_5rem]">
+							<label class="block text-sm">
+								<span class="mb-1 block">{tx('invoice.form.line.quantity')}</span>
+								<Input inputmode="decimal" bind:value={line.quantity} data-testid="invoice-line-quantity" aria-invalid={lineInvalid(index, 'quantity')} />
+							</label>
+							<label class="block text-sm">
+								<span class="mb-1 block">{tx('invoice.form.line.unit')}</span>
+								<select class={selectClass} bind:value={line.unit} data-testid="invoice-line-unit">
+									<option value="">{tx('invoice.form.line.noUnit')}</option>
+									<!-- a unit stored from elsewhere stays on offer -->
+									{#each [...new Set([...UNITS, line.unit])].filter(Boolean) as unit (unit)}<option value={unit}>{unit}</option>{/each}
+								</select>
+							</label>
+							<label class="block text-sm">
+								<span class="mb-1 block">{tx('invoice.form.line.unitPrice')}</span>
+								<Input inputmode="decimal" bind:value={line.unitPrice} data-testid="invoice-line-price" aria-invalid={lineInvalid(index, 'unitPrice')} />
+							</label>
+							<label class="block text-sm">
+								<span class="mb-1 block">{tx('invoice.form.line.taxRate')}</span>
+								<Input inputmode="decimal" bind:value={line.taxRate} data-testid="invoice-line-tax" aria-invalid={lineInvalid(index, 'taxRate')} />
+							</label>
+						</div>
+					{/if}
 				</div>
 			{/each}
-			<Button type="button" variant="outline" onclick={() => (form.lines = [...form.lines, emptyLine()])} data-testid="invoice-line-add">
-				{tx('invoice.form.line.add')}
-			</Button>
+			<div class="flex flex-wrap gap-2">
+				<Button type="button" variant="outline" onclick={() => addLine(emptyLine())} data-testid="invoice-line-add">{tx('invoice.form.line.add')}</Button>
+				<Button type="button" variant="outline" onclick={() => addLine(emptyHeading())} data-testid="invoice-heading-add">{tx('invoice.form.line.addHeading')}</Button>
+			</div>
 		</fieldset>
 
 		<label class="block text-sm">
+			<span class="mb-1 block">{tx('invoice.form.footerText')}</span>
+			<Textarea bind:value={form.footerText} lines={2} maxlength={5000} aria-describedby="invoice-footer-text-hint" data-testid="invoice-footer-text" />
+			<span id="invoice-footer-text-hint" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.form.footerTextHint')}</span>
+		</label>
+
+		<label class="block text-sm">
 			<span class="mb-1 block">{tx('invoice.form.note')}</span>
-			<Input bind:value={form.note} data-testid="invoice-note" />
+			<Input bind:value={form.note} aria-describedby="invoice-note-hint" data-testid="invoice-note" />
+			<span id="invoice-note-hint" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.form.noteHint')}</span>
 		</label>
 		{#if isInvoice}
 			<label class="block text-sm">

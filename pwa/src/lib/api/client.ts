@@ -590,7 +590,7 @@ const ifMatch = (rev: number | undefined): Record<string, string> => (rev === un
 
 /** Invoice documents (WP-R2/R3 routes, WP-F6a slice): list, read, create a draft, finalize, convert. Amounts are decimal strings; the server calculates. */
 export interface InvoiceLineInput {
-	kind: 'item' | 'text';
+	kind: 'item' | 'text' | 'heading';
 	description: string;
 	quantity?: string;
 	unit_price?: string;
@@ -614,6 +614,9 @@ export interface InvoiceDocumentInput {
 	contact_id: string;
 	issue_date: string;
 	delivery_date?: string | null;
+	delivery_period?: 'day' | 'month';
+	header_text?: string | null;
+	footer_text?: string | null;
 	note?: string | null;
 	lines: InvoiceLineInput[];
 }
@@ -635,6 +638,8 @@ export const invoiceApi = {
 		request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/${id}/calculate`, { lines }),
 	/** Totals of a document that is not stored yet. */
 	calculateNew: (tenant: string, lines: InvoiceLineInput[]) => request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/calculate`, { lines }),
+	/** PDF of a draft as it would look after finalizing; fetched with `invoiceLayoutApi.previewPdf`. */
+	preview: (tenant: string, id: string) => request<{ id: string; expires_at: string }>('POST', `/tenants/${tenant}/invoice/documents/${id}/preview`, {}),
 	pdfUrl: (tenant: string, id: string, disposition: 'inline' | 'attachment') =>
 		`${BASE}/tenants/${tenant}/invoice/documents/${id}/pdf?disposition=${disposition}`,
 	async pdfState(tenant: string, id: string): Promise<InvoicePdfState> {

@@ -1,3 +1,5 @@
+import { formatDate } from '#lib/format';
+import type { Locale } from '#lib/i18n/index.svelte';
 import type { InvoiceBalance, InvoiceDocument, InvoiceDocumentInput, InvoiceDocumentType, InvoiceLineInput } from '#lib/api/client';
 
 /** Document kinds the entry points create (WP-F6a, invoice: card 87A186A3). A credit note starts at its invoice. */
@@ -27,12 +29,17 @@ export function normalizeDecimal(text: string): string | null {
 	return DECIMAL.test(value) ? value : null;
 }
 
+/** Units on offer; each has its code in the e-invoice (`InvoiceEInvoiceTests` checks the same list). */
+export const UNITS = ['Stk.', 'Std.', 'Min.', 'Tag', 'Tage', 'Woche', 'Wochen', 'Monat', 'Monate', 'pauschal', 'Set', 'Paar', 'm', 'm²', 'm³', 'km', 'g', 'kg', 'l'] as const;
+
 export interface LineDraft {
-	/** Text lines carry a description only. */
-	kind?: 'item' | 'text';
-	/** Stored fields the editor does not show (unit, item, discount): sent back unchanged, a PATCH replaces the lines. */
+	/** Text lines and headings carry a description only; a heading groups the lines below it. */
+	kind?: 'item' | 'text' | 'heading';
+	/** Stored fields the editor does not show (item, discount): sent back unchanged, a PATCH replaces the lines. */
 	rest?: Partial<InvoiceLineInput>;
+	/** The first line is printed bold when more follow. */
 	description: string;
+	unit: string;
 	quantity: string;
 	unitPrice: string;
 	taxRate: string;
@@ -41,11 +48,16 @@ export interface LineDraft {
 export interface DraftForm {
 	contactId: string;
 	issueDate: string;
+	/** Date of supply: a day (`yyyy-MM-dd`) or a whole month (`yyyy-MM`). */
 	deliveryDate: string;
 	/** Invoice: due on. */
 	dueDate: string;
 	/** Invoice: what an XRechnung names as the reference of the customer. */
 	buyerReference: string;
+	/** Printed above the lines and below the totals. */
+	headerText: string;
+	footerText: string;
+	/** Never printed. */
 	note: string;
 	lines: LineDraft[];
 }
@@ -67,23 +79,30 @@ export function mergeForm(carry: Carry, stored: DraftForm): { form: DraftForm; m
 	};
 }
 
-export const emptyForm = (issueDate: string): DraftForm => ({ contactId: '', issueDate, deliveryDate: '', dueDate: '', buyerReference: '', note: '', lines: [emptyLine()] });
+export const emptyForm = (issueDate: string): DraftForm => ({ contactId: '', issueDate, deliveryDate: '', dueDate: '', buyerReference: '', headerText: '', footerText: '', note: '', lines: [emptyLine()] });
 
-export const emptyLine = (): LineDraft => ({ description: '', quantity: '1', unitPrice: '', taxRate: '19' });
+export const emptyLine = (): LineDraft => ({ description: '', unit: '', quantity: '1', unitPrice: '', taxRate: '19' });
 
-export type DraftProblem = 'contact' | 'issueDate' | 'dueDate' | 'noLines' | { line: number; field: 'description' | 'quantity' | 'unitPrice' | 'taxRate' };
+export const emptyHeading = (): LineDraft => ({ kind: 'heading', description: '', unit: '', quantity: '', unitPrice: '', taxRate: '' });
 
-/** Client-side checks before the request; the server validates again and stays the single source of truth for amounts. */
-export function draftProblems(form: DraftForm): DraftProblem[] {
+/** Number of the item at `index` as the PDF counts it: headings and text lines have none. */
+export const itemNumber = (lines: readonly LineDraft[], index: number): number => lines.slice(0, index + 1).filter(isItem).length;
+const isItem = (line: LineDraft) => line.kind === undefined || line.kind === 'item';
+
+export type DraftProblem = 'contact' | 'issueDate' | 'dueDate' | 'serviceDate' | 'noLines' | { line: number; field: 'description' | 'quantity' | 'unitPrice' | 'taxRate' };
+
+/** Client-side checks before the request; the server validates again and stays the single source of truth for amounts.
+ * `finalize`: an invoice that is finalized right away needs its date of supply, a draft may wait for it. */
+export function draftProblems(form: DraftForm, finalize = false): DraftProblem[] {
 	const problems: DraftProblem[] = [];
 	if (!form.contactId) problems.push('contact');
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(form.issueDate)) problems.push('issueDate');
 	else if (form.dueDate && form.dueDate < form.issueDate) problems.push('dueDate');
-	const lines = form.lines.filter((l) => l.description.trim() || l.unitPrice.trim());
-	if (lines.length === 0) problems.push('noLines');
-	lines.forEach((line, i) => {
+	if (finalize && !form.deliveryDate) problems.push('serviceDate');
+	if (!filled(form.lines).some((l) => l.kind !== 'heading')) problems.push('noLines');
+	form.lines.forEach((line, i) => {
+		if (!isFilled(line) || !isItem(line)) return;
 		if (!line.description.trim()) problems.push({ line: i, field: 'description' });
-		if (line.kind === 'text') return;
 		if (normalizeDecimal(line.quantity) === null) problems.push({ line: i, field: 'quantity' });
 		if (normalizeDecimal(line.unitPrice) === null) problems.push({ line: i, field: 'unitPrice' });
 		const rate = normalizeDecimal(line.taxRate);
@@ -92,14 +111,25 @@ export function draftProblems(form: DraftForm): DraftProblem[] {
 	return problems;
 }
 
-export const toInput = (form: DraftForm, documentTypeId: string, kind: DocumentKind = 'quote'): InvoiceDocumentInput => ({ document_type_id: documentTypeId, ...toPatch(form, kind) });
+/** `suggests`: the texts of the company could not be shown, so an empty text is left to the server, which puts them in. */
+export function toInput(form: DraftForm, documentTypeId: string, kind: DocumentKind = 'quote', suggests = false): InvoiceDocumentInput {
+	const { header_text, footer_text, ...rest } = toPatch(form, kind);
+	return {
+		document_type_id: documentTypeId,
+		...rest,
+		...(suggests && !header_text ? {} : { header_text }),
+		...(suggests && !footer_text ? {} : { footer_text })
+	};
+}
 
 /** The fields the editor shows, for creating and for saving a draft. Only an invoice carries a due date and a reference of the customer. */
 export function toPatch(form: DraftForm, kind: DocumentKind) {
 	return {
 		contact_id: form.contactId,
 		issue_date: form.issueDate,
-		delivery_date: form.deliveryDate || null,
+		...service(form.deliveryDate),
+		header_text: form.headerText.trim() || null,
+		footer_text: form.footerText.trim() || null,
 		note: form.note.trim() || null,
 		...(kind === 'invoice' ? { due_date: form.dueDate || null, buyer_reference: form.buyerReference.trim() || null } : {}),
 		// money that goes back is due at once
@@ -110,18 +140,20 @@ export function toPatch(form: DraftForm, kind: DocumentKind) {
 
 const negate = (value: string) => (/^-?[0.,]*$/.test(value) ? value : value.startsWith('-') ? value.slice(1) : `-${value}`);
 
-const filled = (lines: readonly LineDraft[]) => lines.filter((l) => l.description.trim() || l.unitPrice.trim());
+const isFilled = (l: LineDraft) => !!(l.description.trim() || l.unitPrice.trim());
+const filled = (lines: readonly LineDraft[]) => lines.filter(isFilled);
 
 /** The lines as the API takes them; still empty rows are left out. A credit note is typed with positive quantities and stored
  * with negative ones (`credit`). Call only after the line checks passed. */
 export function lineInputs(lines: readonly LineDraft[], credit = false): InvoiceLineInput[] {
 	return filled(lines).map((l) =>
-		l.kind === 'text'
-			? { ...l.rest, kind: 'text', description: l.description.trim() }
+		l.kind === 'text' || l.kind === 'heading'
+			? { ...l.rest, kind: l.kind, description: l.description.trim() }
 			: {
 					...l.rest,
 					kind: 'item',
 					description: l.description.trim(),
+					...(l.unit ? { unit: l.unit } : {}),
 					quantity: credit ? negate(normalizeDecimal(l.quantity)!) : normalizeDecimal(l.quantity)!,
 					unit_price: normalizeDecimal(l.unitPrice)!,
 					tax_rate: normalizeDecimal(l.taxRate)!
@@ -139,29 +171,48 @@ export function previewLines(lines: readonly LineDraft[], credit = false): Invoi
 export const plainDecimal = (value: string | null | undefined): string =>
 	value ? value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',') : '';
 
-const KEPT = ['item_id', 'unit', 'second_quantity', 'discount_kind', 'discount_value'] as const;
+const KEPT = ['item_id', 'second_quantity', 'discount_kind', 'discount_value'] as const;
 
 /** The editor form of a stored draft. */
 export function formFromDocument(doc: InvoiceDocument): DraftForm {
 	return {
 		contactId: doc.contact_id ?? '',
 		issueDate: doc.issue_date,
-		deliveryDate: doc.delivery_date ?? '',
+		deliveryDate: (doc.delivery_period === 'month' ? doc.delivery_date?.slice(0, 7) : doc.delivery_date) ?? '',
 		dueDate: doc.kind === 'invoice' ? (doc.due_date ?? '') : '',
 		buyerReference: doc.kind === 'invoice' ? (doc.buyer_reference ?? '') : '',
+		headerText: doc.header_text ?? '',
+		footerText: doc.footer_text ?? '',
 		note: doc.note ?? '',
 		lines: (doc.lines ?? []).map((l) => {
 			const row = l as unknown as Record<string, string | null>;
 			return {
-				kind: row.kind === 'text' ? 'text' : 'item',
+				kind: row.kind === 'text' || row.kind === 'heading' ? row.kind : 'item',
 				rest: Object.fromEntries(KEPT.filter((k) => row[k] != null).map((k) => [k, row[k]])),
 				description: row.description ?? '',
+				unit: row.unit ?? '',
 				quantity: doc.kind === 'credit_note' && row.quantity ? negate(plainDecimal(row.quantity)) : plainDecimal(row.quantity),
 				unitPrice: plainDecimal(row.unit_price),
 				taxRate: plainDecimal(row.tax_rate)
 			};
 		})
 	};
+}
+
+// ---- date of supply: a day or a whole month (card 694E14F5) ----
+
+/** What the API takes: of a month its last day and the hint that only the month counts. */
+function service(date: string): { delivery_date: string | null; delivery_period: 'day' | 'month' } {
+	const month = /^(\d{4})-(\d{2})$/.exec(date);
+	return month ? { delivery_date: monthEnd(Number(month[1]), Number(month[2])), delivery_period: 'month' } : { delivery_date: date || null, delivery_period: 'day' };
+}
+
+export const monthEnd = (year: number, month: number): string => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+
+/** "15.12.2026" or "Dezember 2026". */
+export function serviceText(date: string | null | undefined, period: 'day' | 'month' | undefined, locale: Locale): string {
+	if (!date || period !== 'month') return formatDate(date, locale);
+	return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date.slice(0, 7)}-01T00:00:00Z`));
 }
 
 /** Message key of the order flow (`order_state`); drafts and other kinds have none. */

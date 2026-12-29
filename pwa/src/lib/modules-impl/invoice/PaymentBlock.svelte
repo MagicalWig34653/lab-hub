@@ -32,7 +32,7 @@
 	let amount = $state('');
 	let paidOn = $state('');
 	let method = $state<(typeof METHODS)[number]>('bank_transfer');
-	let initial = '';
+	let initial = $state('');
 	let busy = $state(false);
 	let failure = $state<string | null>(null);
 	let submitted = $state(false);

@@ -11,12 +11,13 @@
 	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { CONVERSIONS, orderStateKey, paymentState, toCents, typeForKind, xrechnungSenderGaps } from './documents';
+	import { CONVERSIONS, orderStateKey, paymentState, serviceText, toCents, typeForKind, xrechnungSenderGaps } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
 	import { lacksAddress, senderGaps, type SenderField } from './customers';
 	import ForeignOrdersBlock from './ForeignOrdersBlock.svelte';
 	import PaymentBlock from './PaymentBlock.svelte';
 	import PdfBlock from './PdfBlock.svelte';
+	import PdfPreview from './PdfPreview.svelte';
 	import SenderForm from './SenderForm.svelte';
 	import Totals from './Totals.svelte';
 
@@ -104,6 +105,10 @@
 	const final = $derived(doc?.status === 'final');
 	/** Invoice and credit note: with payments, files and an e-invoice. */
 	const billing = $derived(doc?.kind === 'invoice' || doc?.kind === 'credit_note');
+	/** The law wants the date of supply on an invoice; without it finalizing would fail. */
+	const missingService = $derived(doc?.kind === 'invoice' && doc.status === 'draft' && !doc.delivery_date);
+	/** A preview of the PDF was asked for. */
+	let previewing = $state(false);
 	const isCredit = $derived(doc?.kind === 'credit_note');
 	const creditedInvoice = $derived(isCredit ? links.find((l) => l.direction === 'incoming')?.document : undefined);
 	const creditDraft = $derived(isCredit ? undefined : links.find((l) => l.direction === 'outgoing' && l.document.status === 'draft')?.document);
@@ -145,7 +150,7 @@
 		busy = true;
 		await check(doc!);
 		busy = false;
-		if (missingSender || contactGone) return;
+		if (missingSender || contactGone || missingService) return;
 		asked = gapsNow.map((gap) => ({ gap, text: gapText(gap) }));
 		if (asked.length > 0) asking = true;
 		else await finalize();
@@ -213,6 +218,12 @@
 		{/if}
 	</div>
 {/if}
+{#if missingService}
+	<div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-missing-service">
+		<p>{tx('invoice.detail.missingService')}</p>
+		{#if workspace.can('invoice.document.update')}<Button href={`/invoice/${id}/edit`} class="bg-warning-foreground text-warning hover:bg-warning-foreground/90 max-sm:w-full" data-testid="invoice-enter-service">{tx('invoice.detail.enterService')}</Button>{/if}
+	</div>
+{/if}
 {#if contactGone && doc?.status === 'draft'}
 	<div role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-customer-gone">
 		<p>{tx('invoice.customers.gone')}</p>
@@ -221,6 +232,7 @@
 {/if}
 
 {#snippet positions(doc: InvoiceDocument)}
+	{#if doc.header_text}<p class="mb-3 max-w-3xl text-sm break-words whitespace-pre-line" data-testid="invoice-detail-header-text">{doc.header_text}</p>{/if}
 	<div class="overflow-x-auto rounded-lg border">
 		<table class="w-full text-xs sm:text-sm" data-testid="invoice-detail-lines">
 			<caption class="sr-only">{tx('invoice.detail.lines')}</caption>
@@ -234,12 +246,21 @@
 			</thead>
 			<tbody>
 				{#each doc.lines ?? [] as line (line.id)}
-					<tr class="border-t">
-						<td class="px-2 py-2 sm:px-3">{line.description}</td>
-						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}</td>
-						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
-						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.tax_rate, i18n.locale)}</td>
-					</tr>
+					{#if line.kind === 'heading'}
+						<tr class="bg-muted/30 border-t"><th scope="colgroup" colspan="4" class="px-2 py-2 text-left font-semibold break-words sm:px-3">{line.description}</th></tr>
+					{:else if line.kind === 'text'}
+						<tr class="border-t"><td colspan="4" class="px-2 py-2 break-words whitespace-pre-line sm:px-3">{line.description}</td></tr>
+					{:else}
+						{@const [first, ...more] = line.description.split('\n')}
+						<tr class="border-t align-top">
+							<td class="px-2 py-2 break-words sm:px-3">
+								{#if more.length > 0}<strong class="font-semibold">{first}</strong><span class="text-muted-foreground block whitespace-pre-line">{more.join('\n')}</span>{:else}{first}{/if}
+							</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}{#if line.unit}&nbsp;{line.unit}{/if}</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.tax_rate, i18n.locale)}</td>
+						</tr>
+					{/if}
 				{/each}
 			</tbody>
 		</table>
@@ -247,6 +268,7 @@
 	<div class="mt-3">
 		<Totals totals={doc} currency={doc.currency} testid="invoice-detail-totals" />
 	</div>
+	{#if doc.footer_text}<p class="mt-3 max-w-3xl text-sm break-words whitespace-pre-line" data-testid="invoice-detail-footer-text">{doc.footer_text}</p>{/if}
 {/snippet}
 
 {#if doc}
@@ -263,7 +285,7 @@
 		{#if doc.order_origin}<span class="text-muted-foreground" data-testid="invoice-origin">{tx(`invoice.order.origin.${doc.order_origin}`)}</span>{/if}
 		{#if doc.kind === 'invoice' && doc.due_date}<span class="text-muted-foreground" data-testid="invoice-detail-due">{tx('invoice.detail.dueDate', { date: formatDate(doc.due_date, i18n.locale) })}</span>{/if}
 		<span class="text-muted-foreground">{tx('invoice.col.date')}: {formatDate(doc.issue_date, i18n.locale)}</span>
-		{#if doc.delivery_date}<span class="text-muted-foreground">{tx(billing ? 'invoice.detail.serviceDate' : 'invoice.detail.deliveryDate')}: {formatDate(doc.delivery_date, i18n.locale)}</span>{/if}
+		{#if doc.delivery_date}<span class="text-muted-foreground">{tx(billing ? 'invoice.detail.serviceDate' : 'invoice.detail.deliveryDate')}: {serviceText(doc.delivery_date, doc.delivery_period, i18n.locale)}</span>{/if}
 		{#if contactName}<span class="text-muted-foreground">{tx('invoice.detail.customer')}: {contactName}</span>{/if}
 		{#if isCredit && final && creditedInvoice}
 			<a class="text-ui-accent-ink underline-offset-2 hover:underline" href={`/invoice/${creditedInvoice.id}`} data-testid="invoice-credited">{tx('invoice.credit.to', { number: creditedInvoice.number ?? '' })}</a>
@@ -292,9 +314,11 @@
 	<div class="mt-6 flex flex-wrap items-center gap-2">
 		{#if doc.status === 'draft' && workspace.can('invoice.document.update')}
 			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx(isCredit ? 'invoice.credit.edit' : 'invoice.detail.edit')}</Button>
+			<!-- the preview prints the sender data, without them the server refuses it -->
+			{#if !previewing && !missingSender}<Button type="button" variant="outline" onclick={() => (previewing = true)} data-testid="draft-preview-make">{tx('invoice.detail.preview')}</Button>{/if}
 		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button working={busy} failed={!!error || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
+			<Button working={busy} failed={!!error || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx(isCredit ? 'invoice.credit.finalizeHint' : doc.kind === 'invoice' ? 'invoice.detail.finalizeHintInvoice' : 'invoice.detail.finalizeHint')}</span>
 		{/if}
 		{#if targets.length > 0 && workspace.can('invoice.document.create')}
@@ -313,6 +337,11 @@
 			{/if}
 		{/if}
 	</div>
+	{#if previewing && !final}
+		<div class="mt-6 max-w-3xl">
+			<PdfPreview {tenant} ask={() => invoiceApi.preview(tenant, id)} text={tx('invoice.detail.previewText')} frame={tx('invoice.detail.previewFrame')} testid="draft-preview" />
+		</div>
+	{/if}
 	{#if final && !billing}
 		<PdfBlock {tenant} id={doc.id} />
 	{/if}
