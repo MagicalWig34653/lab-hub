@@ -86,7 +86,7 @@ test('AK-OA consent: tenant and access are chosen, only the chosen scopes go to 
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('grant-row')).toHaveCount(1);
 	await expect(page.getByTestId('grant-row')).toContainText('Claude Code');
-	await expect(page.getByTestId('grant-row')).toContainText('Mandant Hauptmandant: Dokumente lesen');
+	await expect(page.getByTestId('grant-row')).toContainText('Firma Hauptmandant: Dokumente lesen');
 	await expect(page.getByTestId('grant-row')).not.toContainText('dms.');
 	await shot(page, 'verbundene-clients-hell', 'unter „Verbundene KI-Clients“ steht der Client mit Mandant und Zugriffen; Widerrufen beendet ihn sofort');
 	await page.getByTestId('grant-revoke').click();
@@ -185,7 +185,7 @@ test('AK-OA consent and list: the tenant choice belongs only to the tenant acces
 	}
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('grant-row')).toContainText('Ganzer LAB hub: Stand der Sicherung ansehen');
-	await expect(page.getByTestId('grant-row')).toContainText('Mandant Hauptmandant: Dokumente lesen');
+	await expect(page.getByTestId('grant-row')).toContainText('Firma Hauptmandant: Dokumente lesen');
 });
 
 // Card 8B070B1F: the list is one core component; it sits on the token page, and on the backup page while the document module is off.

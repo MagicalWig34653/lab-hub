@@ -18,6 +18,7 @@ public enum EventOutbox {
             d AS (
               INSERT INTO event_deliveries (event_id, endpoint_id, tenant_id, job_id)
               SELECT e.id, w.id, e.tenant_id, gen_random_uuid() FROM e JOIN webhook_endpoints w ON w.tenant_id = e.tenant_id AND e.type = ANY(w.event_types)
+                WHERE \(unsafeRaw: WebhookDelivery.creatorIsMember)
               RETURNING id, job_id)
             INSERT INTO jobs (id, kind, payload) SELECT job_id, \(bind: WebhookDelivery.kind), json_build_object('delivery_id', id)::text FROM d
             RETURNING id

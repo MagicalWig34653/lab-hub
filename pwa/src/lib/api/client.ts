@@ -212,6 +212,8 @@ export const operatorApi = {
 /** Tenant-scoped routes (WP-K2/K3): the tenant id is always part of the path. */
 export const tenantApi = {
 	list: () => request<{ items: TenantMembership[] }>('GET', '/tenants'),
+	/** Operator only; the caller becomes the owner until they leave. */
+	create: (name: string) => request<TenantMembership>('POST', '/tenants', { name }),
 	get: (tenant: string) => request<TenantDetail>('GET', `/tenants/${tenant}`),
 	modules: (tenant: string) => request<TenantModules>('GET', `/tenants/${tenant}/modules`),
 	setModule: (tenant: string, module: string, enabled: boolean) =>
