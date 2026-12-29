@@ -101,7 +101,7 @@ export interface paths {
         };
         /**
          * Autorisierungsanfrage (Code-Ablauf mit PKCE S256); leitet auf die PWA-Seite /oauth-consent
-         * @description Parameter: response_type=code, client_id, redirect_uri (genau eine registrierte), code_challenge, code_challenge_method=S256, resource (= <Herkunft>/mcp), optional scope (dms.read, dms.suggest; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung an den Client (error, state, iss). Die Anfrage gilt 10 Minuten.
+         * @description Parameter: response_type=code, client_id, redirect_uri (genau eine registrierte), code_challenge, code_challenge_method=S256, resource (= <Herkunft>/mcp), optional scope (verfuegbare Scopes siehe Ressourcendokument; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung an den Client (error, state, iss). Die Anfrage gilt 10 Minuten.
          */
         get: operations["oauthAuthorize"];
         put?: never;
@@ -238,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
-         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes der Module (`dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`, `invoice.documents.read|write|finalize`, `invoice.payments.read|write`), an einen Mandanten gebunden. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste des Kerns und der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), an einen Mandanten gebunden. Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`, `invoice.documents.read|write|finalize` und `invoice.payments.read|write`. `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht. Das Signaturgeheimnis steht nur im Ergebnis von `webhook_create`. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
          */
         post: operations["postMcp"];
         delete?: never;
@@ -5094,7 +5094,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -7734,6 +7734,7 @@ export interface operations {
             /** @description Angelegt */
             201: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -10890,7 +10891,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat

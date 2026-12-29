@@ -7,8 +7,8 @@
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, t } from '#lib/i18n/index.svelte';
 
-	// AI clients the person connected via OAuth (MCP); revoking one ends all of its tokens at once. Shown on the token page,
-	// and on the backup page when the document module (which owns the token page) is off. Part of the core: the grants also cover the backup.
+	// AI clients the person connected via OAuth (MCP); revoking one ends all of its tokens at once.
+	// The token and backup pages can host the list. Apps and Devices provides it when neither page is accessible.
 	const mcpUrl = `${window.location.origin}/mcp`;
 	let grants = $state<OAuthGrant[]>([]);
 	let loading = $state(true);
@@ -64,9 +64,9 @@
 	<ErrorBanner message={error} />
 	{#if loading}
 		<div class="bg-muted h-12 animate-pulse rounded-xl motion-reduce:animate-none" aria-hidden="true"></div>
-	{:else if grants.length === 0}
+	{:else if grants.length === 0 && !error}
 		<p class="panel text-muted-foreground text-center text-sm" data-testid="grants-empty">{t('clients.empty')}</p>
-	{:else}
+	{:else if grants.length > 0}
 		<ul class="panel divide-y">
 			{#each grants as grant (grant.id)}
 				<li class="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="grant-row">
