@@ -268,7 +268,7 @@ export function gapKeys(fields: readonly string[]): string[] {
 	const name = (field: string) =>
 		known.includes(field)
 			? field
-			: ['sender.street', 'sender.postal_code', 'sender.city', 'sender.country'].includes(field)
+			: ['sender.street', 'sender.postal_code', 'sender.city'].includes(field)
 				? 'sender.address'
 				: field.startsWith('recipient.address.')
 					? 'recipient.address'
