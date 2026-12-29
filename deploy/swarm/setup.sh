@@ -655,7 +655,7 @@ fi
 
 echo
 echo "Nächste Schritte"
-echo "  1. App öffnen: $PUBLIC_URL"
+echo "  1. App öffnen: $PUBLIC_URL/setup"
 echo "  2. Erstes Konto (Owner) mit Passkey registrieren und das Einrichtungs-Token eingeben"
 echo "     (Secret '$SETUP_TOKEN_SECRET'). Danach ist das Token wirkungslos; das Secret wird vom Stack noch"
 echo "     referenziert und bleibt bestehen."
