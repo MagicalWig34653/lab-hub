@@ -49,8 +49,8 @@ check_installed() {
   [ "$(docker node ls --filter node.label=labhub-db=true --format '{{.Hostname}}')" = "$DB_NODE" ] && ok "exactly this node carries the label" || fail "label"
   [ "$(runs_on labhub_backup)" = "$DB_NODE " ] && ok "backup service on $DB_NODE" || fail "backup on $(runs_on labhub_backup)"
   docker exec "$(docker ps -q --filter label=com.docker.swarm.service.name=labhub_backend | sed -n 1p)" docker-entrypoint.sh storage-check > /tmp/storage.log 2>&1 || true
-  grep -q 'storage-check: OBJECT_STORE' /tmp/storage.log \
-    && ok "S3 answers: $(grep -o 'OBJECT_STORE.*' /tmp/storage.log | head -c 80)" || fail "storage-check: $(cat /tmp/storage.log)"
+  # This line comes only after a real request to S3; with file storage the command says so instead.
+  grep -qF 'storage-check: Objektspeicher ist in Ordnung.' /tmp/storage.log && ok "S3 answers" || fail "$(cat /tmp/storage.log)"
 }
 file_ok() { [ "$(on_node run --rm -v labhub_labhub-objects:/o:ro postgres:17 sh -c 'cat /o/smoke/older; stat -c %u /o/smoke/older' 2>&1 | tr '\n' ' ')" = "older file 10001 " ] && ok "older file is there and belongs to the application ($1)" || fail "older file ($1)"; }
 marker_is() { [ "$(sql 'select v from smoke_marker')" = "$1" ] && ok "database has the state '$1' ($2)" || fail "database: $(sql 'select v from smoke_marker') instead of '$1' ($2)"; }
