@@ -90,7 +90,7 @@ test('removing a member asks first; cancel keeps them, confirm removes them', as
 	await open.click();
 	await expect(dialog).toBeVisible();
 	await expect(dialog).toContainText('Erika Muster');
-	await expect(dialog).toContainText('Hauptmandant');
+	await expect(dialog).toContainText('Meine Firma');
 	await expect(dialog).toContainText('neue Einladung');
 	await pictures(page, 'member');
 	await page.getByTestId('member-remove-dialog-cancel').click();

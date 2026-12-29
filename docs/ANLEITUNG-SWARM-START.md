@@ -40,6 +40,14 @@ Am Ende zeigt es das **Einrichtungs-Token** (einmalig). Danach:
 
 Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md), Abschnitt 6; das Token erzeugt man dort selbst.
 
+### Zweite Firma und Kunden
+
+1. **Einstellungen → Firmen:** Namen eintragen, anlegen, „Inhaber einladen“ und den Link weitergeben. Der Link gilt für ein neues
+   Konto. Danach kann der Betreiber die Firma verlassen und sieht nichts mehr von ihr.
+2. Der Inhaber schaltet unter **Einstellungen → Module** die Rechnungen ein.
+3. **Kunden → Aus Totals übernehmen:** Totals beenden, die Totals-Datenbank im Finder mit der rechten Maustaste komprimieren und die
+   ZIP-Datei wählen. Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu. Alte Belege bleiben in Totals.
+
 ## 2. Prüfen
 
 ```

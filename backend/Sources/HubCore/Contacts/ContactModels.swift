@@ -74,7 +74,7 @@ package struct ContactOut: Content, Sendable {
     package var email: String?
     package var addresses: [AddressDTO]?
     package var emails: [EmailDTO]?
-    var bank_accounts: [BankAccountDTO]?
+    package var bank_accounts: [BankAccountDTO]?
     var aliases: [String]?
     /// Nur bei Anlegen/Ändern: Hinweis auf mögliche Dubletten (nie ein Fehler, nie stilles Zusammenführen).
     package var duplicates: [DuplicateHint]?

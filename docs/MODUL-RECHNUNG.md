@@ -94,6 +94,17 @@ Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?p
 - Rückwechsel ist eine gesonderte geprüfte Migration. Die Hub-Anmeldung für Apps folgt in AB1, die Erstübertragung in R4b, der laufende Abgleich in R4c und Layouts in R6e.
 - Akzeptanz und Stand je Teilpaket stehen in der [Roadmap](ROADMAP.md) und im [Handoff](handoff/WP-R4.md).
 
+### 8.1 Kunden und Artikel aus einer Datei (Karte 2197CF55)
+
+Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1/tenants/{tenant}/invoice/takeover`, in der Oberfläche „Kunden → Aus Totals übernehmen“, für Agenten `invoice_take_over_master_data`. Belege, Zahlungen und Nummern gehören nicht dazu; sie bleiben im alten Programm.
+
+- **Datei:** JSON, `format: "lab-hub-master-data"`, `version: 1`, dazu `customers` und `items` (Schema `InvoiceTakeover` im Vertrag), höchstens 8 MB und 10.000 Einträge. Agenten und eigene Programme schicken sie direkt.
+- **Totals:** Die Seite nimmt die im Finder komprimierte Totals-Datenbank (`.totalsdb`, `.totalsdb3`) und macht daraus im Browser dieselbe Anfrage (`totals.ts`, `sqlite.ts`, `zip.ts` in `pwa/src/lib/modules-impl/invoice/`). An den Server gehen nur Kunden, Lieferanten und Artikel; Belege und der Rest der Datenbank verlassen das Gerät nicht. Angaben ohne eigenes Feld (Kundennummer, Telefon, Bankverbindung ohne gültige IBAN …) stehen in der Notiz.
+- **Wiederholbar:** Jeder Eintrag trägt eine feste `origin_ref`. Sie steht je Mandant in `invoice_takeover_origins`. Ein zweiter Lauf legt nur Neues an; was hier geändert wurde, bleibt. Ein hier gelöschter Kunde kommt nicht wieder, ein gelöschter Artikel schon (dessen Zeile ist dann weg).
+- **Vorhandene Einträge:** Gibt es genau einen Kontakt mit demselben Namen (und ohne abweichende PLZ) bzw. einen Artikel mit gleicher Nummer und gleichem Namen, wird er weiterbenutzt; nur fehlende Angaben kommen dazu. Ist nur die Artikelnummer vergeben, kommt der Artikel ohne Nummer.
+- **Vorschau:** `dry_run` (Vorgabe `true`) ist derselbe Lauf, am Ende zurückgerollt; ihre Zahlen sind deshalb die echten. Artikel ohne Steuersatz kommen nur mit `default_tax_rate`.
+- **Rechte:** `invoice.master.manage`, `contact.contact.create`, `contact.contact.update`. Zwei gleichzeitige Läufe eines Mandanten warten aufeinander.
+
 ## 9. Verknüpfung mit dem DMS
 
 - Ausgangsrechnung finalisiert → Event `invoice.document.finalized` → DMS legt PDF (+XML) als Dokument Typ „Ausgangsrechnung“ ab (wenn `dms` aktiv; `enhances`), setzt `retention_until`, verknüpft per `links(kind=attachment, source=rule)`.

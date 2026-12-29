@@ -59,7 +59,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -70,6 +70,7 @@ public struct InvoiceModule: HubModule {
         routes.on(.PATCH, "settings", permission: "invoice.master.manage") { req in try await InvoiceSettings.update(req) }
         routes.on(.GET, "settings", "reporting", permission: "invoice.master.read") { req in try await InvoiceReportingSettings.read(req) }
         routes.on(.PUT, "settings", "reporting", permission: "invoice.master.manage", body: .collect(maxSize: "16kb")) { req in try await InvoiceReportingSettings.replace(req) }
+        routes.on(.POST, "takeover", permission: "invoice.master.manage", body: .collect(maxSize: "8mb")) { req in try await InvoiceTakeover.route(req) }
         for spec in InvoiceMasterSpec.all {
             let segment = PathComponent.constant(spec.segment)
             routes.on(.GET, segment, permission: "invoice.master.read") { req in try await spec.list(req) }

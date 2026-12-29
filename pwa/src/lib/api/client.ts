@@ -40,6 +40,8 @@ export type DmsOperatorSettings = Schemas['DmsOperatorSettings'];
 export type DmsTenantSettings = Schemas['DmsTenantSettings'];
 export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
+export type InvoiceTakeover = Schemas['InvoiceTakeover'];
+export type InvoiceTakeoverReport = Schemas['InvoiceTakeoverReport'];
 export type ContactInput = Schemas['ContactInput'];
 export type InvoiceDocument = Schemas['InvoiceDocument'];
 export type InvoiceDocumentType = Schemas['InvoiceDocumentType'];
@@ -149,6 +151,7 @@ async function request<T>(method: Method, path: string, body?: unknown, extraHea
 
 /** Auth routes (WP-K1). Payload and response types come from contracts/openapi.yaml via src/lib/api/types.ts. */
 export const authApi = {
+	setup: () => request<{ needed: boolean }>('GET', '/auth/setup'),
 	bootstrapOptions: (body: Schemas['BootstrapOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/bootstrap/options', body),
 	bootstrapVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/bootstrap/verify', body),
@@ -566,7 +569,9 @@ export const invoiceMasterApi = {
 	deleteType: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invoice/document-types/${id}`),
 	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`),
 	/** Changes only the given fields; `null` clears one. */
-	updateSettings: (tenant: string, input: InvoiceSettingsPatch) => request<InvoiceSettings>('PATCH', `/tenants/${tenant}/invoice/settings`, input)
+	updateSettings: (tenant: string, input: InvoiceSettingsPatch) => request<InvoiceSettings>('PATCH', `/tenants/${tenant}/invoice/settings`, input),
+	/** Customers and articles of another program; `dry_run` only shows what would happen. */
+	takeOver: (tenant: string, input: InvoiceTakeover) => request<InvoiceTakeoverReport>('POST', `/tenants/${tenant}/invoice/takeover`, input)
 };
 
 /** Invoice layouts: import, logo, fonts, preview with invented data, layout for new invoices. */

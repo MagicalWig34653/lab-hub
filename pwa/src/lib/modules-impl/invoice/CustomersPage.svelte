@@ -10,6 +10,7 @@
 	import { workspace } from '#lib/workspace.svelte';
 	import type { CustomerNotice } from './customers';
 	import SameVatHint from './SameVatHint.svelte';
+	import { canTakeOver } from './takeover';
 
 	/** Page "Kunden": everyone offers and invoices are written for, sorted by name, with a search on the server. */
 	let { tenant }: { tenant: string } = $props();
@@ -18,6 +19,7 @@
 
 	const canCreate = $derived(workspace.can('contact.contact.create'));
 	const canEdit = $derived(workspace.can('contact.contact.update'));
+	const canImport = $derived(canTakeOver((p) => workspace.can(p)));
 	const notice = $derived((page.state as { customerNotice?: CustomerNotice }).customerNotice);
 
 	let items = $state<Contact[] | null>(null);
@@ -78,6 +80,7 @@
 
 <PageHeader title={tx('invoice.customers.title')} lead={tx('invoice.customers.lead')} testid="customers-title">
 	{#snippet actions()}
+		{#if canImport && !empty && !failed}<Button href="/invoice/customers/import" variant="outline" data-testid="customers-take-over">{tx('invoice.takeover.open')}</Button>{/if}
 		{#if canCreate && !empty && !failed}<Button href="/invoice/customers/new" data-testid="customer-new">{tx('invoice.customers.new')}</Button>{/if}
 	{/snippet}
 </PageHeader>
@@ -95,7 +98,10 @@
 	<section class="panel max-w-2xl space-y-3" data-testid="customers-empty" aria-labelledby="customers-empty-title">
 		<h2 id="customers-empty-title" class="panel-title">{tx('invoice.customers.empty.title')}</h2>
 		<p class="text-muted-foreground text-sm">{tx(canCreate ? 'invoice.customers.empty.text' : 'invoice.customers.empty.readonly')}</p>
-		{#if canCreate}<Button href="/invoice/customers/new" data-testid="customer-new">{tx('invoice.customers.first')}</Button>{/if}
+		<div class="flex flex-wrap gap-2">
+			{#if canCreate}<Button href="/invoice/customers/new" data-testid="customer-new">{tx('invoice.customers.first')}</Button>{/if}
+			{#if canImport}<Button href="/invoice/customers/import" variant="outline" data-testid="customers-take-over">{tx('invoice.takeover.open')}</Button>{/if}
+		</div>
 	</section>
 {:else}
 	<Input type="search" class="bg-card mb-4 max-w-md" bind:value={query} oninput={search} placeholder={tx('invoice.customers.searchHint')} aria-label={tx('invoice.customers.search')} data-testid="customers-search" />
