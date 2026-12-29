@@ -181,7 +181,7 @@ final class TwoCompaniesTests: InvoicePaymentTestBase, @unchecked Sendable {
         let paymentID = try await payment(c.a, "119", extra: ["note": m])
         let allocated = try await allocate(c.a, paymentID, invoiceID, "119")
         XCTAssertEqual(allocated.status, .created, "\(allocated.json)")
-        let item = try await call(app1, .POST, api(a) + "/invoice/items", json: ["name": "\(m) Brett", "unit_price": "10"], token: alice.token)
+        let item = try await call(app1, .POST, api(a) + "/invoice/items", json: ["name": "\(m) Brett", "unit_price": "10", "tax_rate": "19"], token: alice.token)
         XCTAssertEqual(item.status, .created, "\(item.json)")
         let hook = try await call(app1, .POST, api(a) + "/webhooks", json: ["url": "https://hooks.example.org/a", "event_types": ["invoice.document.finalized"]], token: alice.token)
         XCTAssertEqual(hook.status, .created, "\(hook.json)")
