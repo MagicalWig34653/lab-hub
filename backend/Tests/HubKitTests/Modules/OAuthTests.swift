@@ -106,7 +106,9 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(pr.status, .ok)
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
-        XCTAssertEqual(pr.json["scopes_supported"] as? [String], ["backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest"])
+        XCTAssertEqual(pr.json["scopes_supported"] as? [String], [
+            "backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest", "tenant.webhook.manage", "tenant.webhook.read"
+        ])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")
         XCTAssertEqual(plain.json["resource"] as? String, origin + "/mcp")
         let asm = try await call(app1, .GET, ".well-known/oauth-authorization-server")
@@ -289,6 +291,34 @@ final class OAuthTests: DMSTestBase {
         // Granted by the operator, the access token of the AI client carries the tools.
         let c = try await connect(w, scope: "backup.read backup.run", chosen: ["backup.read", "backup.run"])
         eq(try await toolNames(c.access), ["backup_run", "backup_status"])
+    }
+
+    // AK-K7-5: OAuth grants are explicitly selected and must match the role in the chosen tenant.
+    func testWebhookScopesRequireExplicitConsentAndTenantPermission() async throws {
+        let w = try await world()
+        let scope = "tenant.webhook.read tenant.webhook.manage"
+        let client = try await register(), p = pkce()
+        let start = try await call(app1, .GET, authorizeQuery(client, p, scope: scope))
+        let request = try XCTUnwrap(params(start.headers.first(name: .location))["request"])
+        let path = "api/v1/auth/oauth/requests/\(request)"
+        let consent = try await call(app1, .GET, path, token: w.alice.token)
+        let offered = try XCTUnwrap(consent.json["scopes"] as? [[String: Any]])
+        eq(offered.compactMap { $0["name"] as? String }.sorted(), ["tenant.webhook.manage", "tenant.webhook.read"])
+        eq(offered.compactMap { $0["selected"] as? Bool }, [false, false])
+        eq(offered.compactMap { $0["instance"] as? Bool }, [false, false])
+
+        let connected = try await connect(w, scope: scope, chosen: ["tenant.webhook.read"])
+        eq(try await toolNames(connected.access), ["webhook_deliveries", "webhook_list"])
+
+        let member = try await addUser("member", handle: "visitor", tenant: w.tenantA, by: w.alice)
+        let memberStart = try await call(app1, .GET, authorizeQuery(client, p, scope: scope))
+        let memberRequest = try XCTUnwrap(params(memberStart.headers.first(name: .location))["request"])
+        let memberPath = "api/v1/auth/oauth/requests/\(memberRequest)"
+        let memberConsent = try await call(app1, .GET, memberPath, token: member.token)
+        eq((memberConsent.json["scopes"] as? [[String: Any]])?.count, 0)
+        let forbidden = try await call(app1, .POST, memberPath + "/decision",
+            json: ["approve": true, "tenant_id": w.tenantA, "scopes": ["tenant.webhook.read"]], token: member.token)
+        eq(forbidden.status, .forbidden)
     }
 
     // MARK: AK-OA-4 Scopes, Mandant, Widerruf
