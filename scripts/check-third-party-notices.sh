@@ -58,11 +58,11 @@ grep -qF "FROM $TYPST_PIN AS typst" Dockerfile.worker || err "Dockerfile.worker:
 grep -qF -- "--checksum=sha256:$INTER_SHA $INTER_URL" Dockerfile.worker || err "Dockerfile.worker: Schrift-Pin weicht ab (Lizenzstand neu prüfen)"
 # Free substitute fonts for imported invoice layouts
 for pin in \
-  "8b8efcc8241317a0386afdc36b9ea591743ecded6e7959e2b0b0b038c14c4b67 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-ExtraLight.ttf" \
-  "d4190c5c6dbd7f70a2e2ae1c28a2dab98eb681b5014c4eff4bd5d51f6b21d6de https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Light.ttf" \
-  "183033a00c28957e0c658124fe1a3e74cccd762d5e86ae48126b6bf12c8eaee6 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Regular.ttf" \
-  "aff5e3982ece093b93d02c33d44463e6994808b0964922ec8ae42f5cb0d958e7 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Medium.ttf" \
-  "79120e0bc9570ade14a2c7da2ac94138c60e55323e0a787405d2af0b99ef0141 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Bold.ttf" \
+  "72fb4879348de928b7a8ea24a0d83e58640483d3a970fd955022885131b71791 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-ExtraLight.ttf" \
+  "809a32275b12d39c91cbd5cda7c6d8226254c47f09c2f229d1cfe70df25c0edc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Light.ttf" \
+  "cfc5795f8333c94332ec2d2634056a9a7637484f89fa0f6f7d1a4efcfdfb0efa https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Regular.ttf" \
+  "fcd1b63fe155f79ed604db024a02644969f64e39e26c38834ea810d53d978b53 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Medium.ttf" \
+  "9e031fc8f55dbc6ba253dae593f434dc52e1c0a838b4b66cd226cc6ca3463ebc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Bold.ttf" \
   "fda623da606ee230c84dab1c79e534341557510663c81b56ba57a320d36cbc2d https://github.com/googlefonts/roboto-3-classic/releases/download/v3.012/Roboto_v3.012.zip" \
   "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"; do
   grep -qF -- "--checksum=sha256:$pin" Dockerfile.worker || err "Dockerfile.worker: Schrift-Pin weicht ab: ${pin#* } (Lizenzstand neu prüfen)"
@@ -77,7 +77,7 @@ done <<'SUMS'
 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a legal/third-party/typst-assets/LICENSE
 80ac46fb7d70f1c30bf0c14d3408e6a6f0f9cc9997a00b592aa0d2c8a5243a9d legal/third-party/typst-assets/NOTICE
 262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a legal/third-party/inter/LICENSE.txt
-097e9ac414d9251c8580c073a13f8899798c66db746de60662148789ca693f19 legal/third-party/mulish/OFL.txt
+efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b legal/third-party/nunito-sans/OFL.txt
 061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41 legal/third-party/roboto/OFL.txt
 93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b legal/third-party/liberation-fonts/LICENSE
 SUMS
@@ -86,7 +86,7 @@ for word in "Libertinus" "NewComputerModern" "DejaVu" "SIL OPEN FONT LICENSE" "G
   grep -qi "$word" legal/third-party/typst-assets/NOTICE 2>/dev/null || err "Schriftlizenzen von Typst ohne $word"
 done
 grep -qi "SIL OPEN FONT LICENSE" legal/third-party/inter/LICENSE.txt 2>/dev/null || err "Inter-Lizenz ohne OFL-Text"
-for word in "Typst 0.15.1" "Inter 4.1" "typst-assets" "Mulish" "Roboto 3.012" "Liberation Sans 2.1.5"; do
+for word in "Typst 0.15.1" "Inter 4.1" "typst-assets" "Nunito Sans" "Roboto 3.012" "Liberation Sans 2.1.5"; do
   grep -qF "$word" docs/LIZENZEN.md || err "docs/LIZENZEN.md ohne Eintrag: $word"
   grep -qF "$word" legal/THIRD-PARTY-NOTICES.md || err "legal/THIRD-PARTY-NOTICES.md ohne Eintrag: $word"
 done

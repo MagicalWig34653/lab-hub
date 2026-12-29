@@ -13,7 +13,7 @@ interface MockLayout {
 	created_at: string;
 }
 const USES = [
-	{ area: 'letterhead', name: 'Beispiel-300', substitute: 'Mulish' },
+	{ area: 'letterhead', name: 'Beispiel-300', substitute: 'Nunito Sans' },
 	{ area: 'document', name: 'Beispiel-Light', substitute: 'Roboto' }
 ];
 

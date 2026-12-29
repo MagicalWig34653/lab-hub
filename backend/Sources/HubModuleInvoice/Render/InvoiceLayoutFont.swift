@@ -10,17 +10,20 @@ struct InvoiceFontSubstitute: Equatable, Sendable {
     let weight: Int
 
     /// Files in the worker image besides Inter (`Dockerfile.worker`).
-    static let files = ["Mulish-ExtraLight.ttf", "Mulish-Light.ttf", "Mulish-Regular.ttf", "Mulish-Medium.ttf", "Mulish-Bold.ttf", "Roboto-Thin.ttf", "Roboto-Light.ttf", "Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf", "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"]
+    static let files = ["NunitoSans-ExtraLight.ttf", "NunitoSans-Light.ttf", "NunitoSans-Regular.ttf", "NunitoSans-Medium.ttf", "NunitoSans-Bold.ttf", "Roboto-Thin.ttf", "Roboto-Light.ttf", "Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf", "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"]
 
     /// Closest free font by width: Roboto for the light weights of Helvetica Neue, Liberation Sans (metrics of Helvetica) for bold and plain Helvetica.
-    /// In the letterhead Helvetica Neue stands in for the company's own typeface; Mulish comes within two percent of the widths of the reference letterhead.
+    /// In the letterhead Helvetica Neue stands in for the company's own typeface; Nunito Sans was chosen for it from three free ones.
     init(for fontName: String, area: InvoicePositionalLayout.FontArea = .document) {
         let n = fontName.lowercased()
         weight = n.contains("thin") || n.contains("ultralight") ? 100 : n.contains("light") ? 300 : n.contains("medium") || n.contains("semibold") ? 500
             : n.contains("bold") || n.contains("black") || n.contains("heavy") ? 700 : 400
         let plainHelvetica = n == "helvetica" || n.hasPrefix("helvetica-") || n.hasPrefix("arial")
-        family = area == .letterhead && !plainHelvetica ? "Mulish" : weight == 700 || (plainHelvetica && weight == 400) ? "Liberation Sans" : "Roboto"
+        family = area == .letterhead && !plainHelvetica ? "Nunito Sans" : weight == 700 || (plainHelvetica && weight == 400) ? "Liberation Sans" : "Roboto"
     }
+
+    /// Letter spacing in points where the substitute needs one of its own: the thin cuts of Nunito Sans run one percent narrower than the reference letterhead.
+    func kern(size: Double) -> Double? { family == "Nunito Sans" ? (weight < 500 ? 0.006 * size : 0) : nil }
 
     /// Distance from the top of the frame to the first baseline, and between baselines, in points. The app sets text with CoreText, which rounds to whole points.
     static func lines(_ fontName: String, size: Double, lineHeight: Double?) -> (ascent: Double, pitch: Double) {

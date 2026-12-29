@@ -13,7 +13,7 @@ docker run --rm --user 10001 --read-only --tmpfs /tmp --network none -e HOME=/tm
   typst --version | grep -q "^typst 0\.15\.1 "
   cd /tmp
   typst fonts --ignore-system-fonts --ignore-embedded-fonts --font-path "$fonts" > fonts.txt
-  for font in Inter Mulish Roboto "Liberation Sans"; do grep -qx "$font" fonts.txt || { echo "font missing: $font" >&2; exit 1; }; done
+  for font in Inter "Nunito Sans" Roboto "Liberation Sans"; do grep -qx "$font" fonts.txt || { echo "font missing: $font" >&2; exit 1; }; done
   printf "#set document(title: \"Smoke\", date: auto)\n#set text(font: \"Inter\")\nSmoke\n" > smoke.typ
   typst compile --ignore-system-fonts --font-path "$fonts" --pdf-standard a-3b --creation-timestamp 0 smoke.typ smoke.pdf 2> warnings.txt
   [ ! -s warnings.txt ] || { cat warnings.txt >&2; exit 1; }

@@ -352,7 +352,7 @@ Eine Datei `.taxlayout` (Umschlag `format: "lab.layout"`, `formatVersion: 1`, JS
 | `GET/POST layouts/fonts`, `DELETE layouts/fonts/{sha256}` | `.read` / `.manage` | eigene Schriften des Mandanten |
 
 - **Nur Rechnungen:** Das Wort „RECHNUNG“ gehört zum Bild der Datei. Für andere Belegarten gilt weiter das Standardlayout (422 `invoice_only`).
-- **Schriften:** Die Datei nennt Schriften nur beim Namen. Im Worker-Image liegen freie Ersatzschriften (Briefkopf Mulish, leichte Schnitte im Text Roboto, Helvetica-Namen Liberation Sans; alle OFL oder Apache 2.0). Je Mandant lässt sich eine eigene Datei (`.ttf`, `.otf`, höchstens 5 MB) hochladen; verbietet sie das Einbetten (Kennzeichen in der Datei), wird sie abgelehnt. Die Lizenz selbst kann der Hub nicht prüfen, die Seite weist darauf hin.
+- **Schriften:** Die Datei nennt Schriften nur beim Namen. Im Worker-Image liegen freie Ersatzschriften (Briefkopf und Fußzeile Nunito Sans, leichte Schnitte im Text Roboto, Helvetica-Namen Liberation Sans; alle OFL oder Apache 2.0). Je Mandant lässt sich eine eigene Datei (`.ttf`, `.otf`, höchstens 5 MB) hochladen; verbietet sie das Einbetten (Kennzeichen in der Datei), wird sie abgelehnt. Die Lizenz selbst kann der Hub nicht prüfen, die Seite weist darauf hin.
 - **Ausgabe:** wie jede Rechnung PDF/A-3b mit eingebetteter E-Rechnung (Abschnitt 18), Folgeseiten nach der Vorlage der Datei, Summen auf der letzten Seite.
 - **Absenderdaten:** neu sind `sender_addition` (Zusatz zum Namen), `mobile` und `fax`.
 - **Grenzen:** Farbraum „Generic RGB“ der Datei wird nach sRGB umgerechnet. Elemente mit Unterelementen, Hintergrundbilder und unbekannte Platzhalter werden nicht gedruckt und stehen als Hinweis am Layout.

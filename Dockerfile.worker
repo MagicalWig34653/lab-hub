@@ -15,11 +15,11 @@ FROM ghcr.io/typst/typst:0.15.1@sha256:032e292249bcd378480cc7c142cfa324b63ef8aad
 FROM ubuntu:24.04 AS fonts
 ADD --checksum=sha256:9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip /tmp/inter.zip
 # Free substitutes for imported invoice layouts (InvoiceLayoutFont.swift); licences in legal/third-party/
-ADD --checksum=sha256:8b8efcc8241317a0386afdc36b9ea591743ecded6e7959e2b0b0b038c14c4b67 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-ExtraLight.ttf /fonts/
-ADD --checksum=sha256:d4190c5c6dbd7f70a2e2ae1c28a2dab98eb681b5014c4eff4bd5d51f6b21d6de https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Light.ttf /fonts/
-ADD --checksum=sha256:183033a00c28957e0c658124fe1a3e74cccd762d5e86ae48126b6bf12c8eaee6 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Regular.ttf /fonts/
-ADD --checksum=sha256:aff5e3982ece093b93d02c33d44463e6994808b0964922ec8ae42f5cb0d958e7 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Medium.ttf /fonts/
-ADD --checksum=sha256:79120e0bc9570ade14a2c7da2ac94138c60e55323e0a787405d2af0b99ef0141 https://raw.githubusercontent.com/googlefonts/mulish/f6e7d9355bb88edbf33b01b23f5375909109c7f9/fonts/ttf/Mulish-Bold.ttf /fonts/
+ADD --checksum=sha256:72fb4879348de928b7a8ea24a0d83e58640483d3a970fd955022885131b71791 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-ExtraLight.ttf /fonts/
+ADD --checksum=sha256:809a32275b12d39c91cbd5cda7c6d8226254c47f09c2f229d1cfe70df25c0edc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Light.ttf /fonts/
+ADD --checksum=sha256:cfc5795f8333c94332ec2d2634056a9a7637484f89fa0f6f7d1a4efcfdfb0efa https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Regular.ttf /fonts/
+ADD --checksum=sha256:fcd1b63fe155f79ed604db024a02644969f64e39e26c38834ea810d53d978b53 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Medium.ttf /fonts/
+ADD --checksum=sha256:9e031fc8f55dbc6ba253dae593f434dc52e1c0a838b4b66cd226cc6ca3463ebc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Bold.ttf /fonts/
 ADD --checksum=sha256:fda623da606ee230c84dab1c79e534341557510663c81b56ba57a320d36cbc2d https://github.com/googlefonts/roboto-3-classic/releases/download/v3.012/Roboto_v3.012.zip /tmp/roboto.zip
 ADD --checksum=sha256:7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz /tmp/liberation.tar.gz
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/* \

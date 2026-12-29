@@ -11,7 +11,7 @@ const layout = (params: Record<string, unknown> = {}, extra: Partial<InvoiceLayo
 		id: 'l1', name: 'Hausbogen', is_default: false, version: 1, version_id: 'v1', created_at: '', updated_at: '', version_created_at: '',
 		params: {
 			schema: 2, logo_place: true, logo_sha256: null, warnings: [],
-			fonts: [{ area: 'letterhead', name: 'Beispiel-300', substitute: 'Mulish', sha256: null, label: null }, { area: 'document', name: 'Beispiel-300', substitute: 'Roboto', sha256: SHA, label: 'Eigene' }],
+			fonts: [{ area: 'letterhead', name: 'Beispiel-300', substitute: 'Nunito Sans', sha256: null, label: null }, { area: 'document', name: 'Beispiel-300', substitute: 'Roboto', sha256: SHA, label: 'Eigene' }],
 			...params
 		},
 		...extra

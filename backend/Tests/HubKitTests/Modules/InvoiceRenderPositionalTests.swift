@@ -275,7 +275,7 @@ final class InvoiceRenderPositionalTests: XCTestCase {
             try XCTUnwrap(words.filter { $0.page == page && $0.text == text }.min { abs($0.y0 - y) < abs($1.y0 - y) }, "\(page) \(text)")
         }
         // `/Ascent` of the three free typefaces in the PDF's font descriptors (em); poppler puts the top of a glyph box there
-        let mulish = 1.005, roboto = 1.0479, liberation = 0.728
+        let nunito = 1.011, roboto = 1.0479, liberation = 0.728
         func check(_ page: Int, _ text: String, left: Double? = nil, right: Double? = nil, baseline: Double, _ ascent: Double, size: Double, line: UInt = #line) throws {
             let w = try word(page, text, near: baseline - size)
             if let left { XCTAssertEqual(w.x0, left, accuracy: 0.8, "\(text) left", line: line) }
@@ -283,9 +283,9 @@ final class InvoiceRenderPositionalTests: XCTestCase {
             XCTAssertEqual(w.y0 + ascent * size, baseline, accuracy: 0.8, "\(text) baseline", line: line)
         }
         // page 1: return line, sender, recipient, title
-        try check(1, "JONA", left: 73.2, baseline: 110.2, mulish, size: 5)
-        try check(1, "WOLKE", right: 552.8, baseline: 117.2, mulish, size: 10); try check(1, "DRUCK", right: 552.8, baseline: 131.2, mulish, size: 10)
-        for (i, last) in ["Musterstadt", "90", "567", "90", "hallo@wolke.example", "www.wolke.example"].enumerated() { try check(1, last, right: 552.8, baseline: 145.2 + 14 * Double(i), mulish, size: 10) }
+        try check(1, "JONA", left: 73.2, baseline: 110.2, nunito, size: 5)
+        try check(1, "WOLKE", right: 552.8, baseline: 117.2, nunito, size: 10); try check(1, "DRUCK", right: 552.8, baseline: 131.2, nunito, size: 10)
+        for (i, last) in ["Musterstadt", "90", "567", "90", "hallo@wolke.example", "www.wolke.example"].enumerated() { try check(1, last, right: 552.8, baseline: 145.2 + 14 * Double(i), nunito, size: 10) }
         try check(1, "Atelierhaus", left: 73.2, baseline: 129.0, roboto, size: 11); try check(1, "Beispielstr.", left: 73.2, baseline: 142.35, roboto, size: 11)
         try check(1, "RECHNUNG", left: 108.2, baseline: 248.0, liberation, size: 24); try check(1, "13.05.31", right: 553.8, baseline: 245.1, roboto, size: 11)
         // following page
@@ -293,10 +293,10 @@ final class InvoiceRenderPositionalTests: XCTestCase {
         try check(2, "VOM", left: 108.2, baseline: 119.7, roboto, size: 11)
         // footer on both pages
         for page in [1, 2] {
-            try check(page, "ST-NR.", left: 178.6, baseline: 821.8, mulish, size: 10)
-            try check(page, "|", left: 290.0, baseline: 821.8, mulish, size: 10); try check(page, "BEISPIELBANK", left: 297.8, baseline: 821.8, mulish, size: 10)
-            try check(page, "IBAN", left: 379.8, baseline: 821.8, mulish, size: 10); try check(page, "DE02", left: 405.4, baseline: 821.8, mulish, size: 10)
-            try check(page, "51", right: 552.8, baseline: 821.8, mulish, size: 10)
+            try check(page, "ST-NR.", left: 178.6, baseline: 821.8, nunito, size: 10)
+            try check(page, "|", left: 290.0, baseline: 821.8, nunito, size: 10); try check(page, "BEISPIELBANK", left: 297.8, baseline: 821.8, nunito, size: 10)
+            try check(page, "IBAN", left: 379.8, baseline: 821.8, nunito, size: 10); try check(page, "DE02", left: 405.4, baseline: 821.8, nunito, size: 10)
+            try check(page, "51", right: 552.8, baseline: 821.8, nunito, size: 10)
         }
         // amounts share one right edge; the heading stays with its position
         let amounts = words.filter { $0.text == "€" && $0.x1 > 500 }
@@ -347,10 +347,10 @@ final class InvoiceRenderPositionalTests: XCTestCase {
         XCTAssertEqual(try InvoiceLayoutFont(checking: font).label, "Inter Bold")
         let layout = try InvoicePositionalLayout.read(file: PositionalFixture.file()).layout.settingFont(.init(area: .letterhead, name: "HelveticaNeue-Bold"), to: (sha, "Inter Bold"))
         let own = try await fonts(render(PositionalFixture.document(), layout: layout, more: [sha: .init(contentType: "font/ttf", data: font)]), keep: "positional-own-font")
-        XCTAssertTrue(own.contains("Inter-Bold"), "\(own)"); XCTAssertFalse(own.contains("Mulish-Bold"), "\(own)"); XCTAssertTrue(own.contains("Mulish-ExtraLight"), "\(own)")
+        XCTAssertTrue(own.contains("Inter-Bold"), "\(own)"); XCTAssertFalse(own.contains("NunitoSans-Bold"), "\(own)"); XCTAssertTrue(own.contains("NunitoSans-ExtraLight"), "\(own)")
         // the file is gone: the free substitute steps in
         let gone = try await fonts(render(PositionalFixture.document(), layout: layout))
-        XCTAssertTrue(gone.contains("Mulish-Bold"), "\(gone)"); XCTAssertFalse(gone.contains("Inter-Bold"), "\(gone)")
+        XCTAssertTrue(gone.contains("NunitoSans-Bold"), "\(gone)"); XCTAssertFalse(gone.contains("Inter-Bold"), "\(gone)")
     }
 
     private func fonts(_ pdf: Data, keep: String? = nil) async throws -> Set<String> {

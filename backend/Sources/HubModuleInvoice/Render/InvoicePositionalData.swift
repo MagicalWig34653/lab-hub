@@ -114,8 +114,8 @@ struct InvoicePositionalData: Encodable, Sendable {
                 out.family = [own, substitute.family, "Inter"].compactMap { $0 }
                 out.weight = substitute.weight
                 out.size = style.fontSize; out.ascent = lines.ascent; out.pitch = lines.pitch
-                // The layout's letter spacing makes up for the width of Helvetica Neue; any other typeface keeps its own
-                out.kern = own == nil && substitute.family != "Mulish" ? style.kern ?? 0 : 0
+                // The layout's letter spacing makes up for the width of Helvetica Neue; an uploaded font keeps its own
+                out.kern = own != nil ? 0 : substitute.kern(size: style.fontSize) ?? style.kern ?? 0
                 out.color = color(layout.options.textColors?[element.id]) ?? "#000000"
                 out.align = ["center", "right"].contains(style.alignment) ? style.alignment : "left"
                 out.underline = style.underline == true
