@@ -193,7 +193,7 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 | `DELETE documents/{id}/payments/{payment}` | `invoice.payment.write` | nimmt sie zurück: Zuordnung aufgehoben, Zahlung storniert, wenn sie nur diese Rechnung deckte |
 | `GET documents/{id}/balance` | `invoice.payment.read` | `paid`, `skonto`, `credited`, `open_balance`, `total_balance`, Status |
 | `POST documents/{id}/convert` | `invoice.document.create` | Entwurf der Zielart aus finalem Beleg, Verknüpfung `conversion` |
-| `POST documents/{id}/credit-note` | `invoice.document.create` | Gutschrift-Entwurf mit negierten Mengen, Verknüpfung `credit_note`; wurde der Kontakt der Rechnung inzwischen zusammengeführt, mit dem Zielkontakt |
+| `POST documents/{id}/credit-note` | `invoice.document.create` | Gutschrift-Entwurf mit negierten Mengen, Verknüpfung `credit_note`; PDF, Vorschau und E-Rechnung nennen Nummer und Datum der Rechnung; wurde der Kontakt der Rechnung inzwischen zusammengeführt, mit dem Zielkontakt |
 | `GET/POST documents/{id}/links`, `DELETE …/links/{link}` | `invoice.document.read` / `.update` | von Hand nur `reference`; Systemverknüpfungen nicht entfernbar |
 
 **Zuordnung nie still:** Beleg, Betrag und Skonto kommen ausschließlich aus der bestätigten Anfrage; `confirmed_by`/`confirmed_at` und Audit werden gespeichert.

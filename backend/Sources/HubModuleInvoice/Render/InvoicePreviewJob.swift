@@ -113,7 +113,7 @@ enum InvoicePreviewJob {
             }
 
             // Eingabe wie beim Finalisieren, aber ohne Nummer und Hash: Absender aus den Einstellungen, Empfänger aus dem Kontakt, Steuerregime nach Belegdatum
-            guard var object = try JSONSerialization.jsonObject(with: Data(try await InvoiceDocuments.fetch(id, tenant: tenant, on: s).utf8)) as? [String: Any] else { throw InvoiceError.notFound }
+            guard var object = try JSONSerialization.jsonObject(with: Data(try await InvoiceDocuments.fetchForPrint(id, tenant: tenant, on: s).utf8)) as? [String: Any] else { throw InvoiceError.notFound }
             guard let sender = try await InvoiceDocuments.senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
             object["sender"] = try JSONSerialization.jsonObject(with: Data(sender.json.utf8))
             if let contact = try doc.decode(column: "contact_id", as: UUID?.self), let recipient = try await InvoiceDocuments.recipientJSON(contact: contact, tenant: tenant, on: s) {

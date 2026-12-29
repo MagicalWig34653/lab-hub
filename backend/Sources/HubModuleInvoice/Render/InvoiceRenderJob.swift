@@ -116,7 +116,7 @@ enum InvoiceRenderJob {
         if try await stateExists(document, tenant: tenant, on: s) { return }
 
         let json: String
-        do { json = try await InvoiceDocuments.fetch(document, tenant: tenant, on: s) }
+        do { json = try await InvoiceDocuments.fetchForPrint(document, tenant: tenant, on: s) }
         catch let e as HubError where e.status == .notFound { throw PermanentJobError(code: "document_missing") }
         guard let frozen = try? JSONDecoder().decode(Frozen.self, from: Data(json.utf8)), frozen.status == "final", let inputHash = frozen.content_hash
         else { throw PermanentJobError(code: "document_not_final") }
