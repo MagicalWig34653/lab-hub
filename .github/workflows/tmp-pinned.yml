@@ -49,15 +49,20 @@ jobs:
         run: scripts/ci-backend.sh
   flow:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
+    env:
+      E2E_SCREENSHOT_DIR: ${{ github.workspace }}/shots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: |
           docker build -t labhub-ci:smoke . &
+          a=$!
           docker build -f Dockerfile.worker --target worker -t labhub-ci:smoke-worker . &
-          wait -n; wait -n
+          b=$!
+          wait $a && wait $b
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -65,12 +70,38 @@ jobs:
       - run: |
           npm --prefix pwa ci
           (cd pwa && npx playwright install --with-deps chromium)
+      - name: Single server
+        run: |
           sed -i -e '/E2E_INVOICE_EDITOR\|E2E_INVOICE_CUSTOMERS/d' -e '/^E2E_INVOICE=1/,/invoice-masters/d' scripts/e2e-invoice-stack.sh
-          scripts/e2e-invoice-stack.sh labhub-ci:smoke "$RUNNER_TEMP/shots" labhub-ci:smoke-worker
+          scripts/e2e-invoice-stack.sh labhub-ci:smoke "$E2E_SCREENSHOT_DIR" labhub-ci:smoke-worker
+          git checkout scripts
+      - name: Swarm from the branch deploy, S3, pinned database
+        run: |
+          # only the installation part of the smoke; the swarm stays
+          sed -i 's/^say "== Backup"$/[ "$fails" = 0 ] \&\& say installed; exit "$fails"/' scripts/e2e-swarm-pinned.sh
+          git -c user.name=test -c user.email=test@example.org commit -qam "installation only"
+          LH_CLUSTER_KEEP=1 scripts/e2e-swarm-cluster.sh labhub-ci:smoke pinned
+          manager="$(docker ps --format '{{.Names}}' | grep -- '-manager$')"
+          ip="$(docker inspect "$manager" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')"
+          docker run -d --name proxy --network host caddy:2 caddy reverse-proxy --from https://localhost --to "$ip:8080" --internal-certs
+          for _ in $(seq 1 30); do curl -ksSf https://localhost/ready && break; sleep 2; done
+          cat > pwa/playwright.target.config.ts <<'CONFIG'
+          import { defineConfig, devices } from '@playwright/test';
+          export default defineConfig({
+            testDir: 'e2e', testMatch: ['two-companies.spec.ts'], workers: 1, reporter: 'list', timeout: 20_000,
+            use: { ...devices['Desktop Chrome'], baseURL: 'https://localhost', locale: 'de-DE', ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } }
+          });
+          CONFIG
+          token="$(docker exec "$manager" cat /srv/labhub-secrets/labhub_setup_token)"
+          echo "::add-mask::$token"
+          export E2E_SCREENSHOT_DIR="$E2E_SCREENSHOT_DIR/swarm"
+          (cd pwa && E2E_TWO_COMPANIES=1 E2E_SETUP_TOKEN="$token" npx playwright test -c playwright.target.config.ts)
+          docker exec "$manager" docker service ps labhub_db labhub_backend --filter desired-state=running --format '{{.Name}} on {{.Node}}: {{.CurrentState}}'
+          docker exec "$manager" docker node ls --filter node.label=labhub-db=true --format 'pinned: {{.Hostname}}'
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: two-companies
-          path: ${{ runner.temp }}/shots/
+          path: shots/
           if-no-files-found: ignore
           retention-days: 3
