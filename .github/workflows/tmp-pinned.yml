@@ -83,19 +83,19 @@ jobs:
           LH_CLUSTER_KEEP=1 scripts/e2e-swarm-cluster.sh labhub-ci:smoke pinned
           manager="$(docker ps --format '{{.Names}}' | grep -- '-manager$')"
           ip="$(docker inspect "$manager" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')"
-          docker run -d --name proxy --network host caddy:2 caddy reverse-proxy --from https://localhost --to "$ip:8080" --internal-certs
-          for _ in $(seq 1 30); do curl -ksSf https://localhost/ready && break; sleep 2; done
+          docker run -d --name proxy --network host caddy:2 caddy reverse-proxy --from http://localhost:8080 --to "$ip:8080"
+          for _ in $(seq 1 30); do curl -sSf http://localhost:8080/ready && break; sleep 2; done
           cat > pwa/playwright.target.config.ts <<'CONFIG'
           import { defineConfig, devices } from '@playwright/test';
           export default defineConfig({
             testDir: 'e2e', testMatch: ['two-companies.spec.ts'], workers: 1, reporter: 'list', timeout: 20_000,
-            use: { ...devices['Desktop Chrome'], baseURL: 'https://localhost', locale: 'de-DE', ignoreHTTPSErrors: true, launchOptions: { args: ['--ignore-certificate-errors'] } }
+            use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:8080', locale: 'de-DE' }
           });
           CONFIG
           token="$(docker exec "$manager" cat /srv/labhub-secrets/labhub_setup_token)"
           echo "::add-mask::$token"
           export E2E_SCREENSHOT_DIR="$E2E_SCREENSHOT_DIR/swarm"
-          (cd pwa && E2E_TWO_COMPANIES=1 E2E_SETUP_TOKEN="$token" npx playwright test -c playwright.target.config.ts)
+          (cd pwa && E2E_TWO_COMPANIES=1 E2E_SETUP_TOKEN="$token" npx playwright test -c playwright.target.config.ts) || { cat pwa/test-results/*/error-context.md; docker exec "$manager" docker service logs --raw --tail 40 labhub_backend; exit 1; }
           docker exec "$manager" docker service ps labhub_db labhub_backend --filter desired-state=running --format '{{.Name}} on {{.Node}}: {{.CurrentState}}'
           docker exec "$manager" docker node ls --filter node.label=labhub-db=true --format 'pinned: {{.Hostname}}'
       - if: always()

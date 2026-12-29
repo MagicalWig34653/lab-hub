@@ -6,15 +6,15 @@ import SQLKit
 
 /// Card 2197CF55: customers and articles come over from another program, again and again without duplicates. All data is synthetic.
 final class InvoiceTakeoverTests: InvoiceTestBase, @unchecked Sendable {
-    static let customers: [[String: Any]] = [
+    static var customers: [[String: Any]] { [
         ["origin_ref": "old:c1", "name": "Birkenhof GmbH", "note": "Kundennummer 1001",
          "addresses": [["label": "Rechnung", "street": "Am Hang 3", "postal_code": "12345", "city": "Musterstadt", "country": "DE"]],
          "emails": [["email": "buero@birkenhof.example", "label": "Erika Beispiel"]], "bank_accounts": [["iban": "DE89370400440532013000"]]],
         ["origin_ref": "old:c2", "kind": "person", "name": "Max Beispiel", "first_name": "Max", "last_name": "Beispiel"],
-        ["origin_ref": "old:c3", "name": "Holz & Co", "is_customer": false, "is_supplier": true]]
-    static let articles: [[String: Any]] = [
+        ["origin_ref": "old:c3", "name": "Holz & Co", "is_customer": false, "is_supplier": true]] }
+    static var articles: [[String: Any]] { [
         ["origin_ref": "old:i1", "sku": "B-1", "name": "Brett", "unit": "m", "unit_price": "12.5", "tax_rate": "7"],
-        ["origin_ref": "old:i2", "name": "Beratung", "unit": "Std.", "unit_price": "80"]]
+        ["origin_ref": "old:i2", "name": "Beratung", "unit": "Std.", "unit_price": "80"]] }
 
     func takeOver(_ w: World, _ body: [String: Any], real: Bool = true, via app: Application? = nil) async throws -> Resp {
         var body = body
