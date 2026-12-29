@@ -109,13 +109,13 @@ export const staysAsContact = (c: Contact): boolean => c.is_supplier || c.is_cor
 // ---- sender data ----
 
 export const SENDER_FIELDS = [
-	'sender_name', 'street', 'postal_code', 'city', 'country', 'tax_number', 'vat_id', 'email', 'phone', 'website', 'bank_name', 'iban', 'bic', 'currency', 'abbreviation'
+	'sender_name', 'street', 'postal_code', 'city', 'country', 'tax_number', 'vat_id', 'email', 'phone', 'website', 'bank_name', 'iban', 'bic', 'currency', 'abbreviation', 'payment_term_days'
 ] as const;
 export type SenderField = (typeof SENDER_FIELDS)[number];
 export type SenderForm = Record<SenderField, string>;
 
 export function senderForm(s: InvoiceSettings): SenderForm {
-	const form = Object.fromEntries(SENDER_FIELDS.map((k) => [k, s[k] ?? ''])) as SenderForm;
+	const form = Object.fromEntries(SENDER_FIELDS.map((k) => [k, String(s[k] ?? '')])) as SenderForm;
 	form.iban = groupIban(form.iban);
 	if (!s.configured) form.country = 'DE';
 	return form;
@@ -125,7 +125,7 @@ export function senderForm(s: InvoiceSettings): SenderForm {
 export function senderPatch(form: SenderForm, stored: InvoiceSettings): InvoiceSettingsPatch {
 	const before = senderForm(stored);
 	const changed = SENDER_FIELDS.filter((k) => !stored.configured || form[k].trim() !== before[k]);
-	return Object.fromEntries(changed.map((k) => [k, form[k].trim() || null])) as InvoiceSettingsPatch;
+	return Object.fromEntries(changed.map((k) => [k, k === 'payment_term_days' ? Number(form[k]) : form[k].trim() || null])) as InvoiceSettingsPatch;
 }
 
 export function senderProblems(f: SenderForm): FieldErrors {
@@ -135,6 +135,7 @@ export function senderProblems(f: SenderForm): FieldErrors {
 	if (f.iban.trim() && !validIban(f.iban)) errors.iban = 'invoice.sender.problem.iban';
 	if (f.bic.trim() && !BIC.test(f.bic.replace(/\s/g, '').toUpperCase())) errors.bic = 'invoice.sender.problem.bic';
 	if (f.abbreviation.trim() && !ABBREVIATION.test(f.abbreviation.trim())) errors.abbreviation = 'invoice.sender.problem.abbreviation';
+	if (!/^\d{1,3}$/.test(f.payment_term_days.trim()) || Number(f.payment_term_days) > 365) errors.payment_term_days = 'invoice.sender.problem.termDays';
 	return errors;
 }
 
@@ -142,8 +143,8 @@ export function senderProblems(f: SenderForm): FieldErrors {
 
 export type SenderGap = 'address' | 'tax';
 
-export function senderGaps(s: Partial<Record<SenderField, string | null>>): SenderGap[] {
-	const has = (k: SenderField) => !!s[k]?.trim();
+export function senderGaps(s: Partial<Record<Exclude<SenderField, 'payment_term_days'>, string | null>>): SenderGap[] {
+	const has = (k: Exclude<SenderField, 'payment_term_days'>) => !!s[k]?.trim();
 	return [...(has('street') && has('postal_code') && has('city') ? [] : (['address'] as const)), ...(has('tax_number') || has('vat_id') ? [] : (['tax'] as const))];
 }
 

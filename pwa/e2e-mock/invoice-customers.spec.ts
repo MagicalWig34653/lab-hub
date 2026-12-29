@@ -46,7 +46,7 @@ async function draft(page: Page, kind: string, customer: string) {
 	await page.getByTestId('invoice-save').click();
 	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
 }
-/** Invoices come from an order (there is no button "new invoice" yet). */
+/** The invoice of this suite comes from an order; writing one directly: invoice-write.spec.ts. */
 async function invoiceDraft(page: Page, customer: string) {
 	await draft(page, 'order_confirmation', customer);
 	await page.getByTestId('invoice-finalize').click();

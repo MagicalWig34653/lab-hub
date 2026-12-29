@@ -52,7 +52,7 @@
 		{/if}
 		{#if canCreate && !filter}
 			{#each ENTRY_KINDS as kind (kind)}
-				<Button href={`/invoice/new?kind=${kind}`} variant={kind === 'order_confirmation' && !needsSetup ? 'default' : 'outline'} data-testid={`invoice-new-${kind}`}>
+				<Button href={`/invoice/new?kind=${kind}`} variant={kind === 'invoice' && !needsSetup ? 'default' : 'outline'} data-testid={`invoice-new-${kind}`}>
 					{tx(`invoice.new.${kind}`)}
 				</Button>
 			{/each}

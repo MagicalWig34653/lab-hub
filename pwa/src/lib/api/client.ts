@@ -570,6 +570,9 @@ export interface InvoiceLineInput {
 }
 
 export type InvoiceCalculation = Schemas['InvoiceCalculation'];
+export type InvoiceBalance = Schemas['InvoiceBalance'];
+export type InvoiceDocumentLink = Schemas['InvoiceDocumentLink'];
+export type InvoiceRecordPaymentInput = Schemas['InvoiceRecordPaymentInput'];
 /** State of the server-rendered PDF of a final document (WP-R6). */
 export type InvoicePdfState = 'ready' | 'pending' | 'failed' | 'not_started';
 
@@ -597,6 +600,8 @@ export const invoiceApi = {
 	/** Totals of a draft with unsaved lines, calculated by the server like on save and finalize; writes nothing. */
 	calculate: (tenant: string, id: string, lines: InvoiceLineInput[]) =>
 		request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/${id}/calculate`, { lines }),
+	/** Totals of a document that is not stored yet. */
+	calculateNew: (tenant: string, lines: InvoiceLineInput[]) => request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/calculate`, { lines }),
 	pdfUrl: (tenant: string, id: string, disposition: 'inline' | 'attachment') =>
 		`${BASE}/tenants/${tenant}/invoice/documents/${id}/pdf?disposition=${disposition}`,
 	async pdfState(tenant: string, id: string): Promise<InvoicePdfState> {
@@ -613,7 +618,27 @@ export const invoiceApi = {
 	},
 	render: (tenant: string, id: string) => request<{ status: 'ready' | 'pending' }>('POST', `/tenants/${tenant}/invoice/documents/${id}/render`, {}),
 	convert: (tenant: string, id: string, documentTypeId: string) =>
-		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId })
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId }),
+	creditNote: (tenant: string, id: string, documentTypeId: string) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/credit-note`, { document_type_id: documentTypeId }),
+	links: (tenant: string, id: string) => request<{ items: InvoiceDocumentLink[] }>('GET', `/tenants/${tenant}/invoice/documents/${id}/links`),
+	balance: (tenant: string, id: string) => request<InvoiceBalance>('GET', `/tenants/${tenant}/invoice/documents/${id}/balance`),
+	/** Payment and allocation in one step; the key makes a repeated request (weak network) one payment. */
+	recordPayment: (tenant: string, id: string, input: InvoiceRecordPaymentInput, key: string) =>
+		request<InvoiceBalance>('POST', `/tenants/${tenant}/invoice/documents/${id}/payments`, input, { 'Idempotency-Key': key }),
+	takeBackPayment: (tenant: string, id: string, payment: string) => request<InvoiceBalance>('DELETE', `/tenants/${tenant}/invoice/documents/${id}/payments/${payment}`),
+	eInvoiceUrl: (tenant: string, id: string, format: 'facturx' | 'xrechnung') => `${BASE}/tenants/${tenant}/invoice/documents/${id}/e-invoice?format=${format}`,
+	/** What the e-invoice of a rendered document lacks (field names of the server), or null when it is there. */
+	async eInvoiceGaps(tenant: string, id: string, format: 'facturx' | 'xrechnung'): Promise<string[] | null> {
+		const response = await fetch(invoiceApi.eInvoiceUrl(tenant, id, format), { credentials: 'same-origin' });
+		if (response.ok) {
+			void response.body?.cancel();
+			return null;
+		}
+		const error = await problemFromResponse(response);
+		if (error.code === 'xml_unavailable') return error.fieldErrors.map((f) => f.field);
+		throw error;
+	}
 };
 
 /** Foreign orders (WP-FA1): kanban data, history, traffic light. `rev` goes into If-Match so that a second, concurrent change gets a 412 instead of overwriting. */

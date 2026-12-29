@@ -1,10 +1,10 @@
-import type { InvoiceDocument, InvoiceDocumentInput, InvoiceDocumentType, InvoiceLineInput } from '#lib/api/client';
+import type { InvoiceBalance, InvoiceDocument, InvoiceDocumentInput, InvoiceDocumentType, InvoiceLineInput } from '#lib/api/client';
 
-/** Document kinds the entry points create (WP-F6a). Credit notes and invoices follow later with WP-F6. */
-export type EntryKind = 'quote' | 'order_confirmation';
+/** Document kinds the entry points create (WP-F6a, invoice: card 87A186A3). A credit note starts at its invoice. */
+export type EntryKind = 'quote' | 'order_confirmation' | 'invoice';
 export type DocumentKind = InvoiceDocument['kind'];
 
-export const ENTRY_KINDS: readonly EntryKind[] = ['quote', 'order_confirmation'];
+export const ENTRY_KINDS: readonly EntryKind[] = ['quote', 'order_confirmation', 'invoice'];
 
 /** Allowed conversions, identical to the backend (`InvoiceLinks.conversions`); the server decides, this only decides which buttons to show. */
 export const CONVERSIONS: Record<string, readonly DocumentKind[]> = {
@@ -13,7 +13,7 @@ export const CONVERSIONS: Record<string, readonly DocumentKind[]> = {
 	delivery_note: ['invoice']
 };
 
-export const isEntryKind = (value: string | null): value is EntryKind => value === 'quote' || value === 'order_confirmation';
+export const isEntryKind = (value: string | null): value is EntryKind => ENTRY_KINDS.includes(value as EntryKind);
 
 /** First active type of a kind (the tenant may name several; the standard series hangs on the type). */
 export const typeForKind = (types: readonly InvoiceDocumentType[], kind: DocumentKind): InvoiceDocumentType | undefined =>
@@ -42,6 +42,10 @@ export interface DraftForm {
 	contactId: string;
 	issueDate: string;
 	deliveryDate: string;
+	/** Invoice: due on. */
+	dueDate: string;
+	/** Invoice: what an XRechnung names as the reference of the customer. */
+	buyerReference: string;
 	note: string;
 	lines: LineDraft[];
 }
@@ -63,15 +67,18 @@ export function mergeForm(carry: Carry, stored: DraftForm): { form: DraftForm; m
 	};
 }
 
+export const emptyForm = (issueDate: string): DraftForm => ({ contactId: '', issueDate, deliveryDate: '', dueDate: '', buyerReference: '', note: '', lines: [emptyLine()] });
+
 export const emptyLine = (): LineDraft => ({ description: '', quantity: '1', unitPrice: '', taxRate: '19' });
 
-export type DraftProblem = 'contact' | 'issueDate' | 'noLines' | { line: number; field: 'description' | 'quantity' | 'unitPrice' | 'taxRate' };
+export type DraftProblem = 'contact' | 'issueDate' | 'dueDate' | 'noLines' | { line: number; field: 'description' | 'quantity' | 'unitPrice' | 'taxRate' };
 
 /** Client-side checks before the request; the server validates again and stays the single source of truth for amounts. */
 export function draftProblems(form: DraftForm): DraftProblem[] {
 	const problems: DraftProblem[] = [];
 	if (!form.contactId) problems.push('contact');
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(form.issueDate)) problems.push('issueDate');
+	else if (form.dueDate && form.dueDate < form.issueDate) problems.push('dueDate');
 	const lines = form.lines.filter((l) => l.description.trim() || l.unitPrice.trim());
 	if (lines.length === 0) problems.push('noLines');
 	lines.forEach((line, i) => {
@@ -85,22 +92,29 @@ export function draftProblems(form: DraftForm): DraftProblem[] {
 	return problems;
 }
 
-export function toInput(form: DraftForm, documentTypeId: string): InvoiceDocumentInput {
-	const lines = lineInputs(form.lines);
+export const toInput = (form: DraftForm, documentTypeId: string, kind: DocumentKind = 'quote'): InvoiceDocumentInput => ({ document_type_id: documentTypeId, ...toPatch(form, kind) });
+
+/** The fields the editor shows, for creating and for saving a draft. Only an invoice carries a due date and a reference of the customer. */
+export function toPatch(form: DraftForm, kind: DocumentKind) {
 	return {
-		document_type_id: documentTypeId,
 		contact_id: form.contactId,
 		issue_date: form.issueDate,
 		delivery_date: form.deliveryDate || null,
 		note: form.note.trim() || null,
-		lines
+		...(kind === 'invoice' ? { due_date: form.dueDate || null, buyer_reference: form.buyerReference.trim() || null } : {}),
+		// money that goes back is due at once
+		...(kind === 'credit_note' ? { due_date: form.issueDate } : {}),
+		lines: lineInputs(form.lines, kind === 'credit_note')
 	};
 }
 
+const negate = (value: string) => (/^-?[0.,]*$/.test(value) ? value : value.startsWith('-') ? value.slice(1) : `-${value}`);
+
 const filled = (lines: readonly LineDraft[]) => lines.filter((l) => l.description.trim() || l.unitPrice.trim());
 
-/** The lines as the API takes them; still empty rows are left out. Call only after the line checks passed. */
-export function lineInputs(lines: readonly LineDraft[]): InvoiceLineInput[] {
+/** The lines as the API takes them; still empty rows are left out. A credit note is typed with positive quantities and stored
+ * with negative ones (`credit`). Call only after the line checks passed. */
+export function lineInputs(lines: readonly LineDraft[], credit = false): InvoiceLineInput[] {
 	return filled(lines).map((l) =>
 		l.kind === 'text'
 			? { ...l.rest, kind: 'text', description: l.description.trim() }
@@ -108,7 +122,7 @@ export function lineInputs(lines: readonly LineDraft[]): InvoiceLineInput[] {
 					...l.rest,
 					kind: 'item',
 					description: l.description.trim(),
-					quantity: normalizeDecimal(l.quantity)!,
+					quantity: credit ? negate(normalizeDecimal(l.quantity)!) : normalizeDecimal(l.quantity)!,
 					unit_price: normalizeDecimal(l.unitPrice)!,
 					tax_rate: normalizeDecimal(l.taxRate)!
 				}
@@ -116,9 +130,9 @@ export function lineInputs(lines: readonly LineDraft[]): InvoiceLineInput[] {
 }
 
 /** Lines for the totals preview, or null while a line is unfinished (the server would reject it). */
-export function previewLines(lines: readonly LineDraft[]): InvoiceLineInput[] | null {
-	const form: DraftForm = { contactId: 'x', issueDate: '2000-01-01', deliveryDate: '', note: '', lines: [...lines] };
-	return draftProblems(form).some((p) => p !== 'noLines') ? null : lineInputs(lines);
+export function previewLines(lines: readonly LineDraft[], credit = false): InvoiceLineInput[] | null {
+	const form: DraftForm = { ...emptyForm('2000-01-01'), contactId: 'x', lines: [...lines] };
+	return draftProblems(form).some((p) => p !== 'noLines') ? null : lineInputs(lines, credit);
 }
 
 /** "12.5000" -> "12,5" for the input fields (German notation; both are accepted). */
@@ -133,6 +147,8 @@ export function formFromDocument(doc: InvoiceDocument): DraftForm {
 		contactId: doc.contact_id ?? '',
 		issueDate: doc.issue_date,
 		deliveryDate: doc.delivery_date ?? '',
+		dueDate: doc.kind === 'invoice' ? (doc.due_date ?? '') : '',
+		buyerReference: doc.kind === 'invoice' ? (doc.buyer_reference ?? '') : '',
 		note: doc.note ?? '',
 		lines: (doc.lines ?? []).map((l) => {
 			const row = l as unknown as Record<string, string | null>;
@@ -140,7 +156,7 @@ export function formFromDocument(doc: InvoiceDocument): DraftForm {
 				kind: row.kind === 'text' ? 'text' : 'item',
 				rest: Object.fromEntries(KEPT.filter((k) => row[k] != null).map((k) => [k, row[k]])),
 				description: row.description ?? '',
-				quantity: plainDecimal(row.quantity),
+				quantity: doc.kind === 'credit_note' && row.quantity ? negate(plainDecimal(row.quantity)) : plainDecimal(row.quantity),
 				unitPrice: plainDecimal(row.unit_price),
 				taxRate: plainDecimal(row.tax_rate)
 			};
@@ -157,3 +173,56 @@ export function orderStateKey(doc: Pick<InvoiceDocument, 'kind' | 'status' | 'or
 
 export const todayIso = (now: Date = new Date()): string =>
 	`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+// ---- payment term and payments (card 87A186A3) ----
+
+/** `date` plus some days, both `yyyy-MM-dd`; an unfinished date stays empty. */
+export function addDays(date: string, days: number): string {
+	const start = Date.parse(`${date}T00:00:00Z`);
+	return Number.isNaN(start) ? '' : new Date(start + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The terms on offer: the usual ones and the one of the company. */
+export const termOptions = (company: number): number[] => [...new Set([0, 7, 14, 30, company])].sort((a, b) => a - b);
+
+/** The offered term that fits the two dates, else `date` (a date of its own). */
+export function termOf(issueDate: string, dueDate: string, options: readonly number[]): number | 'date' {
+	return options.find((days) => addDays(issueDate, days) === dueDate) ?? 'date';
+}
+
+export type PaymentState = 'open' | 'partial' | 'settled' | 'credited' | 'overpaid';
+
+/** What the invoice says about its payments; one that only credit notes settled was credited, not paid. */
+export function paymentState(b: Pick<InvoiceBalance, 'payment_status' | 'paid' | 'skonto'>): PaymentState {
+	return b.payment_status === 'settled' && Number(b.paid) + Number(b.skonto) === 0 ? 'credited' : b.payment_status;
+}
+
+export const toCents = (amount: string): number => Math.round(Number(amount) * 100);
+export const fromCents = (cents: number): string => (cents / 100).toFixed(2);
+
+/** What the amount in the payment form means for the invoice, in cents; null while it is no amount. */
+export function paymentEffect(text: string, open: string): { amount: string; rest: number } | null {
+	const value = text.trim().replace(/\s/g, '');
+	// "1.190,00" as printed on the statement, "1190,5" and "1190.50" as typed
+	const plain = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(value) ? value.replaceAll('.', '') : value;
+	const amount = plain.replace(',', '.');
+	if (!/^\d{1,12}(\.\d{1,2})?$/.test(amount) || toCents(amount) === 0) return null;
+	return { amount: fromCents(toCents(amount)), rest: toCents(open) - toCents(amount) };
+}
+
+/** Message keys of what an e-invoice lacked, each once; the server names single fields, people think in addresses. */
+export function gapKeys(fields: readonly string[]): string[] {
+	const known = ['buyer_reference', 'sender.vat_id', 'sender.phone', 'sender.email', 'sender.iban', 'recipient.email', 'recipient.vat_id', 'due_date'];
+	const name = (field: string) =>
+		known.includes(field)
+			? field
+			: ['sender.street', 'sender.postal_code', 'sender.city', 'sender.country'].includes(field)
+				? 'sender.address'
+				: field.startsWith('recipient.address.')
+					? 'recipient.address'
+					: 'other';
+	return [...new Set(fields.map((f) => `invoice.files.field.${name(f)}`))];
+}
+
+/** What an XRechnung still needs from the sender data; asked for only when the invoice carries a reference of the customer. */
+export const xrechnungSenderGaps = (s: Partial<Record<'vat_id' | 'phone' | 'email' | 'iban', string | null>>) => (['vat_id', 'phone', 'email', 'iban'] as const).filter((k) => !s[k]?.trim());

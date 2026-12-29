@@ -100,6 +100,7 @@ const OWNER_PERMISSIONS = [
 	...DMS_READ,
 	...INVOICE_WRITE,
 	'invoice.document.finalize',
+	'invoice.payment.write',
 	'invoice.master.manage',
 	...CONTACT_WRITE,
 	'contact.contact.delete',
@@ -126,7 +127,7 @@ const OWNER_PERMISSIONS = [
 	'tenant.module.manage'
 ];
 const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE, ...CONTACT_WRITE];
-const ACCOUNTANT_PERMISSIONS = [...MEMBER_PERMISSIONS, 'contact.contact.delete', 'invoice.master.manage', 'invoice.document.finalize', 'dms.settings.read'];
+const ACCOUNTANT_PERMISSIONS = [...MEMBER_PERMISSIONS, 'contact.contact.delete', 'invoice.master.manage', 'invoice.document.finalize', 'invoice.payment.write', 'dms.settings.read'];
 const TAX_ADVISOR_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'contact.contact.read', 'invoice.master.read', 'invoice.document.read', 'invoice.payment.read'];
 /** Reader without download right: sees metadata, cannot fetch the original (AK: original download only with permission). */
 const VIEWER_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'dms.document.read'];

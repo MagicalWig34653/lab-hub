@@ -151,6 +151,10 @@
 					<FormField {...field('iban')} label={tx('invoice.sender.iban')} bind:value={form.iban} error={text('iban')} autocomplete="off" autocapitalize="characters" spellcheck={false} />
 					<FormField {...field('bic')} label={tx('invoice.sender.bic')} bind:value={form.bic} error={text('bic')} autocomplete="off" autocapitalize="characters" spellcheck={false} />
 				</section>
+				<section class={card} aria-labelledby={`${uid}-terms`}>
+					<h2 id={`${uid}-terms`} class="panel-title">{tx('invoice.sender.terms')}</h2>
+					<FormField {...field('payment_term_days')} label={tx('invoice.sender.termDays')} hint={tx('invoice.sender.termDaysHint')} bind:value={form.payment_term_days} error={text('payment_term_days')} inputmode="numeric" autocomplete="off" />
+				</section>
 				{#if !readonly}
 					<Button type="submit" class="max-sm:w-full" working={busy} failed={!!message} disabled={busy} data-testid="sender-save">{tx('invoice.sender.save')}</Button>
 				{/if}
