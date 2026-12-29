@@ -1,0 +1,81 @@
+# Kurzanleitung: LAB hub im Swarm einrichten (S3, Datenbank auf festem Knoten)
+
+Alles hier kommt aus dem Branch `deploy`; Quellcode oder ein Build sind nicht nötig. Genau dieser Ablauf läuft vor jeder
+Veröffentlichung in einem Wegwerf-Swarm aus zwei Knoten durch. Hintergrund und Sonderfälle: [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## Vorher bereitlegen
+
+- Ein Swarm-Manager mit `git`, `curl`, `openssl` und Bash ab Version 4.4. Gibt es noch keinen Swarm, legt das Skript ihn an.
+- Ein S3-Bucket und ein Zugangsschlüssel nur für diesen Bucket (Adresse, Bucket-Name, Region, zwei Schlüssel), siehe
+  [ANLEITUNG-S3.md](ANLEITUNG-S3.md).
+- Der Name des Knotens für die Datenbank: `docker node ls`, Spalte HOSTNAME.
+- Auf diesem Knoten ein Verzeichnis für die Sicherungen, am besten auf einer anderen Platte oder einem Netzlaufwerk.
+- Die Domain und ein Reverse Proxy mit TLS, der auf Port 8080 der Swarm-Knoten zeigt.
+
+## 1. Einrichten
+
+```
+git clone --branch deploy --single-branch --depth 1 https://github.com/MagicalWig34653/lab-hub.git lab-hub-deploy
+cd lab-hub-deploy
+deploy/swarm/setup.sh --save-generated ~/labhub-secrets
+```
+
+Das Skript fragt der Reihe nach. Wichtig sind:
+
+| Frage | Antwort |
+| --- | --- |
+| Öffentliche Domain | z. B. `hub.example.org`; später nicht mehr änderbar, die Passkeys hängen daran |
+| Dateien speichern in | `s3`, danach Adresse, Bucket, Region und beide Schlüssel |
+| PostgreSQL im Stack betreiben | `true` |
+| Knoten für die Datenbank | einer aus der angezeigten Liste; dort bleiben die Daten |
+| Ziel der Sicherungen | der Pfad auf dem Datenbank-Knoten, z. B. `/srv/labhub-backups` |
+
+Am Ende zeigt es das **Einrichtungs-Token** (einmalig). Danach:
+
+1. `~/labhub-secrets/labhub_secret_key` in den Passwortmanager übernehmen, dann den Ordner löschen. Ohne diesen Schlüssel
+   sind gespeicherte Zugangsdaten nach einer Rücksicherung unlesbar.
+2. Die Adresse im Browser öffnen und mit dem Token das erste Konto anlegen. Es ist der Betreiber.
+
+## 2. Prüfen
+
+```
+deploy/swarm/settings.sh --check          # Einstellungen vollständig?
+docker service ps labhub_db               # läuft auf dem gewählten Knoten?
+deploy/swarm/restore.sh --list            # Sicherungen; die erste kommt nach wenigen Minuten
+```
+
+## 3. Ändern und aktualisieren
+
+```
+git pull --ff-only                                # neue Skripte holen, immer zuerst
+deploy/swarm/update.sh                            # neueste Version
+deploy/swarm/update.sh --rollback                 # zurück auf die Version davor
+deploy/swarm/settings.sh --set BACKUP_KEEP=30     # Einstellung ändern …
+deploy/swarm/update.sh --force                    # … und ausrollen
+deploy/swarm/move-db.sh KNOTEN --files-shared     # Datenbank samt Daten auf einen anderen Knoten
+```
+
+`move-db.sh` lehnt den Umzug ohne `--files-shared` ab, weil ältere Dateien im Volume liegen könnten. Wer von Anfang an S3
+benutzt, hat dort keine und kann den Schalter angeben.
+
+## 4. Sicherung zurückspielen
+
+Gesichert wird die Datenbank, jeden Tag, jedes Mal mit Probe-Wiederherstellung. **Der S3-Bucket gehört nicht dazu:** ihn am
+S3-Server sichern (Versionierung oder Spiegelung).
+
+**Im laufenden Betrieb** (Daten versehentlich geändert):
+
+```
+deploy/swarm/restore.sh --list
+deploy/swarm/restore.sh 2026-12-31_020000
+```
+
+Das Skript sichert zuerst den jetzigen Stand, prüft die Sicherung, spielt sie in eine frische Datenbank und schaltet erst dann
+um. Geht vorher etwas schief, läuft der alte Stand weiter. Alles, was nach der Sicherung eingegeben wurde, fehlt danach.
+
+**Auf einem neuen Server** (der alte ist verloren):
+
+1. Den Ordner der Sicherung auf den neuen Datenbank-Knoten kopieren, z. B. nach `/srv/labhub-backups/2026-12-31_020000`.
+2. Einrichten wie in Schritt 1, mit demselben Bucket und derselben Domain, aber mit dem alten Schlüssel:
+   `SETUP_SECRET_KEY_FILE=/pfad/zum/labhub_secret_key deploy/swarm/setup.sh`
+3. `deploy/swarm/restore.sh 2026-12-31_020000`. Danach mit den bisherigen Passkeys anmelden.
