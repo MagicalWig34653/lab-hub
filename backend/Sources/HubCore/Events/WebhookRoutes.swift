@@ -46,8 +46,8 @@ package func registerWebhookRoutes(_ app: Application) {
     tenant.on(.GET, "webhooks", permission: "tenant.webhook.read") { req async throws -> Response in
         let types = req.application.hubModules.eventTypes
         let items = try await rows("""
-            SELECT id, url, event_types, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
-            FROM webhook_endpoints WHERE tenant_id = \(bind: try req.requireTenant().tenantID) ORDER BY created_at, id
+            SELECT w.id, w.url, w.event_types, \(unsafeRaw: WebhookDelivery.creatorIsMember) AS active, to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+            FROM webhook_endpoints w WHERE w.tenant_id = \(bind: try req.requireTenant().tenantID) ORDER BY w.created_at, w.id
             """, req)
         return json("{\"items\":\(items),\"event_types\":\(String(decoding: try JSONEncoder().encode(types), as: UTF8.self))}")
     }

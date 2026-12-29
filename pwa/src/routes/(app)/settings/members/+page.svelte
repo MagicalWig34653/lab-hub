@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { tenantApi, type InvitationCreated, type Member, type Role } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
@@ -15,7 +16,8 @@
 
 	let members = $state<Member[]>([]);
 	let error = $state<string | null>(null);
-	let inviteRole = $state<Role>('member');
+	/** The companies page links here with `?invite=owner` right after a company was created. */
+	let inviteRole = $state<Role>(page.url.searchParams.get('invite') === 'owner' ? 'owner' : 'member');
 	let invitation = $state<{ created: InvitationCreated; link: string } | null>(null);
 	let copied = $state(false);
 	let removing = $state<Member | null>(null);

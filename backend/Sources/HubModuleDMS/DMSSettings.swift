@@ -166,11 +166,12 @@ enum DMSSettings {
 
     private static func v<T>(_ x: T?) -> Any { x.map { $0 as Any } ?? NSNull() }
 
-    static func operatorJSON(base: DMSSourceLimits, logger: Logger, on s: any SQLDatabase) async throws -> [String: Any] {
+    /// Lists only companies the operator belongs to: names and storage of others are none of their business (card 2197CF55).
+    static func operatorJSON(for user: UUID, base: DMSSourceLimits, logger: Logger, on s: any SQLDatabase) async throws -> [String: Any] {
         let o = try await currentOperator(base: base, logger: logger, on: s) ?? Operator()
         let rows = try await s.raw("""
             SELECT t.id, t.name, ts.quota_bytes, COALESCE((SELECT sum(f.size_bytes) FROM files f WHERE f.tenant_id = t.id), 0)::bigint AS used
-            FROM tenants t LEFT JOIN dms_tenant_settings ts ON ts.tenant_id = t.id ORDER BY lower(t.name), t.id
+            FROM tenants t JOIN memberships m ON m.tenant_id = t.id AND m.user_id = \(bind: user) LEFT JOIN dms_tenant_settings ts ON ts.tenant_id = t.id ORDER BY lower(t.name), t.id
             """).all()
         let quotaDefault = o.quotaBytes ?? base.quotaBytes
         let tenants: [[String: Any]] = try rows.map { r in
@@ -271,7 +272,7 @@ enum DMSSettings {
                 "ocr_enabled": .token(o.map { $0 ? "on" : "off" } ?? "default"), "max_upload_bytes": .number(m ?? 0), "default_quota_bytes": .number(q ?? 0),
                 "default_retention_years": .number(Int64(r ?? -1))], requestID: requestID), on: s)
         }
-        return try await operatorJSON(base: base, logger: logger, on: try sql(req.db))
+        return try await operatorJSON(for: actor, base: base, logger: logger, on: try sql(req.db))
     }
 
     /// PUT durch den Betreiber: Speichergrenze eines Mandanten (`null` = Standard des Betreibers).
@@ -283,7 +284,9 @@ enum DMSSettings {
         guard errors.isEmpty else { throw HubError(.unprocessableEntity, "validation_failed", errors: errors) }
         let actor = try req.requireAuth().user.id, requestID = req.requestId, logger = req.logger
         try await dmsTransaction(req.db) { _, s in
-            guard try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: tenant) FOR SHARE").first() != nil else { throw HubError(.notFound, "not_found") }
+            guard try await s.raw("""
+                SELECT 1 AS x FROM tenants t JOIN memberships m ON m.tenant_id = t.id AND m.user_id = \(bind: actor) WHERE t.id = \(bind: tenant) FOR SHARE OF t
+                """).first() != nil else { throw HubError(.notFound, "not_found") }
             let value: Int64? = { if case .value(let n) = quota { return n }; return nil }()
             try await s.raw("""
                 INSERT INTO dms_tenant_settings (tenant_id, quota_bytes, updated_by) VALUES (\(bind: tenant), \(bind: value), \(bind: actor))
@@ -352,7 +355,7 @@ extension DMSModule {
     public func registerOperatorRoutes(_ routes: OperatorRoutes) throws {
         let module = self
         routes.on(.GET, "settings") { req in
-            try jsonResponse(try await DMSSettings.operatorJSON(base: module.baseLimits, logger: req.logger, on: try sql(req.db)))
+            try jsonResponse(try await DMSSettings.operatorJSON(for: try req.requireAuth().user.id, base: module.baseLimits, logger: req.logger, on: try sql(req.db)))
         }
         routes.on(.PUT, "settings") { req in
             try jsonResponse(try await DMSSettings.updateOperator(req, base: module.baseLimits))

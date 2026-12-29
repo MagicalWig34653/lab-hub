@@ -106,7 +106,7 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(pr.status, .ok)
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
-        XCTAssertEqual(pr.json["scopes_supported"] as? [String], ["backup.read", "backup.run", "dms.read", "dms.suggest"])
+        XCTAssertEqual(pr.json["scopes_supported"] as? [String], ["backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest"])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")
         XCTAssertEqual(plain.json["resource"] as? String, origin + "/mcp")
         let asm = try await call(app1, .GET, ".well-known/oauth-authorization-server")

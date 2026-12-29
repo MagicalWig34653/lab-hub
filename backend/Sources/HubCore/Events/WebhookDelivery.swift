@@ -53,17 +53,25 @@ public enum WebhookDelivery {
 
     private struct Payload: Decodable { let delivery_id: UUID }
 
+    /// An endpoint `w` works, like an access token, only while the person who connected it belongs to the company: someone who
+    /// left must not keep receiving its events at an address of their own.
+    static let creatorIsMember = "EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = w.tenant_id AND m.user_id = w.created_by)"
+
     private static func deliver(_ job: ClaimedJob, box: SecretBox?, policy: NetworkTargetPolicy, resolver: NetworkTarget.Resolver, on s: any SQLDatabase) async throws {
         guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }
         // Only the job named in the delivery may act on it: a repeated or outdated run finds nothing.
         guard let row = try await s.raw("""
-            SELECT d.tenant_id, d.endpoint_id, d.attempts, w.url, w.secret_enc, e.id AS event_id, e.type, e.source_module,
+            SELECT d.tenant_id, d.endpoint_id, d.attempts, w.url, w.secret_enc, e.id AS event_id, e.type, e.source_module, \(unsafeRaw: creatorIsMember) AS active,
               jsonb_build_object('id', e.id, 'type', e.type, 'version', e.version, 'tenant_id', e.tenant_id, 'data', e.payload,
                 'occurred_at', to_char(e.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))::text AS body
             FROM event_deliveries d JOIN events e ON e.id = d.event_id JOIN webhook_endpoints w ON w.id = d.endpoint_id
             WHERE d.id = \(bind: payload.delivery_id) AND d.job_id = \(bind: job.id) AND d.state = 'pending'
             """).first() else { return }
         let tenant = try row.decode(column: "tenant_id", as: UUID.self)
+        guard try row.decode(column: "active", as: Bool.self) else {
+            try await record(payload.delivery_id, job: job.id, attempted: false, status: nil, error: "creator_left", state: "failed", retryIn: nil, on: s)
+            return
+        }
         let source = try row.decode(column: "source_module", as: String.self)
         if source != "core", !(try await ModuleService.isActive(source, tenant: tenant, on: s)) {
             // ARCHITEKTUR 3.3: events of a disabled module stay in the outbox.

@@ -48,7 +48,7 @@ test('AK-AB1 app sign-in: confirm, exchange once, list and revoke', async ({ pag
 	const item = page.getByTestId('device-item');
 	await expect(item).toHaveCount(1);
 	await expect(item).toContainText('iPhone Beispiel');
-	await expect(item).toContainText('App docs · Mandant Hauptmandant');
+	await expect(item).toContainText('App docs · Firma Hauptmandant');
 	for (const mode of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: mode });
 		await expectNoSeriousA11y(page);
