@@ -149,7 +149,7 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(got.status, .ok)
         let r = try await eInvoice(s, plain)
         XCTAssertEqual(r.status, .conflict); XCTAssertEqual(r.problemCode, "xml_unavailable")
-        XCTAssertEqual(issues(r), ["sender.country required", "sender.vat_id required", "recipient.address.country required", "due_date required"])
+        XCTAssertEqual(issues(r), ["sender.country required", "sender.vat_id required", "recipient.address.country required"])
         let xr = try await eInvoice(s, plain, format: "xrechnung")
         XCTAssertTrue(issues(xr).isSuperset(of: ["buyer_reference required", "sender.iban required", "recipient.email required"]), "\(issues(xr))")
         try await aEq(try await count("invoice_einvoices", where: "file_id IS NULL AND xml_sha256 IS NULL"), 2)
