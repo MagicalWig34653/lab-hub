@@ -250,7 +250,8 @@ struct InsuranceDetector: DocumentDetector {
             iv = (f.value, f.match, r.location == NSNotFound ? nil : NSRange(location: premiumLineStart + r.location, length: r.length))
         } else if let m = intervalLabel.first(ns), let r = KS.region(after: m, in: ns, maxLen: 60), let f = ExtractionParsers.interval(in: ns.substring(with: r)) {
             let rr = (ns.substring(with: r) as NSString).range(of: f.match, options: .caseInsensitive)
-            iv = (f.value, f.match, NSRange(location: r.location + rr.location, length: rr.length))
+            let range = rr.location == NSNotFound ? nil : NSRange(location: r.location + rr.location, length: rr.length)
+            iv = (f.value, f.match, range)
         }
         return (b.hit.value, b.hit.currency ?? KS.documentCurrency(ns), NSRange(location: b.m.range.location, length: b.hit.range.location + b.hit.range.length - b.m.range.location), label, iv)
     }
