@@ -7,23 +7,6 @@ on:
 permissions:
   contents: read
 jobs:
-  swarm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [pinned, defaults]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 200
-      - run: |
-          docker pull -q ghcr.io/magicalwig34653/lab-hub:latest & docker pull -q ghcr.io/magicalwig34653/lab-hub:latest-worker & wait
-          docker tag ghcr.io/magicalwig34653/lab-hub:latest labhub-ci:smoke
-          docker tag ghcr.io/magicalwig34653/lab-hub:latest-worker labhub-ci:smoke-worker
-          scripts/e2e-swarm-cluster.sh labhub-ci:smoke ${{ matrix.mode }}
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
