@@ -5413,6 +5413,9 @@ export interface components {
             payment_term_days: number;
             /** @description Kuerzel fuer {ABBR} im Nummernformat */
             abbreviation?: string | null;
+            /** @description Einleitung, mit der eine neue Rechnung beginnt */
+            header_text?: string | null;
+            /** @description Schlusstext, mit dem eine neue Rechnung beginnt */
             footer_text?: string | null;
             /** @description true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false */
             require_einvoice: boolean;
@@ -5445,6 +5448,7 @@ export interface components {
             /** @default 14 */
             payment_term_days: number;
             abbreviation?: string | null;
+            header_text?: string | null;
             footer_text?: string | null;
             /** @default false */
             require_einvoice: boolean;
@@ -5473,6 +5477,7 @@ export interface components {
             currency?: string;
             payment_term_days?: number;
             abbreviation?: string | null;
+            header_text?: string | null;
             footer_text?: string | null;
             require_einvoice?: boolean;
             foreign_order_warn_days?: number;
@@ -5655,8 +5660,16 @@ export interface components {
             issue_date: string;
             /** Format: date */
             due_date: string | null;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Liefer- oder Leistungsdatum; bei delivery_period month der letzte Tag des Monats
+             */
             delivery_date: string | null;
+            /**
+             * @description month: Als Leistungsdatum gilt und erscheint der Kalendermonat
+             * @enum {string}
+             */
+            delivery_period: "day" | "month";
             currency: string;
             /** @enum {string} */
             price_mode: "net" | "gross";
@@ -5715,7 +5728,7 @@ export interface components {
                 id: string;
                 position: number;
                 /** @enum {string} */
-                kind: "item" | "text";
+                kind: "item" | "text" | "heading";
                 /** Format: uuid */
                 item_id: string | null;
                 description: string;
@@ -5781,8 +5794,16 @@ export interface components {
              * @description Rechnung: Faelligkeit; fehlt das Feld beim Anlegen, gilt das Zahlungsziel der Einstellungen (payment_term_days) ab issue_date, null laesst sie leer. Angebot: gueltig bis
              */
             due_date?: string | null;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Liefer- oder Leistungsdatum; eine Rechnung ohne laesst sich nicht finalisieren (422 delivery_date required)
+             */
             delivery_date?: string | null;
+            /**
+             * @description Standard day; month: von delivery_date zaehlt nur der Monat, gespeichert wird sein letzter Tag
+             * @enum {string}
+             */
+            delivery_period?: "day" | "month";
             /** @description Standard: Waehrung der Einstellungen, sonst EUR */
             currency?: string;
             /**
@@ -5799,7 +5820,9 @@ export interface components {
              * @enum {string}
              */
             rounding_mode: "halfAwayFromZero" | "halfEven" | "towardZero";
+            /** @description Text ueber den Positionen; fehlt das Feld beim Anlegen einer Rechnung, gilt der Text der Einstellungen, null laesst ihn leer */
             header_text?: string | null;
+            /** @description Text unter den Summen; sonst wie header_text */
             footer_text?: string | null;
             note?: string | null;
             /** @description Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht */
@@ -5810,12 +5833,13 @@ export interface components {
             skonto_days?: number | null;
             lines?: {
                 /**
-                 * @description item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile
+                 * @description item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile; heading: Zwischenueberschrift ueber den folgenden Positionen
                  * @enum {string}
                  */
-                kind: "item" | "text";
+                kind: "item" | "text" | "heading";
                 /** Format: uuid */
                 item_id?: string | null;
+                /** @description Die erste Zeile steht fett ueber den weiteren */
                 description: string;
                 unit?: string | null;
                 quantity?: string;

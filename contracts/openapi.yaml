@@ -7230,7 +7230,8 @@ components:
         currency: { type: string, description: "ISO 4217, Standard EUR" }
         payment_term_days: { type: integer, minimum: 0, maximum: 365, description: "Zahlungsziel in Tagen, Standard 14" }
         abbreviation: { type: [string, "null"], description: "Kuerzel fuer {ABBR} im Nummernformat" }
-        footer_text: { type: [string, "null"] }
+        header_text: { type: [string, "null"], description: "Einleitung, mit der eine neue Rechnung beginnt" }
+        footer_text: { type: [string, "null"], description: "Schlusstext, mit dem eine neue Rechnung beginnt" }
         require_einvoice: { type: boolean, description: "true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false" }
         foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, description: "Ampel der Fremdauftraege: gelb ab so vielen Tagen vor der Zusage (WP-FA1), Standard 3" }
         rev: { type: integer }
@@ -7259,6 +7260,7 @@ components:
         currency: { type: string, pattern: "^[A-Z]{3}$", default: EUR }
         payment_term_days: { type: integer, minimum: 0, maximum: 365, default: 14 }
         abbreviation: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,10}$" }
+        header_text: { type: [string, "null"], maxLength: 2000 }
         footer_text: { type: [string, "null"], maxLength: 2000 }
         require_einvoice: { type: boolean, default: false }
         foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, default: 3 }
@@ -7286,6 +7288,7 @@ components:
         currency: { type: string, pattern: "^[A-Z]{3}$" }
         payment_term_days: { type: integer, minimum: 0, maximum: 365 }
         abbreviation: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,10}$" }
+        header_text: { type: [string, "null"], maxLength: 2000 }
         footer_text: { type: [string, "null"], maxLength: 2000 }
         require_einvoice: { type: boolean }
         foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60 }
@@ -7419,7 +7422,7 @@ components:
         has_more: { type: boolean }
     InvoiceDocument:
       type: object
-      required: [id, document_type_id, kind, contact_id, series_id, status, number, counter_value, issue_date, due_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
+      required: [id, document_type_id, kind, contact_id, series_id, status, number, counter_value, issue_date, due_date, delivery_date, delivery_period, currency, price_mode, discount_percent, discount_amount,
                  rounding_mode, header_text, footer_text, note, buyer_reference, net_total, tax_total, gross_total, discount_total, skonto_percent, skonto_days, tax_regime, sender, recipient, content_hash, finalized_at, rev, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
@@ -7433,7 +7436,8 @@ components:
         counter_value: { type: [integer, "null"] }
         issue_date: { type: string, format: date }
         due_date: { type: [string, "null"], format: date }
-        delivery_date: { type: [string, "null"], format: date }
+        delivery_date: { type: [string, "null"], format: date, description: "Liefer- oder Leistungsdatum; bei delivery_period month der letzte Tag des Monats" }
+        delivery_period: { type: string, enum: [day, month], description: "month: Als Leistungsdatum gilt und erscheint der Kalendermonat" }
         currency: { type: string }
         price_mode: { type: string, enum: [net, gross] }
         discount_percent: { type: string }
@@ -7470,7 +7474,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               position: { type: integer }
-              kind: { type: string, enum: [item, text] }
+              kind: { type: string, enum: [item, text, heading] }
               item_id: { type: [string, "null"], format: uuid }
               description: { type: string }
               unit: { type: [string, "null"] }
@@ -7534,14 +7538,15 @@ components:
         series_id: { type: [string, "null"], format: uuid, description: "Fehlt sie, gilt beim Finalisieren die Standardserie des Belegtyps" }
         issue_date: { type: string, format: date, description: "Standard: heute (UTC, Datenbankuhr)" }
         due_date: { type: [string, "null"], format: date, description: "Rechnung: Faelligkeit; fehlt das Feld beim Anlegen, gilt das Zahlungsziel der Einstellungen (payment_term_days) ab issue_date, null laesst sie leer. Angebot: gueltig bis" }
-        delivery_date: { type: [string, "null"], format: date }
+        delivery_date: { type: [string, "null"], format: date, description: "Liefer- oder Leistungsdatum; eine Rechnung ohne laesst sich nicht finalisieren (422 delivery_date required)" }
+        delivery_period: { type: string, enum: [day, month], description: "Standard day; month: von delivery_date zaehlt nur der Monat, gespeichert wird sein letzter Tag" }
         currency: { type: string, pattern: "^[A-Z]{3}$", description: "Standard: Waehrung der Einstellungen, sonst EUR" }
         price_mode: { type: string, enum: [net, gross], default: net }
         discount_percent: { type: string, pattern: "^[0-9]{1,3}(\\.[0-9]{1,4})?$", description: "0 bis 100, Belegrabatt" }
         discount_amount: { type: [string, "null"], description: "Fester Belegrabatt im Eingabemodus; hat Vorrang vor discount_percent" }
         rounding_mode: { type: string, enum: [halfAwayFromZero, halfEven, towardZero], default: halfAwayFromZero }
-        header_text: { type: [string, "null"], maxLength: 5000 }
-        footer_text: { type: [string, "null"], maxLength: 5000 }
+        header_text: { type: [string, "null"], maxLength: 5000, description: "Text ueber den Positionen; fehlt das Feld beim Anlegen einer Rechnung, gilt der Text der Einstellungen, null laesst ihn leer" }
+        footer_text: { type: [string, "null"], maxLength: 5000, description: "Text unter den Summen; sonst wie header_text" }
         note: { type: [string, "null"], maxLength: 5000 }
         buyer_reference: { type: [string, "null"], maxLength: 200, description: "Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht" }
         skonto_percent: { type: [string, "null"], pattern: "^[0-9]{1,2}(\\.[0-9]{1,4})?$", description: "Skontosatz, groesser 0; nur zusammen mit skonto_days" }
@@ -7554,9 +7559,9 @@ components:
             required: [kind, description]
             additionalProperties: false
             properties:
-              kind: { type: string, enum: [item, text], description: "item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile" }
+              kind: { type: string, enum: [item, text, heading], description: "item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile; heading: Zwischenueberschrift ueber den folgenden Positionen" }
               item_id: { type: [string, "null"], format: uuid }
-              description: { type: string, minLength: 1, maxLength: 5000 }
+              description: { type: string, minLength: 1, maxLength: 5000, description: "Die erste Zeile steht fett ueber den weiteren" }
               unit: { type: [string, "null"], maxLength: 20 }
               quantity: { type: string }
               second_quantity: { type: [string, "null"] }
