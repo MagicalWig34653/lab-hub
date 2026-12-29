@@ -64,14 +64,17 @@ struct InvoiceRenderData: Encodable, Sendable {
 
     // MARK: Eingabe (Teilmenge von `InvoiceDocuments.fullJSON`)
 
-    private struct Document: Decodable {
+    struct Document: Decodable {
         struct Line: Decodable {
             let kind, description: String
             let unit, quantity, second_quantity, unit_price, tax_rate, discount_kind, discount_value: String?
         }
         struct Charge: Decodable { let description, tax_rate, amount: String }
         struct TaxTotal: Decodable { let rate, net, tax: String }
-        struct Sender: Decodable { let sender_name, street, postal_code, city, country, tax_number, vat_id, email, phone, website, bank_name, iban, bic: String? }
+        struct Sender: Decodable { let sender_name, street, postal_code, city, country, tax_number, vat_id, email, phone, website, bank_name, iban, bic: String?
+            /// Printed when the company filled them in (second line under the name, mobile and fax number).
+            let sender_addition, mobile, fax: String?
+        }
         struct Address: Decodable { let street, postal_code, city, country: String? }
         struct Recipient: Decodable { let display_name, first_name, last_name, company_name, vat_id: String?; let address: Address? }
 
@@ -91,18 +94,34 @@ struct InvoiceRenderData: Encodable, Sendable {
         "credit_note": ("Gutschrift", "Gutschriftnummer", "Datum")
     ]
 
-    private static func decimal(_ s: String) throws -> Decimal {
+    static func decimal(_ s: String) throws -> Decimal {
         guard let d = InvoiceDecimal.parse(s) else { throw InvoiceRenderError.invalidDocument("amount") }
         return d
     }
 
-    private static func timestamp(_ s: String) -> Int? {
+    static func timestamp(_ s: String) -> Int? {
         // Postgres liefert Mikrosekunden; der PDF-Zeitstempel kennt nur Sekunden
         ISO8601DateFormatter().date(from: s.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression)).map { Int($0.timeIntervalSince1970) }
     }
 
-    private static func present(_ values: String?...) -> [String] { values.compactMap { $0 }.filter { !$0.isEmpty } }
-    private static func joined(_ values: [String], _ separator: String = " ") -> String? { values.isEmpty ? nil : values.joined(separator: separator) }
+    static func present(_ values: String?...) -> [String] { values.compactMap { $0 }.filter { !$0.isEmpty } }
+    static func joined(_ values: [String], _ separator: String = " ") -> String? { values.isEmpty ? nil : values.joined(separator: separator) }
+
+    static func recipientLines(_ recipient: Document.Recipient, sender: Document.Sender) -> [String] {
+        var lines = present(recipient.company_name, joined(present(recipient.first_name, recipient.last_name)))
+        if lines.isEmpty { lines = present(recipient.display_name) }
+        if let address = recipient.address {
+            lines += present(address.street, joined(present(address.postal_code, address.city)))
+            if let country = address.country, !country.isEmpty, country != (sender.country ?? "DE") { lines.append(country) }
+        }
+        return lines
+    }
+
+    static func skontoNote(_ doc: Document) throws -> String? {
+        guard doc.kind == "invoice", let percent = doc.skonto_percent, let days = doc.skonto_days else { return nil }
+        let when = days == 0 ? "am Rechnungsdatum" : "innerhalb von \(days) \(days == 1 ? "Tag" : "Tagen") ab Rechnungsdatum"
+        return "Bei Zahlung \(when) gewähren wir \(InvoiceRenderFormat.number(try validated(percent))) % Skonto."
+    }
 
     static func prepare(_ documentJSON: Data, attach: Bool, layout: InvoiceRenderLayout? = nil) throws -> Prepared {
         let doc: Document
@@ -123,7 +142,8 @@ struct InvoiceRenderData: Encodable, Sendable {
         data.senderName = sender.sender_name ?? ""
         let cityLine = joined(present(sender.postal_code, sender.city))
         data.senderLine = present(sender.sender_name, sender.street, cityLine).joined(separator: " · ")
-        data.senderLines = present(sender.street, cityLine, sender.phone.map { "Tel. " + $0 }, sender.email, sender.website)
+        data.senderLines = present(sender.sender_addition, sender.street, cityLine, sender.phone.map { "Tel. " + $0 }, sender.mobile.map { "Mobil " + $0 }, sender.fax.map { "Fax " + $0 },
+                                   sender.email, sender.website)
         data.footerColumns = [
             present(sender.sender_name, sender.street, cityLine),
             present(sender.tax_number.map { "Steuernummer: " + $0 }, sender.vat_id.map { "USt-IdNr.: " + $0 }),
@@ -131,14 +151,7 @@ struct InvoiceRenderData: Encodable, Sendable {
         ]
 
         // Empfänger
-        let person = joined(present(recipient.first_name, recipient.last_name))
-        var lines = present(recipient.company_name, person)
-        if lines.isEmpty { lines = present(recipient.display_name) }
-        if let address = recipient.address {
-            lines += present(address.street, joined(present(address.postal_code, address.city)))
-            if let country = address.country, !country.isEmpty, country != (sender.country ?? "DE") { lines.append(country) }
-        }
-        data.recipientLines = lines
+        data.recipientLines = recipientLines(recipient, sender: sender)
 
         // Kopfdaten
         func pair(_ label: String, _ value: String?) { if let value, !value.isEmpty { data.meta.append(.init(label: label, value: value)) } }
@@ -224,13 +237,10 @@ struct InvoiceRenderData: Encodable, Sendable {
         data.totals += gross ? [total] + net + taxes : net + taxes + [total]
 
         if smallBusiness { data.notes.append(smallBusinessNote) }
-        if doc.kind == "invoice", let percent = doc.skonto_percent, let days = doc.skonto_days {
-            let when = days == 0 ? "am Rechnungsdatum" : "innerhalb von \(days) \(days == 1 ? "Tag" : "Tagen") ab Rechnungsdatum"
-            data.notes.append("Bei Zahlung \(when) gewähren wir \(InvoiceRenderFormat.number(try validated(percent))) % Skonto.")
-        }
+        if let note = try skontoNote(doc) { data.notes.append(note) }
         return Prepared(data: data, createdAt: createdAt)
     }
 
     /// Nur geprüfte Dezimal-Strings werden formatiert.
-    private static func validated(_ s: String) throws -> String { _ = try decimal(s); return s }
+    static func validated(_ s: String) throws -> String { _ = try decimal(s); return s }
 }
