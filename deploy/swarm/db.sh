@@ -278,6 +278,25 @@ db_env_unset() { # FILE KEY
   { awk -v k="$2" 'index($0, k "=") != 1' "$1" > "$tmp" && cat "$tmp" > "$1"; } || rc=1
   rm -f "$tmp"; return "$rc"
 }
+# ---- Which node the database is pinned to: exactly one node carries the label labhub-db=true.
+db_labelled_nodes() { docker node ls --filter node.label=labhub-db=true -q 2> /dev/null; }
+# "id hostname state availability" of a node given by hostname or id; fails when it does not exist or the name is ambiguous.
+db_node_info() { docker node inspect "$1" --format '{{.ID}} {{.Description.Hostname}} {{.Status.State}} {{.Spec.Availability}}' 2> /dev/null; }
+db_node_ready() { local info; info="$(db_node_info "$1")" && [[ "$info" == *" ready active" ]]; }
+# Name of a running service that depends on the label (this stack first), empty when the label is free to move.
+db_label_user() {
+  local names s
+  names="$(docker service ls --format '{{.Name}}' 2> /dev/null || true)"
+  if grep -qx "${STACK}_db" <<< "$names"; then echo "${STACK}_db"; return 0; fi
+  for s in $(grep '_db$' <<< "$names" || true); do
+    case "$(docker service inspect "$s" --format '{{.Spec.TaskTemplate.Placement.Constraints}}' 2> /dev/null || true)" in *node.labels.labhub-db*) echo "$s"; return 0 ;; esac
+  done
+}
+db_pin() { # NODE_ID: the label on this node and on no other
+  local id
+  for id in $(db_labelled_nodes); do [ "$id" = "$1" ] || docker node update --label-rm labhub-db "$id" > /dev/null || return 1; done
+  docker node update --label-add labhub-db=true "$1" > /dev/null
+}
 # Moves the node label the services db and backup are bound to. Works also when FROM does not carry it (any more).
 db_label() { # FROM TO
   docker node update --label-rm labhub-db "$1" > /dev/null 2>&1 || true
