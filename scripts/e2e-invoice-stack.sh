@@ -2,7 +2,8 @@
 # WP-F6m: Rechnungs-Stammdaten gegen das echte Image (pwa/e2e/invoice-masters.spec.ts). Eigene Wegwerf-Container (Postgres 17,
 # Migration, Backend mit PWA) auf einem eigenen Netz, Port nur auf 127.0.0.1, danach Aufräumen. Nur erfundene Daten.
 # Mit Worker-Image laufen danach auf je einem frischen Stack der Belegeditor mit PDF (WP-F6b, pwa/e2e/invoice-editor.spec.ts) und
-# der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts).
+# der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts)
+# sowie Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts).
 # Aufruf: scripts/e2e-invoice-stack.sh <image> [bildordner] [worker-image]   (Chromium für Playwright muss installiert sein)
 set -euo pipefail
 
@@ -56,7 +57,7 @@ with_worker() {
   cd "$ROOT"
   start_stack
   docker run -d --name "$TAG-worker" --network "$TAG" "${DBENV[@]}" -e SECRET_KEY="$SECRET_KEY" --read-only --tmpfs /tmp \
-    "$WORKER_IMAGE" worker --kinds invoice.render >/dev/null
+    "$WORKER_IMAGE" worker --kinds invoice.render,invoice.preview >/dev/null
   cd "$ROOT/pwa"
   env "$1=1" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
     npx playwright test -c playwright.stack.config.ts "$2" ||
@@ -65,4 +66,5 @@ with_worker() {
 if [ -n "$WORKER_IMAGE" ]; then
   with_worker E2E_INVOICE_EDITOR e2e/invoice-editor.spec.ts
   with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
+  with_worker E2E_INVOICE_LAYOUTS e2e/invoice-layouts.spec.ts
 fi

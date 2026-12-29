@@ -56,6 +56,17 @@ INTER_URL="https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
 INTER_SHA="9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
 grep -qF "FROM $TYPST_PIN AS typst" Dockerfile.worker || err "Dockerfile.worker: Typst-Pin weicht ab (Lizenzstand neu prüfen)"
 grep -qF -- "--checksum=sha256:$INTER_SHA $INTER_URL" Dockerfile.worker || err "Dockerfile.worker: Schrift-Pin weicht ab (Lizenzstand neu prüfen)"
+# Free substitute fonts for imported invoice layouts
+for pin in \
+  "72fb4879348de928b7a8ea24a0d83e58640483d3a970fd955022885131b71791 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-ExtraLight.ttf" \
+  "809a32275b12d39c91cbd5cda7c6d8226254c47f09c2f229d1cfe70df25c0edc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Light.ttf" \
+  "cfc5795f8333c94332ec2d2634056a9a7637484f89fa0f6f7d1a4efcfdfb0efa https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Regular.ttf" \
+  "fcd1b63fe155f79ed604db024a02644969f64e39e26c38834ea810d53d978b53 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Medium.ttf" \
+  "9e031fc8f55dbc6ba253dae593f434dc52e1c0a838b4b66cd226cc6ca3463ebc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Bold.ttf" \
+  "fda623da606ee230c84dab1c79e534341557510663c81b56ba57a320d36cbc2d https://github.com/googlefonts/roboto-3-classic/releases/download/v3.012/Roboto_v3.012.zip" \
+  "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"; do
+  grep -qF -- "--checksum=sha256:$pin" Dockerfile.worker || err "Dockerfile.worker: Schrift-Pin weicht ab: ${pin#* } (Lizenzstand neu prüfen)"
+done
 while read -r sum f; do
   if [ ! -s "$f" ]; then err "fehlt oder leer: $f"
   elif [ "$(sha256 "$f")" != "$sum" ]; then err "$f weicht von der geprüften Fassung ab"
@@ -66,13 +77,16 @@ done <<'SUMS'
 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a legal/third-party/typst-assets/LICENSE
 80ac46fb7d70f1c30bf0c14d3408e6a6f0f9cc9997a00b592aa0d2c8a5243a9d legal/third-party/typst-assets/NOTICE
 262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a legal/third-party/inter/LICENSE.txt
+efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b legal/third-party/nunito-sans/OFL.txt
+061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41 legal/third-party/roboto/OFL.txt
+93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b legal/third-party/liberation-fonts/LICENSE
 SUMS
 grep -q "Apache License" legal/third-party/typst/LICENSE 2>/dev/null || err "Typst-LICENSE ohne Apache-Text"
 for word in "Libertinus" "NewComputerModern" "DejaVu" "SIL OPEN FONT LICENSE" "GUST Font License" "Bitstream Vera"; do
   grep -qi "$word" legal/third-party/typst-assets/NOTICE 2>/dev/null || err "Schriftlizenzen von Typst ohne $word"
 done
 grep -qi "SIL OPEN FONT LICENSE" legal/third-party/inter/LICENSE.txt 2>/dev/null || err "Inter-Lizenz ohne OFL-Text"
-for word in "Typst 0.15.1" "Inter 4.1" "typst-assets"; do
+for word in "Typst 0.15.1" "Inter 4.1" "typst-assets" "Nunito Sans" "Roboto 3.012" "Liberation Sans 2.1.5"; do
   grep -qF "$word" docs/LIZENZEN.md || err "docs/LIZENZEN.md ohne Eintrag: $word"
   grep -qF "$word" legal/THIRD-PARTY-NOTICES.md || err "legal/THIRD-PARTY-NOTICES.md ohne Eintrag: $word"
 done

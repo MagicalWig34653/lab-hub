@@ -212,7 +212,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 | --- | --- | --- |
 | `GET/POST layouts`, `GET layouts/{id}` | `invoice.master.read` / `.manage` | Layout mit neuester Version; Anlegen = Version 1 |
 | `POST layouts/{id}/versions`, `GET layouts/{id}/versions/{n}` | `.manage` / `.read` | neue, unveränderliche Version (fortlaufend); ältere bleiben abrufbar |
-| `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, ≤ 2000×2000 px, ≤ 512 KiB (413) |
+| `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, ≤ 6000×6000 px, ≤ 4 MB (413; bis 29.12.2026 2000 px und 512 KiB) |
 | `GET/PUT layout-assignments` | `.read` / `.manage` | Zuordnung je Belegart und/oder Serie, beide leer = Vorgabe |
 | `POST documents/{id}/calculate` | `invoice.document.update` | WP-F6b: Summen eines Entwurfs mit noch nicht gespeicherten Positionen (`lines`), gerechnet wie beim Speichern; schreibt nichts; 409 `document_final_immutable` |
 | `POST documents/{id}/preview` | `invoice.document.update` | Vorschau eines Entwurfs (optional `layout_id`), 202; 409 `document_not_draft`, 429 bei 20 gültigen Vorschauen |
@@ -336,3 +336,25 @@ Nutzerentscheidung F-44 (04.12.2026): in dieser Reihenfolge (1) Rückzahlungen u
 - **USt:** unverändert. Die Vorsteuer eines Anlageguts zählt wie bei jeder Ausgabe nach Rechnungsdatum.
 - Der EÜR-Bericht lädt Anlagegüter auch aus früheren Jahren (Rechnungsdatum bis Ende Zeitraum).
 - Vektoren `euer-depreciation-2026`, `euer-depreciation-2028`. Tests AK-R7b-8 (Rechenkern: Rechenweg, Summe über die Nutzungsdauer, Posten im Zeitraum), AK-R7b-9 (HTTP gegen Postgres: Anlegen, Prüfungen, Folgejahr, PATCH, Audit), AK-R7b-10 (Datenbankgrenze, Migration Revert/Reapply).
+
+## 22. Eigenes Rechnungslayout aus einer Layoutdatei (Karte AD085754, 29.12.2026)
+
+Eine Datei `.taxlayout` (Umschlag `format: "lab.layout"`, `formatVersion: 1`, JSON, höchstens 20 MB) beschreibt eine Rechnung mit festen Positionen: Seiten, Textrahmen, Linien, Bilder, Tabelle mit Zeilenvorlagen. Der Hub speichert sie als Layoutversion mit `schema: 2`; Bilder liegen im Objektspeicher und stehen im Layout nur als Prüfsumme. Migration `invoice_052_positional_layouts` (Expand-only, Revert vorhanden). Code `Render/InvoicePositional*`, `Render/InvoiceLayoutFont`, `Render/InvoiceLayoutService`, `MCP/InvoiceLayoutMCPTools`. Basis `/api/v1/tenants/{tenant}/invoice/`:
+
+| Route | Berechtigung | Verhalten |
+| --- | --- | --- |
+| `POST layouts/import` | `invoice.master.manage` | legt immer ein neues Layout an; ein vergebener Name bekommt „(2)“; 422 `file: …` nennt den Grund, `params.warnings` nennt, was die Datei nicht mitbringt oder was nicht gedruckt wird |
+| `PATCH layouts/{id}` | `invoice.master.manage` | Name; Logo (`logo_sha256`, `null` leert den Platz) und Schriften ergeben eine neue Version |
+| `DELETE layouts/{id}` | `invoice.master.manage` | verschwindet aus Liste und Zuordnungen; fertige Rechnungen behalten ihre Version |
+| `GET layouts/{id}/export` | `invoice.master.read` | dieselbe Datei mit eingesetztem Logo, ohne Schriften |
+| `POST layouts/{id}/preview` | `invoice.master.read` | Rechnung mit eigenem Briefkopf und sonst erfundenen Daten, Abruf über `GET previews/{id}` |
+| `PUT layout-assignments/invoice` | `invoice.master.manage` | Layout für neue Rechnungen, `null` = Standardlayout; das Layout einer Serie geht vor |
+| `GET/POST layouts/fonts`, `DELETE layouts/fonts/{sha256}` | `.read` / `.manage` | eigene Schriften des Mandanten |
+
+- **Nur Rechnungen:** Das Wort „RECHNUNG“ gehört zum Bild der Datei. Für andere Belegarten gilt weiter das Standardlayout (422 `invoice_only`).
+- **Schriften:** Die Datei nennt Schriften nur beim Namen. Im Worker-Image liegen freie Ersatzschriften (Briefkopf und Fußzeile Nunito Sans, leichte Schnitte im Text Roboto, Helvetica-Namen Liberation Sans; alle OFL oder Apache 2.0). Je Mandant lässt sich eine eigene Datei (`.ttf`, `.otf`, höchstens 5 MB) hochladen; verbietet sie das Einbetten (Kennzeichen in der Datei), wird sie abgelehnt. Die Lizenz selbst kann der Hub nicht prüfen, die Seite weist darauf hin.
+- **Ausgabe:** wie jede Rechnung PDF/A-3b mit eingebetteter E-Rechnung (Abschnitt 18), Folgeseiten nach der Vorlage der Datei, Summen auf der letzten Seite.
+- **Absenderdaten:** neu sind `sender_addition` (Zusatz zum Namen), `mobile` und `fax`.
+- **Grenzen:** Farbraum „Generic RGB“ der Datei wird nach sRGB umgerechnet. Elemente mit Unterelementen, Hintergrundbilder und unbekannte Platzhalter werden nicht gedruckt und stehen als Hinweis am Layout.
+
+Tests: `InvoiceRenderPositionalTests` (Maße, Umbruch), `InvoiceImportedLayoutTests` (HTTP, Rechte, Mandantentrennung), `InvoiceLayoutMCPTests`, `InvoiceEInvoiceImportedLayoutE2ETests` (echter Worker, PDF/A-3 mit E-Rechnung), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).

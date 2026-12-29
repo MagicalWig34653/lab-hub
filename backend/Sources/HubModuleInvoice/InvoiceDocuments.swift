@@ -442,8 +442,9 @@ enum InvoiceDocuments {
     /// Absenderdaten aus den Einstellungen (wie beim Finalisieren eingefroren) und das Kürzel für die Nummer; nil ohne Einstellungen.
     static func senderJSON(tenant: UUID, on s: any SQLDatabase) async throws -> (abbreviation: String?, json: String)? {
         guard let settings = try await s.raw("""
-            SELECT abbreviation, jsonb_build_object('sender_name', sender_name, 'street', street, 'postal_code', postal_code, 'city', city, 'country', country, 'tax_number', tax_number,
-              'vat_id', vat_id, 'email', email, 'phone', phone, 'website', website, 'bank_name', bank_name, 'iban', iban, 'bic', bic)::text AS j
+            SELECT abbreviation, (jsonb_build_object('sender_name', sender_name, 'street', street, 'postal_code', postal_code, 'city', city, 'country', country, 'tax_number', tax_number,
+              'vat_id', vat_id, 'email', email, 'phone', phone, 'website', website, 'bank_name', bank_name, 'iban', iban, 'bic', bic)
+              || jsonb_strip_nulls(jsonb_build_object('sender_addition', sender_addition, 'mobile', mobile, 'fax', fax)))::text AS j
             FROM invoice_settings WHERE tenant_id = \(bind: tenant)
             """).first() else { return nil }
         return (try settings.decode(column: "abbreviation", as: String?.self), try settings.decode(column: "j", as: String.self))
