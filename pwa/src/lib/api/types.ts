@@ -5431,6 +5431,8 @@ export interface components {
             kind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
             /** Format: uuid */
             contact_id: string | null;
+            /** @description Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt */
+            contact_name?: string | null;
             /** Format: uuid */
             series_id: string | null;
             /** @enum {string} */

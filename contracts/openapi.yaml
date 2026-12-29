@@ -7142,6 +7142,7 @@ components:
         document_type_id: { type: string, format: uuid }
         kind: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] }
         contact_id: { type: [string, "null"], format: uuid }
+        contact_name: { type: [string, "null"], description: "Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt" }
         series_id: { type: [string, "null"], format: uuid }
         status: { type: string, enum: [draft, final, cancelled] }
         number: { type: [string, "null"], description: "Erst nach dem Finalisieren" }

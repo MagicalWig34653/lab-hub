@@ -519,6 +519,17 @@ export const linkApi = {
 export const contactApi = {
 	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' | 'non_customer'; sort?: 'created' | 'name' } = {}) =>
 		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query })),
+	/** Every contact by name, page by page: a selection list must not end at the page limit of the server. */
+	all: async (tenant: string, role?: 'supplier') => {
+		const items: Contact[] = [];
+		let cursor: string | null = null;
+		do {
+			const page: { items: Contact[]; next_cursor: string | null } = await contactApi.list(tenant, { role, sort: 'name', limit: 200, cursor });
+			items.push(...page.items);
+			cursor = page.next_cursor;
+		} while (cursor);
+		return items;
+	},
 	get: (tenant: string, id: string) => request<Contact>('GET', `/tenants/${tenant}/contacts/${id}`),
 	create: (tenant: string, input: ContactInput) => request<Contact>('POST', `/tenants/${tenant}/contacts`, input),
 	update: (tenant: string, id: string, input: ContactInput) => request<Contact>('PATCH', `/tenants/${tenant}/contacts/${id}`, input),

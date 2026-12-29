@@ -232,6 +232,25 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await aEq(try await count("audit_log", where: "action = 'invoice.document.finalized'"), 2)
     }
 
+    /// Card 898EBD12: both lists name the customer. A finished document keeps the name it was issued with, a draft follows the contact.
+    func testListsNameTheCustomer() async throws {
+        let s = try await setup()
+        let finished = (try await create(s)).json["id"] as! String, draft = (try await create(s)).json["id"] as! String
+        let nobody = (try await create(s, ["contact_id": NSNull()])).json["id"] as! String
+        try await aEq((try await finalize(s, finished)).status, .ok)
+        let contact = "api/v1/tenants/\(s.w.tenantA)/contacts/\(s.contact)"
+        try await aEq((try await call(app1, .PATCH, contact, json: ["display_name": "Kunde Neu AG"], token: s.w.alice.token)).status, .ok)
+        func names(_ path: String) async throws -> [String: String] {
+            let list = items(try await call(app2, .GET, path, token: s.w.alice.token))
+            return Dictionary(uniqueKeysWithValues: list.map { ($0["id"] as! String, $0["contact_name"] as? String ?? "-") })
+        }
+        try await aEq(try await names(s.docs), [finished: "Kunde AG", draft: "Kunde Neu AG", nobody: "-"])
+        try await aEq(try await names(base(s.w.tenantA) + "/open-items?filter=open"), [finished: "Kunde AG"])
+        // a deleted contact is no longer named on a draft
+        try await aEq((try await call(app1, .DELETE, contact, token: s.w.alice.token)).status, .noContent)
+        try await aEq(try await names(s.docs), [finished: "Kunde AG", draft: "-", nobody: "-"])
+    }
+
     /// AK-R2-9: Finalisieren mit `Idempotency-Key`: Wiederholung (auch über die andere Instanz) liefert dieselbe Antwort und vergibt keine zweite Nummer.
     func testAKR2_9_FinalizeIsIdempotentWithKey() async throws {
         let s = try await setup()
