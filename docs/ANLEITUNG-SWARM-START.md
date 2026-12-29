@@ -36,6 +36,14 @@ Am Ende zeigt es das **Einrichtungs-Token** (einmalig). Danach:
    sind gespeicherte Zugangsdaten nach einer Rücksicherung unlesbar.
 2. Die Adresse im Browser öffnen und mit dem Token das erste Konto anlegen. Es ist der Betreiber.
 
+### Zweite Firma und Kunden
+
+1. **Einstellungen → Firmen:** Namen eintragen, anlegen, „Inhaber einladen“ und den Link weitergeben. Der Link gilt für ein neues
+   Konto. Danach kann der Betreiber die Firma verlassen und sieht nichts mehr von ihr.
+2. Der Inhaber schaltet unter **Einstellungen → Module** die Rechnungen ein.
+3. **Kunden → Aus anderem Programm übernehmen:** Datei wählen, Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu.
+   Alte Belege bleiben im bisherigen Programm.
+
 ## 2. Prüfen
 
 ```
