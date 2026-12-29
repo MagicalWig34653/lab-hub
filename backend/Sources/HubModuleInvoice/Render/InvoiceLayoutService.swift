@@ -268,10 +268,10 @@ enum InvoiceLayoutSample {
             ["kind": "item", "description": text, "quantity": quantity, "unit": unit, "unit_price": price, "tax_rate": "19.0000"]
         }
         let lines: [[String: Any]] = [
-            ["kind": "text", "description": "HAUPTPROJEKT"],
+            ["kind": "heading", "description": "HAUPTPROJEKT"],
             item("PLAKATE FÜR DIE SOMMERAUSSTELLUNG: Entwurf + Reinzeichnung + Druckdaten\nDrei Entwürfe in zwei Formaten,\nAbstimmung am Bildschirm und auf Papier,\neine Korrekturschleife,\nÜbergabe als druckfertige Dateien\nmit Beschnitt und eingebetteten Schriften.", "1", "Stk.", "460.0000"),
             item("PFLEGE der Internetseite\nwww.ausstellung.example\nNeue Termine eintragen, alte Einträge\nins Archiv verschieben, Bilder zuschneiden.\nBerechnet wird je angefangene Einheit.", "4", "Std.", "40.0000"),
-            ["kind": "text", "description": "NEBENPROJEKT Fachtagung"],
+            ["kind": "heading", "description": "NEBENPROJEKT Fachtagung"],
             item("PROGRAMMHEFT\n24 Seiten im Format A5,\nBildbearbeitung für zwölf Fotos,\nTexte aus der gelieferten Datei setzen.", "1", "Stk.", "380.0000"),
             item("SCHILDER für den Eingangsbereich\nSechs Schilder im Format A3,\ngedruckt und auf Karton aufgezogen.", "6", "Stk.", "18.5000")]
         let object: [String: Any] = [

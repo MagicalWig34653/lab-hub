@@ -35,7 +35,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
     /// Entwurf aus dem Vektor `net-mixed-rates` (Summen 261.22 / 30.68 / 291.90).
     func draftBody(_ s: Setup, extra: [String: Any] = [:]) -> [String: Any] {
         var body: [String: Any] = [
-            "document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
+            "document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
             "lines": [
                 ["kind": "item", "description": "Beratung", "quantity": "3", "unit_price": "49.99", "tax_rate": "19"],
                 ["kind": "item", "description": "Material", "quantity": "2.5", "unit_price": "12.5", "tax_rate": "7"],

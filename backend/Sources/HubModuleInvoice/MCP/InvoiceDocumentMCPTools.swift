@@ -19,17 +19,20 @@ extension InvoiceMCP {
 
     private static let kinds = ["quote", "order_confirmation", "delivery_note", "invoice", "credit_note"]
     /// Document fields an agent may write, as in the form; `customer_id` stands for `contact_id`.
-    private static let documentFields: Set<String> = ["customer_id", "issue_date", "due_date", "delivery_date", "buyer_reference", "header_text", "footer_text", "note", "lines"]
+    private static let documentFields: Set<String> = ["customer_id", "issue_date", "due_date", "delivery_date", "delivery_period", "buyer_reference", "header_text", "footer_text", "note", "lines"]
     private static let documentProperties = """
         "customer_id":{"type":"string","format":"uuid"},"issue_date":{"type":"string","description":"YYYY-MM-DD; default today."},
         "due_date":{"type":["string","null"],"description":"YYYY-MM-DD. For an invoice the payment is due then (default: the payment term of the company), for a quote it is valid until then."},
-        "delivery_date":{"type":["string","null"],"description":"Date of delivery or service, YYYY-MM-DD."},
+        "delivery_date":{"type":["string","null"],"description":"Date of delivery or service, YYYY-MM-DD. An invoice cannot be finalized without it."},
+        "delivery_period":{"type":"string","enum":["day","month"],"default":"day","description":"month: only the month of delivery_date counts and is printed."},
         "buyer_reference":{"type":["string","null"],"maxLength":200,"description":"Routing ID (Leitweg-ID) or order reference of the customer; without it there is no XRechnung."},
-        "header_text":{"type":["string","null"],"maxLength":5000,"description":"Text above the lines."},"footer_text":{"type":["string","null"],"maxLength":5000,"description":"Text below the totals."},
+        "header_text":{"type":["string","null"],"maxLength":5000,"description":"Text above the lines. A new invoice without it starts with the text of the company (invoice_update_sender)."},
+        "footer_text":{"type":["string","null"],"maxLength":5000,"description":"Text below the totals; default as for header_text."},
         "note":{"type":["string","null"],"maxLength":5000,"description":"Internal note, never printed."},
         "lines":{"type":"array","maxItems":500,"description":"All lines; replaces the stored ones.","items":{"type":"object","additionalProperties":false,"required":["kind","description"],"properties":{
-          "kind":{"type":"string","enum":["item","text"],"description":"text: a line without an amount."},"description":{"type":"string","maxLength":5000},
-          "quantity":{"type":"string","description":"Decimal string, e.g. \\"2.5\\"."},"unit":{"type":["string","null"],"maxLength":20,"description":"e.g. Std., Stk."},
+          "kind":{"type":"string","enum":["item","heading","text"],"description":"heading: groups the lines below it. text: a line without an amount."},
+          "description":{"type":"string","maxLength":5000,"description":"The first line is printed as the title, further lines below it."},
+          "quantity":{"type":"string","description":"Decimal string, e.g. \\"2.5\\"."},"unit":{"type":["string","null"],"maxLength":20,"description":"e.g. Stk., Std., Tage, pauschal, m², kg; the e-invoice carries the matching code."},
           "unit_price":{"type":"string","description":"Net price as a decimal string, e.g. \\"1190.00\\"."},"tax_rate":{"type":"string","description":"Percent as a decimal string, e.g. \\"19\\"."},
           "discount_kind":{"type":["string","null"],"enum":["percent","amount",null]},"discount_value":{"type":["string","null"]}}}}
         """

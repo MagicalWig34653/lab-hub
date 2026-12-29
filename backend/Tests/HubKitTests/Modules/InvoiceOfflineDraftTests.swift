@@ -12,7 +12,7 @@ import SQLKit
 final class InvoiceOfflineDraftTests: InvoicePaymentTestBase, @unchecked Sendable {
 
     private func create(_ s: Setup, ref: String?, gross: String = "100", via: Application? = nil, key: String? = nil, token: String? = nil, base: String? = nil) async throws -> Resp {
-        var body: [String: Any] = ["document_type_id": s.types["invoice"]!, "contact_id": s.contact, "issue_date": "2026-11-23", "currency": "EUR",
+        var body: [String: Any] = ["document_type_id": s.types["invoice"]!, "contact_id": s.contact, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR",
                                    "lines": [["kind": "item", "description": "Offline erfasst", "quantity": "1", "unit_price": gross, "tax_rate": "0"]]]
         if let ref { body["client_ref"] = ref }
         return try await call(via ?? app1, .POST, base ?? s.docs, json: body, token: token ?? s.token, headers: key.map { ["Idempotency-Key": $0] } ?? [:])

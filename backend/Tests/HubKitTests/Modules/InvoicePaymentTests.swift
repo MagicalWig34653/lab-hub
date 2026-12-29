@@ -41,7 +41,7 @@ class InvoicePaymentTestBase: InvoiceTestBase, @unchecked Sendable {
 
     /// Entwurf mit einer Position `gross` ohne Steuer (Bruttosumme = `gross`).
     func draft(_ s: Setup, _ gross: String = "119", kind: String = "invoice", extra: [String: Any] = [:]) async throws -> String {
-        var body: [String: Any] = ["document_type_id": s.types[kind]!, "contact_id": s.contact, "issue_date": "2026-11-23", "currency": "EUR",
+        var body: [String: Any] = ["document_type_id": s.types[kind]!, "contact_id": s.contact, "issue_date": "2026-11-23", "delivery_date": extra["issue_date"] ?? "2026-11-23", "currency": "EUR",
                                    "lines": [["kind": "item", "description": "Leistung", "quantity": "1", "unit_price": gross, "tax_rate": "0"]]]
         for (k, v) in extra { body[k] = v }
         let r = try await call(app1, .POST, s.docs, json: body, token: s.token)

@@ -86,6 +86,22 @@ enum RenderFixtures {
     }
 }
 
+/// Invented invoice with groups of positions, descriptions of three lines and a month as the service date (card 694E14F5).
+enum DocumentTextFixture {
+    static let positions = 3
+    static func document(groups: Int) throws -> Data {
+        let lines = (1...groups).flatMap { g in
+            [["kind": "heading", "description": "Bereich \(g)"]] + (1...positions).map { p in
+                EInvoiceFixtures.item("Leistung \(g).\(p)\nZeile A \(g).\(p) beschreibt die Arbeit\nZeile B \(g).\(p) nennt das Material", quantity: "2", price: "40", rate: "19")
+            }
+        }
+        return try EInvoiceFixtures.json(EInvoiceFixtures.document(lines: lines) {
+            $0["header_text"] = "Guten Tag,\nwir berechnen Ihnen wie folgt:"; $0["footer_text"] = "Vielen Dank und freundliche Grüße"
+            $0["delivery_date"] = "2026-11-30"; $0["delivery_period"] = "month"
+        })
+    }
+}
+
 // MARK: Ohne Werkzeuge
 
 final class InvoiceRenderDataTests: XCTestCase {
@@ -327,6 +343,35 @@ final class InvoiceRenderToolTests: XCTestCase {
         XCTAssertFalse(note.contains("€"))
     }
 
+    /// Card 694E14F5: opening text, headings, units, descriptions of several lines and the month of supply, also over a page break, in all three standard layouts.
+    /// A heading never stands alone at the end of a page, no word gets lost.
+    func testTextsHeadingsAndDescriptionsOverAPageBreak() async throws {
+        try await RenderFixtures.requireTools()
+        for (base, name) in [(nil, "standard"), ("compact", "compact"), ("classic", "classic")] as [(String?, String)] {
+            // one more position at a time moves the page break through every place around the headings
+            for groups in name == "standard" ? [3, 4, 5, 6, 7, 8] : [8] {
+                let layout: InvoiceRenderLayout? = try base.map { try StandardLayoutFixture.layout($0) }
+                let pdf = try await renderer.render(DocumentTextFixture.document(groups: groups), layout: layout)
+                try RenderFixtures.keep(pdf, as: "texts-\(name)-\(groups)")
+                let text = try await RenderFixtures.extract(pdf)
+                for expected in ["Guten Tag, wir berechnen Ihnen wie folgt:", "Liefer-/Leistungsdatum November 2026", "Vielen Dank und freundliche Grüße"] {
+                    XCTAssertTrue(text.replacingOccurrences(of: "\n", with: " ").contains(expected), "\(name) \(groups): \(expected)")
+                }
+                for g in 1...groups {
+                    XCTAssertTrue(text.contains("Bereich \(g)"), "\(name) \(groups)")
+                    for p in 1...DocumentTextFixture.positions { for part in ["Leistung \(g).\(p)", "Zeile A \(g).\(p)", "Zeile B \(g).\(p)"] { XCTAssertTrue(text.contains(part), "\(name) \(groups): \(part)") } }
+                }
+                XCTAssertTrue(text.contains("2 Std."), name)
+                for page in text.components(separatedBy: "=== Seitenende ===") {
+                    let lines = page.split(separator: "\n").map(String.init)
+                    for (i, line) in lines.enumerated() where line.hasPrefix("Bereich ") {
+                        XCTAssertTrue(lines.indices.contains(i + 1) && lines[i + 1].contains("Leistung"), "\(name) \(groups): heading without its position: \(line)")
+                    }
+                }
+            }
+        }
+    }
+
     /// AK-R6b-3: gleiche Eingabe ergibt gleiche Bytes: zwei Läufe, und gegen die Prüfsummen im Repo (gleich für amd64 und arm64).
     func testAKR6b_3_sameInputSameBytesAcrossRunsAndArchitectures() async throws {
         try await RenderFixtures.requireTools(qpdf: true)
@@ -466,7 +511,7 @@ final class InvoiceRenderE2ETests: InvoiceTestBase, @unchecked Sendable {
         let type = try await call(app1, .POST, base(w.tenantA) + "/document-types", json: ["code": "invoice", "name": "Rechnung", "kind": "invoice", "default_series_id": seriesID], token: w.alice.token)
         let contact = try await call(app1, .POST, "api/v1/tenants/\(w.tenantA)/contacts", json: ["kind": "organization", "display_name": "Kunde AG"], token: w.alice.token)
         let docs = base(w.tenantA) + "/documents"
-        let body: [String: Any] = ["document_type_id": try XCTUnwrap(type.json["id"]), "contact_id": try XCTUnwrap(contact.json["id"]), "issue_date": "2026-11-23", "price_mode": "net",
+        let body: [String: Any] = ["document_type_id": try XCTUnwrap(type.json["id"]), "contact_id": try XCTUnwrap(contact.json["id"]), "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "price_mode": "net",
                                    "skonto_percent": "2", "skonto_days": 10,
                                    "lines": [["kind": "item", "description": "Beratung", "quantity": "3", "unit_price": "49.99", "tax_rate": "19"],
                                              ["kind": "item", "description": "Material", "quantity": "2.5", "unit_price": "12.5", "tax_rate": "7"]],

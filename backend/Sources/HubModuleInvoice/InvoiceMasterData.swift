@@ -397,7 +397,8 @@ enum InvoiceSettings {
         .init(name: "fax", kind: .text(max: 50)), .init(name: "website", kind: .text(max: 200)), .init(name: "bank_name", kind: .text(max: 100)),
         .init(name: "iban", kind: .iban), .init(name: "bic", kind: .bic), .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "payment_term_days", kind: .int(0...365), defaultValue: .int(14)), .init(name: "abbreviation", kind: .pattern("^[A-Za-z0-9]{1,10}$", max: 10)),
-        .init(name: "footer_text", kind: .text(max: 2000)),
+        // Texts a new invoice starts with (card 694E14F5)
+        .init(name: "header_text", kind: .text(max: 2000)), .init(name: "footer_text", kind: .text(max: 2000)),
         // F-40 (d): Finalisieren ablehnen, wenn keine E-Rechnung entstehen kann (je Mandant, Standard aus)
         .init(name: "require_einvoice", kind: .bool, defaultValue: .bool(false)),
         // WP-FA1: Ampel der Fremdaufträge, gelb ab so vielen Tagen vor der Zusage (je Mandant, Standard 3)

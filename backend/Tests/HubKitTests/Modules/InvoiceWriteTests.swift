@@ -166,7 +166,7 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         let created = try await call(app1, .POST, "api/v1/auth/api-tokens", json: ["name": "MCP Test", "scopes": scopes, "tenant_id": s.w.tenantA], token: s.token)
         let t = try XCTUnwrap(created.json["token"] as? String, "\(created.json)")
         let line: [String: Any] = ["kind": "item", "description": "Beratung", "quantity": "10", "unit": "Std.", "unit_price": "100", "tax_rate": "19"]
-        let draft = try await tool(t, "invoice_create_document", ["kind": "invoice", "customer_id": s.contact, "issue_date": "2026-12-01", "lines": [line]])
+        let draft = try await tool(t, "invoice_create_document", ["kind": "invoice", "customer_id": s.contact, "issue_date": "2026-12-01", "delivery_date": "2026-12-01", "lines": [line]])
         XCTAssertEqual(draft["gross_total"] as? String, "1190.00", "\(draft)")
         XCTAssertEqual(draft["due_date"] as? String, "2026-12-15")
         let id = try XCTUnwrap(draft["id"] as? String), rev = try XCTUnwrap(draft["rev"] as? Int)

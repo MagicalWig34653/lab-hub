@@ -289,7 +289,7 @@ final class InvoiceLinkTests: InvoicePaymentTestBase, @unchecked Sendable {
     func testAKR3_11_EndToEndOverHTTP() async throws {
         let s = try await setup()
         let t = s.token
-        let q = try await live(app1, .POST, s.docs, ["document_type_id": s.types["quote"]!, "contact_id": s.contact, "issue_date": "2026-11-20", "skonto_percent": "3", "skonto_days": 14,
+        let q = try await live(app1, .POST, s.docs, ["document_type_id": s.types["quote"]!, "contact_id": s.contact, "issue_date": "2026-11-20", "delivery_date": "2026-11-20", "skonto_percent": "3", "skonto_days": 14,
             "lines": [["kind": "item", "description": "Einrichtung", "quantity": "1", "unit_price": "1000", "tax_rate": "19"]]], token: t)
         XCTAssertEqual(q.status, .created, "\(q.json)")
         let quote = q.json["id"] as? String ?? ""

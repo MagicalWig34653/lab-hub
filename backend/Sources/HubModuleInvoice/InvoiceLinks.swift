@@ -51,13 +51,20 @@ enum InvoiceLinks {
         let skonto: SQLQueryString = creditNote ? "NULL::numeric, NULL::integer" : "skonto_percent, skonto_days"
         // An invoice is due after the term of the company; a credit note is due at once (its e-invoice needs a date). Other kinds have no due date.
         let due: SQLQueryString = creditNote ? issue : kind == "invoice" ? InvoiceDocuments.defaultDueDate(issue: issue, tenant: tenant) : "NULL::date"
+        // An invoice opens with the text the company wrote for invoices, else with that of its source; a credit note says neither "we charge you" nor "please pay".
+        func text(_ column: String) -> SQLQueryString {
+            if creditNote { return "NULL::text" }
+            guard kind == "invoice" else { return "\(unsafeRaw: column)" }
+            var q: SQLQueryString = "coalesce("; q += InvoiceDocuments.suggestedText(column, tenant: tenant); q += ", \(unsafeRaw: column))"
+            return q
+        }
         var q: SQLQueryString = """
-            INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, issue_date, due_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
+            INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, issue_date, due_date, delivery_date, delivery_period, currency, price_mode, discount_percent, discount_amount,
               rounding_mode, header_text, footer_text, note, buyer_reference, skonto_percent, skonto_days)
             SELECT tenant_id, \(bind: typeID), \(bind: kind), contact_id,
             """
-        q += issue; q += ", "; q += due; q += ", delivery_date, currency, price_mode, discount_percent, discount_amount * "; q += sign
-        q += ", rounding_mode, header_text, footer_text, note, buyer_reference, "; q += skonto
+        q += issue; q += ", "; q += due; q += ", delivery_date, delivery_period, currency, price_mode, discount_percent, discount_amount * "; q += sign
+        q += ", rounding_mode, "; q += text("header_text"); q += ", "; q += text("footer_text"); q += ", note, buyer_reference, "; q += skonto
         q += " FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) RETURNING id"
         guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
         let id = try row.decode(column: "id", as: UUID.self)

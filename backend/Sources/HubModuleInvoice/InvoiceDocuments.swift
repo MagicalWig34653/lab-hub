@@ -17,6 +17,8 @@ enum InvoiceDocuments {
         .init(name: "document_type_id", kind: .ref(table: "invoice_document_types"), required: true),
         .init(name: "contact_id", kind: .ref(table: "contacts")), .init(name: "series_id", kind: .ref(table: "invoice_series")),
         .init(name: "issue_date", kind: .date), .init(name: "due_date", kind: .date), .init(name: "delivery_date", kind: .date),
+        // § 31 Abs. 4 UStDV: the date of supply may be a month; `delivery_date` is then its last day
+        .init(name: "delivery_period", kind: .oneOf(["day", "month"]), defaultValue: .text("day")),
         .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "price_mode", kind: .oneOf(["net", "gross"]), defaultValue: .text("net")),
         .init(name: "discount_percent", kind: .decimal(intDigits: 3, min: 0, max: 100), defaultValue: .decimal("0")),
@@ -29,7 +31,7 @@ enum InvoiceDocuments {
         .init(name: "skonto_percent", kind: .decimal(intDigits: 2, min: Decimal(string: "0.0001"), max: nil)), .init(name: "skonto_days", kind: .int(0...365))], order: "")
 
     static let lineSpec = InvoiceMasterSpec(segment: "lines", audit: "line", table: "invoice_lines", fields: [
-        .init(name: "kind", kind: .oneOf(["item", "text"]), required: true), .init(name: "item_id", kind: .ref(table: "invoice_items")),
+        .init(name: "kind", kind: .oneOf(["item", "text", "heading"]), required: true), .init(name: "item_id", kind: .ref(table: "invoice_items")),
         .init(name: "description", kind: .text(max: 5000), required: true), .init(name: "unit", kind: .text(max: 20)),
         .init(name: "quantity", kind: .decimal(intDigits: 14, min: nil, max: nil)), .init(name: "second_quantity", kind: .decimal(intDigits: 14, min: nil, max: nil)),
         .init(name: "unit_price", kind: .decimal(intDigits: 14, min: nil, max: nil)), .init(name: "tax_rate", kind: .decimal(intDigits: 3, min: 0, max: 100)),
@@ -69,7 +71,7 @@ enum InvoiceDocuments {
         'status', r.status, 'series_id', upper(r.series_id::text), 'number', r.number, 'counter_value', r.counter_value, 'tax_regime', r.tax_regime,
         'sender', r.sender, 'recipient', r.recipient, 'content_hash', r.content_hash, 'finalized_at', r.finalized_at, 'finalized_by', upper(r.finalized_by::text),
         'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at, 'skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days,
-        'buyer_reference', r.buyer_reference, 'order_origin', \(orderOrigin), 'order_state', \(orderState), 'client_ref', r.client_ref
+        'buyer_reference', r.buyer_reference, 'delivery_period', r.delivery_period, 'order_origin', \(orderOrigin), 'order_state', \(orderState), 'client_ref', r.client_ref
         """
     // WP-R2b: Auftrag ohne Angebot. Herkunft und Zustand entstehen nur aus den Verknüpfungen (keine Spalte, kein Zustand außerhalb der Datenbank) und nur für
     // die Auftragsbestätigung; sie gehören nicht zum Inhaltshash. `invoiced`: finale Rechnung direkt oder über einen finalen Lieferschein des Auftrags.
@@ -88,8 +90,8 @@ enum InvoiceDocuments {
           ELSE 'open' END END
         """
     /// Inhalt des Belegs (Kopf, Positionen, Zusatzkosten, Steuersummen) ohne Metadaten: Grundlage des Inhaltshashs.
-    /// Die Skontobedingung (WP-R3) und die Käuferreferenz (WP-R5) stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.
-    static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days, 'buyer_reference', r.buyer_reference)))"
+    /// Die Skontobedingung (WP-R3), die Käuferreferenz (WP-R5) und der Leistungsmonat stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.
+    static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days, 'buyer_reference', r.buyer_reference, 'delivery_period', nullif(r.delivery_period, 'day'))))"
     static let fullJSON = "(\(contentJSON) || jsonb_build_object(\(metaPairs)))::text"
     /// Customer in the lists: the name a finished document was issued with, for a draft the current name of the contact.
     private static let contactName = """
@@ -329,6 +331,16 @@ enum InvoiceDocuments {
         return q
     }
 
+    /// Text a new invoice starts with when none was given (`header_text`, `footer_text` of the company).
+    static func suggestedText(_ column: String, tenant: UUID) -> SQLQueryString { "(SELECT \(unsafeRaw: column) FROM invoice_settings WHERE tenant_id = \(bind: tenant))" }
+
+    /// A service date that names a month is stored as the last day of it: reports count the document in that month.
+    private static func completeMonth(_ id: UUID, on s: any SQLDatabase) async throws {
+        try await s.raw("""
+            UPDATE invoice_documents SET delivery_date = (date_trunc('month', delivery_date) + interval '1 month - 1 day')::date WHERE id = \(bind: id) AND delivery_period = 'month'
+            """).run()
+    }
+
     /// Creates a draft; the caller provides the transaction.
     static func insert(_ body: [String: InvoiceJSON], _ kids: Children, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
         let tenant = caller.tenant
@@ -349,12 +361,13 @@ enum InvoiceDocuments {
         try checkSkonto(h)
         let lines = try await checkedLines(kids.lines ?? [], tenant: tenant, on: s), charges = try await checkedCharges(kids.charges ?? [], tenant: tenant, on: s)
         var columns: [String] = ["document_type_id", "kind"], values: [SQLQueryString] = [(h["document_type_id"] ?? .null).sql, "\(bind: kind)"]
-        for name in ["contact_id", "series_id", "due_date", "delivery_date", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
+        for name in ["contact_id", "series_id", "due_date", "delivery_date", "delivery_period", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
             if let v = h[name], v != .null { columns.append(name); values.append(v.sql) }
         }
         let issue: SQLQueryString = h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date"
         columns.append("issue_date"); values.append(issue)
         if kind == "invoice", h["due_date"] == nil { columns.append("due_date"); values.append(defaultDueDate(issue: issue, tenant: tenant)) }
+        if kind == "invoice" { for name in ["header_text", "footer_text"] where h[name] == nil { columns.append(name); values.append(suggestedText(name, tenant: tenant)) } }
         columns.append("currency"); values.append(h["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')")
         if reference != nil { columns.append("client_ref") }
         var q: SQLQueryString = "INSERT INTO invoice_documents (tenant_id"
@@ -370,6 +383,7 @@ enum InvoiceDocuments {
             return try await fetch(try existing.decode(column: "id", as: UUID.self), tenant: tenant, on: s)
         }
         let id = try row.decode(column: "id", as: UUID.self)
+        try await completeMonth(id, on: s)
         try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
         try await recalculate(id, tenant: tenant, on: s)
         try await caller.audit("invoice.document.created", "invoice.document", id, on: s)
@@ -406,6 +420,7 @@ enum InvoiceDocuments {
         for a in assignments { q += ", "; q += a }
         q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
         try await s.raw(q).run()
+        try await completeMonth(id, on: s)
         try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
         try await recalculate(id, tenant: tenant, on: s)
         try await caller.audit("invoice.document.updated", "invoice.document", id, on: s)
@@ -521,13 +536,15 @@ enum InvoiceDocuments {
         let tenant = caller.tenant
         try await InvoiceNumbering.lockTenant(tenant, on: s)
         guard let doc = try await s.raw("""
-            SELECT status, kind, series_id, contact_id, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
+            SELECT status, kind, series_id, contact_id, delivery_date IS NOT NULL AS supplied, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
                    (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series
             FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
             """).first() else { throw InvoiceError.notFound }
         if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
         guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
         guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
+        // § 14 Abs. 4 Nr. 6 UStG: an invoice names the date (or month) of supply
+        if try doc.decode(column: "kind", as: String.self) == "invoice", try !doc.decode(column: "supplied", as: Bool.self) { throw InvoiceError.invalid("delivery_date", "required") }
         guard let seriesID = try doc.decode(column: "series_id", as: UUID?.self) ?? doc.decode(column: "default_series", as: UUID?.self) else { throw InvoiceError.invalid("series_id", "required") }
         guard let series = try await s.raw("SELECT number_format, active, start_number FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
         guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }

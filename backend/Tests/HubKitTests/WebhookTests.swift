@@ -426,7 +426,7 @@ final class WebhookProcessTests: WebhookTestBase {
         let contact = try await call(app1, .POST, "api/v1/tenants/\(w.tenantA)/contacts", json: ["kind": "organization", "display_name": "Kunde AG"], token: w.alice.token)
         let docs = "api/v1/tenants/\(w.tenantA)/invoice/documents"
         let draft = try await call(app1, .POST, docs, json: [
-            "document_type_id": type.json["id"] as! String, "contact_id": contact.json["id"] as! String, "issue_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
+            "document_type_id": type.json["id"] as! String, "contact_id": contact.json["id"] as! String, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
             "lines": [["kind": "item", "description": "Beratung", "quantity": "1", "unit_price": "80", "tax_rate": "19"]]], token: w.alice.token)
         XCTAssertEqual(draft.status, .created, "\(draft.json)")
         let id = try XCTUnwrap(draft.json["id"] as? String)
