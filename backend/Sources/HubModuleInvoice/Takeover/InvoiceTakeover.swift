@@ -3,7 +3,7 @@ import Fluent
 import SQLKit
 import HubCore
 
-// Card 2197CF55: takes over customers and articles from the previous invoice program. The file is made outside of LAB hub; here every
+// Card 2197CF55: takes over customers and articles from the previous invoice program. The page reads them from its database in the browser; here every
 // entry carries a stable `origin_ref`. What was taken over once stays as it is now in LAB hub: a second run adds only what is new.
 // The preview is the same run, rolled back at the end, so its numbers are the numbers of the real one.
 

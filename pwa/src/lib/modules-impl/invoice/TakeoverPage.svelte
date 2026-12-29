@@ -5,7 +5,8 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
-	import { fieldLabel, noteGroups, readTakeoverFile, type TakeoverFile } from './takeover';
+	import { fieldLabel, noteGroups, readTakeoverFile } from './takeover';
+	import type { MasterData } from './totals';
 
 	/** Page "Kunden übernehmen": choose the file, look at the preview of the server, take over. Repeating it adds only what is new. */
 	let { tenant }: { tenant: string } = $props();
@@ -14,7 +15,7 @@
 	const SHOWN = 50;
 
 	let input = $state<HTMLInputElement>();
-	let file = $state.raw<TakeoverFile | null>(null);
+	let file = $state.raw<MasterData | null>(null);
 	let fileName = $state('');
 	let taxRate = $state('');
 	/** The file has articles without a tax rate; stays true after one was chosen. */

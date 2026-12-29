@@ -8,10 +8,8 @@ export const canTakeOver = (can: (permission: string) => boolean) => ['contact.c
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_ENTRIES = 10_000;
 
-export type TakeoverFile = MasterData;
-
 /** Customers and articles in the chosen file, or why it cannot be used. */
-export async function readTakeoverFile(file: Blob): Promise<TakeoverFile | 'foreign' | 'empty' | 'tooLarge'> {
+export async function readTakeoverFile(file: Blob): Promise<MasterData | 'foreign' | 'empty' | 'tooLarge'> {
 	const data = await readTotalsZip(file).catch(() => null);
 	if (!data) return 'foreign';
 	const entries = data.customers.length + data.items.length;
