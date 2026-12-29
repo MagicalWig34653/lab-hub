@@ -13,7 +13,7 @@ export const de = {
 	'login.recoverLink': 'Passkey verloren? Recovery-Code verwenden',
 
 	'setup.title': 'Ersteinrichtung',
-	'setup.description': 'Lege den ersten Nutzer und die erste Firma an. Das Setup-Token steht in der Serverkonfiguration.',
+	'setup.description': 'Lege den ersten Nutzer und die erste Firma an. Das Setup-Token hat die Installation auf dem Server angezeigt.',
 	'setup.token': 'Setup-Token',
 	'setup.handle': 'Kennung',
 	'setup.handleHint': '3 bis 32 Zeichen: Kleinbuchstaben, Ziffern, Punkt, Unterstrich, Bindestrich.',

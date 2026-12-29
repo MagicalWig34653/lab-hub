@@ -59,6 +59,12 @@ private func clearedSessionCookie(_ response: Response, _ req: Request) throws {
 package func registerAuthRoutes(_ app: Application) {
     let api = app.grouped("api", "v1").grouped(SessionMiddleware())
 
+    // Public: does the installation still need its first account? The sign-in page then leads to the setup page.
+    // Nothing new to the outside: `bootstrap/options` answers 404 as soon as there is an account.
+    api.get("auth", "setup") { req async throws -> Response in
+        try jsonResponse(["needed": try await req.application.authService().needsFirstUser(on: req.db)])
+    }
+
     // Öffentlich, rate-limitiert
     let open = api.grouped("auth").grouped(AuthRateLimitMiddleware())
     open.post("bootstrap", "options") { req async throws -> Response in

@@ -15,7 +15,7 @@ export const en: Record<MessageKey, string> = {
 	'login.recoverLink': 'Lost your passkey? Use a recovery code',
 
 	'setup.title': 'Initial setup',
-	'setup.description': 'Create the first user and the first company. The setup token is part of the server configuration.',
+	'setup.description': 'Create the first user and the first company. The installation showed the setup token on the server.',
 	'setup.token': 'Setup token',
 	'setup.handle': 'Handle',
 	'setup.handleHint': '3 to 32 characters: lowercase letters, digits, dot, underscore, hyphen.',

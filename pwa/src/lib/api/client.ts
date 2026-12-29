@@ -141,6 +141,7 @@ async function request<T>(method: Method, path: string, body?: unknown, extraHea
 
 /** Auth routes (WP-K1). Payload and response types come from contracts/openapi.yaml via src/lib/api/types.ts. */
 export const authApi = {
+	setup: () => request<{ needed: boolean }>('GET', '/auth/setup'),
 	bootstrapOptions: (body: Schemas['BootstrapOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/bootstrap/options', body),
 	bootstrapVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/bootstrap/verify', body),

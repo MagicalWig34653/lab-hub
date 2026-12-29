@@ -384,6 +384,7 @@ export function createMockApi(): MockApi {
 
 		if (method === 'GET' && path === '/api/version') return send(res, 200, { server: 'mock', api: '1', schema: null });
 
+		if (method === 'GET' && path === '/api/v1/auth/setup') return send(res, 200, { needed: users.length === 0 });
 		if (method === 'POST' && path === '/api/v1/auth/bootstrap/options') {
 			if (users.length > 0) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
 			if (body.setup_token !== MOCK_SETUP_TOKEN) throw new ProblemError(403, 'setup_token_invalid', 'Setup-Token ungueltig');

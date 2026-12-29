@@ -306,6 +306,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VersionInfo"
+  /api/v1/auth/setup:
+    get:
+      operationId: setupState
+      summary: Whether the installation still needs its first account (public)
+      responses:
+        "200":
+          description: State of the first setup
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [needed]
+                properties:
+                  needed: { type: boolean }
   /api/v1/auth/bootstrap/options:
     post:
       operationId: bootstrapOptions

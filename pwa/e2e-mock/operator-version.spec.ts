@@ -66,6 +66,7 @@ test('AK-ST5-3 without the operator flag there is no installation switch and the
 });
 
 test('AK-ST5-2 a server with another API version shows a notice with a reload button', async ({ page }) => {
+	await page.route('**/api/v1/auth/setup', (route) => route.fulfill({ json: { needed: false } }));
 	await page.goto('/login');
 	await expect(page.getByTestId('login-passkey')).toBeVisible();
 	await expect(page.getByTestId('update-notice')).toHaveCount(0);

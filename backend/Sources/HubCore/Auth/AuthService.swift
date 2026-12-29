@@ -130,6 +130,8 @@ struct AuthService: Sendable {
         try await s.raw("SELECT count(*)::bigint AS n FROM users").first()?.decode(column: "n", as: Int64.self) ?? 0
     }
 
+    func needsFirstUser(on db: any Database) async throws -> Bool { try await users(count: try sql(db)) == 0 }
+
     /// AK-K1-1: Der erste Nutzer entsteht nur mit dem Setup-Token aus Env/Secret und nur, solange es noch keinen Nutzer gibt.
     func beginBootstrap(setupToken: String, handle: String, displayName: String, tenantName: String? = nil, on db: any Database) async throws -> Options {
         guard let expected = settings.setupToken else { throw HubError(.notFound, "not_found") }

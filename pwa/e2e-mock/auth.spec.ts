@@ -1,8 +1,12 @@
 import { expect, test } from '../e2e/systemprotokolle';
+import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_INVITE_TOKEN, MOCK_RECOVERY_CODE, MOCK_SETUP_TOKEN } from '../mock/api';
 
 // AK-F1-2 against the mock backend: invitation -> passkey (virtual authenticator) -> dashboard.
+
+/** Someone has an account already: the sign-in page stays instead of leading to the setup page. */
+const alreadySetUp = (page: Page) => page.route('**/api/v1/auth/setup', (route) => route.fulfill({ json: { needed: false } }));
 
 test.beforeEach(async ({ request }) => {
 	const response = await request.post('/api/__mock/reset');
@@ -112,13 +116,21 @@ test('recovery code gives an emergency session that is upgraded by a new passkey
 });
 
 test('language switch changes the UI text', async ({ page }) => {
+	await alreadySetUp(page);
 	await page.goto('/login');
 	await page.getByTestId('language-switch').selectOption('en');
 	await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 	await expect(page.getByTestId('login-passkey')).toHaveText('Sign in with passkey');
 });
 
+test('a fresh installation leads from the start address to the setup page', async ({ page }) => {
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/setup$/);
+	await expect(page.getByRole('heading', { name: 'Ersteinrichtung' })).toBeVisible();
+});
+
 test('start address without a path shows the sign-in page', async ({ page }) => {
+	await alreadySetUp(page);
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
 	await expect(page.getByTestId('login-passkey')).toBeVisible();
