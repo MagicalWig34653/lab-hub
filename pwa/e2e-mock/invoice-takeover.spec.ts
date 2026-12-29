@@ -5,7 +5,7 @@ import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
 // Page "Kunden übernehmen" (card 2197CF55) against the mock backend. Synthetic data only.
-// E2E_SCREENSHOT_DIR=<dir> writes the states light and dark, desktop (1280) and phone (390).
+// E2E_SCREENSHOT_DIR=<dir> writes the states light and dark, desktop (1280), tablet (820) and phone (390).
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 
 test.use({ actionTimeout: 10_000 });
@@ -39,7 +39,7 @@ async function shots(page: Page, name: string) {
 	expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}: no sideways scrolling`).toBeLessThanOrEqual(0);
 	for (const colorScheme of shotDir ? (['light', 'dark'] as const) : []) {
 		await page.emulateMedia({ colorScheme });
-		for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 800]] as const) {
+		for (const [device, width, height] of [['handy', 390, 844], ['tablet', 820, 1180], ['rechner', 1280, 800]] as const) {
 			await page.setViewportSize({ width, height });
 			// the side bar slides in after the change of width
 			await page.waitForTimeout(400);
