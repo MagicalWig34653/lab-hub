@@ -130,9 +130,9 @@ exit "$rc"
 RESTORE
 }
 db_fill() { # IMAGE
-  local key file args=()
+  local key args=()
   backup_configs_ensure || return 1
-  while read -r key file; do args+=(--config "source=${BACKUP_CONFIG_PREFIX}_$key,target=$(backup_path "$key")"); done < <(backup_files)
+  while read -r key _; do args+=(--config "source=${BACKUP_CONFIG_PREFIX}_$key,target=$(backup_path "$key")"); done < <(backup_files)
   if [ -n "$BACKUP_OBJECTS_PATH" ]; then
     args+=(--mount "$(db_mount "${OBJECT_STORE_SOURCE:-labhub-objects}" "$BACKUP_OBJECTS_PATH")" --env "OBJECTS=$BACKUP_OBJECTS_PATH")
   fi
