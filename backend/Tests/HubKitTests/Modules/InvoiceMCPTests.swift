@@ -38,7 +38,7 @@ final class InvoiceMCPTests: InvoiceTestBase {
     func testToolsFollowRoleAndScope() async throws {
         let w = try await world()
         var expected: [Role: [String]] = [:]
-        expected[.owner] = Self.read + ["invoice_create_customer", "invoice_delete_customer", "invoice_update_customer", "invoice_update_sender"]
+        expected[.owner] = Self.read + ["invoice_create_customer", "invoice_delete_customer", "invoice_take_over_master_data", "invoice_update_customer", "invoice_update_sender"]
         expected[.accountant] = expected[.owner]
         expected[.member] = Self.read + ["invoice_create_customer", "invoice_update_customer"]
         expected[.taxAdvisor] = Self.read

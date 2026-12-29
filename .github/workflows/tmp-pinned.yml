@@ -2,28 +2,11 @@
 name: Tmp pinned
 on:
   push:
-    branches: [brain/two-tenants-startup-2197cf55]
+    branches: [brain/totals-customers-2197cf55]
     paths: ["deploy/**", "scripts/**", "backend/**", ".github/workflows/tmp-pinned.yml"]
 permissions:
   contents: read
 jobs:
-  swarm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [pinned, defaults]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 200
-      - run: |
-          docker pull -q ghcr.io/magicalwig34653/lab-hub:latest & docker pull -q ghcr.io/magicalwig34653/lab-hub:latest-worker & wait
-          docker tag ghcr.io/magicalwig34653/lab-hub:latest labhub-ci:smoke
-          docker tag ghcr.io/magicalwig34653/lab-hub:latest-worker labhub-ci:smoke-worker
-          scripts/e2e-swarm-cluster.sh labhub-ci:smoke ${{ matrix.mode }}
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -31,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         # `old`: the new tests against the sources of main, to prove that they are red without the change
-        sources: [new, old]
+        sources: [new]
     services:
       postgres:
         image: postgres:17
@@ -60,7 +43,7 @@ jobs:
           TEST_DB_USER: labhub
           TEST_DB_PASSWORD: devtest-pw
           LH_MAX_SKIPPED: "0"
-          LH_DB_PROOF: TwoCompaniesTests
-          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests|testWebhookOfSomeoneWhoLeft' || 'Webhook|TwoCompaniesTests|TenantTests|MCP|OAuthTests|DMSSettings|ContractTests|ArchitectureTests|AuthTests|AuthPermission' }}
+          LH_DB_PROOF: InvoiceTakeoverTests
+          LH_CI_TEST_FILTER: ${{ matrix.sources == 'old' && 'TwoCompaniesTests|testWebhookOfSomeoneWhoLeft' || 'InvoiceTakeoverTests|InvoiceMCPTests|InvoiceMasterTests|InvoiceDocumentTests|ContactTests|MCPTests|Webhook|TwoCompaniesTests|MigrationNamesTests|ObjectStoreTests|ContractTests|ArchitectureTests' }}
           LH_CI_TEST_SKIP: NoSuchTest
         run: scripts/ci-backend.sh

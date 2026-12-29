@@ -83,6 +83,11 @@ public struct MCPArguments: @unchecked Sendable {
         }
         return out
     }
+    /// All arguments as one typed value; for tools that take the same structure as a route.
+    public func decoded<T: Decodable>(_ type: T.Type) throws -> T {
+        guard let value = try? JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: values)) else { throw HubError.invalid("arguments") }
+        return value
+    }
 }
 
 public struct MCPTool: Sendable {
