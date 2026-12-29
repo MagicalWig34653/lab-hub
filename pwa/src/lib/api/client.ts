@@ -88,6 +88,10 @@ export type TenantModuleItem = TenantModules['items'][number];
 export type NavigationEntry = TenantModules['navigation'][number];
 export type TenantModuleState = JsonOf<Ops['setTenantModule']['responses'][200]>;
 export type InvitationCreated = JsonOf<Ops['createInvitation']['responses'][201]>;
+export type Webhook = Schemas['Webhook'];
+export type WebhookDelivery = Schemas['WebhookDelivery'];
+type WebhookCreate = JsonOf<Ops['createWebhook']['requestBody']>;
+type WebhookCreated = JsonOf<Ops['createWebhook']['responses'][201]>;
 /** The contract declares `credential` as a free object (generated as Record<string, never>); we send the WebAuthn JSON. */
 type VerifyBody = Omit<Schemas['PasskeyVerifyRequest'], 'credential'> & { credential: { [key: string]: unknown } };
 
@@ -224,6 +228,13 @@ export const tenantApi = {
 	dmsSettings: (tenant: string) => request<DmsTenantSettings>('GET', `/tenants/${tenant}/dms/settings`),
 	updateDmsSettings: (tenant: string, body: { ocr_enabled?: boolean | null; max_upload_bytes?: number | null; retention_years?: number | null }) =>
 		request<DmsTenantSettings>('PUT', `/tenants/${tenant}/dms/settings`, body)
+};
+
+export const webhookApi = {
+	list: (tenant: string) => request<JsonOf<Ops['listWebhooks']['responses'][200]>>('GET', `/tenants/${tenant}/webhooks`),
+	create: (tenant: string, body: WebhookCreate) => request<WebhookCreated>('POST', `/tenants/${tenant}/webhooks`, body),
+	deliveries: (tenant: string, id: string) => request<JsonOf<Ops['listWebhookDeliveries']['responses'][200]>>('GET', `/tenants/${tenant}/webhooks/${id}/deliveries`),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/webhooks/${id}`)
 };
 
 type Query = Record<string, string | number | boolean | undefined | null>;

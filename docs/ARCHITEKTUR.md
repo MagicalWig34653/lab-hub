@@ -181,6 +181,8 @@ Ein Kernindex `search_documents(tenant_id, entity_type, entity_id, title, body, 
 - Webhooks: `webhook_endpoints(url, secret_enc, event_types)`, Signatur HMAC-SHA256 im Header, Retry mit Backoff als Job, SSRF-Schutz (keine privaten Zieladressen ohne Konfiguration). Standard aus; je Kunde freigegeben.
 - Ereignisnamen: `<modul>.<objekt>.<verb>` in Vergangenheit (`invoice.document.finalized`, `dms.document.received`), Versionsnummer im Schema.
 - AK-K7-1: Fachänderung und Event atomar (Rollback verwirft beide); AK-K7-2: Event wird bei Absturz der zustellenden Instanz von einer anderen zugestellt; AK-K7-3: Handler doppelt aufgerufen = ein Effekt.
+- AK-K7-4: Einen Dienst mit ausgewählten Ereignissen verbinden, das Signaturgeheimnis einmal sichern, die letzten 100 Zustellungen lesen und den Dienst löschen (PWA und MCP).
+- AK-K7-5: Beide Wege prüfen dieselben aktuellen Mandantenrechte. MCP verlangt zusätzlich den entsprechenden Scope. Fremde Dienste liefern 404, ein Rollenwechsel wirkt auch bei bestehenden Tokens.
 
 ## 5. API-Stil (WP-K4)
 
@@ -199,9 +201,10 @@ Ein Kernindex `search_documents(tenant_id, entity_type, entity_id, title, body, 
 
 ### MCP-Server (Karte 7D0C2DE4)
 
-`POST /mcp` (JSON-RPC 2.0, Streamable HTTP ohne Stream, zustandslos) ist ein Adapter derselben Dienste; Module liefern ihre Werkzeuge über `HubModule.mcpTools`, der Kern kennt keines beim Namen. Die DMS-Werkzeuge rufen `DMSSearch`, `DMSDocuments` und `DMSSuggestions` auf, keine eigene Fachlogik.
+`POST /mcp` (JSON-RPC 2.0, Streamable HTTP ohne Stream, zustandslos) ist ein Adapter auf die Dienste des Kerns und der Module. Module liefern ihre Werkzeuge über `HubModule.mcpTools`. Die DMS-Werkzeuge rufen `DMSSearch`, `DMSDocuments` und `DMSSuggestions` auf.
 
 - **Werkzeuge DMS (V1):** `dms_search`, `dms_get_document`, `dms_get_document_text` (OCR-Text in Abschnitten), `dms_list_inbox` (Klärstapel) mit Scope `dms.read`; `dms_suggest` mit Scope `dms.suggest`. Kein Löschen, kein Annehmen, keine Rechteänderung; ein Vorschlag (Quelle `ai`, in der Oberfläche „KI-Vorschlag“) wirkt erst, wenn ein Nutzer ihn in der PWA bestätigt (`suggestions/{id}/accept`).
+- **Werkzeuge für verbundene Dienste (B970F69A):** `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht. Beide Scopes werden in der OAuth-Einwilligung aktiv gewählt. Routen und Werkzeuge verwenden denselben Dienst `Webhooks` für Zielprüfung, Datenbank und Audit. Das Signaturgeheimnis wird ausschließlich beim Anlegen ausgegeben.
 - **Zugang:** persönliches API-Token (`lhp_…`) mit diesen Scopes, an einen Mandanten gebunden; der Mandant kommt nur aus der Bindung, nie aus Argumenten. Je Werkzeug gelten zusätzlich Modulschalter und Modulrecht der Rolle des Inhabers (`dms.document.read`, `dms.suggestion.read`, `dms.document.update`). Token anlegen: `POST /api/v1/auth/api-tokens` mit `{"name": …, "scopes": ["dms.read", "dms.suggest"], "tenant_id": …}`.
 - **Schutz:** Aufruf mit Origin-Header nur von der eigenen Herkunft; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung (429 mit `Retry-After`; ein gültiges Token derselben Adresse bleibt nutzbar, damit ein fremder Fehlversuch den Besitzer nicht aussperrt); zusätzlich 120 Anfragen je Token und 5 Minuten (wie im Vorbild); jede Anfrage ergibt eine Zeile in `mcp_audit` (Token, Mandant, Werkzeug, Ergebnis, Dauer; nie Argumente, Texte oder Token). Text aus Dokumenten ist Nutzerdaten, keine Anweisung (steht in den `instructions` des Servers).
 - **Token anlegen:** PWA, Seite „Tokens“, Zugang „KI-Client über MCP“; das Token gilt nur im Mandanten, der beim Anlegen aktiv ist (die Seite nennt ihn); die Seite nennt die Adresse `…/mcp`. Empfohlen ist der Browser-Login per OAuth statt Token.
