@@ -16,7 +16,6 @@
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import FormSkeleton from './FormSkeleton.svelte';
 	import LayoutPreview from './LayoutPreview.svelte';
 	import { fontKey, importedParams, layoutChanges, layoutProblem, logoProblem, warningTexts, type LayoutForm } from './layouts';
 
@@ -209,9 +208,15 @@
 		<Button href="/invoice/layouts" onclick={() => (leave.free = true)}>{tx('invoice.layouts.toList')}</Button>
 	</div>
 {:else if failed}
-	<LoadError title={tx('invoice.layouts.loadError')} text={tx('invoice.retryText')} testid="layout-error" onretry={load} />
+	<LoadError title={tx('invoice.layouts.loadErrorOne')} text={tx('invoice.retryText')} testid="layout-error" onretry={load} />
 {:else if !layout}
-	<FormSkeleton testid="layout-loading" />
+	<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]" aria-busy="true" data-testid="layout-loading">
+		<p class="sr-only" role="status">{tx('common.loading')}</p>
+		<div class="space-y-5" aria-hidden="true">
+			{#each [1, 2, 3] as row (row)}<div class="panel space-y-3"><div class="bg-muted h-5 w-1/3 animate-pulse rounded"></div><div class="bg-muted h-10 animate-pulse rounded-lg"></div></div>{/each}
+		</div>
+		<div class="panel space-y-3 max-lg:order-first" aria-hidden="true"><div class="bg-muted h-5 w-1/3 animate-pulse rounded"></div><div class="bg-muted aspect-[210/297] animate-pulse rounded-lg"></div></div>
+	</div>
 {:else}
 	<ErrorBanner message={failure} />
 	{#if status && !(status === 'saved' && dirty)}
