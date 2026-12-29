@@ -46,6 +46,8 @@ async function pictures(page: Page, name: string) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: mode });
 			await page.waitForTimeout(500);
+			// as high as the page, so that the bar of the phone hides nothing
+			await page.setViewportSize({ width, height: Math.max(height, await page.evaluate(() => document.documentElement.scrollHeight)) });
 			await page.screenshot({ path: `${dir}/${name}-${width}-${mode}.png`, animations: 'disabled' });
 		}
 	}
