@@ -2,16 +2,18 @@
 # Acceptance in a throw-away swarm of two nodes, from nothing to operation: two docker-in-docker containers (manager and
 # worker), then scripts/deploy-smoke.sh --mode 1 on the manager including the move of the database to the worker.
 #
-# Usage: scripts/e2e-swarm-cluster.sh IMAGE [move|pinned]     IMAGE (backend) and IMAGE-worker must exist locally
+# Usage: scripts/e2e-swarm-cluster.sh IMAGE [move|pinned|defaults]     IMAGE (backend) and IMAGE-worker must exist locally
 #   move    (default) as above
 #   pinned  scripts/e2e-swarm-pinned.sh instead: fresh installation with S3 and the database pinned to the worker, restore
+#   defaults  scripts/e2e-swarm-defaults.sh instead: installation, setting, update from an old version and rollback with the
+#             default values of setup.sh
 #   LH_CLUSTER_KEEP=1  keep the two containers afterwards
 # Runs the committed state (git HEAD). Creates its own network and containers and removes only those.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-IMAGE="${1:?Aufruf: $0 IMAGE [move|pinned]}"
+IMAGE="${1:?Aufruf: $0 IMAGE [move|pinned|defaults]}"
 MODE="${2:-move}"
-case "$MODE" in move|pinned) ;; *) echo "move or pinned" >&2; exit 64 ;; esac
+case "$MODE" in move|pinned|defaults) ;; *) echo "move, pinned or defaults" >&2; exit 64 ;; esac
 ID="lhcluster$$"
 MANAGER="$ID-manager" WORKER="$ID-worker"
 W="$(mktemp -d)"
@@ -49,16 +51,23 @@ git bundle create -q "$W/repo.bundle" HEAD
 docker cp "$W/repo.bundle" "$MANAGER:/repo.bundle" >/dev/null
 docker exec "$MANAGER" sh -c 'git clone -q /repo.bundle /repo'
 
+repo=ghcr.io/magicalwig34653/lab-hub # the default of setup.sh; a local name, nothing is pushed
+if [ "$MODE" != move ]; then
+  for n in "$MANAGER" "$WORKER"; do
+    docker exec "$n" docker tag "$IMAGE" "$repo:cluster"
+    docker exec "$n" docker tag "$IMAGE-worker" "$repo:cluster-worker"
+  done
+fi
+if [ "$MODE" = defaults ]; then
+  docker exec -w /repo -e TAG=cluster "$MANAGER" scripts/e2e-swarm-defaults.sh
+  exit
+fi
+
 if [ "$MODE" = pinned ]; then
   say "S3 server outside the swarm"
   eval "$(scripts/test-s3-server.sh start "$ID-s3" "${LH_CLUSTER_S3_PORT:-13977}")"
   docker network connect "$ID" "$ID-s3"
   s3_ip="$(docker inspect "$ID-s3" --format "{{(index .NetworkSettings.Networks \"$ID\").IPAddress}}")"
-  repo=ghcr.io/magicalwig34653/lab-hub # the default of setup.sh; a local name, nothing is pushed
-  for n in "$MANAGER" "$WORKER"; do
-    docker exec "$n" docker tag "$IMAGE" "$repo:cluster"
-    docker exec "$n" docker tag "$IMAGE-worker" "$repo:cluster-worker"
-  done
   docker exec -w /repo -e TAG=cluster -e DB_NODE="$WORKER" -e S3_ENDPOINT="http://$s3_ip:3900" -e S3_BUCKET="$LH_TEST_S3_BUCKET" \
     -e S3_REGION="$LH_TEST_S3_REGION" -e S3_ACCESS_KEY="$LH_TEST_S3_ACCESS_KEY" -e S3_SECRET_KEY="$LH_TEST_S3_SECRET_KEY" \
     "$MANAGER" scripts/e2e-swarm-pinned.sh

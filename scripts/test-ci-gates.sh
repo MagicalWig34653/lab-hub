@@ -291,7 +291,7 @@ if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep 
 # docker.yml: the takeover smoke runs on the runner that did the mode 1 smoke before
 if [ "$(grep -A1 -E "name: Smoke-Test (Swarm|Übernahme)" .github/workflows/docker.yml | grep -c "matrix.suite == 'swarm'")" = 2 ]; then ok "6CCF18D4 takeover smoke follows the mode 1 smoke"; else fail "6CCF18D4 takeover smoke is not in the suite of the mode 1 smoke"; fi
 # every smoke suite runs on its architecture
-for want in 'amd64 swarm' 'amd64 cluster' 'amd64 pinned' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
+for want in 'amd64 swarm' 'amd64 cluster' 'amd64 pinned' 'amd64 defaults' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
   if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
 done
 

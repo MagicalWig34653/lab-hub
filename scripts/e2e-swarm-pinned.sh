@@ -56,6 +56,8 @@ file_ok() { [ "$(on_node run --rm -v labhub_labhub-objects:/o:ro postgres:17 sh 
 marker_is() { [ "$(sql 'select v from smoke_marker')" = "$1" ] && ok "database has the state '$1' ($2)" || fail "database: $(sql 'select v from smoke_marker') instead of '$1' ($2)"; }
 
 say "== Fresh installation from the branch deploy (S3, database on $DB_NODE, manager is $MANAGER)"
+# The synchronisation makes a commit; a throwaway identity, as in the workflow that does it for real.
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.org
 LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh > /dev/null
 clone
 [ ! -e "$D/backend" ] && [ -f "$D/docs/ANLEITUNG-SWARM-START.md" ] && ok "clone has the scripts and the guide, no source code" || fail "content of the branch"
