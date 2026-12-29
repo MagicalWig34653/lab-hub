@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card AD085754 against the REAL backend and worker: import a layout file, put in a logo, look at the preview, choose the layout for new
-// invoices and finalize two invoices (one page, several pages), all through the interface. Synthetic data and an invented logo only.
+// invoices and finalize two invoices (one page, several pages) through the interface. Synthetic data and an invented logo only.
+// What the editor has no field for yet (term of payment, texts, units, descriptions) is added to the draft over the API, as the layout prints it.
 // Runs against the built images: `scripts/e2e-invoice-stack.sh <image> [shotdir] <worker-image>` (also in the Docker workflow).
 const setupToken = process.env.E2E_SETUP_TOKEN;
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
@@ -40,7 +41,21 @@ const LINES: [string, string, string][] = [
 	['Einladungskarten A6, beidseitig bedruckt', '250', '0,48'],
 	['Korrekturschleife nach Absprache', '2', '45']
 ];
-const MANY = Array.from({ length: 34 }, (_, i): [string, string, string] => [`Schild ${i + 1} für den Rundgang, gedruckt und auf Karton aufgezogen`, String((i % 4) + 1), '18,50']);
+const MANY = Array.from({ length: 14 }, (_, i): [string, string, string] => [`Schild ${i + 1} für den Rundgang`, String((i % 4) + 1), '18,50']);
+const DETAILS = ['Drei Entwürfe in zwei Formaten,\nAbstimmung am Bildschirm und auf Papier,\nÜbergabe als druckfertige Dateien.', 'Karton 300 g, matt,\nLieferung frei Haus.', 'Berechnet wird je angefangene Stunde.'];
+
+/** Adds to the opened draft what the editor cannot enter yet. */
+async function completeDraft(page: Page) {
+	const { csrf_token, memberships } = (await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
+	const url = `/api/v1/tenants/${memberships[0].tenant_id}/invoice/documents/${page.url().split('/').pop()}`;
+	const draft = (await (await page.request.get(url)).json()) as { rev: number; issue_date: string; lines: Record<string, unknown>[] };
+	const lines = draft.lines.map(({ kind, quantity, unit_price, tax_rate, description }, i) => ({ kind, quantity, unit_price, tax_rate, unit: 'Stk.', description: `${description}\n${DETAILS[i % DETAILS.length]}` }));
+	const due_date = new Date(Date.parse(draft.issue_date) + 14 * 86_400_000).toISOString().slice(0, 10);
+	const data = { due_date, header_text: 'Guten Tag,\nwir berechnen Ihnen wie folgt:', footer_text: 'Vielen Dank für den Auftrag und freundliche Grüße', lines };
+	const answer = await page.request.patch(url, { headers: { 'X-CSRF-Token': csrf_token, 'If-Match': String(draft.rev) }, data });
+	expect(answer.status(), await answer.text()).toBe(200);
+	await page.reload();
+}
 
 test('real backend: a layout file with an own logo prints the next invoices', async ({ browser }) => {
 	test.setTimeout(300_000);
@@ -77,6 +92,9 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	await page.getByTestId('invoice-nav-layouts').click();
 	await expect(page.getByTestId('layout-standard')).toContainText('Gilt für neue Rechnungen');
 	await shots(page, 'layouts-leer');
+	await page.getByTestId('layouts-file').setInputFiles({ name: 'Notiz.taxlayout', mimeType: '', buffer: Buffer.from('{}') });
+	await expect(page.getByTestId('layouts-import-error')).toContainText('Das ist keine Layoutdatei');
+	await shots(page, 'layouts-falsche-datei');
 	await page.getByTestId('layouts-file').setInputFiles({ name: 'Briefbogen.taxlayout', mimeType: '', buffer: readFileSync(FILE) });
 	await expect(page.getByTestId('layout-status')).toContainText('Importiert.', { timeout: 30_000 });
 	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
@@ -89,6 +107,9 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	expect(preview.subarray(0, 5).toString()).toBe('%PDF-');
 	if (shotDir) writeFileSync(`${shotDir}/echt-vorschau.pdf`, preview);
 	await shots(page, 'layout');
+	await page.getByTestId('layout-fonts').locator('summary').click();
+	await expect(page.getByTestId('layout-font-upload')).toBeVisible();
+	await shots(page, 'layout-schriften');
 	await page.getByTestId('layout-use').click();
 	await expect(page.getByTestId('layout-default')).toContainText('Gilt für neue Rechnungen');
 	await page.getByTestId('layout-back').click();
@@ -115,6 +136,7 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 		await page.getByTestId('invoice-finalize').click();
 		await page.getByTestId('invoice-convert-invoice').click();
 		await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
+		await completeDraft(page);
 		await page.getByTestId('invoice-finalize').click();
 		const view = page.getByTestId('invoice-pdf-view');
 		await expect(view).toBeVisible({ timeout: 90_000 });
