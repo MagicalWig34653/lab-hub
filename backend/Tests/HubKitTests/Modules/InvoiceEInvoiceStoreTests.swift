@@ -144,9 +144,18 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(created.json["buyer_reference"] as? String, "04011000-12345-03")
         let patch = try await call(app1, .PATCH, s.docs + "/\(credit)", json: ["due_date": "2026-12-09"], token: s.w.alice.token)
         XCTAssertEqual(patch.status, .ok, "\(patch.json)")
+        // the printed credit note names the invoice as well, already in the preview of the draft
+        func names(_ d: InvoiceRenderData) -> Bool { d.meta.contains { $0.label == "Zu Rechnung" && $0.value == "RE-0001 vom 23.11.2026" } }
+        let preview = try await call(app1, .POST, s.docs + "/\(credit)/preview", json: [:], token: s.w.alice.token)
+        XCTAssertEqual(preview.status, .accepted, "\(preview.json)")
+        let input = try await value("SELECT input AS v FROM invoice_previews LIMIT 1", as: String.self)
+        try XCTAssertTrue(names(InvoiceRenderData.prepare(Data(XCTUnwrap(input).utf8), attach: false).data), "preview")
         let done = try await finalize(s, credit)
         XCTAssertEqual(done.status, .ok, "\(done.json)")
-        try await render(jobs: 2)
+        let renderer = FakeRenderer()
+        try await render(renderer, jobs: 2)
+        let printed = try renderer.documents.map { try InvoiceRenderData.prepare($0, attach: false).data }
+        XCTAssertEqual(printed.filter(names).map(\.title), ["Gutschrift"], "\(printed.map(\.meta))")
         let xr = try await eInvoice(s, credit, format: "xrechnung")
         XCTAssertEqual(xr.status, .ok, "\(xr.json)")
         let text = String(decoding: xr.body, as: UTF8.self)
