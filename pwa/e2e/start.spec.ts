@@ -82,6 +82,6 @@ test('start page: warning at zero codes, quick actions, open invoices and both c
 	await page.getByTestId('fo-card-link').click();
 	await expect(page).toHaveURL(/\/invoice\/foreign-orders$/);
 	await page.goto('/dashboard');
-	await hint.getByRole('link', { name: 'Neue Codes erzeugen' }).click();
+	await hint.getByRole('link', { name: 'Codes erzeugen', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings\/security$/);
 });
