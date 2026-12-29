@@ -48,6 +48,10 @@ export type InvoiceSeries = Schemas['InvoiceSeries'];
 export type InvoiceSeriesInput = Schemas['InvoiceSeriesInput'];
 export type InvoiceSettings = Schemas['InvoiceSettings'];
 export type InvoiceSettingsPatch = Schemas['InvoiceSettingsPatch'];
+export type InvoiceLayout = Schemas['InvoiceLayout'];
+export type InvoiceLayoutFont = Schemas['InvoiceLayoutFont'];
+export type InvoiceImportedLayoutParams = Schemas['InvoiceImportedLayoutParams'];
+export type InvoiceLayoutPatch = NonNullable<Ops['updateInvoiceLayout']['requestBody']>['content']['application/json'];
 export type InvoiceForeignOrder = Schemas['InvoiceForeignOrder'];
 export type InvoiceForeignOrderEvent = Schemas['InvoiceForeignOrderEvent'];
 export type InvoiceForeignOrderInput = Schemas['InvoiceForeignOrderInput'];
@@ -111,7 +115,9 @@ export function setSessionEndedHandler(handler: (() => void) | null): void {
 
 async function request<T>(method: Method, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
 	const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', ...extraHeaders };
-	if (body !== undefined) headers['Content-Type'] = 'application/json';
+	// a file goes as it is; the caller names its type where the server checks it
+	const file = body instanceof Blob;
+	if (body !== undefined) headers['Content-Type'] = file ? (extraHeaders['Content-Type'] ?? 'application/octet-stream') : 'application/json';
 	if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
 	let response: Response;
 	try {
@@ -119,7 +125,7 @@ async function request<T>(method: Method, path: string, body?: unknown, extraHea
 			method,
 			headers,
 			credentials: 'same-origin',
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : file ? body : JSON.stringify(body)
 		});
 	} catch {
 		throw new ApiError(0, 'network_error');
@@ -550,6 +556,33 @@ export const invoiceMasterApi = {
 	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`),
 	/** Changes only the given fields; `null` clears one. */
 	updateSettings: (tenant: string, input: InvoiceSettingsPatch) => request<InvoiceSettings>('PATCH', `/tenants/${tenant}/invoice/settings`, input)
+};
+
+/** Invoice layouts: import, logo, fonts, preview with invented data, layout for new invoices. */
+const layoutBase = (tenant: string) => `/tenants/${tenant}/invoice/layouts`;
+export const invoiceLayoutApi = {
+	list: (tenant: string) => request<{ items: InvoiceLayout[] }>('GET', layoutBase(tenant)),
+	get: (tenant: string, id: string) => request<InvoiceLayout>('GET', `${layoutBase(tenant)}/${id}`),
+	importFile: (tenant: string, file: Blob) => request<InvoiceLayout>('POST', `${layoutBase(tenant)}/import`, new Blob([file])),
+	update: (tenant: string, id: string, patch: InvoiceLayoutPatch) => request<InvoiceLayout>('PATCH', `${layoutBase(tenant)}/${id}`, patch),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `${layoutBase(tenant)}/${id}`),
+	uploadLogo: (tenant: string, file: Blob) => request<{ sha256: string }>('POST', `${layoutBase(tenant)}/logos`, file, { 'Content-Type': file.type }),
+	fonts: (tenant: string) => request<{ items: InvoiceLayoutFont[] }>('GET', `${layoutBase(tenant)}/fonts`),
+	uploadFont: (tenant: string, file: Blob) => request<InvoiceLayoutFont>('POST', `${layoutBase(tenant)}/fonts`, new Blob([file])),
+	removeFont: (tenant: string, sha256: string) => request<void>('DELETE', `${layoutBase(tenant)}/fonts/${sha256}`),
+	/** `null`: back to the standard layout. */
+	setDefault: (tenant: string, id: string | null) => request<void>('PUT', `/tenants/${tenant}/invoice/layout-assignments/invoice`, { layout_id: id }),
+	exportUrl: (tenant: string, id: string) => `${BASE}${layoutBase(tenant)}/${id}/export`,
+	preview: (tenant: string, id: string) => request<{ id: string; expires_at: string }>('POST', `${layoutBase(tenant)}/${id}/preview`),
+	/** The finished PDF, or `null` while it is being made. */
+	async previewPdf(tenant: string, previewId: string): Promise<Blob | null> {
+		const response = await fetch(invoiceLayoutApi.previewUrl(tenant, previewId), { credentials: 'same-origin' });
+		if (response.ok) return response.blob();
+		const error = await problemFromResponse(response);
+		if (error.code === 'render_pending') return null;
+		throw error;
+	},
+	previewUrl: (tenant: string, previewId: string) => `${BASE}/tenants/${tenant}/invoice/previews/${previewId}`
 };
 
 /** `rev` for If-Match; without it the server does not check. */

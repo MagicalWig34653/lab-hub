@@ -4545,7 +4545,7 @@ paths:
     post:
       operationId: uploadInvoiceLayoutLogo
       summary: "Logo hochladen (Berechtigung invoice.master.manage)"
-      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 2000 x 2000 Pixel (dimensions) und 512 KiB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
+      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4568,6 +4568,88 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/import:
+    post:
+      operationId: importInvoiceLayout
+      summary: "Layoutdatei importieren (Berechtigung invoice.master.manage)"
+      description: "Datei .taxlayout (hoechstens 20 MB, sonst 413). Legt immer ein neues Layout an; ein vergebener Name bekommt eine Zahl. Bilder der Datei werden gespeichert. 422 errors[file]: not_a_layout, newer_version, damaged, no_table, too_complex, too_many_pictures, picture_too_large, picture_damaged. Was die Datei nicht mitbringt oder was nicht gedruckt wird, steht in params.warnings. Importierte Layouts gelten nur fuer Rechnungen."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/fonts:
+    get:
+      operationId: listInvoiceLayoutFonts
+      summary: "Eigene Schriften des Mandanten (Berechtigung invoice.master.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Schriften
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/InvoiceLayoutFont" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: uploadInvoiceLayoutFont
+      summary: "Schrift hochladen (Berechtigung invoice.master.manage)"
+      description: "Rohe Bytes einer TrueType- oder OpenType-Datei, hoechstens 5 MB (413) und 50 je Mandant. 422 errors[font]: invalid, web_font, font_collection, embedding_forbidden (die Datei verbietet das Einbetten), too_many. Gleiche Bytes ergeben dieselbe Schrift."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayoutFont" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/fonts/{sha256}:
+    delete:
+      operationId: deleteInvoiceLayoutFont
+      summary: "Schrift loeschen (Berechtigung invoice.master.manage)"
+      description: "Loescht auch die Datei. 409 conflict (detail in_use), solange ein Layout oder eine fertige Rechnung ohne PDF sie braucht."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: sha256, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/{id}:
     get:
       operationId: getInvoiceLayout
@@ -4586,6 +4668,96 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceLayout
+      summary: "Layout aendern (Berechtigung invoice.master.manage)"
+      description: "Nur genannte Felder. name benennt um; logo_sha256 (Bild aus POST layouts/logos, null leert den Platz) und fonts (sha256 null = Ersatzschrift) gibt es nur bei importierten Layouts und sie ergeben eine neue Version: fertige Rechnungen behalten ihr Aussehen. 422 errors[logo_sha256]: no_place, not_found, not_imported, invalid; errors[fonts]: not_used, not_found, invalid; errors[name]: invalid."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+                fonts:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [area, name, sha256]
+                    additionalProperties: false
+                    properties:
+                      area: { type: string, enum: [letterhead, document] }
+                      name: { type: string }
+                      sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+      responses:
+        "200":
+          description: Layout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteInvoiceLayout
+      summary: "Layout loeschen (Berechtigung invoice.master.manage)"
+      description: "Das Layout verschwindet aus Listen und Zuordnungen; war es die Vorgabe, gilt wieder das Standardlayout. Fertige Rechnungen behalten ihr Aussehen."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/export:
+    get:
+      operationId: exportInvoiceLayout
+      summary: "Layout als Datei .taxlayout (Berechtigung invoice.master.read)"
+      description: "Nur importierte Layouts, sonst 409 layout_not_exportable. Eigene Schriften sind nicht enthalten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "200":
+          description: Layoutdatei
+          content:
+            application/json:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/preview:
+    post:
+      operationId: requestInvoiceLayoutPreview
+      summary: "Vorschau eines Layouts mit erfundenen Daten (Berechtigung invoice.master.read)"
+      description: "Neueste Version, eigener Briefkopf, alles andere erfunden, zwei Seiten. Abruf und Grenzen wie bei der Vorschau eines Entwurfs (GET previews/{id}); document_id fehlt."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "202":
+          description: Eingereiht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/{id}/versions:
     post:
       operationId: createInvoiceLayoutVersion
@@ -4652,7 +4824,7 @@ paths:
     put:
       operationId: replaceInvoiceLayoutAssignments
       summary: "Zuordnung ersetzen (Berechtigung invoice.master.manage)"
-      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found."
+      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte Layouts gelten nur fuer document_kind invoice (422 invoice_only)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4671,11 +4843,39 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layout-assignments/invoice:
+    put:
+      operationId: setDefaultInvoiceLayout
+      summary: "Layout fuer neue Rechnungen waehlen (Berechtigung invoice.master.manage)"
+      description: "layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [layout_id]
+              additionalProperties: false
+              properties:
+                layout_id: { type: [string, "null"], format: uuid }
+      responses:
+        "200":
+          description: Neue Zuordnungen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayoutAssignments" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/preview:
     post:
       operationId: requestInvoiceDocumentPreview
       summary: "Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)"
-      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft)."
+      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes Layout nur bei Rechnungen (422 layout_id invoice_only)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5949,6 +6149,7 @@ components:
             - contact_merged
             - cursor_expired
             - invalid_kinds
+            - layout_not_exportable
             - order_not_final
             - csrf_invalid
             - document_final_immutable
@@ -6939,6 +7140,7 @@ components:
       properties:
         configured: { type: boolean, description: "false, solange nichts gespeichert wurde (Standardwerte)" }
         sender_name: { type: [string, "null"] }
+        sender_addition: { type: [string, "null"], description: "Zweite Zeile im Briefkopf" }
         street: { type: [string, "null"] }
         postal_code: { type: [string, "null"] }
         city: { type: [string, "null"] }
@@ -6947,6 +7149,8 @@ components:
         vat_id: { type: [string, "null"] }
         email: { type: [string, "null"] }
         phone: { type: [string, "null"] }
+        mobile: { type: [string, "null"] }
+        fax: { type: [string, "null"] }
         website: { type: [string, "null"] }
         bank_name: { type: [string, "null"] }
         iban: { type: [string, "null"], description: "ohne Leerzeichen, Pruefziffer geprueft" }
@@ -6965,6 +7169,7 @@ components:
       additionalProperties: false
       properties:
         sender_name: { type: string, minLength: 1, maxLength: 200 }
+        sender_addition: { type: [string, "null"], maxLength: 200, description: "Zweite Zeile im Briefkopf" }
         street: { type: [string, "null"], maxLength: 200 }
         postal_code: { type: [string, "null"], maxLength: 20 }
         city: { type: [string, "null"], maxLength: 100 }
@@ -6973,6 +7178,8 @@ components:
         vat_id: { type: [string, "null"], maxLength: 20 }
         email: { type: [string, "null"], maxLength: 200 }
         phone: { type: [string, "null"], maxLength: 50 }
+        mobile: { type: [string, "null"], maxLength: 50 }
+        fax: { type: [string, "null"], maxLength: 50 }
         website: { type: [string, "null"], maxLength: 200 }
         bank_name: { type: [string, "null"], maxLength: 100 }
         iban: { type: [string, "null"] }
@@ -6989,6 +7196,7 @@ components:
       additionalProperties: false
       properties:
         sender_name: { type: string, minLength: 1, maxLength: 200 }
+        sender_addition: { type: [string, "null"], maxLength: 200, description: "Zweite Zeile im Briefkopf" }
         street: { type: [string, "null"], maxLength: 200 }
         postal_code: { type: [string, "null"], maxLength: 20 }
         city: { type: [string, "null"], maxLength: 100 }
@@ -6997,6 +7205,8 @@ components:
         vat_id: { type: [string, "null"], maxLength: 20 }
         email: { type: [string, "null"], maxLength: 200 }
         phone: { type: [string, "null"], maxLength: 50 }
+        mobile: { type: [string, "null"], maxLength: 50 }
+        fax: { type: [string, "null"], maxLength: 50 }
         website: { type: [string, "null"], maxLength: 200 }
         bank_name: { type: [string, "null"], maxLength: 100 }
         iban: { type: [string, "null"] }
@@ -7342,16 +7552,54 @@ components:
             footer: { type: string, maxLength: 2000 }
     InvoiceLayout:
       type: object
-      required: [id, name, version, version_id, params, created_at, updated_at, version_created_at]
+      required: [id, name, is_default, version, version_id, params, created_at, updated_at, version_created_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         version: { type: integer, minimum: 1 }
         version_id: { type: string, format: uuid }
-        params: { $ref: "#/components/schemas/InvoiceLayoutParams" }
+        is_default: { type: boolean, description: "Gilt fuer neue Rechnungen, solange die Serie kein eigenes Layout hat" }
+        params:
+          oneOf:
+            - { $ref: "#/components/schemas/InvoiceLayoutParams" }
+            - { $ref: "#/components/schemas/InvoiceImportedLayoutParams" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         version_created_at: { type: string, format: date-time }
+    InvoiceImportedLayoutParams:
+      type: object
+      description: "Importiertes Layout (Schema 2): was man wissen und aendern kann. Die Anordnung selbst liefert der Export."
+      required: [schema, logo_place, logo_sha256, fonts, warnings]
+      properties:
+        schema: { type: integer, enum: [2] }
+        logo_place: { type: boolean, description: "Das Layout hat einen Platz fuer ein Logo" }
+        logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        fonts:
+          type: array
+          items:
+            type: object
+            required: [area, name, substitute, sha256, label]
+            properties:
+              area: { type: string, enum: [letterhead, document] }
+              name: { type: string, description: "Schrift, die das Layout nennt" }
+              substitute: { type: string, description: "Freie Schrift, die ohne eigene Datei gedruckt wird" }
+              sha256: { type: [string, "null"], description: "Eigene Schrift" }
+              label: { type: [string, "null"] }
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, detail]
+            properties:
+              code: { type: string, enum: [unknown_placeholder, unsupported_element, picture_not_supported, missing_number, missing_date, missing_recipient, missing_total, missing_positions] }
+              detail: { type: [string, "null"] }
+    InvoiceLayoutFont:
+      type: object
+      required: [sha256, label, size]
+      properties:
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        label: { type: string }
+        size: { type: integer }
     InvoiceLayoutLogo:
       type: object
       required: [sha256, content_type, width, height, size]
@@ -7378,10 +7626,10 @@ components:
               layout_id: { type: string, format: uuid }
     InvoicePreview:
       type: object
-      required: [id, document_id, status, expires_at]
+      required: [id, status, expires_at]
       properties:
         id: { type: string, format: uuid }
-        document_id: { type: string, format: uuid }
+        document_id: { type: string, format: uuid, description: "Fehlt bei der Vorschau eines Layouts" }
         status: { type: string, enum: [pending] }
         expires_at: { type: string, format: date-time }
     InvoiceOpenItemsSummary:

@@ -384,9 +384,10 @@ enum InvoiceSeries {
 
 enum InvoiceSettings {
     static let spec = InvoiceMasterSpec(segment: "settings", audit: "settings", table: "invoice_settings", fields: [
-        .init(name: "sender_name", kind: .text(max: 200), required: true), .init(name: "street", kind: .text(max: 200)), .init(name: "postal_code", kind: .text(max: 20)),
+        .init(name: "sender_name", kind: .text(max: 200), required: true), .init(name: "sender_addition", kind: .text(max: 200)), .init(name: "street", kind: .text(max: 200)), .init(name: "postal_code", kind: .text(max: 20)),
         .init(name: "city", kind: .text(max: 100)), .init(name: "country", kind: .country), .init(name: "tax_number", kind: .text(max: 40)), .init(name: "vat_id", kind: .text(max: 20)),
-        .init(name: "email", kind: .email), .init(name: "phone", kind: .text(max: 50)), .init(name: "website", kind: .text(max: 200)), .init(name: "bank_name", kind: .text(max: 100)),
+        .init(name: "email", kind: .email), .init(name: "phone", kind: .text(max: 50)), .init(name: "mobile", kind: .text(max: 50)),
+        .init(name: "fax", kind: .text(max: 50)), .init(name: "website", kind: .text(max: 200)), .init(name: "bank_name", kind: .text(max: 100)),
         .init(name: "iban", kind: .iban), .init(name: "bic", kind: .bic), .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "payment_term_days", kind: .int(0...365), defaultValue: .int(14)), .init(name: "abbreviation", kind: .pattern("^[A-Za-z0-9]{1,10}$", max: 10)),
         .init(name: "footer_text", kind: .text(max: 2000)),
