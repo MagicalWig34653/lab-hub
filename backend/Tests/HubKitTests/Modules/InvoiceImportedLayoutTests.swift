@@ -486,12 +486,13 @@ final class InvoiceEInvoiceImportedLayoutE2ETests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(attached.stdout, String(decoding: facturx.body, as: UTF8.self), "the PDF carries the same XML")
         let number = try await value("SELECT number AS v FROM invoice_documents WHERE id = '\(doc)'", as: String.self)
         let text = try await RenderFixtures.extract(pdf.body)
-        for part in ["RECHNUNG", number, "Beispielstraße 7", "149,97", "178,46", "04011000-12345-03", "000/000/00000"] { XCTAssertTrue(text.contains(part), "\(part) missing in\n\(text)") }
+        for part in ["RECHNUNG", number, "Beispielstraße 7", "149,97", "178,46", "04011000-12345-03", "000/000/00000", "Liefer-/Leistungsdatum: 20.11.26"] { XCTAssertTrue(text.contains(part), "\(part) missing in\n\(text)") }
         let words = try await PositionalFixture.words(pdf.body)
         XCTAssertEqual(try XCTUnwrap(words.first { $0.text == "RECHNUNG" }).x0, 68.0, accuracy: 60, "place from the layout file")
         let preview = try await raw(app1, .GET, path + "/previews/\(previewID)", token: token)
         let previewText = try await RenderFixtures.extract(preview.body)
         XCTAssertTrue(previewText.contains("Kulturverein Beispielhausen") && previewText.contains("Vorschau"), previewText)
+        XCTAssertTrue(previewText.contains("Leistungsdatum: "), "the sample shows where the date of supply is printed\n\(previewText)")
 
         try RenderFixtures.keep(pdf.body, as: "e2e-imported-layout"); try RenderFixtures.keep(preview.body, as: "e2e-imported-layout-preview")
         if let out = ProcessInfo.processInfo.environment["LH_EINVOICE_OUT"] {

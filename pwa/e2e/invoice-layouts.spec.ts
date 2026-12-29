@@ -104,6 +104,7 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 			await page.getByTestId('customer-save').click();
 			await expect(page.getByTestId('invoice-contact')).toContainText('Kulturverein Beispielhausen');
 		} else await (await import('./choose-customer')).chooseCustomer(page, 'Kulturverein Beispielhausen');
+		await page.getByTestId('invoice-delivery-date').fill('2026-12-15'); // printed as date of supply
 		for (const [i, [description, quantity, price]] of lines.entries()) {
 			if (i > 0) await page.getByTestId('invoice-line-add').click();
 			await page.getByTestId('invoice-line-description').nth(i).fill(description);

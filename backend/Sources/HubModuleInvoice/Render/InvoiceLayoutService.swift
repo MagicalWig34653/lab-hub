@@ -275,7 +275,7 @@ enum InvoiceLayoutSample {
             item("PROGRAMMHEFT\n24 Seiten im Format A5,\nBildbearbeitung für zwölf Fotos,\nTexte aus der gelieferten Datei setzen.", "1", "Stk.", "380.0000"),
             item("SCHILDER für den Eingangsbereich\nSechs Schilder im Format A3,\ngedruckt und auf Karton aufgezogen.", "6", "Stk.", "18.5000")]
         let object: [String: Any] = [
-            "kind": "invoice", "status": "preview", "number": "2031-007", "issue_date": today, "due_date": due, "finalized_at": today + "T09:00:00Z", "currency": "EUR", "price_mode": "net",
+            "kind": "invoice", "status": "preview", "number": "2031-007", "issue_date": today, "delivery_date": today, "due_date": due, "finalized_at": today + "T09:00:00Z", "currency": "EUR", "price_mode": "net",
             "header_text": "Guten Tag Frau Beispiel,\nwir berechnen Ihnen wie folgt:",
             "footer_text": "Bitte prüfen Sie alle Angaben und melden Sie Abweichungen innerhalb einer Woche.\n\nVielen Dank und freundliche Grüße",
             "net_total": "1111.00", "gross_total": "1322.09", "discount_total": "0.00", "rounding_mode": "halfAwayFromZero", "tax_regime": "standard", "lines": lines, "charges": [Any](),
