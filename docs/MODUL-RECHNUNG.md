@@ -151,11 +151,13 @@ Migration `invoice_028_documents` (Expand-only, Revert vorhanden), Code in `back
 | Route | Berechtigung | Verhalten |
 | --- | --- | --- |
 | `GET documents` | `invoice.document.read` | Liste (Filter `status`, `kind`, `contact_id`), ohne Positionen |
-| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key` |
+| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key`; eine Rechnung beginnt ohne `header_text`/`footer_text` mit den Texten der Einstellungen, `null` lässt sie leer |
 | `GET documents/{id}` | `invoice.document.read` | Beleg mit `lines`, `charges`, `tax_totals` |
 | `PATCH documents/{id}` | `invoice.document.update` | Kopf teilweise, `lines`/`charges` ersetzen komplett; nur Entwurf (sonst 409 `document_final_immutable`) |
 | `DELETE documents/{id}` | `invoice.document.update` | nur Entwurf |
-| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten |
+| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten; eine Rechnung braucht `delivery_date` (sonst 422 `required`), bei `delivery_period` = `month` zählt nur der Monat |
+
+**Zeilenarten (Karte 694E14F5):** `item` (Position mit Menge, Einheit, Preis, Steuersatz; die erste Zeile einer mehrzeiligen Beschreibung wird fett gedruckt), `text` (Text ohne Betrag), `heading` (Zwischenüberschrift über den folgenden Positionen, ohne Nummer, bleibt beim Seitenumbruch bei der nächsten Position). In die E-Rechnung gehen nur `item`-Zeilen, die Einheit als Code nach UN/ECE Rec. 20.
 
 **Rechenkern** (`InvoiceCalculator`, F-27: Neuimplementierung gegen `backend/Tests/Fixtures/invoice-vectors/`): Rundung nur je Steuersatz auf Belegebene, Netto- und Brutto-Modus, Positions- und Belegrabatt (Prozent oder fester Betrag), Zusatzkosten ohne Rabatt, Rundungsmodi `halfAwayFromZero`/`halfEven`/`towardZero`, Zweitmenge. Alle 14 + 16 Vektoren grün (die 15 Zahlenformat- und 5 Saldo-Vektoren betreffen WP-R3/R6). Beträge nur als Dezimal-Strings, nie Gleitkomma; Summen auf 2 Stellen. Der Client sendet keine Summen (422 `unknown_field`), sie entstehen bei jedem Speichern aus den gespeicherten Zeilen.
 

@@ -238,10 +238,10 @@
 			<caption class="sr-only">{tx('invoice.detail.lines')}</caption>
 			<thead class="bg-muted/50 text-left">
 				<tr>
-					<th scope="col" class="px-2 py-2 font-medium sm:px-3">{tx('invoice.form.line.description')}</th>
-					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.quantity')}</th>
-					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.unitPrice')}</th>
-					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.taxRate')}</th>
+					<th scope="col" class="px-2 py-2 align-bottom font-medium sm:px-3">{tx('invoice.form.line.description')}</th>
+					<th scope="col" class="px-2 py-2 text-right align-bottom font-medium sm:px-3">{tx('invoice.form.line.quantity')}</th>
+					<th scope="col" class="px-2 py-2 text-right align-bottom font-medium sm:px-3">{tx('invoice.form.line.unitPrice')}</th>
+					<th scope="col" class="px-2 py-2 text-right align-bottom font-medium sm:px-3">{tx('invoice.form.line.taxRate')}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -256,7 +256,7 @@
 							<td class="px-2 py-2 break-words sm:px-3">
 								{#if more.length > 0}<strong class="font-semibold">{first}</strong><span class="text-muted-foreground block whitespace-pre-line">{more.join('\n')}</span>{:else}{first}{/if}
 							</td>
-							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}{#if line.unit}&nbsp;{line.unit}{/if}</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}{line.unit ? `\u00a0${line.unit}` : ''}</td>
 							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
 							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.tax_rate, i18n.locale)}</td>
 						</tr>

@@ -3,7 +3,8 @@
 # Migration, Backend mit PWA) auf einem eigenen Netz, Port nur auf 127.0.0.1, danach Aufräumen. Nur erfundene Daten.
 # Mit Worker-Image laufen danach auf je einem frischen Stack der Belegeditor mit PDF (WP-F6b, pwa/e2e/invoice-editor.spec.ts) und
 # der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts), eine Rechnung bis zu
-# Zahlung, Gutschrift und geprüfter XRechnung (Karte 87A186A3, pwa/e2e/invoice-write.spec.ts)
+# Zahlung, Gutschrift und geprüfter XRechnung (Karte 87A186A3, pwa/e2e/invoice-write.spec.ts), Rechnungen mit Texten,
+# Zwischenüberschriften, Einheiten und Leistungsmonat (Karte 694E14F5, pwa/e2e/invoice-texts.spec.ts)
 # sowie Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts).
 # Aufruf: scripts/e2e-invoice-stack.sh <image> [bildordner] [worker-image]   (Chromium für Playwright muss installiert sein)
 set -euo pipefail
@@ -68,9 +69,11 @@ if [ -n "$WORKER_IMAGE" ]; then
   with_worker E2E_INVOICE_EDITOR e2e/invoice-editor.spec.ts
   with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
   # Card 87A186A3: the XRechnungen downloaded in the interface (invoice and credit note, desktop and phone) must pass the official validator
+  # Card 694E14F5: the same for units, descriptions and the service month, printed with the standard layout and an imported one
   XML_DIR="$(mktemp -d)"
   E2E_XML_DIR="$XML_DIR" with_worker E2E_INVOICE_WRITE e2e/invoice-write.spec.ts
-  "$ROOT/scripts/einvoice-validate.sh" "$XML_DIR" 4
+  E2E_XML_DIR="$XML_DIR" with_worker E2E_INVOICE_TEXTS e2e/invoice-texts.spec.ts
+  "$ROOT/scripts/einvoice-validate.sh" "$XML_DIR" 6
   if [ -n "$SHOTS" ]; then cp "$XML_DIR"/*.xml "$SHOTS/"; fi
   rm -rf "$XML_DIR"
   with_worker E2E_INVOICE_LAYOUTS e2e/invoice-layouts.spec.ts

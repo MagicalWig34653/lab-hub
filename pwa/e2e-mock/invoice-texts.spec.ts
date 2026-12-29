@@ -37,7 +37,7 @@ async function bootstrap(page: Page, context: BrowserContext, sender: Record<str
 }
 
 async function expectNoSeriousA11y(page: Page) {
-	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	const result = await new AxeBuilder({ page }).exclude('iframe').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 	const bad = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }
@@ -244,13 +244,14 @@ for (const mode of ['light', 'dark'] as const) {
 			for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
 				await page.setViewportSize({ width, height });
 				await noSidewaysScroll(page);
-				await page.waitForLoadState('networkidle');
+				await page.waitForTimeout(250); // an embedded PDF viewer never lets the network go idle
 				await expectNoSeriousA11y(page);
 				if (!shotDir) continue;
 				await page.mouse.move(0, 0);
 				await page.evaluate(() => window.scrollTo(0, 0));
 				const full = await page.evaluate(() => document.documentElement.scrollHeight);
 				if (full > height) await page.setViewportSize({ width, height: full });
+				await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 				await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
 			}
 			await page.setViewportSize({ width: 1280, height: 900 });
@@ -278,7 +279,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await expect(page.getByTestId('draft-preview-open')).toBeVisible();
 		await both('texte-vorschau');
 		await page.getByTestId('invoice-finalize').click();
-		await expect(page.getByTestId('invoice-xrechnung')).toBeVisible();
+		await expect(page.getByTestId('invoice-pdf-view')).toBeVisible();
 		await both('texte-abgeschlossen');
 		await page.goto('/invoice/sender');
 		await expect(page.getByTestId('sender-header-text')).toHaveValue(INTRO);
