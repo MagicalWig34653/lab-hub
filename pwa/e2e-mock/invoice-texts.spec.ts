@@ -6,7 +6,7 @@ import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
 // Intro, headings, units, descriptions of several lines, service date and closing text of a document (card 694E14F5) against the
-// mock backend. Synthetic data only. E2E_SCREENSHOT_DIR=<dir> writes every state light and dark, desktop (1280) and phone (390).
+// mock backend. Synthetic data only. E2E_SCREENSHOT_DIR=<dir> writes every state light and dark, desktop (1280), tablet (820) and phone (390).
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 const address = { street: 'Hauptstraße 2', postal_code: '54321', city: 'Beispielort', country: 'DE' };
 const INTRO = 'Vielen Dank für Ihren Auftrag. Wir berechnen Ihnen:';
@@ -236,12 +236,12 @@ test('preview of a draft: working, failed, made again', async ({ page, context }
 });
 
 for (const mode of ['light', 'dark'] as const) {
-	test(`pictures and accessibility in ${mode}: every state on desktop and phone`, async ({ page, context }) => {
+	test(`pictures and accessibility in ${mode}: every state on desktop, tablet and phone`, async ({ page, context }) => {
 		test.setTimeout(180_000);
 		await page.emulateMedia({ colorScheme: mode });
 		await bootstrap(page, context);
 		const both = async (name: string) => {
-			for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
+			for (const [suffix, width, height] of [['', 1280, 900], ['-tablet', 820, 1100], ['-handy', 390, 844]] as const) {
 				await page.setViewportSize({ width, height });
 				await noSidewaysScroll(page);
 				await page.waitForTimeout(250); // an embedded PDF viewer never lets the network go idle

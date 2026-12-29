@@ -6,7 +6,7 @@ import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
 // Write an invoice up to the payment (card 87A186A3, accepted concept) against the mock backend. Synthetic data only.
-// E2E_SCREENSHOT_DIR=<dir> writes every state light and dark, desktop (1280) and phone (390).
+// E2E_SCREENSHOT_DIR=<dir> writes every state light and dark, desktop (1280), tablet (820) and phone (390).
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 const address = { street: 'Hauptstraße 2', postal_code: '54321', city: 'Beispielort', country: 'DE' };
 const FULL_SENDER = { vat_id: 'DE123456789', phone: '+49 30 1234567', email: 'rechnung@example.org', iban: 'DE89370400440532013000' };
@@ -343,13 +343,13 @@ async function finalInvoiceNumber(page: Page, number: string) {
 }
 
 for (const mode of ['light', 'dark'] as const) {
-	test(`pictures and accessibility in ${mode}: every state on desktop and phone`, async ({ page, context }) => {
+	test(`pictures and accessibility in ${mode}: every state on desktop, tablet and phone`, async ({ page, context }) => {
 		test.setTimeout(180_000);
 		await page.emulateMedia({ colorScheme: mode });
 		await bootstrap(page, context);
 		/** `overlay`: the window over the page is the subject, so the picture stays at screen size. */
 		const both = async (name: string, overlay = false) => {
-			for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
+			for (const [suffix, width, height] of [['', 1280, 900], ['-tablet', 820, 1100], ['-handy', 390, 844]] as const) {
 				await page.setViewportSize({ width, height });
 				await noSidewaysScroll(page);
 				await page.waitForLoadState('networkidle');
