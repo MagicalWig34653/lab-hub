@@ -265,8 +265,11 @@ final class InvoiceImportedLayoutTests: InvoiceImportedLayoutTestBase {
                 let r = try await send(s, .GET, path, token: token)
                 XCTAssertEqual(r.status, read ? .ok : .forbidden, "\(path) \(role)")
             }
+            // Looking at a layout changes nothing, so it needs no more than reading
+            let looked = try await send(s, .POST, "/layouts/\(id)/preview", token: token)
+            XCTAssertEqual(looked.status, read ? .accepted : .forbidden, "preview \(role)")
             let writes: [(HTTPMethod, String, [String: Any], HTTPStatus)] = [
-                (.PATCH, "/layouts/\(id)", ["name": "Neu"], .ok), (.POST, "/layouts/\(id)/preview", [:], .accepted), (.PUT, "/layout-assignments/invoice", ["layout_id": id], .ok),
+                (.PATCH, "/layouts/\(id)", ["name": "Neu"], .ok), (.PUT, "/layout-assignments/invoice", ["layout_id": id], .ok),
                 (.DELETE, "/layouts/\(UUID().uuidString)", [:], .notFound), (.DELETE, "/layouts/fonts/\(String(repeating: "0", count: 64))", [:], .notFound),
                 (.POST, "/layouts/import", [:], .unprocessableEntity), (.POST, "/layouts/fonts", [:], .unprocessableEntity)]
             for (method, path, body, ok) in writes {
@@ -407,8 +410,8 @@ final class InvoiceLayoutMCPTests: InvoiceImportedLayoutTestBase {
     func testScopesRolesAndArguments() async throws {
         let s = try await setup()
         let id = try await importedID(s)
-        let reading = ["invoice_export_layout", "invoice_get_layout_preview", "invoice_list_layouts"]
-        let writing = ["invoice_add_layout_font", "invoice_delete_layout", "invoice_delete_layout_font", "invoice_import_layout", "invoice_preview_layout", "invoice_set_default_layout", "invoice_update_layout"]
+        let reading = ["invoice_export_layout", "invoice_get_layout_preview", "invoice_list_layouts", "invoice_preview_layout"]
+        let writing = ["invoice_add_layout_font", "invoice_delete_layout", "invoice_delete_layout_font", "invoice_import_layout", "invoice_set_default_layout", "invoice_update_layout"]
         let reader = try await token(s, ["invoice.layouts.read"]), full = try await token(s, both)
         var listed = try await names(reader); XCTAssertEqual(listed, reading)
         listed = try await names(full); XCTAssertEqual(listed, (reading + writing).sorted())

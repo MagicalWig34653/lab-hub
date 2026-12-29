@@ -76,7 +76,7 @@ enum InvoiceLayoutMCP {
             },
             tool("invoice_preview_layout", "Preview an invoice layout",
                  "Starts a sample invoice with invented data in this layout. Fetch it with invoice_get_layout_preview after a few seconds; it is kept for 15 minutes.",
-                 required: ["layout_id"], properties: [layoutID], ["layout_id"]) { c, a in try await service.preview(try a.requiredUUID("layout_id"), c) },
+                 reads: true, required: ["layout_id"], properties: [layoutID], ["layout_id"]) { c, a in try await service.preview(try a.requiredUUID("layout_id"), c) },
             tool("invoice_get_layout_preview", "Get the preview of an invoice layout", "status is pending, failed or done; done comes with the PDF (pdf_base64).", reads: true, permission: "invoice.document.read",
                  required: ["preview_id"], properties: [#""preview_id":{"type":"string","format":"uuid"}"#], ["preview_id"]) { c, a in
                 do {

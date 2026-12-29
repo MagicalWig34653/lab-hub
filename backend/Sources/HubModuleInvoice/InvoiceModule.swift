@@ -135,7 +135,7 @@ public struct InvoiceModule: HubModule {
         routes.on(.PATCH, "layouts", ":id", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.update(req, layouts) }
         routes.on(.DELETE, "layouts", ":id", permission: "invoice.master.manage") { req in try await InvoiceLayouts.delete(req, layouts) }
         routes.on(.GET, "layouts", ":id", "export", permission: "invoice.master.read") { req in try await InvoiceLayouts.export(req, layouts) }
-        routes.on(.POST, "layouts", ":id", "preview", permission: "invoice.master.manage") { req in try await InvoiceLayouts.preview(req, layouts) }
+        routes.on(.POST, "layouts", ":id", "preview", permission: "invoice.master.read") { req in try await InvoiceLayouts.preview(req, layouts) }
         routes.on(.PUT, "layout-assignments", "invoice", permission: "invoice.master.manage", body: .collect(maxSize: "16kb")) { req in try await InvoiceLayouts.putDefault(req, layouts) }
         routes.on(.GET, "layout-assignments", permission: "invoice.master.read") { req in try await InvoiceLayouts.getAssignments(req) }
         routes.on(.PUT, "layout-assignments", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.putAssignments(req) }
