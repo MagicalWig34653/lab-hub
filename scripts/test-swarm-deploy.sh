@@ -54,14 +54,26 @@ case "$1 $2" in
   "secret create") cat > "$FAKE/secrets/$3" ;;
   "info --format") case "$3" in *LocalNodeState*) echo active ;; *ControlAvailable*) echo true ;; *NodeID*) echo node1 ;; esac ;;
   "service inspect") exit 1 ;;
-  "service ls"|"service ps") : ;;
+  "service ls") [ ! -f "$FAKE/dbservice" ] || cat "$FAKE/dbservice" ;;
+  "service ps") : ;;
   "config inspect") exit 1 ;;
+  # $FAKE/nodes: "id host state availability" per line; $FAKE/labels: ids of the nodes labelled labhub-db=true.
+  "node ls")
+    case "$*" in
+      *node.label=labhub-db=true*) cat "$FAKE/labels" 2>/dev/null || true ;;
+      *) while read -r id host state avail; do echo "$host|$state|$avail|$([ "$id" = node1 ] && echo true || echo false)"; done < "$FAKE/nodes" ;;
+    esac ;;
+  "node inspect") awk -v n="$3" '$1 == n || $2 == n {print; f = 1} END {exit !f}' "$FAKE/nodes" ;;
+  "node update")
+    touch "$FAKE/labels"; id="$(awk -v n="$5" '$1 == n || $2 == n {print $1}' "$FAKE/nodes")"
+    grep -vx "$id" "$FAKE/labels" > "$FAKE/labels.new" || true; mv "$FAKE/labels.new" "$FAKE/labels"
+    [ "$3" != --label-add ] || echo "$id" >> "$FAKE/labels" ;;
   *) exit 0 ;;
 esac
 DOCKER
 chmod +x "$T/bin/docker"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/curl"; chmod +x "$T/bin/curl" # no network: every probe answers
-fake_reset() { rm -rf "$T/fake"; mkdir -p "$T/fake/secrets"; : > "$T/fake/calls"; }
+fake_reset() { rm -rf "$T/fake"; mkdir -p "$T/fake/secrets"; : > "$T/fake/calls"; echo "node1 manager-1 ready active" > "$T/fake/nodes"; }
 run() { FAKE="$T/fake" PATH="$T/bin:$PATH" "$@" 2>&1; }
 
 # ---- Ersteinrichtung mit Standardwerten (nichts anlegen, nur Env-Datei und Secrets) ----
@@ -79,6 +91,45 @@ for s in labhub_db_password labhub_secret_key labhub_setup_token; do
 done
 if [ "$(ls "$T/fake/secrets" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]; then ok "nur Passwörter und Schlüssel sind Secrets"; else bad "Secrets: $(ls "$T/fake/secrets" | tr '\n' ' ')"; fi
 if grep -Eq '^[A-Z0-9_]*(PASSWORD|SECRET_KEY|SETUP_TOKEN)=' "$E" 2>/dev/null; then bad "Klartext-Geheimnis in stack.env"; else ok "kein Klartext-Geheimnis in stack.env"; fi
+
+# ---- Card 2197CF55: the node of the database is chosen in setup.sh (label labhub-db, exactly one node) ----
+db_setup() { run env "$@" "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234; }
+labels() { cat "$T/fake/labels" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+pinned() { if [ "$(labels)" = "$1" ]; then ok "$2"; else bad "$2 (label on: '$(labels)')"; fi; }
+three_nodes() { printf '%s\n' "node1 manager-1 ready active" "node2 worker-1 ready active" "node3 worker-2 down active" > "$T/fake/nodes"; }
+fresh; fake_reset; three_nodes
+out="$(db_setup SETUP_DB_NODE=worker-1 || true)"
+pinned node2 "DB_NODE pins the database to another node"
+has "$out" "worker-1" "the summary names the node of the database"
+out="$(db_setup || true)"
+pinned node2 "a second run keeps the node"
+fresh; fake_reset; three_nodes
+db_setup >/dev/null || true
+pinned node1 "without an answer: this node"
+fresh; fake_reset; three_nodes
+if out="$(db_setup SETUP_DB_NODE=nowhere)"; then bad "unknown node is refused"; else has "$out" "nowhere" "unknown node is refused"; fi
+pinned "" "and nothing is labelled"
+if out="$(db_setup SETUP_DB_NODE=worker-2)"; then bad "node that is down is refused"; else has "$out" "nicht bereit" "node that is down is refused"; fi
+if out="$(db_setup SETUP_LABEL_DB_NODE=no)"; then bad "LABEL_DB_NODE=no without a label is refused"; else has "$out" "DB_NODE" "LABEL_DB_NODE=no without a label is refused"; fi
+fresh; fake_reset; three_nodes; printf 'node1\nnode2\n' > "$T/fake/labels"
+if out="$(db_setup)"; then bad "two labelled nodes need a choice"; else has "$out" "mehrere Knoten" "two labelled nodes need a choice"; fi
+db_setup SETUP_DB_NODE=node2 >/dev/null || true
+pinned node2 "the choice (by id) removes the label from the other node"
+fresh; fake_reset; three_nodes
+db_setup SETUP_DB_IN_STACK=false SETUP_DB_HOST=pg.example.org SETUP_DB_PASSWORD=x >/dev/null || true
+pinned "" "external database: no label"
+# A database that already runs is never moved by the label: its data would stay behind.
+fresh; fake_reset; three_nodes; echo node1 > "$T/fake/labels"; echo labhub_db > "$T/fake/dbservice"
+if out="$(db_setup SETUP_DB_NODE=worker-1)"; then bad "running database: setup does not move it"; else has "$out" "move-db.sh" "running database: setup does not move it"; fi
+pinned node1 "and the label stays"
+
+# Restore into the running stack: refuses before anything is touched (the real run: scripts/e2e-swarm-pinned.sh).
+fresh; fake_reset
+db_setup >/dev/null || true
+if out="$(run "$T/w/deploy/swarm/restore.sh")"; then bad "restore without a name is refused"; else has "$out" "--list" "restore without a name names the list"; fi
+if out="$(run "$T/w/deploy/swarm/restore.sh" 2026-12-31_020000 --yes)"; then bad "restore without a running database is refused"; else has "$out" "läuft nicht" "restore without a running database is refused"; fi
+sed -i.bak 's/^DB_IN_STACK=true/DB_IN_STACK=false/' "$E"
+if out="$(run "$T/w/deploy/swarm/restore.sh" 2026-12-31_020000 --yes)"; then bad "restore with an external database is refused"; else has "$out" "DB_IN_STACK=false" "restore with an external database is refused"; fi
 
 # Eigenes Image-Verzeichnis (eigene Registry, CI-Bau) muss in der Env-Datei landen, sonst zieht der Stack das Standard-Image.
 fresh; fake_reset
