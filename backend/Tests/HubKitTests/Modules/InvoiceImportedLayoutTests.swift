@@ -327,9 +327,9 @@ final class InvoiceImportedLayoutTests: InvoiceImportedLayoutTestBase {
 
 // MARK: MCP
 
-/// The same functions for agents: `invoice.layout.read` reads, `invoice.layout.write` changes; the role of the token's owner counts as in the app.
+/// The same functions for agents: `invoice.layouts.read` reads, `invoice.layouts.write` changes; the role of the token's owner counts as in the app.
 final class InvoiceLayoutMCPTests: InvoiceImportedLayoutTestBase {
-    private let both = ["invoice.layout.read", "invoice.layout.write"]
+    private let both = ["invoice.layouts.read", "invoice.layouts.write"]
 
     private func token(_ s: Setup, _ scopes: [String], by: TestSession? = nil) async throws -> String {
         let r = try await call(app1, .POST, "api/v1/auth/api-tokens", json: ["name": "MCP Test", "scopes": scopes, "tenant_id": s.w.tenantA], token: (by ?? s.w.alice).token)
@@ -409,7 +409,7 @@ final class InvoiceLayoutMCPTests: InvoiceImportedLayoutTestBase {
         let id = try await importedID(s)
         let reading = ["invoice_export_layout", "invoice_get_layout_preview", "invoice_list_layouts"]
         let writing = ["invoice_add_layout_font", "invoice_delete_layout", "invoice_delete_layout_font", "invoice_import_layout", "invoice_preview_layout", "invoice_set_default_layout", "invoice_update_layout"]
-        let reader = try await token(s, ["invoice.layout.read"]), full = try await token(s, both)
+        let reader = try await token(s, ["invoice.layouts.read"]), full = try await token(s, both)
         var listed = try await names(reader); XCTAssertEqual(listed, reading)
         listed = try await names(full); XCTAssertEqual(listed, (reading + writing).sorted())
         let member = try await addUser("member", handle: "membr", tenant: s.w.tenantA, by: s.w.alice)

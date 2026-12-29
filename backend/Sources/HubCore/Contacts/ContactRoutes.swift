@@ -33,9 +33,10 @@ package func registerContactRoutes(_ app: Application) {
     on(.GET, "contacts", permission: "contact.contact.read") { req in
         let tenant = try req.requireTenant().tenantID
         let role: String? = req.query["role"], kind: String? = req.query["kind"]
-        if let role, !["customer", "supplier", "correspondent"].contains(role) { throw ContactValidation.fail("role") }
+        if let role, !ContactService.roles.contains(role) { throw ContactValidation.fail("role") }
         if let kind, !["person", "organization"].contains(kind) { throw ContactValidation.fail("kind") }
-        let page = try await ContactService.list(tenant: tenant, page: try HubPageRequest(req), q: req.query["q"], role: role, kind: kind, on: req.db)
+        guard let sort = ContactService.Sort(rawValue: req.query["sort"] ?? "created") else { throw ContactValidation.fail("sort") }
+        let page = try await ContactService.list(tenant: tenant, page: try HubPageRequest(req), q: req.query["q"], role: role, kind: kind, sort: sort, on: req.db)
         return try await contactResponse(page, req)
     }
     on(.POST, "contacts", permission: "contact.contact.create") { req in

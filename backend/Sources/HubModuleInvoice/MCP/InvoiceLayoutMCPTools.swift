@@ -4,10 +4,11 @@ import HubCore
 import SQLKit
 
 // MCP tools for invoice layouts: thin adapters over `InvoiceLayoutService`, one tool per function of the settings page. Reading needs the scope
-// `invoice.layout.read`, changing `invoice.layout.write`; the role of the token's owner is checked as for the routes. Changes take effect at once.
+// `invoice.layouts.read`, changing `invoice.layouts.write`; the role of the token's owner is checked as for the routes. Changes take effect at once.
 
 enum InvoiceLayoutMCP {
-    static let readScope = "invoice.layout.read", writeScope = "invoice.layout.write"
+    static let readScope = "invoice.layouts.read", writeScope = "invoice.layouts.write"
+    static let scopes = [readScope, writeScope]
 
     private static let layoutID = #""layout_id":{"type":"string","format":"uuid"}"#
 
@@ -115,9 +116,4 @@ enum InvoiceLayoutMCP {
         let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
         return String(decoding: try JSONSerialization.data(withJSONObject: object?["items"] ?? [Any](), options: [.withoutEscapingSlashes]), as: UTF8.self)
     }
-}
-
-extension InvoiceModule {
-    public var mcpTools: [MCPTool] { InvoiceLayoutMCP.tools(layoutService) }
-    public var tokenScopes: [String] { [InvoiceLayoutMCP.readScope, InvoiceLayoutMCP.writeScope] }
 }

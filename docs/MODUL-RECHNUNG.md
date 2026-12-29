@@ -134,7 +134,7 @@ Umgesetzt als HubModule `invoice` (`backend/Sources/HubModuleInvoice/`), Migrati
 
 | Bereich | Route | Tabelle | Besonderheiten |
 | --- | --- | --- | --- |
-| Absender/Einstellungen | `settings` (GET, PUT) | `invoice_settings` (eine Zeile je Mandant) | PUT ersetzt, `rev` zählt; IBAN mit Prüfziffer, Land ISO-2, Währung ISO-4217, Zahlungsziel, Kürzel für `{ABBR}` |
+| Absender/Einstellungen | `settings` (GET, PUT, PATCH) | `invoice_settings` (eine Zeile je Mandant) | PUT ersetzt, PATCH ändert nur die genannten Felder (Seite „Absenderdaten“, MCP; der erste Eintrag braucht `sender_name`), `rev` zählt; IBAN mit Prüfziffer, Land ISO-2, Währung ISO-4217, Zahlungsziel, Kürzel für `{ABBR}` |
 | Steuerzeiträume | `tax-periods` | `invoice_tax_periods` | `standard` (Regelbesteuerung) oder `small_business`; Zeiträume überlappen nie (API 409 `tax_period_overlap`, Trigger als Rückfall, Sperre je Mandant) |
 | Belegtypen | `document-types` | `invoice_document_types` | feste Arten `quote`, `order_confirmation`, `delivery_note`, `invoice`, `credit_note`; Standardserie optional |
 | Nummernserien | `series` | `invoice_series` | Format-Syntax `{YYYY} {YY} {MM} {N:n} {ABBR} {CLIENT} {PROJECT}`, Gültigkeitsbereich folgt aus dem Format; Zähler liegt im Kern |

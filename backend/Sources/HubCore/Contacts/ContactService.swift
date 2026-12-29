@@ -46,31 +46,59 @@ package enum ContactService {
 
     // MARK: Liste
 
-    /// Seite von Kontakten (ohne gelöschte und zusammengeführte), sortiert nach `(created_at, id)`. `q` sucht in Name, Aliasen, USt-ID und E-Mail.
-    package static func list(tenant: UUID, page: HubPageRequest, q: String?, role: String?, kind: String?, on db: any Database) async throws -> HubPage<ContactOut> {
+    package enum Sort: String, Sendable { case created, name }
+    /// `non_customer`: every contact that is not marked as a customer (the "other contacts" of the customer picker).
+    package static let roles = ["customer", "supplier", "correspondent", "non_customer"]
+    /// Marks a cursor made for `Sort.name`, so that it cannot be mistaken for a timestamp (and the other way round).
+    private static let nameCursor = "name:"
+
+    /// Seite von Kontakten (ohne gelöschte und zusammengeführte), sortiert nach `(created_at, id)` oder mit `sort: .name` nach `(lower(display_name), id)`.
+    /// `q` sucht in Name, Aliasen, USt-ID und E-Mail.
+    package static func list(tenant: UUID, page: HubPageRequest, q: String?, role: String?, kind: String?, sort: Sort = .created, on db: any Database) async throws -> HubPage<ContactOut> {
         let s = try sql(db)
         let pattern = q.flatMap { $0.isEmpty ? nil : "%" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%" }
         let cur = page.cursor
+        if let cur, cur.createdAt.hasPrefix(nameCursor) != (sort == .name) { throw HubError(.badRequest, "invalid_cursor") }
+        let after: SQLQueryString, order: SQLQueryString, key: SQLQueryString
+        switch sort {
+        case .created:
+            key = "c.created_at::text"
+            after = "(\(bind: cur?.createdAt)::text IS NULL OR (c.created_at, c.id) > (\(bind: cur?.createdAt)::timestamptz, \(bind: cur?.id)::uuid))"
+            order = "c.created_at, c.id"
+        case .name:
+            let name = cur.map { String($0.createdAt.dropFirst(nameCursor.count)) }
+            key = "\(bind: nameCursor)::text || lower(c.display_name)"
+            after = "(\(bind: name)::text IS NULL OR (lower(c.display_name), c.id) > (\(bind: name)::text, \(bind: cur?.id)::uuid))"
+            order = "lower(c.display_name), c.id"
+        }
         let rows = try await s.raw("""
-            SELECT \(unsafeRaw: columns), c.created_at::text AS created_text FROM contacts c
+            SELECT \(unsafeRaw: columns), \(key) AS cursor_text,
+              (SELECT a.city FROM contact_addresses a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id ORDER BY a.position, a.id LIMIT 1) AS city,
+              (SELECT e.email FROM contact_emails e WHERE e.tenant_id = c.tenant_id AND e.contact_id = c.id ORDER BY e.position, e.id LIMIT 1) AS email
+            FROM contacts c
             WHERE c.tenant_id = \(bind: tenant) AND c.deleted_at IS NULL AND c.merged_into IS NULL
               AND (\(bind: kind)::text IS NULL OR c.kind = \(bind: kind)::text)
               AND (\(bind: role)::text IS NULL OR (\(bind: role)::text = 'customer' AND c.is_customer) OR (\(bind: role)::text = 'supplier' AND c.is_supplier)
-                   OR (\(bind: role)::text = 'correspondent' AND c.is_correspondent))
+                   OR (\(bind: role)::text = 'correspondent' AND c.is_correspondent) OR (\(bind: role)::text = 'non_customer' AND NOT c.is_customer))
               AND (\(bind: pattern)::text IS NULL OR c.display_name ILIKE \(bind: pattern)::text OR c.vat_id ILIKE \(bind: pattern)::text
                    OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id = c.id AND a.alias ILIKE \(bind: pattern)::text)
                    OR EXISTS (SELECT 1 FROM contact_emails e WHERE e.contact_id = c.id AND e.email ILIKE \(bind: pattern)::text))
-              AND (\(bind: cur?.createdAt)::text IS NULL OR (c.created_at, c.id) > (\(bind: cur?.createdAt)::timestamptz, \(bind: cur?.id)::uuid))
-            ORDER BY c.created_at, c.id LIMIT \(bind: page.limit + 1)
+              AND \(after)
+            ORDER BY \(order) LIMIT \(bind: page.limit + 1)
             """).all()
-        let items = try rows.map { (try summary($0), try $0.decode(column: "created_text", as: String.self)) }
+        let items = try rows.map { row in
+            var contact = try summary(row)
+            contact.city = try row.decode(column: "city", as: String?.self)
+            contact.email = try row.decode(column: "email", as: String?.self)
+            return (contact, try row.decode(column: "cursor_text", as: String.self))
+        }
         var total: Int?
         if page.wantsCount {
             total = Int(try await s.raw("SELECT count(*)::bigint AS n FROM contacts WHERE tenant_id = \(bind: tenant) AND deleted_at IS NULL AND merged_into IS NULL")
                 .first()?.decode(column: "n", as: Int64.self) ?? 0)
         }
-        let created = Dictionary(uniqueKeysWithValues: items.map { ($0.0.id, $0.1) })
-        return HubPage(fetched: items.map(\.0), limit: page.limit, cursorOf: { PageCursor(createdAt: created[$0.id] ?? "", id: $0.id) }, total: total)
+        let position = Dictionary(uniqueKeysWithValues: items.map { ($0.0.id, $0.1) })
+        return HubPage(fetched: items.map(\.0), limit: page.limit, cursorOf: { PageCursor(createdAt: position[$0.id] ?? "", id: $0.id) }, total: total)
     }
 
     // MARK: Anlegen, Ändern, Löschen

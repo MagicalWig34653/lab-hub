@@ -3,6 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_INVITE_TOKEN, MOCK_SETUP_TOKEN } from '../mock/api';
+import { chooseCustomer } from '../e2e/choose-customer';
 
 // Master data UI for document types and number series (card 3E3CDA78) against the mock backend (mock/invoice.ts).
 // A fresh tenant starts without types and series like the real backend (`/api/__mock/invoice/fresh`).
@@ -96,7 +97,7 @@ test('AK-F6m-1 fresh tenant: the form points to the setup, the standard set crea
 	await page.getByTestId('nav-invoice').click();
 	await expect(page.getByTestId('invoice-setup-callout')).toHaveCount(0);
 	await page.getByTestId('invoice-new-quote').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Beratung');
 	await page.getByTestId('invoice-line-price').fill('80');
 	await page.getByTestId('invoice-save').click();
@@ -213,7 +214,7 @@ test('AK-F6m-3 document types: create with kind and series, warning without seri
 	// a type with documents stays: the error says why and what to do instead
 	await page.getByTestId('nav-invoice').click();
 	await page.getByTestId('invoice-new-order_confirmation').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Druck');
 	await page.getByTestId('invoice-line-price').fill('10');
 	await page.getByTestId('invoice-save').click();
@@ -383,14 +384,13 @@ test('AK-F6m-11 new order without customers and finalize without sender data say
 	await page.getByTestId('invoice-new-order_confirmation').click();
 	const noContacts = page.getByTestId('invoice-no-contacts');
 	await expect(noContacts).toContainText('Noch keine Kunden');
-	await expect(noContacts).toContainText('noch nicht anlegen');
-	await expect(noContacts).toContainText('LAB hub');
 	await expect(noContacts).not.toContainText('lab-hub');
-	await expect(page.getByTestId('invoice-form')).toHaveCount(0);
+	// the way out is right there: the customer can be created from the document
+	await expect(page.getByTestId('customer-new-here')).toBeVisible();
 	await page.unroute('**/contacts?*');
 
 	await page.reload();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Druck');
 	await page.getByTestId('invoice-line-price').fill('10');
 	await page.getByTestId('invoice-save').click();
@@ -404,7 +404,7 @@ test('AK-F6m-11 new order without customers and finalize without sender data say
 	await page.getByTestId('invoice-finalize').click();
 	const sender = page.getByTestId('invoice-missing-sender');
 	await expect(sender).toContainText('Absenderdaten');
-	await expect(sender).toContainText('noch nicht');
+	await expect(sender).toContainText('Zum Abschließen fehlen');
 	// the button does not invite a second attempt that fails the same way
 	await expect(page.getByTestId('invoice-finalize')).toBeDisabled();
 });
@@ -435,14 +435,14 @@ test('AK-F6m-12 overview without types, phone series cell, first number help, se
 	// without sender data the draft says so before any click, and finalize is locked
 	expect((await page.request.post('/api/__mock/invoice/no-sender')).status()).toBe(204);
 	await page.goto('/invoice/new?kind=quote');
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Druck');
 	await page.getByTestId('invoice-line-price').fill('10');
 	await page.getByTestId('invoice-save').click();
 	const sender = page.getByTestId('invoice-missing-sender');
 	await expect(sender).toContainText('Absenderdaten');
-	await expect(sender).toContainText('LAB hub');
 	await expect(sender).not.toContainText('lab-hub');
+	await expect(page.getByTestId('invoice-enter-sender')).toBeVisible();
 	await expect(page.getByTestId('invoice-finalize')).toBeDisabled();
 });
 
@@ -540,7 +540,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await both('auftrag-ohne-kunden');
 		await page.unroute('**/contacts?*');
 		await page.reload();
-		await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+		await chooseCustomer(page, 'Muster GmbH');
 		await page.getByTestId('invoice-line-description').fill('Druck');
 		await page.getByTestId('invoice-line-price').fill('10');
 		expect((await page.request.post('/api/__mock/invoice/no-sender')).status()).toBe(204);

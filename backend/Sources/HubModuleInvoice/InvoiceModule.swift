@@ -67,6 +67,7 @@ public struct InvoiceModule: HubModule {
         let module = self
         routes.on(.GET, "settings", permission: "invoice.master.read") { req in try await InvoiceSettings.read(req) }
         routes.on(.PUT, "settings", permission: "invoice.master.manage") { req in try await InvoiceSettings.replace(req) }
+        routes.on(.PATCH, "settings", permission: "invoice.master.manage") { req in try await InvoiceSettings.update(req) }
         routes.on(.GET, "settings", "reporting", permission: "invoice.master.read") { req in try await InvoiceReportingSettings.read(req) }
         routes.on(.PUT, "settings", "reporting", permission: "invoice.master.manage", body: .collect(maxSize: "16kb")) { req in try await InvoiceReportingSettings.replace(req) }
         for spec in InvoiceMasterSpec.all {

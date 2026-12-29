@@ -167,6 +167,40 @@ final class ContactTests: AuthTestCase {
         }
     }
 
+    /// Card 0CED3CEF: `sort=name` pages through all contacts by name, list rows carry the first city and e-mail, `role=non_customer` is the complement of `customer`.
+    func testCustomersListIsSortedByNameWithCityAndEmail() async throws {
+        let w = try await world()
+        for name in ["muster GmbH", "Beispiel AG", "Zett KG", "Anton Beispiel", "Muster GmbH"] {
+            _ = try await newContact(w.alice, w.tenantA, name: name, extra: ["is_customer": name != "Zett KG",
+                "addresses": [["street": "Weg 1", "city": "Musterstadt"], ["city": "Zweitort"]], "emails": [["email": "erste@example.org"], ["email": "zweite@example.org"]]])
+        }
+        let path = base(w.tenantA) + "/contacts?limit=2&sort=name"
+        var names: [String] = [], cursor: String?, first: [String: Any] = [:]
+        repeat {
+            let r = try await call(app2, .GET, path + (cursor.map { "&cursor=\($0)" } ?? ""), token: w.alice.token)
+            XCTAssertEqual(r.status, .ok, "\(r.json)")
+            if names.isEmpty { first = items(r).first ?? [:] }
+            names += items(r).compactMap { $0["display_name"] as? String }
+            cursor = r.json["next_cursor"] as? String
+        } while cursor != nil && names.count < 20
+        XCTAssertEqual(names.map { $0.lowercased() }, ["anton beispiel", "beispiel ag", "muster gmbh", "muster gmbh", "zett kg"])
+        XCTAssertEqual(first["city"] as? String, "Musterstadt")
+        XCTAssertEqual(first["email"] as? String, "erste@example.org")
+
+        let others = try await call(app1, .GET, base(w.tenantA) + "/contacts?role=non_customer&sort=name", token: w.alice.token)
+        XCTAssertEqual(items(others).map { $0["display_name"] as? String }, ["Zett KG"])
+
+        // A cursor only fits the order it was made for.
+        let byName = try await call(app1, .GET, path, token: w.alice.token).json["next_cursor"] as? String ?? ""
+        let byAge = try await call(app1, .GET, base(w.tenantA) + "/contacts?limit=2", token: w.alice.token).json["next_cursor"] as? String ?? ""
+        for query in ["limit=2&cursor=\(byName)", "limit=2&sort=name&cursor=\(byAge)"] {
+            let r = try await call(app1, .GET, base(w.tenantA) + "/contacts?" + query, token: w.alice.token)
+            XCTAssertEqual(r.problemCode, "invalid_cursor", query)
+        }
+        let badSort = try await call(app1, .GET, base(w.tenantA) + "/contacts?sort=age", token: w.alice.token)
+        XCTAssertEqual(badSort.problemCode, "validation_failed")
+    }
+
     /// AK-K5-1: Eingabefehler liefern 422 `validation_failed` mit Feldfehlern im Problem-Format.
     func testAKK5_1_ValidationErrorsAreProblemDetails() async throws {
         let w = try await world()

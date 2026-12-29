@@ -242,7 +242,7 @@ paths:
       summary: MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
       description: >-
         Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken
-        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes `dms.read` und `dms.suggest`, an einen Mandanten gebunden.
+        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes der Module (`dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`), an einen Mandanten gebunden.
         Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`,
         `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert;
         ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
@@ -1163,8 +1163,9 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
         - { $ref: "#/components/parameters/Count" }
         - { name: q, in: query, description: "Suche in Name, Aliasen, USt-ID, E-Mail", schema: { type: string } }
-        - { name: role, in: query, schema: { type: string, enum: [customer, supplier, correspondent] } }
+        - { name: role, in: query, description: "non_customer = alle Kontakte ohne Kundenmerkmal", schema: { type: string, enum: [customer, supplier, correspondent, non_customer] } }
         - { name: kind, in: query, schema: { type: string, enum: [person, organization] } }
+        - { name: sort, in: query, description: "created = nach Anlage (Standard), name = nach Anzeigename; ein Cursor gilt nur fuer seine Sortierung", schema: { type: string, enum: [created, name], default: created } }
       responses:
         "200":
           description: Seite von Kontakten
@@ -3626,6 +3627,28 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceSettings
+      summary: "Einzelne Absenderdaten und Einstellungen aendern (Berechtigung invoice.master.manage)"
+      description: "Aendert nur die genannten Felder, null leert ein Feld; alles andere bleibt. Beim ersten Speichern ist sender_name Pflicht. Audit invoice.settings.updated; rev zaehlt jede Aenderung."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceSettingsPatch" }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceSettings" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/settings/reporting:
     get:
       operationId: getInvoiceReportingSettings
@@ -6072,6 +6095,8 @@ components:
         merged_into: { type: [string, "null"], format: uuid }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        city: { type: string, description: "Nur in der Liste: Ort der ersten Anschrift" }
+        email: { type: string, description: "Nur in der Liste: erste E-Mail-Adresse" }
         addresses: { type: array, items: { $ref: "#/components/schemas/Address" }, description: Nur in der Einzelansicht }
         emails: { type: array, items: { $ref: "#/components/schemas/ContactEmail" } }
         bank_accounts: { type: array, items: { $ref: "#/components/schemas/BankAccount" } }
@@ -6954,6 +6979,30 @@ components:
         footer_text: { type: [string, "null"], maxLength: 2000 }
         require_einvoice: { type: boolean, default: false }
         foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, default: 3 }
+    InvoiceSettingsPatch:
+      type: object
+      description: "Wie InvoiceSettingsInput, alle Felder optional; nur genannte Felder werden geaendert."
+      additionalProperties: false
+      properties:
+        sender_name: { type: string, minLength: 1, maxLength: 200 }
+        street: { type: [string, "null"], maxLength: 200 }
+        postal_code: { type: [string, "null"], maxLength: 20 }
+        city: { type: [string, "null"], maxLength: 100 }
+        country: { type: [string, "null"], pattern: "^[A-Z]{2}$" }
+        tax_number: { type: [string, "null"], maxLength: 40 }
+        vat_id: { type: [string, "null"], maxLength: 20 }
+        email: { type: [string, "null"], maxLength: 200 }
+        phone: { type: [string, "null"], maxLength: 50 }
+        website: { type: [string, "null"], maxLength: 200 }
+        bank_name: { type: [string, "null"], maxLength: 100 }
+        iban: { type: [string, "null"] }
+        bic: { type: [string, "null"] }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        payment_term_days: { type: integer, minimum: 0, maximum: 365 }
+        abbreviation: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,10}$" }
+        footer_text: { type: [string, "null"], maxLength: 2000 }
+        require_einvoice: { type: boolean }
+        foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60 }
     InvoiceTaxPeriod:
       type: object
       required: [id, regime, valid_from, valid_to, note, created_at, updated_at]
