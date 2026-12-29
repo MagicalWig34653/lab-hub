@@ -61,6 +61,7 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 	await expect(page.getByRole('heading', { name: 'Verbundene Dienste' })).toBeVisible();
 	await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
 	await page.getByRole('button', { name: 'Dienst verbinden' }).click();
+	await expect(page.getByRole('dialog')).toContainText('Der Dienst erhält bei diesen Ereignissen Daten aus der aktuellen Firma.');
 	await page.getByRole('button', { name: 'Verbinden', exact: true }).click();
 	await expect(page.getByLabel('Zieladresse')).toBeFocused();
 	await expect(page.getByText('Wähle mindestens ein Ereignis.')).toBeVisible();
@@ -153,6 +154,7 @@ test('a member gets an explanation on direct navigation without requesting webho
 		});
 		await member.goto('/settings/webhooks');
 		await expect(member.getByText('Nur Personen mit der passenden Berechtigung können die verbundenen Dienste sehen.')).toBeVisible();
+		await expect(member.getByText('Die Person, die diese Firma verwaltet, kann dir weiterhelfen.')).toBeVisible();
 		await expect(member.getByRole('link', { name: 'Verbundene Dienste' })).toHaveCount(0);
 		expect(requested).toBe(false);
 		await webhookPictures(member, 'ohne-recht');
