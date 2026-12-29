@@ -645,7 +645,8 @@ export const invoiceApi = {
 		request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
 	create: (tenant: string, input: InvoiceDocumentInput) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input),
-	finalize: (tenant: string, id: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize`, {}),
+	finalize: (tenant: string, id: string, allowWithoutEInvoice: boolean) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize?allow_without_einvoice=${allowWithoutEInvoice}`, {}),
 	/** Replaces the given fields of a draft; `rev` goes into If-Match, a concurrent change answers 412. */
 	update: (tenant: string, id: string, patch: Partial<InvoiceDocumentInput>, rev?: number) =>
 		request<InvoiceDocument>('PATCH', `/tenants/${tenant}/invoice/documents/${id}`, patch, ifMatch(rev)),

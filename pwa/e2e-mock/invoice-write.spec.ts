@@ -260,9 +260,6 @@ test('XRechnung: asked for before finalizing only when it is wanted, afterwards 
 	await finalInvoice(page);
 	await expect(page.getByTestId('invoice-einvoice-info')).toContainText('Beim Abschließen fehlte: die Leitweg-ID oder Bestellnummer des Kunden');
 	await expect(page.getByTestId('invoice-xrechnung')).toHaveCount(0);
-	await helper(page, 'invoice/sender', { vat_id: null });
-	await finalInvoice(page);
-	await expect(page.getByTestId('invoice-einvoice-info')).toHaveText('Dieses PDF enthält keine E-Rechnung. Beim Abschließen fehlte: deine USt-IdNr.');
 });
 
 test('rights: a member writes drafts and sees payments, only accounting finalizes, books and takes back', async ({ page, context }) => {

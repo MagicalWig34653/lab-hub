@@ -66,7 +66,7 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 
 	await page.getByTestId('invoice-nav-sender').click();
 	const sender = { 'sender-name': 'Atelier Muster', 'sender-addition': 'Gestaltung und Druck', street: 'Beispielweg 12', 'postal-code': '12345', city: 'Musterstadt', 'tax-number': '12/345/67890',
-		email: 'post@muster.example', phone: '0123 456 78 90', mobile: '0170 123 45 67', website: 'www.muster.example', 'bank-name': 'Musterbank', iban: 'DE02 1203 0000 0000 2020 51' };
+		email: 'post@muster.example', phone: '0123 456 78 90', mobile: '0170 123 45 67', website: 'www.muster.example', 'bank-name': 'Musterbank', iban: 'DE02 1203 0000 0000 2020 51', 'vat-id': 'DE123456789' };
 	for (const [field, value] of Object.entries(sender)) await page.getByTestId(`sender-${field}`).fill(value);
 	await page.getByTestId('sender-save').click();
 	await expect(page.getByTestId('sender-status')).toContainText('Gespeichert.');

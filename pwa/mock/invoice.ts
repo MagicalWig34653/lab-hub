@@ -664,6 +664,12 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			const type = s.types.find((t) => t.id === doc.document_type_id);
 			const series = s.series.find((x) => x.id === type?.default_series_id && x.active);
 			if (!series) ctx.fail(422, 'validation_failed', 'Keine aktive Nummernserie');
+			const facturx = sender?.vat_id ? [] : ['sender.vat_id'];
+			if (doc.kind === 'invoice' && facturx.length && (sender?.require_einvoice || ctx.query.get('allow_without_einvoice') === 'false')) {
+				ctx.send(409, { code: sender?.require_einvoice ? 'xml_unavailable' : 'einvoice_confirmation_required', status: 409,
+					errors: facturx.map((field) => ({ field, code: 'required' })) });
+				return true;
+			}
 			const date = new Date(`${doc.issue_date}T00:00:00Z`);
 			const key = counterKey(series, date);
 			s.counters[key] = (s.counters[key] ?? series.start_number - 1) + 1;
@@ -673,7 +679,6 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			doc.status = 'final';
 			if (doc.kind === 'invoice' || doc.kind === 'credit_note') {
 				const from = sender as Record<string, unknown>;
-				const facturx = from.vat_id ? [] : ['sender.vat_id'];
 				doc.missing = { facturx, xrechnung: [...facturx, ...(doc.buyer_reference ? [] : ['buyer_reference']), ...['phone', 'email', 'iban'].filter((k) => !from[k]).map((k) => `sender.${k}`)] };
 			}
 			ctx.send(200, view(s, doc, true));

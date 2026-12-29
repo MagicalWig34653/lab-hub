@@ -97,8 +97,29 @@ test('real backend: sender data and customer through the interface, then an invo
 	await page.getByTestId('sender-tax-number').fill('12/345/67890');
 	await page.getByTestId('sender-save').click();
 	await expect(page.getByTestId('invoice-gap-done')).toBeVisible();
-	await page.getByTestId('invoice-gaps-confirm').click();
+	await page.getByTestId('invoice-gaps-cancel').click();
+
+	// EE2A0E7B: with an otherwise complete draft and no buyer reference, the PDF would still lack an e-invoice.
+	const dialog = page.getByTestId('invoice-gaps');
+	const finalize = page.getByTestId('invoice-finalize');
+	await finalize.click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText('Ohne E-Rechnung abschließen?');
+	await expect(dialog).toContainText('In deinen Absenderdaten fehlt die USt-IdNr.');
+	await shots(page, 'erechnung-warnung', true);
+	await dialog.getByTestId('invoice-gaps-cancel').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
+	await expect(finalize).toBeVisible();
+	await finalize.click();
+	await dialog.getByRole('button', { name: 'USt-IdNr. eintragen' }).click();
+	await expect(page.getByTestId('sender-vat-id')).toBeFocused();
+	await page.getByTestId('sender-vat-id').fill('DE123456789');
+	await page.getByTestId('sender-save').click();
+	await expect(dialog).toBeHidden();
+	await finalize.click();
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText(`Rechnung RE-${year}-0001`);
+	await expect(dialog).toBeHidden();
+	await expect(page.getByTestId('invoice-einvoice-info')).toContainText('Im PDF steckt die E-Rechnung schon drin', { timeout: 60_000 });
 	await expect(page.getByTestId('invoice-detail-meta')).toContainText('Beispiel Verlag GmbH');
 	const view = page.getByTestId('invoice-pdf-view');
 	await expect(view).toBeVisible({ timeout: 60_000 });

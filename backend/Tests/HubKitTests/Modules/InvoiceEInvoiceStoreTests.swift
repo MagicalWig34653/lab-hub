@@ -301,6 +301,36 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(ok.status, .ok, "\(ok.json)")
     }
 
+    func testEE2A0E7B_ConfirmationRollsBackAndUsesEmbeddedProfile() async throws {
+        let s = try await completeSetup()
+        var sender = Self.settings
+        sender["vat_id"] = nil
+        let settings = base(s.w.tenantA) + "/settings"
+        try await aEq((try await call(app1, .PUT, settings, json: sender, token: s.w.alice.token)).status, .ok)
+        var body = completeBody(s)
+        body["buyer_reference"] = nil
+        let created = try await call(app1, .POST, s.docs, json: body, token: s.w.alice.token)
+        let id = try XCTUnwrap(created.json["id"] as? String)
+        let path = s.docs + "/\(id)/finalize?allow_without_einvoice="
+        let check = try await call(app1, .POST, path + "false", token: s.w.alice.token)
+        XCTAssertEqual(check.status, .conflict)
+        XCTAssertEqual(check.json["code"] as? String, "einvoice_confirmation_required")
+        XCTAssertEqual(check.json["errors"] as? [[String: String]], [["field": "sender.vat_id", "code": "required"]])
+        let draft = try await call(app2, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+        XCTAssertEqual(draft.json["status"] as? String, "draft")
+        XCTAssertNil(draft.json["number"] as? String)
+        try await aEq(try await count("jobs", where: "kind = 'invoice.render'"), 0)
+        let accepted = try await call(app2, .POST, path + "true", token: s.w.alice.token)
+        XCTAssertEqual(accepted.json["number"] as? String, "RE-0001")
+
+        let second = try await call(app1, .POST, s.docs, json: body, token: s.w.alice.token)
+        let secondID = try XCTUnwrap(second.json["id"] as? String)
+        try await aEq((try await call(app1, .PUT, settings, json: Self.settings, token: s.w.alice.token)).status, .ok)
+        let complete = try await call(app2, .POST, s.docs + "/\(secondID)/finalize?allow_without_einvoice=false", token: s.w.alice.token)
+        XCTAssertEqual(complete.status, .ok, "\(complete.json)")
+        XCTAssertEqual(complete.json["number"] as? String, "RE-0002", "No buyer reference is needed for an e-invoice in the PDF")
+    }
+
     /// AK-R5-8: Fremder Mandant 404, Rechte wie beim PDF, anonym 401, Modul aus 404.
     func testAKR5_8_tenantIsolationAndPermissions() async throws {
         let s = try await completeSetup()

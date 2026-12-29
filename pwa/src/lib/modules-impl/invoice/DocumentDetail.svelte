@@ -11,7 +11,7 @@
 	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { CONVERSIONS, orderStateKey, paymentState, serviceText, toCents, typeForKind, xrechnungSenderGaps } from './documents';
+	import { CONVERSIONS, gapKeys, orderStateKey, paymentState, serviceText, toCents, typeForKind, xrechnungSenderGaps } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
 	import { lacksAddress, senderGaps, type SenderField } from './customers';
 	import ForeignOrdersBlock from './ForeignOrdersBlock.svelte';
@@ -129,6 +129,15 @@
 	/** The rows of the question with their text; they stay while it is open and get a tick once filled in. */
 	let asked = $state<{ gap: Gap; text: string }[]>([]);
 	let asking = $state(false);
+	let eInvoiceProblem = $state<ApiError | null>(null);
+	const vatIssue = $derived(eInvoiceProblem?.fieldErrors.find((issue) => issue.field === 'sender.vat_id'));
+	const otherEInvoiceReasons = $derived([...new Set((eInvoiceProblem?.fieldErrors ?? [])
+		.filter((issue) => issue.field !== 'sender.vat_id')
+		.map(({ field, code }) => code === 'tax_category_undecided' || code === 'small_business_with_tax'
+			? tx(`invoice.gaps.eInvoice.${code}`)
+			: tx('invoice.gaps.eInvoice.checkField', { field: tx(gapKeys([field])[0]) })))]);
+	const mayEditVAT = $derived(workspace.can('invoice.master.manage') && settings !== null);
+	const eInvoiceRequired = $derived(eInvoiceProblem?.code === 'xml_unavailable');
 	// a reference of the customer says that an XRechnung is wanted; what it needs beyond a complete invoice
 	const wantsXrechnung = $derived(!!doc?.buyer_reference);
 	const xSender = $derived(wantsXrechnung && settings?.configured ? xrechnungSenderGaps(settings) : []);
@@ -146,6 +155,7 @@
 	};
 
 	async function requestFinalize() {
+		eInvoiceProblem = null;
 		if (doc!.kind !== 'invoice') return finalize();
 		busy = true;
 		await check(doc!);
@@ -160,18 +170,22 @@
 		busy = true;
 		error = null;
 		missingSender = false;
+		let showEInvoiceProblem = false;
 		try {
-			doc = await invoiceApi.finalize(tenant, id);
+			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'einvoice_confirmation_required');
 			if (doc.kind === 'invoice') void loadBalance();
 		} catch (e) {
-			if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;
+			if (e instanceof ApiError && (e.code === 'einvoice_confirmation_required' || e.code === 'xml_unavailable')) {
+				eInvoiceProblem = e;
+				showEInvoiceProblem = true;
+			} else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;
 			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'contact_id' && f.code === 'not_found')) contactGone = true;
 			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_exceeds_invoice')) error = tx('invoice.credit.exceeds');
 			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_must_be_negative')) error = tx('invoice.credit.negative');
 			else error = errorMessage(e);
 		} finally {
 			busy = false;
-			asking = false;
+			asking = showEInvoiceProblem;
 		}
 	}
 
@@ -179,6 +193,10 @@
 	let sheet = $state<{ form: 'sender'; focus: SenderField } | { form: 'customer' } | null>(null);
 	let sheetDirty = $state(false);
 	let sheetBusy = $state(false);
+	function openSender(focus: SenderField) {
+		sheetDirty = false;
+		sheet = { form: 'sender', focus };
+	}
 	const mayEnter = (gap: Gap) => workspace.can(gap === 'customer' || gap === 'xcustomer' ? 'contact.contact.update' : 'invoice.master.manage');
 	function enter(gap: Gap) {
 		sheetDirty = false;
@@ -186,8 +204,7 @@
 	}
 	async function enterSender() {
 		if (!settings) await check(doc!);
-		sheetDirty = false;
-		if (settings) sheet = { form: 'sender', focus: 'sender_name' };
+		if (settings) openSender('sender_name');
 		else error = `${tx('invoice.sender.loadError')} ${tx('invoice.retryText')}`;
 	}
 
@@ -354,26 +371,48 @@
 
 <ConfirmDialog
 	open={asking}
-	title={tx(allDone ? 'invoice.gaps.titleDone' : 'invoice.gaps.title')}
-	confirmLabel={tx(allDone ? 'invoice.detail.finalize' : 'invoice.gaps.anyway')}
-	emphasis={allDone ? 'confirm' : 'none'}
+	title={tx(eInvoiceProblem ? (eInvoiceRequired ? 'invoice.gaps.eInvoice.required' : 'invoice.gaps.eInvoice.title') : allDone ? 'invoice.gaps.titleDone' : 'invoice.gaps.title')}
+	confirmLabel={tx(!eInvoiceRequired && (eInvoiceProblem || !allDone) ? 'invoice.gaps.anyway' : 'invoice.detail.finalize')}
+	emphasis={eInvoiceProblem ? 'cancel' : allDone ? 'confirm' : 'none'}
+	disabled={eInvoiceRequired}
 	busy={busy && asking}
 	testid="invoice-gaps"
 	onconfirm={finalize}
 	oncancel={() => (asking = false)}
 >
-	<ul class="divide-y border-y">
-		{#each asked as { gap, text } (gap)}
-			<li class="flex min-h-14 items-center justify-between gap-3 py-2" data-testid={`invoice-gap-${gap}`}>
-				<span class="min-w-0 break-words">{text}</span>
-				{#if !gapsNow.includes(gap)}
-					<span class="inline-flex shrink-0 items-center gap-1 font-medium" data-testid="invoice-gap-done"><Check class="size-4" aria-hidden="true" />{tx('invoice.gaps.done')}</span>
-				{:else if mayEnter(gap)}
-					<Button type="button" disabled={busy} onclick={() => enter(gap)}>{tx('invoice.gaps.enter')}</Button>
+	{#if eInvoiceProblem}
+		<p>{tx(eInvoiceRequired ? 'invoice.gaps.eInvoice.requiredText' : 'invoice.gaps.eInvoice.onlyPdf')}</p>
+		{#if vatIssue}
+			<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+				<p>{tx(vatIssue.code === 'invalid' ? 'invoice.gaps.eInvoice.vatInvalid' : 'invoice.gaps.eInvoice.vatMissing')}</p>
+				{#if mayEditVAT}
+					<Button type="button" variant="outline" disabled={busy} onclick={() => openSender('vat_id')}>{tx('invoice.gaps.eInvoice.enterVAT')}</Button>
+				{:else if workspace.can('invoice.master.manage')}
+					<Button href="/invoice/sender" variant="outline">{tx('invoice.sender.title')}</Button>
+				{:else}
+					<p class="text-muted-foreground">{tx('invoice.gaps.eInvoice.askVAT')}</p>
 				{/if}
-			</li>
-		{/each}
-	</ul>
+			</div>
+		{/if}
+		{#if otherEInvoiceReasons.length}
+			<ul class="list-disc space-y-1 pl-5">
+				{#each otherEInvoiceReasons as reason (reason)}<li>{reason}</li>{/each}
+			</ul>
+		{/if}
+	{:else}
+		<ul class="divide-y border-y">
+			{#each asked as { gap, text } (gap)}
+				<li class="flex min-h-14 items-center justify-between gap-3 py-2" data-testid={`invoice-gap-${gap}`}>
+					<span class="min-w-0 break-words">{text}</span>
+					{#if !gapsNow.includes(gap)}
+						<span class="inline-flex shrink-0 items-center gap-1 font-medium" data-testid="invoice-gap-done"><Check class="size-4" aria-hidden="true" />{tx('invoice.gaps.done')}</span>
+					{:else if mayEnter(gap)}
+						<Button type="button" disabled={busy} onclick={() => enter(gap)}>{tx('invoice.gaps.enter')}</Button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
 	<p>{tx('invoice.gaps.text')}</p>
 </ConfirmDialog>
 <Sheet
@@ -396,6 +435,10 @@
 				settings = saved;
 				missingSender = false;
 				sheet = null;
+				if (eInvoiceProblem) {
+					asking = false;
+					eInvoiceProblem = null;
+				}
 			}}
 		/>
 	{:else if sheet?.form === 'customer' && contact}

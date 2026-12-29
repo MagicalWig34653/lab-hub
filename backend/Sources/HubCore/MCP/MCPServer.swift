@@ -358,8 +358,10 @@ package enum MCP {
         registry.permissions(of: role, module: module).union(Permissions.of(role))
     }
 
-    private static func failure(_ code: String, _ message: String) -> (result: [String: Any], code: String?) {
-        let value: [String: Any] = ["error": ["code": code, "message": message]]
+    private static func failure(_ code: String, _ message: String, fields: [FieldError] = []) -> (result: [String: Any], code: String?) {
+        var error: [String: Any] = ["code": code, "message": message]
+        if !fields.isEmpty { error["errors"] = fields.map { ["field": $0.field, "code": $0.code] } }
+        let value = ["error": error]
         let text = (try? String(data: JSONSerialization.data(withJSONObject: value), encoding: .utf8)) ?? "{}"
         return (["content": [["type": "text", "text": text]], "structuredContent": value, "isError": true], code)
     }
@@ -397,7 +399,7 @@ package enum MCP {
             let invalid = error.status == .unprocessableEntity || error.status == .badRequest
             let code = invalid ? "invalid_arguments" : error.code
             let fields = error.errors.map { "\($0.field): \($0.code)" }.joined(separator: ", ")
-            return failure(code, invalid && !fields.isEmpty ? "Invalid arguments (\(fields))." : ProblemCatalog.message(error.code))
+            return failure(code, invalid && !fields.isEmpty ? "Invalid arguments (\(fields))." : ProblemCatalog.message(error.code), fields: error.errors)
         } catch {
             req.logger.error("MCP-Werkzeug \(name) fehlgeschlagen: \(String(describing: type(of: error)))")
             return failure("internal_error", "The tool call failed.")

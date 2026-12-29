@@ -582,6 +582,7 @@ export const de = {
 	'error.render_not_started': 'Für diesen Beleg wurde noch kein PDF angefordert. Die Erzeugung lässt sich anstoßen.',
 	'error.render_file_missing': 'Die Datei des PDF fehlt im Speicher. Bitte den Administrator informieren.',
 	'error.xml_unavailable': 'Für diesen Beleg gibt es keine E-Rechnung.',
+	'error.einvoice_confirmation_required': 'Beim Abschließen würde keine E-Rechnung entstehen.',
 	'error.document_link_locked': 'Verknüpfungen aus Umwandlung und Gutschrift können nicht entfernt werden.',
 	'error.payment_voided': 'Die Zahlung ist storniert.',
 	'error.payment_allocated': 'Die Zahlung ist noch Belegen zugeordnet. Bitte zuerst die Zuordnungen zurücknehmen.',
