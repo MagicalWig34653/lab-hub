@@ -53,6 +53,23 @@ class InvoiceEInvoiceTestBase: InvoiceRenderTestBase {
         Set((r.json["errors"] as? [[String: Any]] ?? []).map { "\($0["field"] ?? "?") \($0["code"] ?? "?")" })
     }
 
+    /// Echter Worker-Prozess mit Typst und qpdf.
+    func startRenderWorker(kinds: [String] = [InvoiceRenderJob.kind]) throws -> Process {
+        guard let bin = WorkerProcessTests.appBinary else { throw XCTSkip("App-Executable nicht gefunden (neben dem Testbundle); Mehrprozess-Test übersprungen") }
+        let p = Process()
+        p.executableURL = bin
+        p.arguments = ["worker", "--kinds", kinds.joined(separator: ","), "--poll-ms", "200"]
+        var env = ProcessInfo.processInfo.environment
+        for (k, v) in HubTestDB.env { env[k] = v }
+        for (test, real) in [("LH_TEST_TYPST", "RENDER_TYPST"), ("LH_TEST_QPDF", "RENDER_QPDF"), ("LH_TEST_FONT_DIR", "RENDER_FONT_DIR"), ("LH_TEST_RENDER_TMP", "RENDER_TMPDIR")] {
+            if let v = env[test] { env[real] = v }
+        }
+        p.environment = env
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        try p.run()
+        return p
+    }
+
     func render(_ renderer: FakeRenderer = FakeRenderer(), jobs: Int64 = 1) async throws {
         try await withWorkers([makeWorker(app1, renderer), makeWorker(app2, renderer)]) { try await jobsDone() == jobs }
     }
@@ -387,21 +404,5 @@ final class InvoiceEInvoiceE2ETests: InvoiceEInvoiceTestBase {
                 }
             }
         }
-    }
-
-    private func startRenderWorker() throws -> Process {
-        guard let bin = WorkerProcessTests.appBinary else { throw XCTSkip("App-Executable nicht gefunden (neben dem Testbundle); Mehrprozess-Test übersprungen") }
-        let p = Process()
-        p.executableURL = bin
-        p.arguments = ["worker", "--kinds", InvoiceRenderJob.kind, "--poll-ms", "200"]
-        var env = ProcessInfo.processInfo.environment
-        for (k, v) in HubTestDB.env { env[k] = v }
-        for (test, real) in [("LH_TEST_TYPST", "RENDER_TYPST"), ("LH_TEST_QPDF", "RENDER_QPDF"), ("LH_TEST_FONT_DIR", "RENDER_FONT_DIR"), ("LH_TEST_RENDER_TMP", "RENDER_TMPDIR")] {
-            if let v = env[test] { env[real] = v }
-        }
-        p.environment = env
-        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        try p.run()
-        return p
     }
 }

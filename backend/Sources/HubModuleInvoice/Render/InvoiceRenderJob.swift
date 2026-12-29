@@ -56,7 +56,7 @@ struct InvoiceToolRenderer: InvoiceRendering {
     }
 
     func render(_ documentJSON: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment?) async throws -> Data {
-        try await InvoiceRenderer(tools: tools).render(documentJSON, attachment: attachment, layout: layout.params == nil ? nil : layout)
+        try await InvoiceRenderer(tools: tools).render(documentJSON, attachment: attachment, layout: layout.params == nil && layout.positional == nil ? nil : layout)
     }
 
     /// Vorabprüfung beim Start des Workers: Typst, qpdf und die gepinnten Schriften müssen vorhanden sein, sonst liefe jeder Auftrag in die Quarantäne.

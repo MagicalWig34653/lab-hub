@@ -95,8 +95,8 @@ export function handleContacts(ctx: DmsContext, contacts: MockContact[]) {
 /** Sender data (`invoice/settings`) with the rules of the backend that the page depends on. */
 export type MockSender = Record<string, unknown> | null;
 export const defaultSender = (): MockSender => ({
-	configured: true, rev: 1, sender_name: 'Beispiel Druck GmbH', street: 'Musterweg 1', postal_code: '12345', city: 'Musterstadt', country: 'DE', tax_number: '12/345/67890', vat_id: null,
-	email: null, phone: null, website: null, bank_name: null, iban: null, bic: null, currency: 'EUR', payment_term_days: 14, abbreviation: null, footer_text: null, require_einvoice: false, foreign_order_warn_days: 3
+	configured: true, rev: 1, sender_name: 'Beispiel Druck GmbH', sender_addition: null, street: 'Musterweg 1', postal_code: '12345', city: 'Musterstadt', country: 'DE', tax_number: '12/345/67890', vat_id: null,
+	email: null, phone: null, mobile: null, fax: null, website: null, bank_name: null, iban: null, bic: null, currency: 'EUR', payment_term_days: 14, abbreviation: null, footer_text: null, require_einvoice: false, foreign_order_warn_days: 3
 });
 const EMPTY_SENDER = { ...defaultSender(), configured: false, rev: 0, sender_name: null, street: null, postal_code: null, city: null, country: null, tax_number: null };
 export const senderView = (s: MockSender): Record<string, unknown> => s ?? EMPTY_SENDER;
