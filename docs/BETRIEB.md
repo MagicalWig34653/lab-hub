@@ -1,6 +1,6 @@
 # Betrieb (Kurzfassung)
 
-Für Server mit Docker Swarm, aus dem Branch `deploy`. Ausführlich: `docs/DEPLOYMENT.md`, neuer Rechner: `docs/ANLEITUNG-ZIELRECHNER.md`.
+Für Server mit Docker Swarm, aus dem Branch `deploy`. Schritt für Schritt (S3, fester Datenbank-Knoten, Rücksicherung): `docs/ANLEITUNG-SWARM-START.md`. Ausführlich: `docs/DEPLOYMENT.md`, neuer Rechner: `docs/ANLEITUNG-ZIELRECHNER.md`.
 
 ## Einrichten und aktualisieren
 
@@ -41,6 +41,7 @@ fragt `setup.sh` ab. Speicher der Datenbank, neue PostgreSQL-Version und Umzug a
 
 ```
 docker service logs labhub_backup --tail 20                  # letzte Sicherung geprüft?
+deploy/swarm/restore.sh --list                               # Sicherungen des Dienstes; mit Namen: zurückspielen
 deploy/backup.sh                                             # Datenbank und Dateien nach ~/labhub-backups/
 deploy/restore.sh ~/labhub-backups/<Ordner> --verify-only    # Test-Wiederherstellung, ändert nichts
 docker service ps labhub_backend                             # läuft es?
@@ -57,7 +58,7 @@ Geprüft mit `regelwerk_pruefen.py`; jede Zeile nennt den Grund.
 - Abweichung VORLAGE-DATEI[deploy/swarm/config-registry.tsv]: lab-hub erzeugt keine Einstellungs-Tabelle aus dem Server; Laufzeit-Einstellungen liegen in der Oberfläche, Deploy-Variablen in config-extra.tsv.
 - Abweichung VORLAGE-DATEI[scripts/backup-db.sh]: dieselbe Aufgabe erledigt deploy/backup.sh (Datenbank und Dateien als Paar).
 - Abweichung VORLAGE-DATEI[scripts/db-common.sh]: die gemeinsamen Funktionen stehen in deploy/backup-common.sh.
-- Abweichung VORLAGE-DATEI[scripts/restore-db.sh]: dieselbe Aufgabe erledigt deploy/restore.sh.
+- Abweichung VORLAGE-DATEI[scripts/restore-db.sh]: dieselbe Aufgabe erledigen deploy/swarm/restore.sh (in den laufenden Stack) und deploy/restore.sh (Probe, eigenes Ziel).
 - Abweichung VORLAGE-SECRET[bootstrap_token]: heißt in lab-hub setup_token (<stack>_setup_token), gleiche Aufgabe.
 - Abweichung MARIADB: lab-hub bleibt bei PostgreSQL (ADR 0001, Entscheidung F2).
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: lab-hub ruft keinen KI-Dienst auf.

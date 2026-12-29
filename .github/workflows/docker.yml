@@ -22,6 +22,7 @@ jobs:
         include:
           - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: swarm }
           - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: cluster }
+          - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: pinned }
           - { platform: linux/amd64, runner: ubuntu-24.04, pair: linux-amd64, suite: rest }
           - { platform: linux/arm64, runner: ubuntu-24.04-arm, pair: linux-arm64, suite: swarm }
           - { platform: linux/arm64, runner: ubuntu-24.04-arm, pair: linux-arm64, suite: rest }
@@ -95,6 +96,11 @@ jobs:
         if: matrix.suite == 'cluster'
         timeout-minutes: 30
         run: scripts/e2e-swarm-cluster.sh labhub-ci:smoke
+      # Card 2197CF55: fresh installation from the branch deploy with S3 and a pinned database, backup, restore, recovery
+      - name: Fresh swarm with S3 and pinned database, backup and restore
+        if: matrix.suite == 'pinned'
+        timeout-minutes: 30
+        run: scripts/e2e-swarm-cluster.sh labhub-ci:smoke pinned
       # WP-F6m: Rechnungs-Stammdaten im Browser gegen das gebaute Image (eine Architektur reicht), Bilder als Artefakt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.pair == 'linux-amd64' && matrix.suite == 'rest'

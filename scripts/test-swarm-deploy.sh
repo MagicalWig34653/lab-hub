@@ -123,6 +123,14 @@ fresh; fake_reset; three_nodes; echo node1 > "$T/fake/labels"; echo labhub_db > 
 if out="$(db_setup SETUP_DB_NODE=worker-1)"; then bad "running database: setup does not move it"; else has "$out" "move-db.sh" "running database: setup does not move it"; fi
 pinned node1 "and the label stays"
 
+# Restore into the running stack: refuses before anything is touched (the real run: scripts/e2e-swarm-pinned.sh).
+fresh; fake_reset
+db_setup >/dev/null || true
+if out="$(run "$T/w/deploy/swarm/restore.sh")"; then bad "restore without a name is refused"; else has "$out" "--list" "restore without a name names the list"; fi
+if out="$(run "$T/w/deploy/swarm/restore.sh" 2026-12-31_020000 --yes)"; then bad "restore without a running database is refused"; else has "$out" "läuft nicht" "restore without a running database is refused"; fi
+sed -i.bak 's/^DB_IN_STACK=true/DB_IN_STACK=false/' "$E"
+if out="$(run "$T/w/deploy/swarm/restore.sh" 2026-12-31_020000 --yes)"; then bad "restore with an external database is refused"; else has "$out" "DB_IN_STACK=false" "restore with an external database is refused"; fi
+
 # Eigenes Image-Verzeichnis (eigene Registry, CI-Bau) muss in der Env-Datei landen, sonst zieht der Stack das Standard-Image.
 fresh; fake_reset
 run env SETUP_LABHUB_IMAGE_REPO=registry.example.org/hub "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234 >/dev/null || true

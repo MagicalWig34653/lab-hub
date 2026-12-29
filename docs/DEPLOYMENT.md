@@ -32,6 +32,8 @@ einer Installation der früheren Skripte (Daten und Secrets bleiben) und Compose
 
 ## 2. Swarm einrichten (Hauptweg)
 
+Kurz und in der richtigen Reihenfolge: [ANLEITUNG-SWARM-START.md](ANLEITUNG-SWARM-START.md).
+
 Voraussetzungen: Docker (das Skript bietet `docker swarm init` an), `openssl`, `curl`, Bash 4.4 oder neuer, ein Reverse Proxy mit TLS.
 
 ```
@@ -50,8 +52,9 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   und **ohne den Schlüssel `<stack>_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
   Ohne `--save-generated` eingerichtet? Solange der Stack läuft, zeigt dieser Befehl den Schlüssel (Stack-Name `labhub`):
   `docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) sh -c 'cat "$SECRET_KEY_FILE"'; echo`
-- **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack auf dem Knoten mit Label `labhub-db=true` (setzt das Skript
-  auf Wunsch). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
+- **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack, fest auf einem Knoten. Das Skript zeigt die
+  Knoten und fragt nach dem gewünschten (ohne Fragen: `DB_NODE=<Hostname>`, sonst der eigene) und setzt das Label `labhub-db=true` auf
+  genau diesen. Eine laufende Datenbank zieht nur `move-db.sh` um (Abschnitt 4). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
   Die Verbindung zur Datenbank ist **ohne TLS** (keine Einstellung): eine externe PostgreSQL muss unverschlüsselte Verbindungen
   annehmen und gehört in ein eigenes, nicht öffentliches Netz. Wer bisher `DB_TLS=require` hatte, muss das vor dem Update an der
   Datenbank umstellen; die Zeile wird beim Update mit Warnung entfernt.
@@ -159,7 +162,19 @@ deploy/restore.sh ~/labhub-backups/<Datum_Uhrzeit> --verify-only    # Test-Wiede
 
 Beides liest Stack und Datenbank selbst aus `.env` bzw. (vor der Übernahme) der alten `deploy/.env` und läuft auf dem Knoten,
 auf dem die Datenbank liegt. Der Schlüssel `SECRET_KEY` ist bewusst nicht dabei; `backup.sh` nennt am Ende den Befehl, der ihn anzeigt.
-Wiederherstellen in eine neue Datenbank und alle Optionen: `deploy/README.md`.
+Wiederherstellen in eine eigene neue Datenbank und alle Optionen: `deploy/README.md`.
+
+**Zurückspielen in den laufenden Stack** (Datenbank im Stack), von einem Manager aus, egal auf welchem Knoten die Datenbank liegt:
+
+```
+deploy/swarm/restore.sh --list                 # geprüfte Sicherungen in BACKUP_TARGET
+deploy/swarm/restore.sh <Datum_Uhrzeit>        # oder ein absoluter Pfad auf dem Datenbank-Knoten
+```
+
+Reihenfolge: Anwendung anhalten, jetzigen Stand sichern (`--skip-backup` nur, wenn er kaputt oder leer ist), Prüfsummen der Sicherung
+prüfen, in ein neues Volume einspielen, umschalten, Migration, Start. Bei einem Fehler vor dem Umschalten läuft der alte Stand weiter.
+Dateien im Volume werden nur ergänzt, nie gelöscht; der S3-Bucket gehört nicht zur Sicherung. Das Image darf nicht älter sein als die
+Version, aus der die Sicherung stammt.
 
 ### Datenbank: Speicher, neue Hauptversion, anderer Knoten
 
