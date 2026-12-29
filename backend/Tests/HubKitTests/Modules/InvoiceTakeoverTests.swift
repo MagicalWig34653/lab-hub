@@ -72,9 +72,8 @@ final class InvoiceTakeoverTests: InvoiceTestBase, @unchecked Sendable {
     /// Two people (or a double click) at the same time, on two instances.
     func testParallelRunsCreateEverythingOnce() async throws {
         let w = try await world()
-        let body = Self.customers
-        async let a = takeOver(w, ["customers": body])
-        async let b = takeOver(w, ["customers": body], via: app2)
+        async let a = takeOver(w, ["customers": Self.customers])
+        async let b = takeOver(w, ["customers": Self.customers], via: app2)
         let results = [counts(try await a, "customers"), counts(try await b, "customers")].sorted { $0[0] > $1[0] }
         XCTAssertEqual(results, [[3, 0, 0, 0], [0, 0, 3, 0]])
         try await aEq(try await count("contacts"), 3)
