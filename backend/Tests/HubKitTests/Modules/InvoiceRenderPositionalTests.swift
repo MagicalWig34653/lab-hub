@@ -76,6 +76,18 @@ final class InvoicePositionalLayoutTests: XCTestCase {
         do { try body(); return nil } catch let e as HubError { return e.errors.first.map { "\($0.field):\($0.code)" } ?? e.code } catch { return "\(error)" }
     }
 
+    func testLayoutTextValidationCompletesWithinBudget() throws {
+        let text = "{{" + String(repeating: " ", count: InvoiceLayoutParams.maxText - 2)
+        let input: [String: Any] = ["schema": InvoiceLayoutParams.schema, "base": "standard", "font": "Inter",
+                                    "colors": ["accent": "#000000", "text": "#000000"], "texts": ["header": text]]
+
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        _ = try InvoiceLayoutParams.parse(input)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - startedAt, 5)
+        XCTAssertEqual(InvoiceLayoutParams.unknownPlaceholders("{{number}} {{other}}"), ["other"])
+        XCTAssertEqual(InvoiceLayoutParams.unknownPlaceholders("{{bad}{{other}}"), ["other"])
+    }
+
     /// What goes in comes out: the exported file holds the same layout, options and pictures.
     func testExportReturnsTheImportedFile() throws {
         let imported = try InvoicePositionalLayout.read(file: PositionalFixture.file())

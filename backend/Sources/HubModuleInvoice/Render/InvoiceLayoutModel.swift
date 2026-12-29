@@ -102,10 +102,26 @@ struct InvoiceLayoutParams: Equatable, Sendable {
 
     /// Namen in `{{…}}`, die keine bekannten Platzhalter sind.
     static func unknownPlaceholders(_ text: String) -> [String] {
-        guard let re = try? NSRegularExpression(pattern: "\\{\\{\\s*([^}]*?)\\s*\\}\\}") else { return [] }
-        return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { m in
-            Range(m.range(at: 1), in: text).map { String(text[$0]) }
-        }.filter { !placeholders.contains($0) }
+        var unknown: [String] = []
+        var searchStart = text.startIndex
+        while let open = text.range(of: "{{", range: searchStart..<text.endIndex) {
+            let contentStart = open.upperBound
+            guard let close = text.range(of: "}}", range: contentStart..<text.endIndex) else {
+                searchStart = contentStart
+                continue
+            }
+            let content = text[contentStart..<close.lowerBound]
+            if content.contains("}"), let nestedOpen = text.range(of: "{{", range: contentStart..<close.lowerBound) {
+                searchStart = nestedOpen.lowerBound
+                continue
+            }
+            if !content.contains("}") {
+                let name = content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !placeholders.contains(name) { unknown.append(name) }
+            }
+            searchStart = close.upperBound
+        }
+        return unknown
     }
 
     /// Ersetzt `{{name}}` durch die Werte (in Swift, nie in Typst); unbekannte Namen gibt es nach `parse` nicht.

@@ -118,6 +118,17 @@ class InvoiceLayoutTestBase: InvoiceRenderTestBase {
 
 final class InvoiceLayoutTests: InvoiceLayoutTestBase {
 
+    func testAKR6d_1_layoutTextValidationCompletesWithinBudget() async throws {
+        let s = try await setup()
+        let text = "{{" + String(repeating: " ", count: InvoiceLayoutParams.maxText - 2)
+        let startedAt = ProcessInfo.processInfo.systemUptime
+
+        let response = try await createLayout(s, params: params(header: text))
+
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - startedAt, 5)
+        XCTAssertEqual(response.status, .created, "\(response.json)")
+    }
+
     /// AK-R6d-1: Speichern → Laden (andere Instanz) → Rendern ohne Verlust: alle Parameter kommen unverändert zurück und genau so beim Renderer an,
     /// einschließlich der Logo-Bytes. Neue Version: Nummer steigt, alte Version bleibt abrufbar und unverändert.
     func testAKR6d_1_roundtripSaveLoadRenderWithoutLoss() async throws {
