@@ -46,10 +46,12 @@ Schlüssel (die Schlüssel werden beim Tippen nicht angezeigt).
 
 **Swarm, neu einrichten:** `deploy/swarm/setup.sh`
 
+In den Befehlen unten steht `S3_REGION=garage`. Hat dein S3-Server eine andere Region, trag diese ein (Vorgabe ohne Angabe: `us-east-1`).
+
 **Swarm, bestehende Installation umstellen:**
 
 ```
-deploy/swarm/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub
+deploy/swarm/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub --set S3_REGION=garage
 deploy/swarm/settings.sh --secret S3_ACCESS_KEY     # Wert verdeckt eingeben
 deploy/swarm/settings.sh --secret S3_SECRET_KEY
 deploy/swarm/update.sh --force
@@ -64,7 +66,7 @@ Docker-Secret (`…_v2`), `.env` nennt dann dessen Namen, das alte wird nach dem
 `deploy/settings.sh` (fragt alles ab), danach `deploy/settings.sh --apply`. Ohne Fragen:
 
 ```
-deploy/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub \
+deploy/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub --set S3_REGION=garage \
   --secret S3_ACCESS_KEY --secret S3_SECRET_KEY --apply < schluessel.txt   # je Zeile ein Wert, Datei danach löschen
 ```
 
@@ -87,6 +89,7 @@ unter `.check/`). Klappt das nicht, enden sie mit Fehler und nennen die Ursache,
 |---|---|
 | Der S3-Server antwortet nicht | `S3_ENDPOINT`, Netz, läuft der Server? |
 | Zugriff verweigert | beide Schlüssel, `S3_REGION`, Rechte des Schlüssels auf den Bucket |
+| Die Region passt nicht | `S3_REGION` (Garage: meist `garage`) |
 | Den Bucket gibt es nicht | `S3_BUCKET`, Bucket anlegen |
 | Die Uhren weichen ab | Zeit (NTP) auf beiden Rechnern |
 
