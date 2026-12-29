@@ -12,7 +12,9 @@ import type { DmsContext } from './dms.ts';
  * document types with the backend rules (code unique, format checked, a series with numbers keeps its format and stays, a type
  * used by documents stays); the number at finalize comes from the type's series. A tenant starts with one type and series per kind
  * (`<PREFIX>-{N:4}`) unless `fresh()` was called: then it starts empty like a real tenant. Card 87A186A3: due date, payments on the
- * invoice, credit notes (negative quantities, never more than the invoice) and the reasons why an e-invoice is missing.
+ * invoice, credit notes (negative quantities, never more than the invoice) and the reasons why an e-invoice is missing. Card
+ * 694E14F5: headings, units, intro and closing text (a new invoice starts with those of the company), service date as a day or a
+ * month (an invoice is not finalized without one) and the preview of a draft.
  */
 
 type Kind = 'quote' | 'order_confirmation' | 'delivery_note' | 'invoice' | 'credit_note';
@@ -26,14 +28,14 @@ const CONVERSIONS: Partial<Record<Kind, Kind[]>> = {
 interface Line {
 	id: string;
 	position: number;
-	kind: 'item';
+	kind: 'item' | 'text' | 'heading';
 	item_id: null;
 	description: string;
-	unit: null;
-	quantity: string;
+	unit: string | null;
+	quantity: string | null;
 	second_quantity: null;
-	unit_price: string;
-	tax_rate: string;
+	unit_price: string | null;
+	tax_rate: string | null;
 	discount_kind: null;
 	discount_value: null;
 }
@@ -47,6 +49,9 @@ interface Doc {
 	number: string | null;
 	issue_date: string;
 	delivery_date: string | null;
+	delivery_period: 'day' | 'month';
+	header_text: string | null;
+	footer_text: string | null;
 	note: string | null;
 	currency: string;
 	lines: Line[];
@@ -95,6 +100,7 @@ function totals(doc: Doc) {
 	let net = 0;
 	let tax = 0;
 	for (const l of doc.lines) {
+		if (l.unit_price == null) continue; // text or heading
 		const lineNet = Math.round(Number(l.quantity) * cents(l.unit_price));
 		net += lineNet;
 		tax += Math.round((lineNet * Number(l.tax_rate)) / 100);
@@ -323,13 +329,14 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			issue_date: doc.issue_date,
 			due_date: doc.due_date ?? null,
 			delivery_date: doc.delivery_date,
+			delivery_period: doc.delivery_period,
 			currency: doc.currency,
 			price_mode: 'net',
 			discount_percent: '0',
 			discount_amount: null,
 			rounding_mode: 'halfAwayFromZero',
-			header_text: null,
-			footer_text: null,
+			header_text: doc.header_text,
+			footer_text: doc.footer_text,
 			note: doc.note,
 			buyer_reference: doc.buyer_reference ?? null,
 			discount_total: '0.00',
@@ -378,6 +385,35 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	}
 	const plusDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 	const dueOf = (issue: string) => plusDays(issue, Number(senderView(sender).payment_term_days ?? 14));
+
+	const asLines = (value: unknown): Line[] =>
+		(value as Partial<Line>[]).map((l, i) => ({
+			id: randomUUID(),
+			position: i + 1,
+			kind: l.kind ?? 'item',
+			item_id: null,
+			description: l.description ?? '',
+			unit: l.unit ?? null,
+			quantity: l.quantity ?? null,
+			second_quantity: null,
+			unit_price: l.unit_price ?? null,
+			tax_rate: l.tax_rate ?? null,
+			discount_kind: null,
+			discount_value: null
+		}));
+	const company = (field: 'header_text' | 'footer_text') => (senderView(sender)[field] as string | null | undefined) ?? null;
+	/** Intro and closing text: what was sent, else a new invoice starts with the texts of the company. */
+	const texts = (body: Record<string, unknown>, kind: Kind) => {
+		const text = (field: 'header_text' | 'footer_text') => (field in body ? (body[field] as string | null) : kind === 'invoice' ? company(field) : null);
+		return { header_text: text('header_text'), footer_text: text('footer_text') };
+	};
+	/** Of a service month the last day is stored. */
+	const supplied = (body: Record<string, unknown>, before: Pick<Doc, 'delivery_date' | 'delivery_period'>) => {
+		const date = 'delivery_date' in body ? (body.delivery_date as string | null) : before.delivery_date;
+		const period = (body.delivery_period as Doc['delivery_period'] | undefined) ?? before.delivery_period;
+		const [year, month] = (date ?? '').split('-').map(Number);
+		return { delivery_period: period, delivery_date: date && period === 'month' ? new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) : date };
+	};
 
 	const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -477,7 +513,6 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				status: 'draft',
 				number: null,
 				issue_date: String(ctx.json.issue_date ?? new Date().toISOString().slice(0, 10)),
-				delivery_date: typeof ctx.json.delivery_date === 'string' ? ctx.json.delivery_date : null,
 				note: typeof ctx.json.note === 'string' ? ctx.json.note : null,
 				currency: 'EUR',
 				...(type.kind === 'invoice'
@@ -486,20 +521,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 							buyer_reference: typeof ctx.json.buyer_reference === 'string' ? ctx.json.buyer_reference : null
 						}
 					: {}),
-				lines: lines.map((l, i) => ({
-					id: randomUUID(),
-					position: i + 1,
-					kind: 'item',
-					item_id: null,
-					description: l.description,
-					unit: null,
-					quantity: l.quantity,
-					second_quantity: null,
-					unit_price: l.unit_price,
-					tax_rate: l.tax_rate,
-					discount_kind: null,
-					discount_value: null
-				})),
+				...supplied(ctx.json, { delivery_date: null, delivery_period: 'day' }),
+				...texts(ctx.json, type.kind),
+				lines: asLines(lines),
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
 				from: null,
 				counter: null
@@ -510,7 +534,6 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		}
 		const doc = id ? s.docs.find((d) => d.id === id) : undefined;
 		// WP-F6b: draft editor (preview, save) and PDF of final documents; the mock has no discounts, charges or renderer
-		const asLines = (value: unknown) => (value as Doc['lines']).map((l, i) => ({ ...l, id: randomUUID(), position: i + 1 }));
 		if (doc && ((ctx.method === 'POST' && action === 'calculate') || (ctx.method === 'PATCH' && !action))) {
 			can('invoice.document.update');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
@@ -519,8 +542,14 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				ctx.send(200, calculated(doc, lines));
 				return true;
 			}
-			Object.assign(doc, ctx.json, { lines });
+			Object.assign(doc, ctx.json, { lines }, supplied(ctx.json, doc));
 			ctx.send(200, view(s, doc, true));
+			return true;
+		}
+		if (doc && ctx.method === 'POST' && action === 'preview') {
+			can('invoice.document.update');
+			if (doc.status !== 'draft') ctx.fail(409, 'document_not_draft', 'Beleg ist kein Entwurf');
+			ctx.send(202, { ...layouts.startPreview(), document_id: doc.id });
 			return true;
 		}
 		if (doc && ctx.method === 'GET' && action === 'pdf') {
@@ -595,7 +624,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				number: null,
 				issue_date: issue,
 				due_date: issue,
-				lines: doc.lines.map((l) => ({ ...l, id: randomUUID(), quantity: String(-Number(l.quantity)) })),
+				header_text: null,
+				footer_text: null,
+				lines: doc.lines.map((l) => ({ ...l, id: randomUUID(), quantity: l.quantity === null ? null : String(-Number(l.quantity)) })),
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
 				from: null,
 				credit_of: doc.id,
@@ -621,6 +652,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'settings', code: 'required' }] });
 				return true;
 			}
+			if (doc.kind === 'invoice' && !doc.delivery_date) return wrong('delivery_date', 'required');
 			const credited = doc.credit_of ? s.docs.find((d) => d.id === doc.credit_of) : undefined;
 			if (credited) {
 				const back = -cents(totals(doc).gross_total);
@@ -666,7 +698,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				from: doc.id,
 				counter: null,
 				series_id: null,
-				due_date: type.kind === 'invoice' ? dueOf(doc.issue_date) : null
+				due_date: type.kind === 'invoice' ? dueOf(doc.issue_date) : null,
+				...(type.kind === 'invoice' ? { header_text: company('header_text') ?? doc.header_text, footer_text: company('footer_text') ?? doc.footer_text } : {})
 			};
 			s.docs.push(copy);
 			ctx.send(201, view(s, copy, true));
