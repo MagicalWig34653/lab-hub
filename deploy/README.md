@@ -14,11 +14,12 @@ deploy/swarm/setup.sh --save-generated ~/labhub-secrets  # erzeugte Geheimnisse 
 git pull --ff-only                                       # vor jedem Update: neue Skripte holen
 deploy/swarm/update.sh                                   # neueste Version
 deploy/swarm/settings.sh                                 # Einstellungen
+deploy/swarm/restore.sh --list                           # Sicherungen; mit Namen: in den laufenden Stack zurückspielen
 ```
 
 Installationen der früheren Befehle übernimmt `deploy/swarm/update.sh` beim ersten Lauf selbst; die alten Befehle rufen mit einem Hinweis die neuen auf.
 
-**Anleitung für einen neuen Rechner (Docker installieren, bauen, einrichten, erste Anmeldung, Sicherung, Platzbedarf): `docs/ANLEITUNG-ZIELRECHNER.md`.** Unter Linux sind die Secret-Dateien in `deploy/compose/secrets/` `0644` in einem `0700`-Verzeichnis (die Container laufen als UID 10001), bei `localhost` steht der Port in `PUBLIC_URL`.
+**Kurzanleitung für den Swarm (S3, fester Datenbank-Knoten, Rücksicherung): `docs/ANLEITUNG-SWARM-START.md`.** **Anleitung für einen neuen Rechner (Docker installieren, bauen, einrichten, erste Anmeldung, Sicherung, Platzbedarf): `docs/ANLEITUNG-ZIELRECHNER.md`.** Unter Linux sind die Secret-Dateien in `deploy/compose/secrets/` `0644` in einem `0700`-Verzeichnis (die Container laufen als UID 10001), bei `localhost` steht der Port in `PUBLIC_URL`.
 
 Backend ist stateless: mehrere Repliken, rollierendes Update (start-first), Migration nur im Migrationsjob, `/ready` = 503 bis das Schema passt. Vor jedem Update die Datenbank sichern.
 
