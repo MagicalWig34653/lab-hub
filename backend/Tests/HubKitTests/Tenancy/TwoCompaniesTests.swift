@@ -148,7 +148,8 @@ final class TwoCompaniesTests: InvoicePaymentTestBase, @unchecked Sendable {
         let created = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Birkenhof GmbH"], token: w.alice.token)
         let b = try XCTUnwrap(created.json["id"] as? String)
         try await enableAll(b, by: w.alice)
-        let token = try XCTUnwrap(try await apiToken(w.alice, tenant: b, scopes: ["dms.read"]).json["token"] as? String)
+        let tokenReply = try await apiToken(w.alice, tenant: b, scopes: ["dms.read"])
+        let token = try XCTUnwrap(tokenReply.json["token"] as? String)
         let device = try await device(w.alice, tenant: b)
         try await aEq(try await tool(token, "dms_search").error, false)
         try await aEq(try await call(app1, .GET, api(b) + "/invoice/documents", token: device).status, .ok)
@@ -210,7 +211,8 @@ final class TwoCompaniesTests: InvoicePaymentTestBase, @unchecked Sendable {
         // Search and MCP of B: only B's file, although both contain the same words.
         let search = try await call(app1, .GET, api(b) + "/dms/search?q=Fichtenholz", token: c.carol.token)
         XCTAssertEqual(items(search).count, 1, "\(search.json)")
-        let mcp = try XCTUnwrap(try await apiToken(c.carol, tenant: b, scopes: ["dms.read", "dms.suggest"]).json["token"] as? String)
+        let mcpReply = try await apiToken(c.carol, tenant: b, scopes: ["dms.read", "dms.suggest"])
+        let mcp = try XCTUnwrap(mcpReply.json["token"] as? String)
         let found = try await tool(mcp, "dms_search", ["query": "Fichtenholz"])
         XCTAssertEqual((found.value["items"] as? [[String: Any]])?.compactMap { ($0["id"] as? String)?.lowercased() }, [ownFile.lowercased()])
         for name in ["dms_get_document", "dms_get_document_text"] {
@@ -254,7 +256,8 @@ final class TwoCompaniesTests: InvoicePaymentTestBase, @unchecked Sendable {
         let refused = try await apiToken(bob, tenant: w.tenantA, scopes: ["company.manage"])
         XCTAssertEqual(refused.status, .unprocessableEntity, "only the operator may hand this out")
 
-        let token = try XCTUnwrap(try await apiToken(w.alice, tenant: w.tenantA, scopes: ["company.manage"]).json["token"] as? String)
+        let tokenReply = try await apiToken(w.alice, tenant: w.tenantA, scopes: ["company.manage"])
+        let token = try XCTUnwrap(tokenReply.json["token"] as? String)
         for bad in [["name": ""], ["name": "  "], [:], ["name": "X", "tenant_id": w.tenantA]] as [[String: Any]] {
             try await aEq(code(try await tool(token, "company_create", bad)), "invalid_arguments", "\(bad)")
         }
@@ -272,7 +275,8 @@ final class TwoCompaniesTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual(memberships.compactMap { ($0["tenant_id"] as? String)?.lowercased() }, [b.lowercased()])
 
         // Leaving works on the company of the token only.
-        let inB = try XCTUnwrap(try await apiToken(w.alice, tenant: b, scopes: ["company.manage"]).json["token"] as? String)
+        let inBReply = try await apiToken(w.alice, tenant: b, scopes: ["company.manage"])
+        let inB = try XCTUnwrap(inBReply.json["token"] as? String)
         try await aEq(code(try await tool(inB, "company_leave", ["tenant_id": w.tenantA])), "invalid_arguments")
         let left = try await tool(inB, "company_leave")
         XCTAssertFalse(left.error, "\(left.value)")
