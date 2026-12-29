@@ -1,0 +1,194 @@
+import Vapor
+import Fluent
+import SQLKit
+import HubCore
+
+// Card 87A186A3: documents and payments for agents, with the rights of the pages. Pure adapters: `InvoiceDocuments`, `InvoiceLinks` and `InvoicePayments`
+// hold the rules. A document is always written as a draft; only finalizing gives it a number, and that has its own scope.
+
+private struct DocumentRow: Encodable {
+    let id: UUID, kind: String, status: String, number: String?, customer: String?, issue_date: String, due_date: String?, gross_total: String, open_amount: String?, currency: String
+}
+private struct DocumentList: Encodable { let items: [DocumentRow] }
+private struct XRechnungFile: Encodable { let file_name: String, xml: String }
+
+extension InvoiceMCP {
+    static let readDocuments = "invoice.documents.read", writeDocuments = "invoice.documents.write", finalizeDocuments = "invoice.documents.finalize"
+    static let readPayments = "invoice.payments.read", writePayments = "invoice.payments.write"
+    static let documentScopes = [readDocuments, writeDocuments, finalizeDocuments, readPayments, writePayments]
+
+    private static let kinds = ["quote", "order_confirmation", "delivery_note", "invoice", "credit_note"]
+    /// Document fields an agent may write, as in the form; `customer_id` stands for `contact_id`.
+    private static let documentFields: Set<String> = ["customer_id", "issue_date", "due_date", "delivery_date", "buyer_reference", "header_text", "footer_text", "note", "lines"]
+    private static let documentProperties = """
+        "customer_id":{"type":"string","format":"uuid"},"issue_date":{"type":"string","description":"YYYY-MM-DD; default today."},
+        "due_date":{"type":["string","null"],"description":"YYYY-MM-DD. For an invoice the payment is due then (default: the payment term of the company), for a quote it is valid until then."},
+        "delivery_date":{"type":["string","null"],"description":"Date of delivery or service, YYYY-MM-DD."},
+        "buyer_reference":{"type":["string","null"],"maxLength":200,"description":"Routing ID (Leitweg-ID) or order reference of the customer; without it there is no XRechnung."},
+        "header_text":{"type":["string","null"],"maxLength":5000,"description":"Text above the lines."},"footer_text":{"type":["string","null"],"maxLength":5000,"description":"Text below the totals."},
+        "note":{"type":["string","null"],"maxLength":5000,"description":"Internal note, never printed."},
+        "lines":{"type":"array","maxItems":500,"description":"All lines; replaces the stored ones.","items":{"type":"object","additionalProperties":false,"required":["kind","description"],"properties":{
+          "kind":{"type":"string","enum":["item","text"],"description":"text: a line without an amount."},"description":{"type":"string","maxLength":5000},
+          "quantity":{"type":"string","description":"Decimal string, e.g. \\"2.5\\"."},"unit":{"type":["string","null"],"maxLength":20,"description":"e.g. Std., Stk."},
+          "unit_price":{"type":"string","description":"Net price as a decimal string, e.g. \\"1190.00\\"."},"tax_rate":{"type":"string","description":"Percent as a decimal string, e.g. \\"19\\"."},
+          "discount_kind":{"type":["string","null"],"enum":["percent","amount",null]},"discount_value":{"type":["string","null"]}}}}
+        """
+    private static let documentID = #""document_id":{"type":"string","format":"uuid"}"#
+    private static let documentIDSchema = "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"document_id\"],\"properties\":{\(documentID)}}"
+
+    private static func text(_ json: String) -> Data { Data(json.utf8) }
+
+    /// The arguments as the body of the route.
+    private static func body(_ a: MCPArguments, excluding: Set<String>, type: UUID? = nil) throws -> (fields: [String: InvoiceJSON], children: InvoiceDocuments.Children) {
+        let data = try a.json(excluding: excluding)
+        guard var fields = try? JSONDecoder().decode([String: InvoiceJSON].self, from: data) else { throw InvoiceError.invalid("body") }
+        fields["contact_id"] = fields.removeValue(forKey: "customer_id")
+        if let type { fields["document_type_id"] = .string(type.uuidString) }
+        return (fields, try InvoiceDocuments.children(data, fields))
+    }
+
+    /// The first active document type of a kind, as the pages choose it.
+    private static func type(_ kind: String, tenant: UUID, on s: any SQLDatabase) async throws -> UUID {
+        guard let row = try await s.raw("""
+            SELECT id FROM invoice_document_types WHERE tenant_id = \(bind: tenant) AND kind = \(bind: kind) AND active ORDER BY lower(name), id LIMIT 1
+            """).first() else { throw InvoiceError.invalid("kind", "no_document_type") }
+        return try row.decode(column: "id", as: UUID.self)
+    }
+
+    private static func rows(_ condition: SQLQueryString, limit: Int, tenant: UUID, on s: any SQLDatabase) async throws -> DocumentList {
+        var q: SQLQueryString = """
+            SELECT r.id, r.kind, r.status, r.number, r.issue_date::text AS issue, r.due_date::text AS due, round(r.gross_total, 2)::text AS gross, r.currency,
+              coalesce(r.recipient->>'display_name', (SELECT c.display_name FROM contacts c WHERE c.tenant_id = r.tenant_id AND c.id = r.contact_id AND c.deleted_at IS NULL)) AS customer,
+              round(b.remaining, 2)::text AS remaining
+            FROM invoice_documents r LEFT JOIN (\(unsafeRaw: InvoicePayments.balances)) b ON b.id = r.id AND b.kind = 'invoice' AND b.status = 'final'
+            WHERE r.tenant_id = \(bind: tenant)
+            """
+        q += condition; q += " LIMIT \(bind: limit)"
+        return DocumentList(items: try await s.raw(q).all().map { r in
+            DocumentRow(id: try r.decode(column: "id", as: UUID.self), kind: try r.decode(column: "kind", as: String.self), status: try r.decode(column: "status", as: String.self),
+                        number: try r.decode(column: "number", as: String?.self), customer: try r.decode(column: "customer", as: String?.self),
+                        issue_date: try r.decode(column: "issue", as: String.self), due_date: try r.decode(column: "due", as: String?.self),
+                        gross_total: try r.decode(column: "gross", as: String.self), open_amount: try r.decode(column: "remaining", as: String?.self),
+                        currency: try r.decode(column: "currency", as: String.self))
+        })
+    }
+
+    static func documentTools(store: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> [MCPTool] { [
+        MCPTool(name: "invoice_list_documents", title: "List documents", description: "Quotes, orders, delivery notes, invoices and credit notes, newest first.",
+                scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["quote","order_confirmation","delivery_note","invoice","credit_note"]},
+                "status":{"type":"string","enum":["draft","final"]},"customer_id":{"type":"string","format":"uuid"},"number":{"type":"string","maxLength":100,"description":"Exact document number."},
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}}}
+                """) { ctx, a in
+            try a.only(["kind", "status", "customer_id", "number", "limit"])
+            var condition: SQLQueryString = ""
+            if let kind = try a.string("kind") { guard kinds.contains(kind) else { throw InvoiceError.invalid("kind") }; condition += " AND r.kind = \(bind: kind)" }
+            if let status = try a.string("status") { guard ["draft", "final"].contains(status) else { throw InvoiceError.invalid("status") }; condition += " AND r.status = \(bind: status)" }
+            if let customer = try a.uuid("customer_id") { condition += " AND r.contact_id = \(bind: customer)" }
+            if let number = try a.string("number", max: 100) { condition += " AND r.number = \(bind: number)" }
+            condition += " ORDER BY r.created_at DESC, r.id"
+            return try mcpResult(try await rows(condition, limit: try a.int("limit", in: 1...200) ?? 50, tenant: ctx.tenant, on: try sql(ctx.db)))
+        },
+        MCPTool(name: "invoice_get_document", title: "Get a document", description: "One document with its lines, totals and texts.",
+                scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
+            try a.only(["document_id"])
+            return text(try await InvoiceDocuments.fetch(try a.requiredUUID("document_id"), tenant: ctx.tenant, on: try sql(ctx.db)))
+        },
+        MCPTool(name: "invoice_create_document", title: "Write a document",
+                description: "Writes a draft: an invoice, a quote, an order or a delivery note. The server calculates the totals. The draft has no number until invoice_finalize_document. "
+                    + "To invoice an order or to write a credit note use invoice_convert_document.",
+                scope: writeDocuments, permission: "invoice.document.create", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["kind","customer_id","lines"],"properties":{"kind":{"type":"string","enum":["quote","order_confirmation","delivery_note","invoice"]},
+                \(documentProperties)}}
+                """) { ctx, a in
+            try a.only(documentFields.union(["kind"]))
+            let kind = try a.requiredString("kind")
+            guard kinds.contains(kind), kind != "credit_note" else { throw InvoiceError.invalid("kind") }
+            _ = try a.requiredUUID("customer_id")
+            return text(try await invoiceTransaction(ctx.db) { s in
+                let (fields, children) = try body(a, excluding: ["kind"], type: try await type(kind, tenant: ctx.tenant, on: s))
+                return try await InvoiceDocuments.insert(fields, children, InvoiceCaller(ctx), on: s)
+            })
+        },
+        MCPTool(name: "invoice_update_document", title: "Change a draft",
+                description: "Changes only the given fields of a draft; lines replaces all lines. A finished document cannot be changed. Pass rev from the last read so that no other change is overwritten.",
+                scope: writeDocuments, permission: "invoice.document.update", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{\(documentID),"rev":{"type":"integer","minimum":1},\(documentProperties)}}
+                """) { ctx, a in
+            try a.only(documentFields.union(["document_id", "rev"]))
+            let id = try a.requiredUUID("document_id"), rev = try a.int("rev", in: 1...Int(Int32.max))
+            let (fields, children) = try body(a, excluding: ["document_id", "rev"])
+            return text(try await invoiceTransaction(ctx.db) { s in try await InvoiceDocuments.modify(id, fields, children, ifMatch: rev, InvoiceCaller(ctx), on: s) })
+        },
+        MCPTool(name: "invoice_convert_document", title: "Continue with a document",
+                description: "Writes the next draft from a finished document: quote to order_confirmation, delivery_note or invoice; order to delivery_note or invoice; delivery note to invoice; "
+                    + "invoice to credit_note. The credit note takes over all lines with negative quantities; for a part, change the quantities with invoice_update_document before finalizing.",
+                scope: writeDocuments, permission: "invoice.document.create", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id","kind"],"properties":{\(documentID),
+                "kind":{"type":"string","enum":["order_confirmation","delivery_note","invoice","credit_note"]},"issue_date":{"type":"string","description":"YYYY-MM-DD; default today."}}}
+                """) { ctx, a in
+            try a.only(["document_id", "kind", "issue_date"])
+            let id = try a.requiredUUID("document_id"), kind = try a.requiredString("kind"), issue = try a.string("issue_date", max: 10)
+            guard kinds.contains(kind) else { throw InvoiceError.invalid("kind") }
+            return text(try await invoiceTransaction(ctx.db) { s in
+                var fields: [String: InvoiceJSON] = ["document_type_id": .string(try await type(kind, tenant: ctx.tenant, on: s).uuidString)]
+                if let issue { fields["issue_date"] = .string(issue) }
+                return try await InvoiceLinks.derive(id, fields, creditNote: kind == "credit_note", InvoiceCaller(ctx), on: s)
+            })
+        },
+        MCPTool(name: "invoice_finalize_document", title: "Finalize a document",
+                description: "Gives the draft its number and makes the PDF. Afterwards nobody can change or delete it; an invoice can only be corrected with a credit note. Ask the person first.",
+                scope: finalizeDocuments, permission: "invoice.document.finalize", readOnly: false, destructive: true, inputSchema: documentIDSchema) { ctx, a in
+            try a.only(["document_id"])
+            let id = try a.requiredUUID("document_id")
+            return text(try await invoiceTransaction(ctx.db) { s in try await InvoiceDocuments.finalize(id, InvoiceCaller(ctx), on: s) })
+        },
+        MCPTool(name: "invoice_get_xrechnung", title: "Get the XRechnung", description: "The XRechnung (XML) of a finished invoice or credit note. The PDF already contains the ZUGFeRD data; the XRechnung is for "
+                    + "customers who ask for it, such as public authorities.",
+                scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
+            try a.only(["document_id"])
+            let s = try sql(ctx.db)
+            let file = try await InvoiceEInvoiceRoutes.stored(try a.requiredUUID("document_id"), format: "xrechnung", tenant: ctx.tenant, on: s)
+            var data = Data()
+            for try await chunk in try await store(s).get(try ObjectKey(tenantID: ctx.tenant, sha256: file.sha)) { data.append(contentsOf: chunk.readableBytesView) }
+            return try mcpResult(XRechnungFile(file_name: file.name, xml: String(decoding: data, as: UTF8.self)))
+        },
+        MCPTool(name: "invoice_list_open_invoices", title: "List unpaid invoices", description: "Finished invoices that are not fully paid, with the open amount, the earliest due date first.",
+                scope: readPayments, permission: "invoice.payment.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{"overdue":{"type":"boolean","default":false,"description":"Only invoices past their due date."},
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}}}
+                """) { ctx, a in
+            try a.only(["overdue", "limit"])
+            let overdue: SQLQueryString = try a.bool("overdue") == true ? " AND r.due_date < current_date" : ""
+            var condition: SQLQueryString = " AND b.remaining > 0"
+            condition += overdue; condition += " ORDER BY r.due_date NULLS LAST, r.created_at, r.id"
+            return try mcpResult(try await rows(condition, limit: try a.int("limit", in: 1...200) ?? 50, tenant: ctx.tenant, on: try sql(ctx.db)))
+        },
+        MCPTool(name: "invoice_get_balance", title: "Get the balance of an invoice", description: "Paid, credited and open amount (total_balance) of a finished invoice with its payments and credit notes.",
+                scope: readPayments, permission: "invoice.payment.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
+            try a.only(["document_id"])
+            return text(try await InvoicePayments.balance(try a.requiredUUID("document_id"), tenant: ctx.tenant, on: try sql(ctx.db)))
+        },
+        MCPTool(name: "invoice_record_payment", title: "Enter a payment",
+                description: "Enters a full or partial payment on a finished invoice and answers with the new balance. More than the open amount is refused unless overpayment is true.",
+                scope: writePayments, permission: "invoice.payment.write", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id","amount","paid_on"],"properties":{\(documentID),
+                "amount":{"type":"string","description":"Decimal string, e.g. \\"500.00\\"."},"paid_on":{"type":"string","description":"YYYY-MM-DD"},
+                "method":{"type":"string","enum":["bank_transfer","cash","card","direct_debit","other"],"default":"bank_transfer"},"note":{"type":"string","maxLength":5000},"overpayment":{"type":"boolean","default":false}}}
+                """) { ctx, a in
+            try a.only(["document_id", "amount", "paid_on", "method", "note", "overpayment"])
+            let id = try a.requiredUUID("document_id")
+            let (fields, _) = try body(a, excluding: ["document_id"])
+            return text(try await invoiceTransaction(ctx.db) { s in try await InvoicePayments.record(id, fields, InvoiceCaller(ctx), on: s) })
+        },
+        MCPTool(name: "invoice_take_back_payment", title: "Take a payment back",
+                description: "Takes a payment off an invoice, for example after a wrong entry; the invoice is open again by that amount. payment_id comes from invoice_get_balance.",
+                scope: writePayments, permission: "invoice.payment.write", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id","payment_id"],"properties":{\(documentID),"payment_id":{"type":"string","format":"uuid"}}}
+                """) { ctx, a in
+            try a.only(["document_id", "payment_id"])
+            let id = try a.requiredUUID("document_id"), payment = try a.requiredUUID("payment_id")
+            return text(try await invoiceTransaction(ctx.db) { s in try await InvoicePayments.takeBack(payment, from: id, InvoiceCaller(ctx), on: s) })
+        }
+    ] }
+}

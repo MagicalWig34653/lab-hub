@@ -21,62 +21,66 @@ enum InvoiceLinks {
     static func creditNote(_ req: Request) async throws -> Response { try await derive(req, creditNote: true) }
 
     private static func derive(_ req: Request, creditNote: Bool) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let source = try InvoiceValidation.id(req)
+        let caller = try InvoiceCaller(req), source = try InvoiceValidation.id(req)
         let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            guard let doc = try await s.raw("SELECT kind, status FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) FOR SHARE").first()
-            else { throw InvoiceError.notFound }
-            guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
-            let sourceKind = try doc.decode(column: "kind", as: String.self)
-            if creditNote, sourceKind != "invoice" { throw InvoiceError.invalid("id", "not_an_invoice") }
-            let v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
-            guard case .uuid(let typeID)? = v["document_type_id"],
-                  let type = try await s.raw("SELECT kind, active FROM invoice_document_types WHERE tenant_id = \(bind: tenant) AND id = \(bind: typeID)").first()
-            else { throw InvoiceError.invalid("document_type_id", "not_found") }
-            guard try type.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("document_type_id", "inactive") }
-            let kind = try type.decode(column: "kind", as: String.self)
-            if creditNote {
-                guard kind == "credit_note" else { throw InvoiceError.invalid("document_type_id", "not_a_credit_note_type") }
-            } else {
-                guard conversions[sourceKind]?.contains(kind) == true else { throw InvoiceError.invalid("document_type_id", "conversion_not_allowed") }
-            }
-            let sign: SQLQueryString = creditNote ? "-1" : "1"
-            let issue: SQLQueryString = v["issue_date"].flatMap { $0 == .null ? nil : $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date"
-            // Skontobedingungen wandern nur in eine Rechnung oder deren Vorstufen, nie in eine Gutschrift.
-            let skonto: SQLQueryString = creditNote ? "NULL::numeric, NULL::integer" : "skonto_percent, skonto_days"
-            var q: SQLQueryString = """
-                INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, issue_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
-                  rounding_mode, header_text, footer_text, note, buyer_reference, skonto_percent, skonto_days)
-                SELECT tenant_id, \(bind: typeID), \(bind: kind), contact_id,
-                """
-            q += issue; q += ", delivery_date, currency, price_mode, discount_percent, discount_amount * "; q += sign
-            q += ", rounding_mode, header_text, footer_text, note, buyer_reference, "; q += skonto
-            q += " FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) RETURNING id"
-            guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
-            let id = try row.decode(column: "id", as: UUID.self)
-            var lines: SQLQueryString = """
-                INSERT INTO invoice_lines (tenant_id, document_id, position, kind, item_id, description, unit, quantity, second_quantity, unit_price, tax_rate, discount_kind, discount_value)
-                SELECT tenant_id, \(bind: id), position, kind, item_id, description, unit, quantity *
-                """
-            lines += sign; lines += ", second_quantity, unit_price, tax_rate, discount_kind, CASE WHEN discount_kind = 'amount' THEN discount_value * "; lines += sign
-            lines += " ELSE discount_value END FROM invoice_lines WHERE document_id = \(bind: source)"
-            try await s.raw(lines).run()
-            var charges: SQLQueryString = """
-                INSERT INTO invoice_charges (tenant_id, document_id, position, description, tax_rate, amount) SELECT tenant_id, \(bind: id), position, description, tax_rate, amount *
-                """
-            charges += sign; charges += " FROM invoice_charges WHERE document_id = \(bind: source)"
-            try await s.raw(charges).run()
-            try await InvoiceDocuments.recalculate(id, tenant: tenant, on: s)
-            if creditNote { try await adoptMergedContact(id, tenant: tenant, on: s) }
-            try await s.raw("""
-                INSERT INTO invoice_document_links (tenant_id, from_document_id, to_document_id, kind, created_by)
-                VALUES (\(bind: tenant), \(bind: source), \(bind: id), \(bind: creditNote ? "credit_note" : "conversion"), \(bind: actor))
-                """).run()
-            try await AuditLog.record(AuditEvent(action: creditNote ? "invoice.document.credit_note_created" : "invoice.document.converted", actor: actor, tenant: tenant,
-                                                 subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await InvoiceDocuments.fetch(id, tenant: tenant, on: s)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await derive(source, body, creditNote: creditNote, caller, on: s) }
+    }
+
+    /// Creates the draft that follows from a final document; the caller provides the transaction.
+    static func derive(_ source: UUID, _ body: [String: InvoiceJSON], creditNote: Bool, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
+        guard let doc = try await s.raw("SELECT kind, status FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) FOR SHARE").first()
+        else { throw InvoiceError.notFound }
+        guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
+        let sourceKind = try doc.decode(column: "kind", as: String.self)
+        if creditNote, sourceKind != "invoice" { throw InvoiceError.invalid("id", "not_an_invoice") }
+        let v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
+        guard case .uuid(let typeID)? = v["document_type_id"],
+              let type = try await s.raw("SELECT kind, active FROM invoice_document_types WHERE tenant_id = \(bind: tenant) AND id = \(bind: typeID)").first()
+        else { throw InvoiceError.invalid("document_type_id", "not_found") }
+        guard try type.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("document_type_id", "inactive") }
+        let kind = try type.decode(column: "kind", as: String.self)
+        if creditNote {
+            guard kind == "credit_note" else { throw InvoiceError.invalid("document_type_id", "not_a_credit_note_type") }
+        } else {
+            guard conversions[sourceKind]?.contains(kind) == true else { throw InvoiceError.invalid("document_type_id", "conversion_not_allowed") }
         }
+        let sign: SQLQueryString = creditNote ? "-1" : "1"
+        let issue: SQLQueryString = v["issue_date"].flatMap { $0 == .null ? nil : $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date"
+        // Skontobedingungen wandern nur in eine Rechnung oder deren Vorstufen, nie in eine Gutschrift.
+        let skonto: SQLQueryString = creditNote ? "NULL::numeric, NULL::integer" : "skonto_percent, skonto_days"
+        // An invoice is due after the term of the company; a credit note is due at once (its e-invoice needs a date). Other kinds have no due date.
+        let due: SQLQueryString = creditNote ? issue : kind == "invoice" ? InvoiceDocuments.defaultDueDate(issue: issue, tenant: tenant) : "NULL::date"
+        var q: SQLQueryString = """
+            INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, issue_date, due_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
+              rounding_mode, header_text, footer_text, note, buyer_reference, skonto_percent, skonto_days)
+            SELECT tenant_id, \(bind: typeID), \(bind: kind), contact_id,
+            """
+        q += issue; q += ", "; q += due; q += ", delivery_date, currency, price_mode, discount_percent, discount_amount * "; q += sign
+        q += ", rounding_mode, header_text, footer_text, note, buyer_reference, "; q += skonto
+        q += " FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: source) RETURNING id"
+        guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+        let id = try row.decode(column: "id", as: UUID.self)
+        var lines: SQLQueryString = """
+            INSERT INTO invoice_lines (tenant_id, document_id, position, kind, item_id, description, unit, quantity, second_quantity, unit_price, tax_rate, discount_kind, discount_value)
+            SELECT tenant_id, \(bind: id), position, kind, item_id, description, unit, quantity *
+            """
+        lines += sign; lines += ", second_quantity, unit_price, tax_rate, discount_kind, CASE WHEN discount_kind = 'amount' THEN discount_value * "; lines += sign
+        lines += " ELSE discount_value END FROM invoice_lines WHERE document_id = \(bind: source)"
+        try await s.raw(lines).run()
+        var charges: SQLQueryString = """
+            INSERT INTO invoice_charges (tenant_id, document_id, position, description, tax_rate, amount) SELECT tenant_id, \(bind: id), position, description, tax_rate, amount *
+            """
+        charges += sign; charges += " FROM invoice_charges WHERE document_id = \(bind: source)"
+        try await s.raw(charges).run()
+        try await InvoiceDocuments.recalculate(id, tenant: tenant, on: s)
+        if creditNote { try await adoptMergedContact(id, tenant: tenant, on: s) }
+        try await s.raw("""
+            INSERT INTO invoice_document_links (tenant_id, from_document_id, to_document_id, kind, created_by)
+            VALUES (\(bind: tenant), \(bind: source), \(bind: id), \(bind: creditNote ? "credit_note" : "conversion"), \(bind: caller.user))
+            """).run()
+        try await caller.audit(creditNote ? "invoice.document.credit_note_created" : "invoice.document.converted", "invoice.document", id, on: s)
+        return try await InvoiceDocuments.fetch(id, tenant: tenant, on: s)
     }
 
     // MARK: Prüfungen für Belege

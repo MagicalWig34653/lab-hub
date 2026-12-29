@@ -52,11 +52,15 @@ enum InvoiceEInvoiceRoutes {
     }
 
     static func download(_ req: Request, store: @Sendable (any SQLDatabase) throws -> any ObjectStore) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID
-        let id = try InvoiceValidation.id(req)
-        let s = try sql(req.db)
+        let tenant = try req.requireTenant().tenantID, s = try sql(req.db)
+        let file = try await stored(try InvoiceValidation.id(req), format: req.query["format"] ?? "facturx", tenant: tenant, on: s)
+        return try await InvoiceRenderRoutes.stored(req, tenant: tenant, sha256: file.sha, size: file.size, contentType: contentType,
+                                                    disposition: "attachment; filename=\"\(file.name)\"", store: try store(s))
+    }
+
+    /// The stored XML of a final document; 409 while the PDF is being made, and with the reasons when there is none.
+    static func stored(_ id: UUID, format: String, tenant: UUID, on s: any SQLDatabase) async throws -> (sha: String, size: Int64, name: String) {
         let number = try await InvoiceRenderRoutes.finalDocument(id, tenant: tenant, lock: false, on: s)
-        let format: String = req.query["format"] ?? "facturx"
         guard let profile = formats[format] else { throw InvoiceError.invalid("format") }
         let kind = try await s.raw("SELECT kind FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first()?.decode(column: "kind", as: String.self)
         guard kind == "invoice" || kind == "credit_note" else { throw unavailable([.init(field: "kind", code: "not_supported")]) }
@@ -69,7 +73,6 @@ enum InvoiceEInvoiceRoutes {
             throw unavailable(try JSONDecoder().decode([InvoiceEInvoiceIssue].self, from: Data(try row.decode(column: "issues", as: String.self).utf8)))
         }
         let name = profile == .en16931 ? FacturXMetadata.fileName : InvoiceRenderRoutes.safeName(number) + "-xrechnung.xml"
-        return try await InvoiceRenderRoutes.stored(req, tenant: tenant, sha256: sha, size: size, contentType: contentType,
-                                                    disposition: "attachment; filename=\"\(name)\"", store: try store(s))
+        return (sha, size, name)
     }
 }

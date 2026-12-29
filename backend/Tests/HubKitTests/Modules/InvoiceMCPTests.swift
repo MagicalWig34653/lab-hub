@@ -7,8 +7,12 @@ import SQLKit
 
 // Card 0CED3CEF: customers and sender data through MCP, with the same rights as the pages. All data is synthetic.
 final class InvoiceMCPTests: InvoiceTestBase {
-    static let read = ["invoice_get_customer", "invoice_get_sender", "invoice_list_customers"]
-    static let allScopes = ["invoice.customers.read", "invoice.customers.write", "invoice.sender.read", "invoice.sender.write"]
+    static let read = ["invoice_get_balance", "invoice_get_customer", "invoice_get_document", "invoice_get_sender", "invoice_get_xrechnung", "invoice_list_customers", "invoice_list_documents",
+                       "invoice_list_open_invoices"]
+    static let write = ["invoice_create_document", "invoice_update_document", "invoice_convert_document"]
+    static let accounting = ["invoice_finalize_document", "invoice_record_payment", "invoice_take_back_payment"]
+    static let allScopes = ["invoice.customers.read", "invoice.customers.write", "invoice.sender.read", "invoice.sender.write", "invoice.documents.read", "invoice.documents.write",
+                            "invoice.documents.finalize", "invoice.payments.read", "invoice.payments.write"]
 
     func token(_ s: TestSession, _ tenant: String, _ scopes: [String] = allScopes) async throws -> String {
         let r = try await call(app1, .POST, "api/v1/auth/api-tokens", json: ["name": "MCP Test", "scopes": scopes, "tenant_id": tenant], token: s.token)
@@ -38,9 +42,9 @@ final class InvoiceMCPTests: InvoiceTestBase {
     func testToolsFollowRoleAndScope() async throws {
         let w = try await world()
         var expected: [Role: [String]] = [:]
-        expected[.owner] = Self.read + ["invoice_create_customer", "invoice_delete_customer", "invoice_update_customer", "invoice_update_sender"]
+        expected[.owner] = Self.read + Self.write + Self.accounting + ["invoice_create_customer", "invoice_delete_customer", "invoice_update_customer", "invoice_update_sender"]
         expected[.accountant] = expected[.owner]
-        expected[.member] = Self.read + ["invoice_create_customer", "invoice_update_customer"]
+        expected[.member] = Self.read + Self.write + ["invoice_create_customer", "invoice_update_customer"]
         expected[.taxAdvisor] = Self.read
         expected[.customerViewer] = []
         for role in Role.allCases {
@@ -48,7 +52,8 @@ final class InvoiceMCPTests: InvoiceTestBase {
             let t = try await token(session, w.tenantA)
             try await aEq(try await names(t), expected[role]!.sorted(), role.rawValue)
             for (name, arguments) in [("invoice_create_customer", ["kind": "organization", "name": "Muster \(role.rawValue)"]), ("invoice_update_sender", ["sender_name": "Absender \(role.rawValue)"]),
-                                      ("invoice_delete_customer", ["customer_id": UUID().uuidString])] where !expected[role]!.contains(name) {
+                                      ("invoice_delete_customer", ["customer_id": UUID().uuidString]), ("invoice_finalize_document", ["document_id": UUID().uuidString]),
+                                      ("invoice_record_payment", ["document_id": UUID().uuidString, "amount": "1.00", "paid_on": "2026-12-01"])] where !expected[role]!.contains(name) {
                 try await aEq(try await tool(t, name, arguments).code, "forbidden", "\(role.rawValue) \(name)")
             }
         }
@@ -61,7 +66,7 @@ final class InvoiceMCPTests: InvoiceTestBase {
         // Deleting is announced as destructive, reading is not.
         let tools = try await rpc(try await token(w.alice, w.tenantA), "tools/list")["tools"] as? [[String: Any]] ?? []
         let destructive = tools.filter { ($0["annotations"] as? [String: Any])?["destructiveHint"] as? Bool == true }.compactMap { $0["name"] as? String }
-        XCTAssertEqual(destructive, ["invoice_delete_customer"])
+        XCTAssertEqual(destructive, ["invoice_delete_customer", "invoice_finalize_document"])
     }
 
     func testCustomerFlow() async throws {

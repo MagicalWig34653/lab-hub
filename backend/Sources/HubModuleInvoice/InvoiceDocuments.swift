@@ -175,8 +175,12 @@ enum InvoiceDocuments {
     }
 
     private static func children(_ req: Request, _ body: [String: InvoiceJSON]) throws -> Children {
+        try children(req.body.data.map { Data(buffer: $0) } ?? Data(), body)
+    }
+
+    static func children(_ json: Data, _ body: [String: InvoiceJSON]) throws -> Children {
         for key in ["lines", "charges"] where body[key] == .null { throw InvoiceError.invalid(key) }
-        guard let c = try? req.content.decode(Children.self) else {
+        guard let c = try? JSONDecoder().decode(Children.self, from: json) else {
             throw InvoiceError.invalid(body["lines"] == .other || body["lines"] == nil ? "charges" : "lines")
         }
         return c
@@ -304,9 +308,22 @@ enum InvoiceDocuments {
     }
 
     static func create(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+        let caller = try InvoiceCaller(req)
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await insert(body, kids, caller, on: s) }
+    }
+
+    /// Due date of a new invoice when none was given: the term of the company (`payment_term_days`) from the invoice date.
+    static func defaultDueDate(issue: SQLQueryString, tenant: UUID) -> SQLQueryString {
+        var q: SQLQueryString = "("; q += issue
+        q += " + COALESCE((SELECT payment_term_days FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 14))"
+        return q
+    }
+
+    /// Creates a draft; the caller provides the transaction.
+    static func insert(_ body: [String: InvoiceJSON], _ kids: Children, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
         // AK-R4c-3: Kennung der App für offline vorgemerkte Entwürfe; nur beim Anlegen, danach unveränderlich.
         var clientRef: String?
         switch body["client_ref"] {
@@ -317,73 +334,74 @@ enum InvoiceDocuments {
         default: throw InvoiceError.invalid("client_ref", "invalid")
         }
         let reference = clientRef
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let h = try await headerSpec.checked(body, extra: ["lines", "charges", "client_ref"], requireAll: true, tenant: tenant, on: s)
-            guard let kind = try await typeKind(h, tenant: tenant, on: s) else { throw InvoiceError.invalid("document_type_id", "required") }
-            try await checkContact(h, tenant: tenant, on: s)
-            if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
-            try checkSkonto(h)
-            let lines = try await checkedLines(kids.lines ?? [], tenant: tenant, on: s), charges = try await checkedCharges(kids.charges ?? [], tenant: tenant, on: s)
-            var columns: [String] = ["document_type_id", "kind"], values: [SQLQueryString] = [(h["document_type_id"] ?? .null).sql, "\(bind: kind)"]
-            for name in ["contact_id", "series_id", "due_date", "delivery_date", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
-                if let v = h[name], v != .null { columns.append(name); values.append(v.sql) }
-            }
-            columns.append("issue_date"); values.append(h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date")
-            columns.append("currency"); values.append(h["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')")
-            if reference != nil { columns.append("client_ref") }
-            var q: SQLQueryString = "INSERT INTO invoice_documents (tenant_id"
-            for c in columns { q += ", \(unsafeRaw: c)" }
-            q += ") VALUES (\(bind: tenant)"
-            for v in values { q += ", "; q += v }
-            if let reference { q += ", \(bind: reference)" }
-            // Wiederholung (auch gleichzeitig über eine andere Instanz): der vorhandene Beleg zählt, es entsteht kein zweiter.
-            q += reference == nil ? ") RETURNING id" : ") ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id"
-            guard let row = try await s.raw(q).first() else {
-                guard let reference, let existing = try await s.raw("SELECT id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND client_ref = \(bind: reference)").first()
-                else { throw Abort(.internalServerError) }
-                return try await fetch(try existing.decode(column: "id", as: UUID.self), tenant: tenant, on: s)
-            }
-            let id = try row.decode(column: "id", as: UUID.self)
-            try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
-            try await recalculate(id, tenant: tenant, on: s)
-            try await AuditLog.record(AuditEvent(action: "invoice.document.created", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        let h = try await headerSpec.checked(body, extra: ["lines", "charges", "client_ref"], requireAll: true, tenant: tenant, on: s)
+        guard let kind = try await typeKind(h, tenant: tenant, on: s) else { throw InvoiceError.invalid("document_type_id", "required") }
+        try await checkContact(h, tenant: tenant, on: s)
+        if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
+        try checkSkonto(h)
+        let lines = try await checkedLines(kids.lines ?? [], tenant: tenant, on: s), charges = try await checkedCharges(kids.charges ?? [], tenant: tenant, on: s)
+        var columns: [String] = ["document_type_id", "kind"], values: [SQLQueryString] = [(h["document_type_id"] ?? .null).sql, "\(bind: kind)"]
+        for name in ["contact_id", "series_id", "due_date", "delivery_date", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
+            if let v = h[name], v != .null { columns.append(name); values.append(v.sql) }
         }
+        let issue: SQLQueryString = h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date"
+        columns.append("issue_date"); values.append(issue)
+        if kind == "invoice", h["due_date"] == nil { columns.append("due_date"); values.append(defaultDueDate(issue: issue, tenant: tenant)) }
+        columns.append("currency"); values.append(h["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')")
+        if reference != nil { columns.append("client_ref") }
+        var q: SQLQueryString = "INSERT INTO invoice_documents (tenant_id"
+        for c in columns { q += ", \(unsafeRaw: c)" }
+        q += ") VALUES (\(bind: tenant)"
+        for v in values { q += ", "; q += v }
+        if let reference { q += ", \(bind: reference)" }
+        // Wiederholung (auch gleichzeitig über eine andere Instanz): der vorhandene Beleg zählt, es entsteht kein zweiter.
+        q += reference == nil ? ") RETURNING id" : ") ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id"
+        guard let row = try await s.raw(q).first() else {
+            guard let reference, let existing = try await s.raw("SELECT id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND client_ref = \(bind: reference)").first()
+            else { throw Abort(.internalServerError) }
+            return try await fetch(try existing.decode(column: "id", as: UUID.self), tenant: tenant, on: s)
+        }
+        let id = try row.decode(column: "id", as: UUID.self)
+        try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
+        try await recalculate(id, tenant: tenant, on: s)
+        try await caller.audit("invoice.document.created", "invoice.document", id, on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 
     static func update(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let id = try InvoiceValidation.id(req)
-        let match = try ifMatch(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try ifMatch(req)
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
-        let out: String = try await invoiceTransaction(req.db) { s in
-            try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
-            let h = try await headerSpec.checked(body, extra: ["lines", "charges"], requireAll: false, tenant: tenant, on: s)
-            if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
-            try await checkContact(h, tenant: tenant, on: s)
-            var assignments: [SQLQueryString] = []
-            if let kind = try await typeKind(h, tenant: tenant, on: s) {
-                try await InvoiceLinks.checkKindChange(id, to: kind, on: s)
-                assignments.append("kind = \(bind: kind)")
-            }
-            if let stored = try await s.raw("SELECT skonto_percent IS NOT NULL AS p, skonto_days IS NOT NULL AS d FROM invoice_documents WHERE id = \(bind: id)").first() {
-                try checkSkonto(h, stored: (try stored.decode(column: "p", as: Bool.self), try stored.decode(column: "d", as: Bool.self)))
-            }
-            for name in headerSpec.fields.map(\.name) { if let v = h[name] { var a: SQLQueryString = "\(unsafeRaw: name) = "; a += v.sql; assignments.append(a) } }
-            var lines: [[String: InvoiceValue]]?, charges: [[String: InvoiceValue]]?
-            if let raw = kids.lines { lines = try await checkedLines(raw, tenant: tenant, on: s) }
-            if let raw = kids.charges { charges = try await checkedCharges(raw, tenant: tenant, on: s) }
-            var q: SQLQueryString = "UPDATE invoice_documents SET updated_at = now(), rev = rev + 1"
-            for a in assignments { q += ", "; q += a }
-            q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
-            try await s.raw(q).run()
-            try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
-            try await recalculate(id, tenant: tenant, on: s)
-            try await AuditLog.record(AuditEvent(action: "invoice.document.updated", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        return invoiceJSONResponse(try await invoiceTransaction(req.db) { s in try await modify(id, body, kids, ifMatch: match, caller, on: s) }, status: .ok)
+    }
+
+    /// Changes the given fields of a draft; the caller provides the transaction.
+    static func modify(_ id: UUID, _ body: [String: InvoiceJSON], _ kids: Children, ifMatch match: Int?, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
+        try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
+        let h = try await headerSpec.checked(body, extra: ["lines", "charges"], requireAll: false, tenant: tenant, on: s)
+        if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
+        try await checkContact(h, tenant: tenant, on: s)
+        var assignments: [SQLQueryString] = []
+        if let kind = try await typeKind(h, tenant: tenant, on: s) {
+            try await InvoiceLinks.checkKindChange(id, to: kind, on: s)
+            assignments.append("kind = \(bind: kind)")
         }
-        return invoiceJSONResponse(out, status: .ok)
+        if let stored = try await s.raw("SELECT skonto_percent IS NOT NULL AS p, skonto_days IS NOT NULL AS d FROM invoice_documents WHERE id = \(bind: id)").first() {
+            try checkSkonto(h, stored: (try stored.decode(column: "p", as: Bool.self), try stored.decode(column: "d", as: Bool.self)))
+        }
+        for name in headerSpec.fields.map(\.name) { if let v = h[name] { var a: SQLQueryString = "\(unsafeRaw: name) = "; a += v.sql; assignments.append(a) } }
+        var lines: [[String: InvoiceValue]]?, charges: [[String: InvoiceValue]]?
+        if let raw = kids.lines { lines = try await checkedLines(raw, tenant: tenant, on: s) }
+        if let raw = kids.charges { charges = try await checkedCharges(raw, tenant: tenant, on: s) }
+        var q: SQLQueryString = "UPDATE invoice_documents SET updated_at = now(), rev = rev + 1"
+        for a in assignments { q += ", "; q += a }
+        q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
+        try await s.raw(q).run()
+        try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
+        try await recalculate(id, tenant: tenant, on: s)
+        try await caller.audit("invoice.document.updated", "invoice.document", id, on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 
     static func delete(_ req: Request) async throws -> Response {
@@ -472,64 +490,67 @@ enum InvoiceDocuments {
     /// Finalisiert einen Entwurf: Vorbedingungen prüfen, Nummer aus dem Hub-Zähler, Absender/Empfänger einfrieren, Hash, Status. Alles in einer Transaktion
     /// (mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel). Jeder Fehler rollt auch den Zähler zurück.
     static func finalize(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let id = try InvoiceValidation.id(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant, status: .ok) { s in
-            try await InvoiceNumbering.lockTenant(tenant, on: s)
-            guard let doc = try await s.raw("""
-                SELECT status, kind, series_id, contact_id, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
-                       (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series
-                FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
-                """).first() else { throw InvoiceError.notFound }
-            if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
-            guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
-            guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
-            guard let seriesID = try doc.decode(column: "series_id", as: UUID?.self) ?? doc.decode(column: "default_series", as: UUID?.self) else { throw InvoiceError.invalid("series_id", "required") }
-            guard let series = try await s.raw("SELECT number_format, active FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
-            guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }
-            guard let settings = try await senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
-            // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird. Follows contact merges, so this runs before the recipient is read.
-            if try doc.decode(column: "kind", as: String.self) == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
-            guard let recipientJSON = try await recipientJSON(contact: contact, tenant: tenant, on: s) else { throw InvoiceError.invalid("contact_id", "not_found") }
-            let senderJSON = settings.json
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant, status: .ok) { s in try await finalize(id, caller, on: s) }
+    }
 
-            // Nummer: Format der Serie, Zähler im Kern (Schlüssel je Serie und Zeitraum nach Belegdatum), in dieser Transaktion
-            let parsed: InvoiceNumberFormat
-            do { parsed = try InvoiceNumberFormat.parse(try series.decode(column: "number_format", as: String.self)) } catch { throw InvoiceError.invalid("series_id", "invalid_format") }
-            let year = try doc.decode(column: "y", as: Int.self), month = try doc.decode(column: "m", as: Int.self)
-            let counter = try await CounterService(s).next(tenant: tenant, key: InvoiceNumbering.counterKey(series: seriesID, scope: parsed.scope, year: year, month: month), on: s)
-            let number: String
-            do { number = try parsed.format(counter: counter, year: year, month: month, abbreviation: settings.abbreviation, clientNumber: nil, projectCode: nil) }
-            catch let e as InvoiceNumberFormat.Failure { throw InvoiceError.invalid("series_id", e.fieldCode) }
+    static func finalize(_ id: UUID, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
+        try await InvoiceNumbering.lockTenant(tenant, on: s)
+        guard let doc = try await s.raw("""
+            SELECT status, kind, series_id, contact_id, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
+                   (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series
+            FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
+            """).first() else { throw InvoiceError.notFound }
+        if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+        guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
+        guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
+        guard let seriesID = try doc.decode(column: "series_id", as: UUID?.self) ?? doc.decode(column: "default_series", as: UUID?.self) else { throw InvoiceError.invalid("series_id", "required") }
+        guard let series = try await s.raw("SELECT number_format, active, start_number FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
+        guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }
+        guard let settings = try await senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
+        // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird. Follows contact merges, so this runs before the recipient is read.
+        if try doc.decode(column: "kind", as: String.self) == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
+        guard let recipientJSON = try await recipientJSON(contact: contact, tenant: tenant, on: s) else { throw InvoiceError.invalid("contact_id", "not_found") }
+        let senderJSON = settings.json
 
-            let regime = try await taxRegime(issueDate: try doc.decode(column: "issue", as: String.self), tenant: tenant, on: s)
-            guard let content = try await s.raw("SELECT \(unsafeRaw: contentJSON)::text AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)").first() else { throw InvoiceError.notFound }
-            let hash = InvoiceValidation.sha256([try content.decode(column: "j", as: String.self), number, String(counter), seriesID.uuidString.lowercased(), regime, senderJSON, recipientJSON]
-                .flatMap { [Data($0.utf8), Data([10])] })
+        // Nummer: Format der Serie, Zähler im Kern (Schlüssel je Serie und Zeitraum nach Belegdatum), in dieser Transaktion
+        let parsed: InvoiceNumberFormat
+        do { parsed = try InvoiceNumberFormat.parse(try series.decode(column: "number_format", as: String.self)) } catch { throw InvoiceError.invalid("series_id", "invalid_format") }
+        let year = try doc.decode(column: "y", as: Int.self), month = try doc.decode(column: "m", as: Int.self)
+        let key = InvoiceNumbering.counterKey(series: seriesID, scope: parsed.scope, year: year, month: month)
+        let counter = try await InvoiceNumbering.next(start: try series.decode(column: "start_number", as: Int64.self), tenant: tenant, key: key, on: s)
+        let number: String
+        do { number = try parsed.format(counter: counter, year: year, month: month, abbreviation: settings.abbreviation, clientNumber: nil, projectCode: nil) }
+        catch let e as InvoiceNumberFormat.Failure { throw InvoiceError.invalid("series_id", e.fieldCode) }
 
-            // WP-R6d: Layoutversion nach Zuordnung (Belegart, Serie) einfrieren; ohne Zuordnung bleibt das Standardlayout (NULL)
-            let layoutVersion = try await InvoiceLayouts.resolve(kind: try doc.decode(column: "kind", as: String.self), series: seriesID, tenant: tenant, on: s)
-            do {
-                try await s.raw("""
-                    UPDATE invoice_documents SET status = 'final', series_id = \(bind: seriesID), number = \(bind: number), counter_value = \(bind: counter), tax_regime = \(bind: regime),
-                      sender = \(bind: senderJSON)::text::jsonb, recipient = \(bind: recipientJSON)::text::jsonb, content_hash = \(bind: hash),
-                      finalized_at = now(), finalized_by = \(bind: actor), rev = rev + 1, updated_at = now(), layout_version_id = \(bind: layoutVersion)
-                    WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
-                    """).run()
-            } catch let e as any DatabaseError where e.isConstraintFailure { throw HubError(.conflict, "number_conflict") }
-            // F-40 (d): Ist die Einstellung des Mandanten an, entsteht ohne mögliche E-Rechnung kein finaler Beleg (Nummer, Beleg und Job rollen zurück)
-            if try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "require_einvoice", as: Bool.self) == true {
-                let frozen = try await fetch(id, tenant: tenant, on: s)
-                let built = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(frozen.utf8), kind: try doc.decode(column: "kind", as: String.self), document: id, tenant: tenant, on: s)
-                var seen = Set<String>(), issues: [InvoiceEInvoiceIssue] = []
-                for issue in built.flatMap({ $0.outcome.issues }) where seen.insert("\(issue.field) \(issue.code)").inserted { issues.append(issue) }
-                if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
-            }
-            // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
-            try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
-            try await EventOutbox.publish("invoice.document.finalized", tenant: tenant, source: "invoice", data: ["document_id": id.uuidString.lowercased()], on: s)
-            try await AuditLog.record(AuditEvent(action: "invoice.document.finalized", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        let regime = try await taxRegime(issueDate: try doc.decode(column: "issue", as: String.self), tenant: tenant, on: s)
+        guard let content = try await s.raw("SELECT \(unsafeRaw: contentJSON)::text AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)").first() else { throw InvoiceError.notFound }
+        let hash = InvoiceValidation.sha256([try content.decode(column: "j", as: String.self), number, String(counter), seriesID.uuidString.lowercased(), regime, senderJSON, recipientJSON]
+            .flatMap { [Data($0.utf8), Data([10])] })
+
+        // WP-R6d: Layoutversion nach Zuordnung (Belegart, Serie) einfrieren; ohne Zuordnung bleibt das Standardlayout (NULL)
+        let layoutVersion = try await InvoiceLayouts.resolve(kind: try doc.decode(column: "kind", as: String.self), series: seriesID, tenant: tenant, on: s)
+        do {
+            try await s.raw("""
+                UPDATE invoice_documents SET status = 'final', series_id = \(bind: seriesID), number = \(bind: number), counter_value = \(bind: counter), tax_regime = \(bind: regime),
+                  sender = \(bind: senderJSON)::text::jsonb, recipient = \(bind: recipientJSON)::text::jsonb, content_hash = \(bind: hash),
+                  finalized_at = now(), finalized_by = \(bind: caller.user), rev = rev + 1, updated_at = now(), layout_version_id = \(bind: layoutVersion)
+                WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
+                """).run()
+        } catch let e as any DatabaseError where e.isConstraintFailure { throw HubError(.conflict, "number_conflict") }
+        // F-40 (d): Ist die Einstellung des Mandanten an, entsteht ohne mögliche E-Rechnung kein finaler Beleg (Nummer, Beleg und Job rollen zurück)
+        if try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "require_einvoice", as: Bool.self) == true {
+            let frozen = try await fetch(id, tenant: tenant, on: s)
+            let built = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(frozen.utf8), kind: try doc.decode(column: "kind", as: String.self), document: id, tenant: tenant, on: s)
+            var seen = Set<String>(), issues: [InvoiceEInvoiceIssue] = []
+            for issue in built.flatMap({ $0.outcome.issues }) where seen.insert("\(issue.field) \(issue.code)").inserted { issues.append(issue) }
+            if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
         }
+        // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
+        try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
+        try await EventOutbox.publish("invoice.document.finalized", tenant: tenant, source: "invoice", data: ["document_id": id.uuidString.lowercased()], on: s)
+        try await caller.audit("invoice.document.finalized", "invoice.document", id, on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 }

@@ -104,33 +104,35 @@ enum InvoicePayments {
     }
 
     static func create(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
-            _ = try money(body, "amount", min: 0)
-            let year: Int?
-            if case .int(let value)? = v["assigned_year"] { year = value } else { year = nil }
-            try InvoiceAssignedYear.validate(year, paidOn: v["paid_on"]?.string)
-            if v["kind"]?.string == "tax_refund", v["direction"]?.string == "out" { throw InvoiceError.invalid("kind") }
-            if case .uuid(let contact)? = v["contact_id"] {
-                guard try await s.raw("SELECT 1 AS x FROM contacts WHERE tenant_id = \(bind: tenant) AND id = \(bind: contact) AND deleted_at IS NULL AND merged_into IS NULL").first() != nil
-                else { throw InvoiceError.invalid("contact_id", "not_found") }
-            }
-            var columns = ["tenant_id", "created_by", "currency"]
-            var values: [SQLQueryString] = ["\(bind: tenant)", "\(bind: actor)",
-                v["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')"]
-            for f in spec.fields where f.name != "currency" && f.name != "assigned_year" { if let value = v[f.name], value != .null { columns.append(f.name); values.append(value.sql) } }
-            var q: SQLQueryString = "INSERT INTO invoice_payments (\(unsafeRaw: columns.joined(separator: ", "))) VALUES ("
-            for (i, value) in values.enumerated() { if i > 0 { q += ", " }; q += value }
-            q += ") RETURNING id"
-            guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
-            let id = try row.decode(column: "id", as: UUID.self)
-            if let year { try await storeReportYear(year, payment: id, tenant: tenant, on: s) }
-            try await AuditLog.record(AuditEvent(action: "invoice.payment.created", actor: actor, tenant: tenant, subjectType: "invoice.payment", subjectID: id.uuidString,
-                                                 meta: ["assigned_year": year.map { .number(Int64($0)) } ?? .safe("none")], requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        let caller = try InvoiceCaller(req), body = try InvoiceValidation.body(req)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await fetch(try await insert(body, caller, on: s), tenant: caller.tenant, on: s) }
+    }
+
+    private static func insert(_ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> UUID {
+        let tenant = caller.tenant
+        let v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
+        _ = try money(body, "amount", min: 0)
+        let year: Int?
+        if case .int(let value)? = v["assigned_year"] { year = value } else { year = nil }
+        try InvoiceAssignedYear.validate(year, paidOn: v["paid_on"]?.string)
+        if v["kind"]?.string == "tax_refund", v["direction"]?.string == "out" { throw InvoiceError.invalid("kind") }
+        if case .uuid(let contact)? = v["contact_id"] {
+            guard try await s.raw("SELECT 1 AS x FROM contacts WHERE tenant_id = \(bind: tenant) AND id = \(bind: contact) AND deleted_at IS NULL AND merged_into IS NULL").first() != nil
+            else { throw InvoiceError.invalid("contact_id", "not_found") }
         }
+        var columns = ["tenant_id", "created_by", "currency"]
+        var values: [SQLQueryString] = ["\(bind: tenant)", "\(bind: caller.user)",
+            v["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')"]
+        for f in spec.fields where f.name != "currency" && f.name != "assigned_year" { if let value = v[f.name], value != .null { columns.append(f.name); values.append(value.sql) } }
+        var q: SQLQueryString = "INSERT INTO invoice_payments (\(unsafeRaw: columns.joined(separator: ", "))) VALUES ("
+        for (i, value) in values.enumerated() { if i > 0 { q += ", " }; q += value }
+        q += ") RETURNING id"
+        guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+        let id = try row.decode(column: "id", as: UUID.self)
+        if let year { try await storeReportYear(year, payment: id, tenant: tenant, on: s) }
+        try await AuditLog.record(AuditEvent(action: "invoice.payment.created", actor: caller.user, tenant: tenant, subjectType: "invoice.payment", subjectID: id.uuidString,
+                                             meta: ["assigned_year": year.map { .number(Int64($0)) } ?? .safe("none")], requestID: caller.requestID), on: s)
+        return id
     }
 
     private static func storeReportYear(_ year: Int?, payment: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
@@ -207,56 +209,57 @@ enum InvoicePayments {
     }
 
     static func allocate(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let id = try InvoiceValidation.id(req)
-        let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let (voided, direction, paymentKind) = try await locked(id, tenant: tenant, on: s)
-            try onlyKeys(body, ["document_id", "amount", "skonto_amount", "overpayment", "confirmed"])
-            guard body["confirmed"] == .bool(true) else { throw InvoiceError.invalid("confirmed", "required") }
-            guard case .string(let rawDocument)? = body["document_id"] else { throw InvoiceError.invalid("document_id", "required") }
-            guard let document = UUID(uuidString: rawDocument) else { throw InvoiceError.invalid("document_id") }
-            guard let amount = try money(body, "amount", min: Decimal(string: "0.01")!) else { throw InvoiceError.invalid("amount", "required") }
-            let skonto = try money(body, "skonto_amount", min: 0) ?? 0
-            var overpayment = false
-            if let raw = body["overpayment"], raw != .null { guard case .bool(let flag) = raw else { throw InvoiceError.invalid("overpayment") }; overpayment = flag }
-            if voided { throw HubError(.conflict, "payment_voided") }
-            guard paymentKind == "customer" else { throw InvoiceError.invalid("kind", "not_allocatable") }
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await allocate(id, body, caller, on: s) }
+    }
 
-            guard let doc = try await s.raw("SELECT kind, status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first()
-            else { throw InvoiceError.invalid("document_id", "not_found") }
-            let refund = direction == "out"
-            guard try doc.decode(column: "kind", as: String.self) == (refund ? "credit_note" : "invoice")
-            else { throw InvoiceError.invalid("document_id", refund ? "not_a_credit_note" : "not_an_invoice") }
-            guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
-            if refund {
-                try await checkRefund(tenant: tenant, payment: id, creditNote: document, amount: amount, skonto: skonto, overpayment: overpayment, on: s)
-                return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: 0, exceeds: false, actor: actor, requestID: requestID, on: s)
-            }
+    private static func allocate(_ id: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant, actor = caller.user, requestID = caller.requestID
+        let (voided, direction, paymentKind) = try await locked(id, tenant: tenant, on: s)
+        try onlyKeys(body, ["document_id", "amount", "skonto_amount", "overpayment", "confirmed"])
+        guard body["confirmed"] == .bool(true) else { throw InvoiceError.invalid("confirmed", "required") }
+        guard case .string(let rawDocument)? = body["document_id"] else { throw InvoiceError.invalid("document_id", "required") }
+        guard let document = UUID(uuidString: rawDocument) else { throw InvoiceError.invalid("document_id") }
+        guard let amount = try money(body, "amount", min: Decimal(string: "0.01")!) else { throw InvoiceError.invalid("amount", "required") }
+        let skonto = try money(body, "skonto_amount", min: 0) ?? 0
+        var overpayment = false
+        if let raw = body["overpayment"], raw != .null { guard case .bool(let flag) = raw else { throw InvoiceError.invalid("overpayment") }; overpayment = flag }
+        if voided { throw HubError(.conflict, "payment_voided") }
+        guard paymentKind == "customer" else { throw InvoiceError.invalid("kind", "not_allocatable") }
 
-            let a = InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql, k = InvoiceValue.decimal(InvoiceDecimal.string(skonto, scale: 2)).sql
-            var q: SQLQueryString = "SELECT p.currency = b.currency AS same_currency, "
-            q += "EXISTS (SELECT 1 FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.document_id = b.id AND x.revoked_at IS NULL) AS duplicate, "
-            q += "(SELECT coalesce(sum(amount), 0) FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.revoked_at IS NULL) + "; q += a
-            q += " > p.amount AS over_payment, b.skonto_percent IS NOT NULL AS has_terms, coalesce(p.paid_on <= b.skonto_deadline, false) AS in_time, "
-            q += "coalesce("; q += k; q += " <= b.skonto_max, false) AS within_terms, "; q += a; q += " + "; q += k; q += " = b.remaining AS settles, "
-            q += a; q += " + "; q += k; q += " > b.remaining AS over_invoice FROM invoice_payments p, (\(unsafeRaw: balances)) b "
-            q += "WHERE p.id = \(bind: id) AND b.id = \(bind: document)"
-            guard let c = try await s.raw(q).first() else { throw Abort(.internalServerError) }
-            func flag(_ column: String) throws -> Bool { try c.decode(column: column, as: Bool.self) }
-            guard try flag("same_currency") else { throw InvoiceError.invalid("document_id", "currency_mismatch") }
-            if try flag("duplicate") { throw InvoiceError.duplicate }
-            if try flag("over_payment") { throw InvoiceError.invalid("amount", "exceeds_payment") }
-            if skonto > 0 {
-                guard try flag("has_terms") else { throw InvoiceError.invalid("skonto_amount", "skonto_not_allowed") }
-                guard try flag("in_time") else { throw InvoiceError.invalid("skonto_amount", "skonto_period_expired") }
-                guard try flag("within_terms") else { throw InvoiceError.invalid("skonto_amount", "skonto_exceeds_terms") }
-                guard try flag("settles") else { throw InvoiceError.invalid("skonto_amount", "skonto_must_settle") }
-            }
-            let exceeds = try flag("over_invoice")
-            if exceeds, !overpayment { throw InvoiceError.invalid("amount", "exceeds_open_amount") }
-            return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: skonto, exceeds: exceeds, actor: actor, requestID: requestID, on: s)
+        guard let doc = try await s.raw("SELECT kind, status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first()
+        else { throw InvoiceError.invalid("document_id", "not_found") }
+        let refund = direction == "out"
+        guard try doc.decode(column: "kind", as: String.self) == (refund ? "credit_note" : "invoice")
+        else { throw InvoiceError.invalid("document_id", refund ? "not_a_credit_note" : "not_an_invoice") }
+        guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
+        if refund {
+            try await checkRefund(tenant: tenant, payment: id, creditNote: document, amount: amount, skonto: skonto, overpayment: overpayment, on: s)
+            return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: 0, exceeds: false, actor: actor, requestID: requestID, on: s)
         }
+
+        let a = InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql, k = InvoiceValue.decimal(InvoiceDecimal.string(skonto, scale: 2)).sql
+        var q: SQLQueryString = "SELECT p.currency = b.currency AS same_currency, "
+        q += "EXISTS (SELECT 1 FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.document_id = b.id AND x.revoked_at IS NULL) AS duplicate, "
+        q += "(SELECT coalesce(sum(amount), 0) FROM invoice_payment_allocations x WHERE x.payment_id = p.id AND x.revoked_at IS NULL) + "; q += a
+        q += " > p.amount AS over_payment, b.skonto_percent IS NOT NULL AS has_terms, coalesce(p.paid_on <= b.skonto_deadline, false) AS in_time, "
+        q += "coalesce("; q += k; q += " <= b.skonto_max, false) AS within_terms, "; q += a; q += " + "; q += k; q += " = b.remaining AS settles, "
+        q += a; q += " + "; q += k; q += " > b.remaining AS over_invoice FROM invoice_payments p, (\(unsafeRaw: balances)) b "
+        q += "WHERE p.id = \(bind: id) AND b.id = \(bind: document)"
+        guard let c = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+        func flag(_ column: String) throws -> Bool { try c.decode(column: column, as: Bool.self) }
+        guard try flag("same_currency") else { throw InvoiceError.invalid("document_id", "currency_mismatch") }
+        if try flag("duplicate") { throw InvoiceError.duplicate }
+        if try flag("over_payment") { throw InvoiceError.invalid("amount", "exceeds_payment") }
+        if skonto > 0 {
+            guard try flag("has_terms") else { throw InvoiceError.invalid("skonto_amount", "skonto_not_allowed") }
+            guard try flag("in_time") else { throw InvoiceError.invalid("skonto_amount", "skonto_period_expired") }
+            guard try flag("within_terms") else { throw InvoiceError.invalid("skonto_amount", "skonto_exceeds_terms") }
+            guard try flag("settles") else { throw InvoiceError.invalid("skonto_amount", "skonto_must_settle") }
+        }
+        let exceeds = try flag("over_invoice")
+        if exceeds, !overpayment { throw InvoiceError.invalid("amount", "exceeds_open_amount") }
+        return try await insertAllocation(tenant: tenant, payment: id, document: document, amount: amount, skonto: skonto, exceeds: exceeds, actor: actor, requestID: requestID, on: s)
     }
 
     /// WP-R7b: Grenzen einer Rückzahlung (Zahlung `out` auf eine finale Gutschrift): gleiche Währung, kein Skonto, kein Überzahlungskennzeichen,
@@ -362,9 +365,67 @@ enum InvoicePayments {
         return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
     }
 
+    // MARK: Payment on an invoice in one step (card 87A186A3)
+
+    /// Records a payment and allocates it to the invoice in one transaction, so no payment is left without its invoice. Answers with the balance.
+    static func record(_ req: Request) async throws -> Response {
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await record(id, body, caller, on: s) }
+    }
+
+    static func record(_ document: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        try onlyKeys(body, ["amount", "paid_on", "method", "note", "overpayment"])
+        guard let doc = try await s.raw("SELECT contact_id, currency FROM invoice_documents WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: document)").first()
+        else { throw InvoiceError.notFound }
+        var payment = body
+        payment["overpayment"] = nil
+        payment["currency"] = .string(try doc.decode(column: "currency", as: String.self))
+        // The customer as of today: a merged contact is followed, a deleted one left out (the invoice still names it).
+        if let contact = try doc.decode(column: "contact_id", as: UUID?.self) {
+            let current = try await ContactService.mergeTarget(of: contact, tenant: caller.tenant, on: s)
+            if try await s.raw("SELECT 1 AS x FROM contacts WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: current) AND deleted_at IS NULL AND merged_into IS NULL").first() != nil {
+                payment["contact_id"] = .string(current.uuidString)
+            }
+        }
+        let id = try await insert(payment, caller, on: s)
+        var allocation: [String: InvoiceJSON] = ["document_id": .string(document.uuidString), "confirmed": .bool(true)]
+        allocation["amount"] = body["amount"]
+        allocation["overpayment"] = body["overpayment"]
+        _ = try await allocate(id, allocation, caller, on: s)
+        return try await balance(document, tenant: caller.tenant, on: s)
+    }
+
+    /// Takes a payment back from the invoice. One that was recorded for this invoice alone is voided with it; one that covers more stays as unassigned.
+    static func takeBack(_ req: Request) async throws -> Response {
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req)
+        guard let payment = req.parameters.get("payment", as: UUID.self) else { throw InvoiceError.notFound }
+        return invoiceJSONResponse(try await invoiceTransaction(req.db) { s in try await takeBack(payment, from: id, caller, on: s) }, status: .ok)
+    }
+
+    static func takeBack(_ payment: UUID, from document: UUID, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        _ = try await lock(payment, tenant: caller.tenant, on: s)
+        guard let row = try await s.raw("""
+            UPDATE invoice_payment_allocations a SET revoked_at = now(), revoked_by = \(bind: caller.user) FROM invoice_payments p
+            WHERE a.tenant_id = \(bind: caller.tenant) AND a.payment_id = \(bind: payment) AND a.document_id = \(bind: document) AND a.revoked_at IS NULL AND p.id = a.payment_id
+            RETURNING a.id, a.amount = p.amount AS whole
+            """).first() else { throw InvoiceError.notFound }
+        try await caller.audit("invoice.payment.allocation_revoked", "invoice.payment_allocation", try row.decode(column: "id", as: UUID.self), on: s)
+        if try row.decode(column: "whole", as: Bool.self) {
+            try await s.raw("""
+                UPDATE invoice_payments SET voided_at = now(), voided_by = \(bind: caller.user), void_reason = 'Zahlung an der Rechnung zurückgenommen'
+                WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: payment)
+                """).run()
+            try await caller.audit("invoice.payment.voided", "invoice.payment", payment, on: s)
+        }
+        return try await balance(document, tenant: caller.tenant, on: s)
+    }
+
     /// Saldo einer finalen Rechnung.
     static func balance(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req), s = try sql(req.db)
+        invoiceJSONResponse(try await balance(try InvoiceValidation.id(req), tenant: try req.requireTenant().tenantID, on: try sql(req.db)), status: .ok)
+    }
+
+    static func balance(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
         guard let doc = try await s.raw("SELECT kind, status FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() else { throw InvoiceError.notFound }
         guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
         guard try doc.decode(column: "kind", as: String.self) == "invoice" else { throw InvoiceError.invalid("id", "not_an_invoice") }
@@ -375,7 +436,7 @@ enum InvoicePayments {
               'payment_status', CASE WHEN b.remaining < 0 THEN 'overpaid' WHEN b.remaining = 0 THEN 'settled' WHEN b.paid + b.skonto + b.credited > 0 THEN 'partial' ELSE 'open' END,
               'skonto_terms', CASE WHEN b.skonto_percent IS NULL THEN NULL ELSE jsonb_build_object('percent', b.skonto_percent::text, 'days', b.skonto_days,
                   'deadline', b.skonto_deadline::text, 'amount', b.skonto_max::numeric(18,2)::text) END,
-              'allocations', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'payment_id', upper(a.payment_id::text), 'paid_on', p.paid_on::text,
+              'allocations', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'payment_id', upper(a.payment_id::text), 'paid_on', p.paid_on::text, 'method', p.method,
                   'amount', round(a.amount, 2)::text, 'skonto_amount', round(a.skonto_amount, 2)::text, 'overpayment', a.overpayment, 'confirmed_at', a.confirmed_at,
                   'confirmed_by', upper(a.confirmed_by::text)) ORDER BY p.paid_on, a.confirmed_at, a.id)
                   FROM invoice_payment_allocations a JOIN invoice_payments p ON p.id = a.payment_id WHERE a.document_id = b.id AND a.revoked_at IS NULL), '[]'::jsonb),
@@ -384,6 +445,6 @@ enum InvoicePayments {
                   WHERE l.from_document_id = b.id AND l.kind = 'credit_note' AND n.status = 'final'), '[]'::jsonb))::text AS j
             FROM (\(unsafeRaw: balances)) b WHERE b.tenant_id = \(bind: tenant) AND b.id = \(bind: id)
             """).first() else { throw InvoiceError.notFound }
-        return invoiceJSONResponse(try row.decode(column: "j", as: String.self), status: .ok)
+        return try row.decode(column: "j", as: String.self)
     }
 }

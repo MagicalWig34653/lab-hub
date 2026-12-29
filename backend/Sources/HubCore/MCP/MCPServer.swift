@@ -72,6 +72,10 @@ public struct MCPArguments: @unchecked Sendable {
             return id
         }
     }
+    /// The arguments as JSON for services that check nested objects themselves; `excluding` drops keys the tool has handled.
+    public func json(excluding: Set<String> = []) throws -> Data {
+        try JSONSerialization.data(withJSONObject: values.filter { !excluding.contains($0.key) })
+    }
     /// Objekt mit Textwerten (höchstens `maxCount` Einträge).
     public func stringMap(_ key: String, maxCount: Int = 8) throws -> [String: String]? {
         guard let raw = values[key] else { return nil }

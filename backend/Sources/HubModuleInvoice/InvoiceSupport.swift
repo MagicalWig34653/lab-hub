@@ -39,6 +39,18 @@ func invoiceJSONResponse(_ body: String, status: HTTPStatus) -> Response {
     return Response(status: status, headers: headers, body: .init(string: body))
 }
 
+/// Who writes: the routes and the MCP tools share the same functions with it.
+struct InvoiceCaller: Sendable {
+    let tenant: UUID, user: UUID, requestID: String?
+
+    init(_ req: Request) throws { tenant = try req.requireTenant().tenantID; user = try req.requireAuth().user.id; requestID = req.requestId }
+    init(_ ctx: MCPContext) { tenant = ctx.tenant; user = ctx.user; requestID = ctx.requestID }
+
+    func audit(_ action: String, _ subject: String, _ id: UUID, on s: any SQLDatabase) async throws {
+        try await AuditLog.record(AuditEvent(action: action, actor: user, tenant: tenant, subjectType: subject, subjectID: id.uuidString, requestID: requestID), on: s)
+    }
+}
+
 enum InvoiceValidation {
     static func body(_ req: Request) throws -> [String: InvoiceJSON] {
         guard let body = try? req.content.decode([String: InvoiceJSON].self) else { throw InvoiceError.invalid("body", "invalid") }
