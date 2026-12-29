@@ -330,6 +330,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		return full ? { ...base, lines: doc.lines, charges: [], tax_totals: [] } : base;
 	}
 
+	/** Both lists name the customer. */
+	const listed = (ctx: DmsContext, s: TenantState, d: Doc) => ({ ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null });
+
 	const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 	/** Card 3388EE4C: unpaid final invoices; the mock knows no payments, so every final invoice is open. */
@@ -351,7 +354,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		const items = open
 			.filter(filter)
 			.sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
-			.map((d) => view(s, d, false));
+			.map((d) => listed(ctx, s, d));
 		ctx.send(200, { items });
 		return true;
 	}
@@ -389,7 +392,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			const items = s.docs
 				.filter((d) => (!kind || d.kind === kind) && (!status || d.status === status))
 				.sort((a, b) => b.created_at.localeCompare(a.created_at))
-				.map((d) => view(s, d, false));
+				.map((d) => listed(ctx, s, d));
 			ctx.send(200, { items });
 			return true;
 		}

@@ -91,7 +91,11 @@ enum InvoiceDocuments {
     /// Die Skontobedingung (WP-R3) und die Käuferreferenz (WP-R5) stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.
     static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days, 'buyer_reference', r.buyer_reference)))"
     static let fullJSON = "(\(contentJSON) || jsonb_build_object(\(metaPairs)))::text"
-    static let listJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(metaPairs)))::text"
+    /// Customer in the lists: the name a finished document was issued with, for a draft the current name of the contact.
+    private static let contactName = """
+        coalesce(r.recipient->>'display_name', (SELECT c.display_name FROM contacts c WHERE c.tenant_id = r.tenant_id AND c.id = r.contact_id AND c.deleted_at IS NULL))
+        """
+    static let listJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(metaPairs)) || jsonb_build_object('contact_name', \(contactName)))::text"
 
     static func fetch(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
         guard let row = try await s.raw("SELECT \(unsafeRaw: fullJSON) AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)").first()
