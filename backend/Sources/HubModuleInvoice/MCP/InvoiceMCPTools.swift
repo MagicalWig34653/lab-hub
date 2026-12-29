@@ -168,11 +168,13 @@ enum InvoiceMCP {
                 "tax_number":{"type":"string","maxLength":40},"vat_id":{"type":"string","maxLength":20},"email":{"type":"string"},"phone":{"type":"string","maxLength":50},
                 "website":{"type":"string","maxLength":200},"bank_name":{"type":"string","maxLength":100},"iban":{"type":"string"},"bic":{"type":"string"},
                 "currency":{"type":"string","description":"ISO 4217, e.g. EUR."},"abbreviation":{"type":"string","description":"1 to 10 letters or digits for document numbers."},
+                "payment_term_days":{"type":"integer","minimum":0,"maximum":365,"description":"Payment term for new invoices in days, 0: due at once."},
                 "require_einvoice":{"type":"boolean","enum":[false]}}}
                 """) { ctx, a in
-            try a.only(Set(senderFields).union(["require_einvoice"]))
+            try a.only(Set(senderFields).union(["require_einvoice", "payment_term_days"]))
             var body: [String: InvoiceJSON] = [:]
             for key in senderFields { if let v = try a.string(key, max: 400, min: 0) { body[key] = v.isEmpty ? .null : .string(v) } }
+            if let days = try a.int("payment_term_days", in: 0...365) { body["payment_term_days"] = .int(days) }
             if let duty = try a.bool("require_einvoice") {
                 guard !duty else { throw InvoiceError.invalid("require_einvoice") }
                 body["require_einvoice"] = .bool(false)

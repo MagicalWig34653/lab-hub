@@ -36,6 +36,20 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual(note.json["due_date"] as? String, "2026-11-24")
     }
 
+    /// The new form shows totals before anything is stored; nothing is written.
+    func testTotalsOfANewDocument() async throws {
+        let s = try await setup()
+        let line: [String: Any] = ["kind": "item", "description": "Flyer A5", "quantity": "500", "unit_price": "0.24", "tax_rate": "19"]
+        let r = try await call(app1, .POST, s.docs + "/calculate", json: ["lines": [line]], token: s.token)
+        XCTAssertEqual(r.status, .ok, "\(r.json)")
+        XCTAssertEqual(r.json["gross_total"] as? String, "142.80")
+        XCTAssertEqual(r.json["currency"] as? String, "EUR")
+        assertField(try await call(app1, .POST, s.docs + "/calculate", json: [String: Any](), token: s.token), "lines", "required")
+        let advisor = try await addUser("tax_advisor", handle: "write_advisor", tenant: s.w.tenantA, by: s.w.alice)
+        try await aEq((try await call(app1, .POST, s.docs + "/calculate", json: ["lines": [line]], token: advisor.token)).status, .forbidden)
+        try await aEq(try await count("invoice_documents"), 0)
+    }
+
     /// Partial payment, rest, taking back: one call each, and the balance follows.
     func testPaymentsOnTheInvoice() async throws {
         let s = try await setup()

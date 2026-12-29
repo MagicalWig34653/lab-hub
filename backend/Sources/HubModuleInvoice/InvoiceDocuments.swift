@@ -219,7 +219,12 @@ enum InvoiceDocuments {
 
     /// Rechnet den Entwurf (Kopf und Zusatzkosten aus der Datenbank, Positionen gespeichert oder `unsaved`) mit dem Kern; die einzige Rechnung für
     /// Speichern, Finalisieren und die Summenvorschau (WP-F6b).
-    private static func compute(_ id: UUID, tenant: UUID, unsaved: [InvoiceCalculator.Line]?, on s: any SQLDatabase) async throws -> InvoiceCalculator.Result {
+    private static func compute(_ id: UUID?, tenant: UUID, unsaved: [InvoiceCalculator.Line]?, on s: any SQLDatabase) async throws -> InvoiceCalculator.Result {
+        guard let id else {
+            let lines = unsaved ?? []
+            return try checkedSize(InvoiceCalculator.calculate(.init(priceMode: .net, lines: lines, charges: [], documentDiscountPercent: 0, documentDiscountAmount: nil,
+                                                                     rounding: InvoiceRounding(mode: .halfAwayFromZero, scale: 2))), lines)
+        }
         guard let head = try await s.raw("""
             SELECT price_mode, rounding_mode, discount_percent::text AS dp, discount_amount::text AS da FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
             """).first() else { throw InvoiceError.notFound }
@@ -242,8 +247,11 @@ enum InvoiceDocuments {
         for r in try await s.raw("SELECT tax_rate::text AS tr, amount::text AS a FROM invoice_charges WHERE document_id = \(bind: id) ORDER BY position").all() {
             charges.append(.init(taxRate: try dec(r, "tr") ?? 0, amount: try dec(r, "a") ?? 0))
         }
-        let result = InvoiceCalculator.calculate(.init(priceMode: mode, lines: lines, charges: charges, documentDiscountPercent: try dec(head, "dp") ?? 0,
-                                                       documentDiscountAmount: try dec(head, "da"), rounding: rounding))
+        return try checkedSize(InvoiceCalculator.calculate(.init(priceMode: mode, lines: lines, charges: charges, documentDiscountPercent: try dec(head, "dp") ?? 0,
+                                                       documentDiscountAmount: try dec(head, "da"), rounding: rounding)), lines)
+    }
+
+    private static func checkedSize(_ result: InvoiceCalculator.Result, _ lines: [InvoiceCalculator.Line]) throws -> InvoiceCalculator.Result {
         let all = [result.net, result.tax, result.gross, result.documentDiscount] + result.byRate.flatMap { [$0.net, $0.tax, $0.gross] } + lines.map(\.value)
         if all.contains(where: { $0 >= amountLimit || $0 <= -amountLimit }) { throw InvoiceError.invalid("lines", "amount_too_large") }
         return result
@@ -438,19 +446,33 @@ enum InvoiceDocuments {
 
     /// Summen eines Entwurfs mit den übergebenen (sonst den gespeicherten) Positionen, geprüft wie beim Speichern. Schreibt nichts.
     static func calculate(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req)
+        try await calculate(req, draft: try InvoiceValidation.id(req))
+    }
+
+    /// Totals of a document that is not stored yet (new form): net prices, currency of the company.
+    static func calculateNew(_ req: Request) async throws -> Response { try await calculate(req, draft: nil) }
+
+    private static func calculate(_ req: Request, draft id: UUID?) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID
         let body = try InvoiceValidation.body(req)
         if let first = Set(body.keys).subtracting(["lines"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
         let kids = try children(req, body)
         let s = try sql(req.db)
-        guard let doc = try await s.raw("SELECT status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first()
-        else { throw InvoiceError.notFound }
-        if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+        let currency: String
+        if let id {
+            guard let doc = try await s.raw("SELECT status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first()
+            else { throw InvoiceError.notFound }
+            if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+            currency = try doc.decode(column: "currency", as: String.self)
+        } else {
+            guard kids.lines != nil else { throw InvoiceError.invalid("lines", "required") }
+            currency = try await s.raw("SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "currency", as: String.self) ?? "EUR"
+        }
         var unsaved: [InvoiceCalculator.Line]?
         if let raw = kids.lines { unsaved = calculatorLines(try await checkedLines(raw, tenant: tenant, on: s)) }
         let result = try await compute(id, tenant: tenant, unsaved: unsaved, on: s)
         func money(_ d: Decimal) -> String { InvoiceDecimal.string(d, scale: 2) }
-        return try await Calculation(currency: try doc.decode(column: "currency", as: String.self), net_total: money(result.net), tax_total: money(result.tax),
+        return try await Calculation(currency: currency, net_total: money(result.net), tax_total: money(result.tax),
                            gross_total: money(result.gross), discount_total: money(result.documentDiscount),
                            tax_totals: result.byRate.map { .init(rate: InvoiceDecimal.string($0.rate, scale: 4), net: money($0.net), tax: money($0.tax), gross: money($0.gross)) }).encodeResponse(for: req)
     }

@@ -242,7 +242,7 @@ paths:
       summary: MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
       description: >-
         Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken
-        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes der Module (`dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`), an einen Mandanten gebunden.
+        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes der Module (`dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`, `invoice.documents.read|write|finalize`, `invoice.payments.read|write`), an einen Mandanten gebunden.
         Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`,
         `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert;
         ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
@@ -2932,7 +2932,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -3910,7 +3910,7 @@ paths:
     post:
       operationId: createInvoiceSeries
       summary: "Nummernserien anlegen (Berechtigung invoice.master.manage)"
-      description: "Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number hebt den Kernzaehler des laufenden Zeitraums an (Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused)."
+      description: "Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number ist die erste Nummer jedes neuen Zeitraums (Jahr, Monat); next_number setzt im laufenden Zeitraum fort (Wechsel aus einem anderen Programm, Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4371,6 +4371,34 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/calculate:
+    post:
+      operationId: calculateNewInvoiceDocument
+      summary: "Summenvorschau eines noch nicht gespeicherten Belegs (Berechtigung invoice.document.create)"
+      description: "Rechnet die uebergebenen Positionen wie Speichern (Nettopreise, Waehrung der Einstellungen) und schreibt nichts."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lines]
+              properties:
+                lines: { type: array, maxItems: 500, items: { type: object, description: "wie InvoiceDocumentInput.lines" } }
+      responses:
+        "200":
+          description: Summen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceCalculation" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/calculate:
     post:
       operationId: calculateInvoiceDocument
@@ -4790,6 +4818,50 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/{id}/payments:
+    post:
+      operationId: recordInvoicePayment
+      summary: "Zahlung an einer finalisierten Rechnung eintragen (Berechtigung invoice.payment.write)"
+      description: "Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceRecordPaymentInput" }
+      responses:
+        "201":
+          description: Eingetragen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceBalance" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/{id}/payments/{payment}:
+    delete:
+      operationId: takeBackInvoicePayment
+      summary: "Zahlung von einer Rechnung zuruecknehmen (Berechtigung invoice.payment.write)"
+      description: "Nimmt die Zuordnung zurueck. Galt die Zahlung nur dieser Rechnung, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: payment, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Zurueckgenommen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceBalance" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/links:
     get:
       operationId: listInvoiceDocumentLinks
@@ -6687,7 +6759,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
@@ -7051,12 +7123,13 @@ components:
         active: { type: boolean, default: true }
     InvoiceSeries:
       type: object
-      required: [id, code, name, number_format, counter_scope, active, in_use, numbers_issued, next_number, next_number_preview, created_at, updated_at]
+      required: [id, code, name, number_format, start_number, counter_scope, active, in_use, numbers_issued, next_number, next_number_preview, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
         name: { type: string }
         number_format: { type: string }
+        start_number: { type: integer, format: int64, description: "erste Nummer jedes neuen Zeitraums (Jahr, Monat; ohne Zeitraum: der Serie)" }
         counter_scope: { type: string, enum: [continuous, per_year, per_month], description: "folgt aus dem Format (MM = je Monat, YYYY/YY = je Jahr)" }
         active: { type: boolean }
         in_use: { type: boolean, description: "Der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import); Format und Loeschen gesperrt" }
@@ -7074,7 +7147,8 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         number_format: { type: string, minLength: 1, maxLength: 100 }
         active: { type: boolean, default: true }
-        start_number: { type: integer, format: int64, minimum: 1, description: "nur beim Anlegen; hebt den Kernzaehler auf start_number - 1 an" }
+        start_number: { type: integer, format: int64, minimum: 1, maximum: 999999999999, description: "erste Nummer jedes neuen Zeitraums, Standard 1; ein Zeitraum, der schon zaehlt, zaehlt ohne Luecke weiter" }
+        next_number: { type: integer, format: int64, minimum: 1, maximum: 999999999999, description: "nur beim Anlegen: naechste Nummer im laufenden Zeitraum, Standard start_number" }
     InvoiceItem:
       type: object
       required: [id, sku, name, description, unit, unit_price, price_includes_tax, tax_rate, track_stock, stock_quantity, active, created_at, updated_at]
@@ -7249,7 +7323,7 @@ components:
         contact_id: { type: [string, "null"], format: uuid }
         series_id: { type: [string, "null"], format: uuid, description: "Fehlt sie, gilt beim Finalisieren die Standardserie des Belegtyps" }
         issue_date: { type: string, format: date, description: "Standard: heute (UTC, Datenbankuhr)" }
-        due_date: { type: [string, "null"], format: date }
+        due_date: { type: [string, "null"], format: date, description: "Rechnung: Faelligkeit; fehlt das Feld beim Anlegen, gilt das Zahlungsziel der Einstellungen (payment_term_days) ab issue_date, null laesst sie leer. Angebot: gueltig bis" }
         delivery_date: { type: [string, "null"], format: date }
         currency: { type: string, pattern: "^[A-Z]{3}$", description: "Standard: Waehrung der Einstellungen, sonst EUR" }
         price_mode: { type: string, enum: [net, gross], default: net }
@@ -7392,6 +7466,16 @@ components:
         overdue: { type: integer }
         due_soon: { type: integer }
         warn_days: { type: integer }
+    InvoiceRecordPaymentInput:
+      type: object
+      required: [amount, paid_on]
+      additionalProperties: false
+      properties:
+        amount: { type: string, description: "Dezimal-String, groesser 0, hoechstens 2 Nachkommastellen" }
+        paid_on: { type: string, format: date }
+        method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other], default: bank_transfer }
+        note: { type: [string, "null"], maxLength: 5000 }
+        overpayment: { type: boolean, description: "Standard false: mehr als offen ist ein Fehler" }
     InvoiceBalance:
       type: object
       required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, skonto_terms, allocations, credit_notes]
@@ -7418,11 +7502,12 @@ components:
           type: array
           items:
             type: object
-            required: [id, payment_id, paid_on, amount, skonto_amount, overpayment, confirmed_at, confirmed_by]
+            required: [id, payment_id, paid_on, method, amount, skonto_amount, overpayment, confirmed_at, confirmed_by]
             properties:
               id: { type: string, format: uuid }
               payment_id: { type: string, format: uuid }
               paid_on: { type: string, format: date }
+              method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
               amount: { type: string }
               skonto_amount: { type: string }
               overpayment: { type: boolean }

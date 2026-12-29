@@ -160,7 +160,7 @@ final class InvoiceMCPTests: InvoiceTestBase {
         XCTAssertEqual(page.json["iban"] as? String, "DE89370400440532013000")
         XCTAssertEqual(page.json["payment_term_days"] as? Int, 30)
         XCTAssertEqual(page.json["require_einvoice"] as? Bool, false)
-        for arguments in [["iban": "DE89370400440532013001"], ["payment_term_days": 3], ["require_einvoice": true]] as [[String: Any]] {
+        for arguments in [["iban": "DE89370400440532013001"], ["payment_term_days": 366], ["require_einvoice": true]] as [[String: Any]] {
             try await aEq(try await tool(t, "invoice_update_sender", arguments).code, "invalid_arguments", "\(arguments)")
         }
     }
