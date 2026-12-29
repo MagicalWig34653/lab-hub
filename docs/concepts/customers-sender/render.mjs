@@ -77,6 +77,14 @@ td,th{border-bottom:1px solid #d5dedf;padding:4px 8px 4px 0;text-align:left;vert
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:8px}
 .seg i{font-style:normal;padding:4px 12px;background:var(--card)}
 .seg i.on{background:var(--soft);color:var(--ink);font-weight:600}
+.tablet{border:8px solid #26383c;border-radius:22px}
+.sheetwrap{background:#0005;margin:-10px;padding:34px 0 0}
+.sheet{background:var(--bg);border-radius:16px 16px 0 0;padding:10px}
+.sheet .sh{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px}
+.gap{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
+.gap .btn,.phone .gap .btn{display:inline-block;margin:0;padding:6px 9px}
+.pick{border:1px solid var(--field);border-radius:10px;background:var(--card);padding:4px 10px;margin-bottom:6px}
+.pick div{padding:4px 0}.pick .g{font-size:9px;font-weight:600;color:var(--mut);letter-spacing:.06em}
 .dialog{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 10px 30px -10px #0006}
 `;
 
@@ -100,7 +108,7 @@ const senderDesk = (o) =>
 <div class="cols"><div style="flex:1">${panel('Firma', f('Name *', 'Werbetechnik Robin Beispiel') + f('Straße und Hausnummer', 'Beispielweg 4') + cols(f('PLZ', '50667'), f('Ort', 'Köln')) + f('Land', 'Deutschland ▾'))}
 ${panel('Steuer', f('Steuernummer') + f('USt-IdNr.', '', { help: 'z. B. DE123456789' }))}</div>
 <div style="flex:1">${panel('Kontakt', f('E-Mail', 'post@beispiel.example') + f('Telefon', '0221 1234567') + f('Website', 'beispiel.example'))}
-<div class="panel mut">▸ Weitere Angaben (Währung, Kürzel, E-Rechnung)</div></div>
+<div class="panel mut">▸ Weitere Angaben (Währung, Kürzel)</div></div>
 <div style="flex:1">${panel('Bankverbindung', f('Bank', 'Beispielbank') + f('IBAN', 'DE89 3704 0044 0532 0130 00') + f('BIC', 'COBADEFFXXX'))}${btn('Speichern')}</div></div>`,
 		{ h: 520, w: 1025, ...o }
 	);
@@ -128,6 +136,13 @@ ${f('E-Mail', 'buchhaltung@muster', { err: 'Bitte eine vollständige Adresse ein
 ${btn('Speichern')} ${btn('Abbrechen', 'ghost')}`
 );
 
+const customerFields = ({ name = 'Muster GmbH', mail = 'buchhaltung@muster', err = true } = {}) =>
+	`<div class="seg"><i class="on">Firma</i><i>Person</i></div>${f('Firmenname *', name)}${f('Straße und Hausnummer', 'Musterstraße 12')}${cols(f('PLZ', '53111'), f('Ort', 'Bonn'))}${f('Land', 'Deutschland ▾')}${f('E-Mail', mail, err ? { err: 'Bitte vollständig, z. B. name@firma.de.' } : {})}${f('USt-IdNr.', 'DE123456789')}${f('Notiz (nur für dich)')}`;
+const formPhone = (title, body, o = {}) => phone('Kunden', `<div class="ttl">${title}</div><div class="sub">Diese Angaben stehen auf dem Beleg.</div>${body}`, { h: 610, ...o });
+const loadError = `<div class="fail"><b>Die Kunden konnten nicht geladen werden.</b><br>Es ist nichts verloren. Prüfe die Verbindung und versuche es erneut.</div>`;
+const smallDesk = (label, sketch, check, zoom = 0.74) => `<div style="width:500px"><div class="label">${label}</div><div style="zoom:${zoom}">${sketch}</div><div class="check"><b>Hier prüfen:</b> ${check}</div></div>`;
+const tabletDesk = (on, body) => desk(on, body, { w: 680, h: 535 }).replace('ui desk', 'ui desk tablet');
+
 const menu = (groups, on) => `<div class="side"><div class="brand">LAB hub</div><div class="nav">Start</div>${groups.map(([g, items]) => `${g ? `<div class="grp">${g}</div>` : ''}${items.map((n) => `<div class="nav${on.includes(n) ? ' on' : ''}">${n}</div>`).join('')}`).join('')}</div>`;
 const mini = (side, body) => `<div style="zoom:.62"><div class="ui desk" style="width:520px;height:340px">${side}<div class="main">${body}</div></div></div>`;
 const variant = (title, sketch, pro, con) => `<div style="width:322px"><div class="label">${title}</div>${sketch}<div class="box" style="margin-top:8px"><b>Dafür:</b><ul>${pro.map((x) => `<li>${x}</li>`).join('')}</ul><b>Dagegen:</b><ul>${con.map((x) => `<li>${x}</li>`).join('')}</ul></div></div>`;
@@ -135,7 +150,7 @@ const variantPage = `<h2>Drei Varianten</h2><p class="lead">Die Felder sind in a
 <div class="row" style="gap:20px">
 ${variant('A · Zwei Seiten unter „Rechnungen“ (Empfehlung)', mini(menu([['RECHNUNGEN', ['Belege', 'Fremdaufträge', 'Kunden', 'Absenderdaten', 'Belegtypen und Serien']]], ['Kunden', 'Absenderdaten']), head('Kunden', 'Liste mit Suche', btn('Neuer Kunde')) + panel('', list.slice(0, 3).map(([n, c]) => `<div class="li"><b>${n}</b><span class="mut">${c}</span></div>`).join(''))), ['Alles für die Rechnung steht beisammen.', 'Kurzer Weg beim ersten Mal.'], ['Braucht später eine andere Heimat, falls auch Lieferanten hier gepflegt werden.'])}
 ${variant('B · „Kontakte“ für alles, Absender in den Einstellungen', mini(menu([['', ['Kontakte']], ['RECHNUNGEN', ['Belege', 'Fremdaufträge', 'Belegtypen und Serien']], ['EINSTELLUNGEN', ['Profil', 'Absenderdaten']]], ['Kontakte']), head('Kontakte', 'Kunden, Lieferanten, Absender', btn('Neuer Kontakt')) + '<div class="seg"><i class="on">Kunden</i><i>Lieferanten</i><i>Alle</i></div>' + panel('', list.slice(0, 3).map(([n, c]) => `<div class="li"><b>${n}</b><span class="mut">${c}</span></div>`).join(''))), ['Eine Adressliste auch für Dokumente.'], ['Mehr Auswahl beim Anlegen.', 'Absenderdaten sind weiter vom Beleg entfernt.'])}
-${variant('C · Keine eigenen Seiten, Eingabe im Beleg', mini(menu([['RECHNUNGEN', ['Belege', 'Fremdaufträge', 'Belegtypen und Serien']]], ['Belege']), head('Neuer Auftrag', '&nbsp;') + `<div class="dialog" style="max-width:300px"><div class="pt">Neuer Kunde</div>${f('Firmenname *')}${f('Straße und Hausnummer')}${cols(f('PLZ'), f('Ort'))}${btn('Speichern')} ${btn('Abbrechen', 'ghost')}</div>`), ['Man bleibt im Beleg.'], ['Kunden lassen sich nirgends ansehen, suchen oder löschen.', 'Absenderdaten brauchen trotzdem einen Ort.'])}
+${variant('C · Keine eigenen Seiten, Eingabe im Beleg', mini(menu([['RECHNUNGEN', ['Belege', 'Fremdaufträge', 'Belegtypen und Serien']]], ['Belege']), head('Neuer Auftrag', '&nbsp;') + `<div class="dialog" style="max-width:300px"><div class="pt">Neuer Kunde</div>${f('Firmenname *')}${f('Straße und Hausnummer')}${cols(f('PLZ'), f('Ort'))}${btn('Speichern')} ${btn('Abbrechen', 'ghost')}</div>`), ['Am wenigsten zu bauen.'], ['Kunden lassen sich nirgends ansehen, suchen oder löschen.', 'Absenderdaten brauchen trotzdem einen Ort.'])}
 </div>`;
 
 const pages = [
@@ -145,30 +160,32 @@ const pages = [
 <h3>Der Weg zur fertigen Rechnung</h3>
 <div class="steps">
 <div class="step new"><span class="tag">neu</span><b>1. Absenderdaten</b>Einmal eintragen: Firma, Steuer, Bank.</div>
-<div class="step new"><span class="tag">neu</span><b>2. Kunde anlegen</b>Firma oder Person, mit Anschrift.</div>
-<div class="step"><b>3. Auftrag</b>„Neuer Auftrag“ oder „Neues Angebot“, Positionen eintragen, abschließen.</div>
-<div class="step"><b>4. In Rechnung umwandeln</b>Am fertigen Auftrag: „Rechnung“.</div>
-<div class="step"><b>5. Abschließen</b>Die Rechnung bekommt ihre Nummer und das PDF.</div>
+<div class="step"><b>2. Belegtypen</b>Einmal: „Standardsatz anlegen“ (ein Klick). Ohne ihn geht kein Auftrag.</div>
+<div class="step new"><span class="tag">neu</span><b>3. Kunde anlegen</b>Firma oder Person, auch direkt aus dem Beleg.</div>
+<div class="step"><b>4. Auftrag</b>„Neuer Auftrag“ oder „Neues Angebot“, Positionen, abschließen.</div>
+<div class="step"><b>5. Umwandeln</b>Am fertigen Auftrag: „Rechnung“.</div>
+<div class="step"><b>6. Abschließen</b>Die Rechnung bekommt Nummer und PDF.</div>
 </div>
-<p class="mut">Schritt 3 bis 5 gibt es schon. Ein Standardsatz Belegtypen wird auf „Belegtypen und Serien“ mit einem Klick angelegt.</p>
-<div class="row" style="margin-top:14px">
+<div class="box" style="border:2px solid #f4822f"><b>Vor deiner Entscheidung wichtig: Mit diesen zwei Seiten entsteht noch keine E-Rechnung.</b> Ohne Fälligkeitsdatum gibt es keine, und die Oberfläche setzt keines. Ein vorhandener Schalter „Nur abschließen, wenn eine E-Rechnung möglich ist“ würde heute jede Rechnung mit offenem Betrag sperren; die neue Seite bietet ihn deshalb nicht an. Bis 31.12.2027 darf, wer höchstens 800.000 € Vorjahresumsatz hat, noch normale Rechnungen schreiben, größere Betriebe ab 1.1.2027 nicht mehr (Stand laut Projektunterlage, nicht neu geprüft). Fälligkeit und E-Rechnung sind eine eigene Aufgabe.</div>
+<div class="row" style="margin-top:12px">
 <div class="box" style="flex:1"><h3 style="margin-top:0">Frage 1: So bauen?</h3><ul>
 <li><b>Ja, wie hier gezeigt (Empfehlung).</b> Variante A: zwei Seiten unter „Rechnungen“.</li>
 <li>Ja, aber Variante B: „Kontakte“ für alles, Absenderdaten in den Einstellungen.</li>
 <li>Ja, aber Variante C: Eingabe direkt im Beleg. Die drei Varianten stehen auf Seite 2.</li>
 <li>Nein, anders (bitte kurz sagen, was).</li></ul></div>
 <div class="box" style="flex:1"><h3 style="margin-top:0">Frage 2: Rechnung trotz Lücken abschließen?</h3>
-<p style="margin-bottom:5px">Fehlt zum Beispiel die Steuernummer oder die Anschrift des Kunden, ist die Rechnung nach dem Abschließen nicht mehr änderbar.</p><ul>
+<p style="margin-bottom:5px">Fehlt zum Beispiel die Steuernummer oder die Anschrift des Kunden, lässt sich die Rechnung nach dem Abschließen nicht mehr ändern.</p><ul>
 <li><b>Nachfragen, dann erlauben (Empfehlung).</b> Die Liste der Lücken erscheint, du entscheidest.</li>
 <li>Sperren, bis alles eingetragen ist.</li></ul></div></div>`,
 	variantPage,
 	// 2
 	`<h2>Absenderdaten am Rechner</h2><p class="lead">Eine Seite, ein Formular, ein Knopf. Nur der Name ist Pflicht. Was für eine vollständige Rechnung noch fehlt, steht oben in Gelb.</p>
-${col('Rechner · Rechnungen → Absenderdaten', senderDesk(), 'Fehlt ein Feld, das auf deiner Rechnung stehen muss?').replace('max-width:660px', 'max-width:1025px')}
+<div style="zoom:.89">${col('Rechner · Rechnungen → Absenderdaten', senderDesk(), 'Fehlt ein Feld, das auf deiner Rechnung stehen muss?').replace('max-width:660px', 'max-width:1025px')}</div>
 <div class="box" style="margin-top:6px;padding:6px 12px"><ul>
 <li>Nach dem Speichern: „Gespeichert.“ mit Link „Zu den Belegen“. Wer die Seite verlässt, ohne zu speichern, wird gefragt.</li>
 <li>Änderungen gelten ab der nächsten abgeschlossenen Rechnung. Fertige bleiben, wie sie sind.</li>
-<li>„Weitere Angaben“: Währung (Euro), Kürzel für Nummern, Schalter „Nur abschließen, wenn eine E-Rechnung möglich ist“ (aus).</li></ul></div>`,
+<li>Speichern behält, was die Seite nicht zeigt: Zahlungsziel, Fußtext, Warntage für Fremdaufträge (heute 3) und die E-Rechnung-Pflicht. Nichts davon fällt auf den Standard zurück.</li>
+<li>„Weitere Angaben“: Währung (Euro), Kürzel für Nummern. Ist die E-Rechnung-Pflicht von früher eingeschaltet, erscheint oben der Hinweis, dass sie jede Rechnung sperrt, mit Knopf „Pflicht ausschalten“.</li></ul></div>`,
 	// 3
 	`<h2>Absenderdaten am Handy: erster Aufruf und Fehler</h2><p class="lead">Gleiche Felder untereinander.</p>
 <div class="row" style="gap:20px">
@@ -177,45 +194,58 @@ ${col('Handy · Eingabefehler', phone('Absenderdaten', `<div class="fail"><b>Nic
 ${col('Handy · keine Verbindung beim Laden', phone('Absenderdaten', `<div class="ttl">Absenderdaten</div><div class="sub">&nbsp;</div><div class="fail"><b>Die Absenderdaten konnten nicht geladen werden.</b><br>Es ist nichts verloren. Prüfe die Verbindung und versuche es erneut.</div>${btn('Erneut versuchen')}`), 'Reicht das als Erklärung?')}
 ${col('Handy · Absenderdaten, dunkel', phone('Absenderdaten', `<div class="warn">Es fehlt noch: Steuernummer oder USt-IdNr.</div>${panel('Firma', f('Name *', 'Werbetechnik Robin Beispiel') + f('Straße und Hausnummer', 'Beispielweg 4') + cols(f('PLZ', '50667'), f('Ort', 'Köln')))}${panel('Bankverbindung', f('IBAN', 'DE89 3704 0044 0532 0130 00'))}${btn('Speichern')}`, { h: 450, dark: true }), 'Auch dunkel gut lesbar?')}
 </div>`,
-	// 4
-	`<h2>Kunden am Rechner</h2><p class="lead">Eine Liste mit Suche. „Neuer Kunde“ und „Bearbeiten“ öffnen dasselbe Formular.</p>
-${col('Rechner · Rechnungen → Kunden', listDesk({ w: 1025, h: 320 }), 'Reichen Name, Ort und E-Mail, um den richtigen Kunden zu finden?').replace('max-width:660px', 'max-width:1025px')}
-<div class="row" style="margin-top:10px"><div><div class="label">Dasselbe dunkel</div><div style="zoom:.6">${listDesk({ dark: true, w: 660, h: 345 })}</div></div>
-<div class="box" style="flex:1;margin-top:20px"><h3 style="margin-top:0">So verhält sich die Seite</h3><ul>
-<li>Sortiert nach Name. Die Suche findet Teile von Name, E-Mail oder USt-IdNr.</li>
-<li>Bei vielen Kunden: Knopf „Mehr laden“.</li>
-<li>Die Auswahl „Kunde“ im Beleg zeigt genau diese Kunden.</li>
-<li>Die Steuerberatung sieht die Liste, kann aber nichts ändern.</li></ul></div></div>`,
 	// 5
-	`<h2>Kunden am Handy: leer, gefüllt, Suche ohne Treffer, lädt</h2><p class="lead">Am Handy wird aus jeder Tabellenzeile ein antippbarer Eintrag.</p>
-<div class="row" style="gap:18px">
+	`<h2>Kunden am Rechner</h2><p class="lead">Eine Liste mit Suche, sortiert nach Name. „Neuer Kunde“ und „Bearbeiten“ öffnen dasselbe Formular. Die Steuerberatung sieht die Liste, kann aber nichts ändern.</p>
+<div class="row" style="gap:22px">
+${smallDesk('Rechner · Liste', listDesk({ w: 660, h: 340 }), 'Reichen Name, Ort und E-Mail?')}
+${smallDesk('Rechner · Liste, dunkel', listDesk({ dark: true, w: 660, h: 340 }), 'Auch dunkel gut lesbar?')}
+</div><div class="row" style="gap:22px;margin-top:10px">
+${smallDesk('Rechner · noch keine Kunden', desk('Kunden', `${head('Kunden', 'Für wen du Angebote und Rechnungen schreibst.')}${panel('Noch keine Kunden', `<div class="mut" style="margin-bottom:8px">Lege deinen ersten Kunden an. Danach kannst du ein Angebot oder einen Auftrag schreiben.</div>${btn('Ersten Kunden anlegen')}`)}`, { w: 660, h: 270 }), 'Ist der nächste Schritt klar?')}
+${smallDesk('Rechner · Laden fehlgeschlagen', desk('Kunden', `${head('Kunden', 'Für wen du Angebote und Rechnungen schreibst.')}${loadError}${btn('Erneut versuchen')}`, { w: 660, h: 270 }), 'Reicht das als Erklärung?')}
+</div>`,
+	// 6
+	`<h2>Kunden am Handy</h2><p class="lead">Aus jeder Tabellenzeile wird ein antippbarer Eintrag. Antippen öffnet „Kunde bearbeiten“.</p>
+<div class="row" style="gap:14px;zoom:.83">
 ${col('Handy · noch keine Kunden', phone('Kunden', `<div class="ttl">Kunden</div><div class="sub">Für wen du Angebote und Rechnungen schreibst.</div>${panel('Noch keine Kunden', '<span class="mut">Lege deinen ersten Kunden an. Danach kannst du ein Angebot oder einen Auftrag schreiben.</span>' + btn('Ersten Kunden anlegen'))}`, { h: 440 }), 'Ist der nächste Schritt klar?')}
 ${col('Handy · Liste', phone('Kunden', `<div class="ttl">Kunden</div>${btn('Neuer Kunde')}<div class="f" style="margin-top:8px"><div class="mut">Name, E-Mail, USt-IdNr. …</div></div>${panel('', list.map(([n, c]) => `<div class="li"><div><b>${n}</b><div class="mut">${c}</div></div><span class="mut">›</span></div>`).join(''))}`, { h: 440 }), 'Gut lesbar und antippbar?')}
 ${col('Handy · Suche ohne Treffer', phone('Kunden', `<div class="ttl">Kunden</div>${btn('Neuer Kunde')}<div class="f" style="margin-top:8px"><div>Meier</div></div>${panel('', 'Kein Kunde passt zu „Meier“.' + btn('Suche leeren', 'ghost'))}`, { h: 440 }), 'Kommt man leicht zurück?')}
 ${col('Handy · lädt', phone('Kunden', `<div class="ttl">Kunden</div><div class="sk" style="height:30px"></div>${panel('', '<div class="sk" style="width:70%"></div><div class="sk" style="width:40%"></div>'.repeat(4))}`, { h: 440 }), 'Platzhalter statt Ladetext.')}
+${col('Handy · Laden fehlgeschlagen', phone('Kunden', `<div class="ttl">Kunden</div><div class="sub">&nbsp;</div>${loadError}${btn('Erneut versuchen')}`, { h: 440 }), 'Weiß man, was zu tun ist?')}
 </div>`,
-	// 6
-	`<h2>Kunde anlegen und bearbeiten</h2><p class="lead">Pflicht ist nur der Name (bei „Person“ Vorname und Nachname). Die Anschrift braucht man erst für die Rechnung.</p>
-<div class="row">${col('Rechner · Neuer Kunde, mit Fehler bei der E-Mail', desk('Kunden', `${head('Neuer Kunde', 'Diese Angaben stehen auf dem Beleg.')}<div style="max-width:380px">${customerForm}</div>`, { w: 560, h: 512 }), 'Fehlt ein Feld, das du bei Kunden immer notierst?')}
-${col('Handy · Kunde löschen', phone('Kunde', `<div class="ttl">Muster GmbH</div><div class="sub">Kunde bearbeiten</div>${panel('', f('Firmenname *', 'Muster GmbH'))}<div class="dialog"><div class="pt">Muster GmbH löschen?</div>Fertige Belege bleiben unverändert. Offene Entwürfe für diesen Kunden brauchen danach einen anderen Kunden.${btn('Abbrechen')}${btn('Kunde löschen', 'danger')}</div>`, { h: 390 }), 'Ist die Folge klar genug?')}
-<div style="width:190px"><div class="box"><h3 style="margin-top:0">Außerdem</h3><ul>
-<li>Gibt es schon einen Kunden mit derselben USt-IdNr., erscheint nach dem Speichern ein Hinweis mit Link. Es wird nichts automatisch zusammengelegt.</li>
-<li>Angaben, die die Seite nicht zeigt (weitere Anschriften, Bankdaten), bleiben beim Speichern erhalten.</li></ul></div></div></div>`,
 	// 7
-	`<h2>Anschluss an den Beleg</h2><p class="lead">Wo heute „eine eigene Seite dafür folgt“ steht, führt künftig ein Knopf direkt dorthin und danach wieder zurück.</p>
-<div class="row" style="gap:36px">
-${col('Handy · „Neuer Auftrag“ ohne Kunden', phone('Belege', `<div class="ttl">Neuer Auftrag</div><div class="sub">&nbsp;</div>${panel('Noch keine Kunden', 'Ein Beleg braucht einen Kunden.' + btn('Kunden anlegen'))}<div class="mut">Nach dem Speichern geht es hier weiter, der neue Kunde ist ausgewählt.</div>`, { h: 430 }), 'Passt der Rückweg?')}
-${col('Handy · Entwurf ohne Absenderdaten', phone('Belege', `<div class="warn">Zum Abschließen fehlen deine Absenderdaten.</div>${btn('Absenderdaten eintragen', 'ghost')}<div class="ttl" style="margin-top:10px">Rechnung</div><div class="sub">Entwurf · Muster GmbH</div>${panel('', '<div class="li"><span>Flyer A5, 500 Stück</span><b>120,00 €</b></div><div class="li"><span>Steuer 19 %</span><span>22,80 €</span></div><div class="li"><b>Brutto</b><b>142,80 €</b></div>')}<span class="btn" style="opacity:.45">Abschließen</span>`, { h: 430 }), 'Findet man den Weg ohne Hilfe?')}
-${col('Handy · Frage 2: Rechnung mit Lücken', phone('Belege', `<div class="ttl">Rechnung</div><div class="sub">Entwurf · Muster GmbH</div><div class="dialog"><div class="pt">Auf der Rechnung fehlt noch etwas</div><ul><li>deine Steuernummer oder USt-IdNr.</li><li>die Anschrift des Kunden</li></ul><p style="margin-top:6px">Nach dem Abschließen lässt sich die Rechnung nicht mehr ändern.</p>${btn('Erst ergänzen')}${btn('Trotzdem abschließen', 'ghost')}</div>`, { h: 430 }), 'So nachfragen, oder lieber sperren?')}
+	`<h2>Kunde anlegen, bearbeiten, löschen am Handy</h2><p class="lead">Pflicht ist nur der Name (bei „Person“ Vor- und Nachname). Ein gelöschter Kunde lässt sich in der Oberfläche nicht zurückholen; das sagt die Rückfrage.</p>
+<div class="row" style="gap:20px;zoom:.9">
+${col('Handy · Neuer Kunde, Fehler bei der E-Mail', formPhone('Neuer Kunde', `${customerFields()}${btn('Speichern')}${btn('Abbrechen', 'ghost')}`), 'Fehlt ein Feld, das du immer notierst?')}
+${col('Handy · Neuer Kunde, dunkel', formPhone('Neuer Kunde', `${customerFields({ mail: 'buchhaltung@muster.example', err: false })}${btn('Speichern')}${btn('Abbrechen', 'ghost')}`, { dark: true }), 'Auch dunkel gut lesbar?')}
+${col('Handy · Kunde bearbeiten, unten „Kunde löschen“', formPhone('Muster GmbH', `${customerFields({ mail: 'buchhaltung@muster.example', err: false })}${btn('Speichern')}<div style="margin-top:14px">${btn('Kunde löschen', 'danger')}</div>`), 'Ist Löschen weit genug von Speichern weg?')}
+${col('Handy · Rückfrage vor dem Löschen', phone('Kunden', `<div class="ttl">Muster GmbH</div><div class="sub">Kunde bearbeiten</div><div class="dialog"><div class="pt">Muster GmbH endgültig löschen?</div><b>Das lässt sich nicht rückgängig machen.</b><p style="margin-top:6px">Fertige Belege bleiben unverändert. Offene Entwürfe für diesen Kunden brauchen danach einen anderen Kunden.</p>${btn('Abbrechen')}${btn('Endgültig löschen', 'danger')}</div>`, { h: 610 }), 'Ist die Folge klar genug?')}
+</div>`,
+	// 8
+	`<h2>Anschluss an den Beleg</h2><p class="lead">Man verlässt den Beleg nie: Kunde und Absenderdaten öffnen sich als Blatt darüber, mit demselben Formular wie auf der Seite. Schließen führt zum Beleg zurück, alle Eingaben stehen noch da.</p>
+<div class="row" style="gap:20px">
+${col('Handy · Kunde wählen (auch wenn es schon Kunden gibt)', phone('Belege', `<div class="ttl">Neuer Auftrag</div><div class="sub">Entwurf</div>${f('Kunde', 'Auswählen ▾')}<div class="pick"><div class="g">KUNDEN</div><div>Bäckerei Sonnenschein</div><div>Muster GmbH</div><div class="g">WEITERE KONTAKTE</div><div>Papierhaus Beispiel KG</div></div>${btn('+ Neuer Kunde', 'ghost')}<p class="mut" style="margin-top:8px">„Weitere Kontakte“ stammen z. B. aus Dokumenten. Wählst du einen und speicherst, gilt er als Kunde. Nichts wird doppelt angelegt.</p>`, { h: 540 }), 'Findest du hier jeden, den du suchst?')}
+${col('Handy · „+ Neuer Kunde“: Blatt über dem Beleg', phone('Belege', `<div class="sheetwrap"><div class="sheet"><div class="sh"><span>Neuer Kunde</span><span>Abbrechen</span></div>${customerFields({ name: 'Kim Beispiel GmbH', mail: '', err: false })}${btn('Speichern und auswählen')}</div></div>`, { h: 540 }), 'Ist klar, dass der Beleg darunter bleibt?')}
+${col('Handy · Frage 2: Rechnung mit Lücken', phone('Belege', `<div class="ttl">Rechnung</div><div class="sub">Entwurf · Muster GmbH</div><div class="dialog"><div class="pt">Auf der Rechnung fehlt noch etwas</div><div class="gap"><span>Deine Steuernummer oder USt-IdNr.</span>${btn('Eintragen')}</div><div class="gap"><span>Anschrift von Muster GmbH</span>${btn('Eintragen')}</div><p style="margin-top:6px">„Eintragen“ öffnet das passende Blatt. Nach dem Speichern bist du wieder hier, die Zeile ist abgehakt; ist alles da, steht dort „Abschließen“. Nach dem Abschließen ist nichts mehr änderbar.</p>${btn('Trotzdem abschließen', 'ghost')}${btn('Abbrechen', 'ghost')}</div>`, { h: 540 }), 'So nachfragen, oder lieber sperren?')}
+${col('Handy · Entwurf ohne Absenderdaten', phone('Belege', `<div class="warn">Zum Abschließen fehlen deine Absenderdaten.</div>${btn('Absenderdaten eintragen', 'ghost')}<div class="ttl" style="margin-top:10px">Rechnung</div><div class="sub">Entwurf · Muster GmbH</div>${panel('', '<div class="li"><span>Flyer A5, 500 Stück</span><b>120,00 €</b></div><div class="li"><span>Steuer 19 %</span><span>22,80 €</span></div><div class="li"><b>Brutto</b><b>142,80 €</b></div>')}<span class="btn" style="opacity:.45">Abschließen</span>`, { h: 540 }), 'Findet man den Weg ohne Hilfe?')}
 </div>`,
 	// 9
-	`<h2>Felder, Rechte, Zustände</h2>
-<div class="row" style="gap:28px"><div style="flex:1">
-<h3>Kunde</h3><table><tr><th>Feld</th><th>Pflicht</th><th>Wofür</th></tr>
+	`<h2>Rechner und Tablet: leer, Formular, Seitenleiste</h2><p class="lead">Am Tablet wie am Rechner, die Seitenleiste lässt sich mit ☰ ausblenden, Formulare sind zweispaltig.</p>
+<div class="row" style="gap:22px">
+${smallDesk('Tablet · Neuer Kunde', tabletDesk('Kunden', `${head('☰ Neuer Kunde', 'Diese Angaben stehen auf dem Beleg.')}${panel('', `<div class="seg"><i class="on">Firma</i><i>Person</i></div>${f('Firmenname *')}${cols(f('Straße und Hausnummer'), f('E-Mail'))}${cols(f('PLZ'), f('Ort'))}${cols(f('Land', 'Deutschland ▾'), f('USt-IdNr.'))}${f('Notiz (nur für dich)')}${btn('Speichern')} ${btn('Abbrechen', 'ghost')}`)}`), 'Passt das Formular in die Breite?', 0.71)}
+${smallDesk('Tablet · Absenderdaten, noch leer', tabletDesk('Absenderdaten', `${head('☰ Absenderdaten', 'Noch nichts eingetragen. Ohne diese Angaben kannst du keine Rechnung abschließen.')}<div class="cols"><div style="flex:1">${panel('Firma', f('Name *') + f('Straße und Hausnummer') + cols(f('PLZ'), f('Ort')) + f('Land', 'Deutschland ▾'))}${panel('Steuer', f('Steuernummer') + f('USt-IdNr.'))}</div><div style="flex:1">${panel('Kontakt', f('E-Mail') + f('Telefon') + f('Website'))}${panel('Bankverbindung', f('Bank') + f('IBAN') + f('BIC'))}${btn('Speichern')}</div></div>`), 'Ist klar, womit man anfängt?', 0.71)}
+</div><div class="row" style="gap:22px;margin-top:8px">
+${smallDesk('Rechner · Absenderdaten, noch leer, dunkel', desk('Absenderdaten', `${head('Absenderdaten', 'Noch nichts eingetragen. Darunter folgen dieselben Felder wie am Tablet.')}<div class="cols"><div style="flex:1">${panel('Firma', f('Name *') + f('Ort'))}</div><div style="flex:1">${panel('Bankverbindung', f('IBAN'))}${btn('Speichern')}</div></div>`, { w: 660, h: 232, dark: true }), 'Auch dunkel gut lesbar?')}
+<div class="box" style="width:500px;margin-top:18px"><h3 style="margin-top:0">Kunden: kein doppeltes Anlegen</h3><ul>
+<li>Heißt ein vorhandener Kontakt ohne Kundenmerkmal genauso, bietet „Neuer Kunde“ beim Namen an: „Diesen Kontakt als Kunden übernehmen“.</li>
+<li>Gibt es schon einen Kunden mit derselben USt-IdNr., erscheint nach dem Speichern ein Hinweis mit Link. Nichts wird automatisch zusammengelegt.</li>
+<li>Angaben, die die Seite nicht zeigt (weitere Anschriften, Bankdaten), bleiben beim Speichern erhalten.</li></ul></div></div>`,
+	// 10
+	`<h2>Felder, Rechte, Zustände, was nicht dabei ist</h2>
+<div class="row" style="gap:22px;font-size:11px;margin-top:4px"><div style="width:300px"><h3>Kunde</h3><table><tr><th>Feld</th><th>Pflicht</th><th>Wofür</th></tr>
 <tr><td>Firma oder Person</td><td>ja</td><td>Art der Anrede und Namensfelder</td></tr>
 <tr><td>Firmenname bzw. Vor- und Nachname</td><td>ja</td><td>Empfänger auf dem Beleg</td></tr>
 <tr><td>Straße, PLZ, Ort, Land</td><td>nein</td><td>für eine vollständige Rechnung nötig</td></tr>
-<tr><td>E-Mail</td><td>nein</td><td>E-Rechnung an Behörden</td></tr>
+<tr><td>E-Mail</td><td>nein</td><td>steht in der Kundenliste, für Versand</td></tr>
 <tr><td>USt-IdNr.</td><td>nein</td><td>Geschäftskunden, v. a. im Ausland</td></tr>
 <tr><td>Notiz</td><td>nein</td><td>nur intern</td></tr></table>
 <h3>Absenderdaten</h3><table><tr><th>Block</th><th>Felder</th></tr>
@@ -223,33 +253,27 @@ ${col('Handy · Frage 2: Rechnung mit Lücken', phone('Belege', `<div class="ttl
 <tr><td>Steuer</td><td>Steuernummer, USt-IdNr.</td></tr>
 <tr><td>Kontakt</td><td>E-Mail, Telefon, Website</td></tr>
 <tr><td>Bankverbindung</td><td>Bank, IBAN, BIC</td></tr>
-<tr><td>Weitere Angaben</td><td>Währung, Kürzel, Schalter E-Rechnung</td></tr></table></div>
-<div style="flex:1">
-<h3>Wer darf was</h3><table><tr><th>Rolle</th><th>Kunden</th><th>Absenderdaten</th></tr>
+<tr><td>Weitere Angaben</td><td>Währung, Kürzel</td></tr></table></div>
+<div style="width:330px"><h3>Wer darf was</h3><table><tr><th>Rolle</th><th>Kunden</th><th>Absenderdaten</th></tr>
 <tr><td>Inhaber, Buchhaltung</td><td>anlegen, ändern, löschen</td><td>ändern</td></tr>
 <tr><td>Mitglied</td><td>anlegen, ändern</td><td>ansehen</td></tr>
 <tr><td>Steuerberatung</td><td>ansehen</td><td>ansehen</td></tr></table>
-<p class="mut" style="margin-top:4px">Abschließen dürfen wie bisher Inhaber und Buchhaltung. Ohne Recht fehlt der Menüpunkt; wer die Adresse direkt öffnet, liest „Dafür fehlt dir die Berechtigung. Die Inhaberin oder der Inhaber kann sie vergeben.“ Nur ansehen: Felder gesperrt, kein Speichern-Knopf, ein Satz erklärt warum.</p>
+<p class="mut" style="margin-top:4px">Abschließen dürfen wie bisher Inhaber und Buchhaltung. Ohne Recht fehlt der Menüpunkt; wer die Adresse direkt öffnet, liest „Dafür fehlt dir die Berechtigung. Die Inhaberin oder der Inhaber kann sie vergeben.“ Wer die Absenderdaten nur ansehen darf, liest im Beleg statt „Eintragen“, wen man fragen muss. Nur ansehen: Felder gesperrt, kein Speichern-Knopf, ein Satz erklärt warum.</p>
 <h3>Zustände beider Seiten</h3><table>
-<tr><td>Am Tablet</td><td>Wie am Rechner, Seitenleiste ausblendbar, Formular zweispaltig</td></tr>
 <tr><td>Lädt</td><td>Platzhalter in Form der Seite</td></tr>
 <tr><td>Laden fehlgeschlagen</td><td>Erklärung und „Erneut versuchen“</td></tr>
 <tr><td>Speichern fehlgeschlagen</td><td>Meldung oben, alle Eingaben bleiben stehen</td></tr>
 <tr><td>Feld ungültig</td><td>Text direkt am Feld, Seite springt dorthin</td></tr>
-<tr><td>Kunde inzwischen weg</td><td>„Dieser Kunde wurde gelöscht oder zusammengelegt.“ mit Weg zur Liste</td></tr></table></div></div>`,
-	// 10
-	`<h2>Was nicht dabei ist</h2><p class="lead">Bewusst weggelassen oder beim Lesen des Bestands aufgefallen. Nichts davon wird mit diesen zwei Seiten gebaut.</p>
-<div class="row" style="gap:28px"><div class="box" style="flex:1"><h3 style="margin-top:0">Später, wenn gewünscht</h3><ul>
-<li>Doppelte Kunden zusammenlegen.</li>
-<li>Mehrere Anschriften und Ansprechpersonen je Kunde.</li>
-<li>Kundennummern.</li>
-<li>Kunden aus einer Datei übernehmen.</li></ul></div>
-<div class="box" style="flex:1"><h3 style="margin-top:0">Aufgefallen, eigene Aufgaben</h3><ul>
-<li><b>Zahlungsziel:</b> Rechnungen aus der Oberfläche bekommen kein Fälligkeitsdatum. Deshalb zeigt die neue Seite noch kein Feld „Zahlungsziel“, es hätte keine Wirkung.</li>
-<li><b>Fußtext:</b> Ein allgemeiner Fußtext lässt sich speichern, erscheint aber nicht auf dem Beleg. Deshalb fehlt auch dieses Feld.</li>
-<li><b>Kleinunternehmer (§ 19):</b> lässt sich in der Oberfläche noch nicht einstellen.</li>
-<li><b>KI-Zugang:</b> Kunden und Absenderdaten kann ein KI-Assistent noch nicht pflegen. Das sollte unabhängig von dieser Entscheidung kommen.</li></ul></div></div>
-<h3>Aufwand und Prüfung beim Bau</h3><p>Überwiegend Oberfläche: Der Server kann Kunden und Absenderdaten schon speichern. Neu am Server ist nur, dass die Kundenliste nach Name sortiert ist und Ort und E-Mail mitliefert. Geprüft wird mit einem Durchlauf am echten System: frisch einrichten, Absenderdaten eintragen, Kunden anlegen, Auftrag schreiben, umwandeln, Rechnung abschließen, PDF öffnen. Alles nur über die Oberfläche, am Handy und am Rechner.</p>`
+<tr><td>Kunde inzwischen weg</td><td>„Dieser Kunde wurde gelöscht oder zusammengelegt.“ mit Weg zur Liste</td></tr></table></div>
+<div style="width:320px"><h3>Nicht dabei (später, wenn gewünscht)</h3><ul>
+<li>Doppelte Kunden zusammenlegen, mehrere Anschriften und Ansprechpersonen, Kundennummern, Übernahme aus einer Datei, Wiederherstellen gelöschter Kunden.</li></ul>
+<h3>Aufgefallen, eigene Aufgaben</h3><ul>
+<li><b>Fälligkeit und E-Rechnung:</b> Rechnungen aus der Oberfläche bekommen kein Fälligkeitsdatum. Deshalb noch keine E-Rechnung und kein Feld „Zahlungsziel“.</li>
+<li><b>Warntage Fremdaufträge:</b> wirken, haben aber in der Oberfläche kein Feld. Sie bleiben, wie sie sind.</li>
+<li><b>Fußtext:</b> speicherbar, erscheint aber nicht auf dem Beleg.</li>
+<li><b>Kleinunternehmer (§ 19):</b> in der Oberfläche noch nicht einstellbar.</li>
+<li><b>KI-Zugang:</b> Kunden und Absenderdaten kann ein KI-Assistent noch nicht pflegen. Sollte unabhängig von dieser Entscheidung kommen.</li></ul>
+<h3>Aufwand und Prüfung beim Bau</h3><p>Überwiegend Oberfläche. Neu am Server: Kundenliste nach Name sortiert, mit Ort und E-Mail. Die Kundenauswahl bekommt eine Suche (heute höchstens 200 Einträge). Geprüft mit einem Durchlauf nur über die Oberfläche, am Handy und am Rechner: von leer bis zum PDF der Rechnung.</p></div></div>`
 ];
 
 const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>LAB hub: Konzept Kunden und Absenderdaten</title><style>${css}</style></head><body>${pages
