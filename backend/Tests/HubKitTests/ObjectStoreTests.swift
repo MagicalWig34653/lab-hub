@@ -265,6 +265,18 @@ final class PostgresObjectStoreTests: XCTestCase {
         // second instance = second store object on the same database (separate pool access)
         try await contract().concurrentIdenticalPuts(second: PostgresObjectStore(db))
     }
+    /// A concurrent identical upload publishes the hash first and deletes it again because its own request failed: this upload must still succeed.
+    func testPutSurvivesWinnerThatDiscardsItsObject() async throws {
+        let t = UUID(), bytes = Array("same bytes".utf8), hash = sha256Hex(bytes)
+        let racing = VanishingWinnerDatabase(base: db, tenant: t, hash: hash)
+        let stored = try await PostgresObjectStore(racing).put(tenant: t, stream: streamOf(bytes), expectedSHA256: hash)
+        XCTAssertTrue(racing.winnerCameAndWent)
+        XCTAssertFalse(stored.deduplicated)
+        let rows = try await db.raw("SELECT sha256, data FROM object_chunks WHERE tenant_id = \(bind: t)").all()
+        XCTAssertEqual(try rows.map { try $0.decode(column: "sha256", as: String.self) }, [hash])
+        XCTAssertEqual(try rows.map { try $0.decode(column: "data", as: Data.self) }, [Data(bytes)])
+    }
+
     func testAKD1_1_streaming1GiBBoundedMemory() async throws { try await contract().streamingLargeObjectBoundedMemory() }
 
     func testFilesTableDedupAndMigrationRevert() async throws {
@@ -289,5 +301,32 @@ final class PostgresObjectStoreTests: XCTestCase {
         XCTAssertNil(gone)
         try await CreateFiles().prepare(on: app.db(.psql))   // re-apply works
         for m in later { try await m.prepare(on: app.db(.psql)) }
+    }
+}
+
+/// Plays the winner of an upload race: publishes the hash right before the first promotion and deletes it as soon as that promotion has failed.
+private final class VanishingWinnerDatabase: SQLDatabase, @unchecked Sendable {
+    let base: any SQLDatabase, tenant: UUID, hash: String
+    private(set) var winnerCameAndWent = false
+    init(base: any SQLDatabase, tenant: UUID, hash: String) { self.base = base; self.tenant = tenant; self.hash = hash }
+
+    var logger: Logger { base.logger }
+    var eventLoop: any EventLoop { base.eventLoop }
+    var dialect: any SQLDialect { base.dialect }
+
+    func execute(sql query: any SQLExpression, _ onRow: @escaping @Sendable (any SQLRow) -> ()) -> EventLoopFuture<Void> {
+        eventLoop.makeFutureWithTask { try await self.execute(sql: query, onRow) }
+    }
+
+    func execute(sql query: any SQLExpression, _ onRow: @escaping @Sendable (any SQLRow) -> ()) async throws {
+        guard !winnerCameAndWent, base.serialize(query).sql.hasPrefix("UPDATE object_chunks SET sha256") else {
+            return try await base.execute(sql: query, onRow)
+        }
+        winnerCameAndWent = true
+        try await base.raw("INSERT INTO object_chunks (tenant_id, sha256, seq, data) VALUES (\(bind: tenant), \(bind: hash), 0, \(bind: Data("winner".utf8)))").run()
+        do { try await base.execute(sql: query, onRow) } catch {
+            try await base.raw("DELETE FROM object_chunks WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: hash)").run()
+            throw error
+        }
     }
 }
