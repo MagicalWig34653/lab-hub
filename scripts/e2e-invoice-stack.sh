@@ -4,8 +4,9 @@
 # Mit Worker-Image laufen danach auf je einem frischen Stack der Belegeditor mit PDF (WP-F6b, pwa/e2e/invoice-editor.spec.ts) und
 # der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts), eine Rechnung bis zu
 # Zahlung, Gutschrift und geprüfter XRechnung (Karte 87A186A3, pwa/e2e/invoice-write.spec.ts), Rechnungen mit Texten,
-# Zwischenüberschriften, Einheiten und Leistungsmonat (Karte 694E14F5, pwa/e2e/invoice-texts.spec.ts)
-# sowie Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts).
+# Zwischenüberschriften, Einheiten und Leistungsmonat (Karte 694E14F5, pwa/e2e/invoice-texts.spec.ts),
+# Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts)
+# sowie zwei Firmen mit eigenen Kunden (Karte 2197CF55, pwa/e2e/two-companies.spec.ts).
 # Aufruf: scripts/e2e-invoice-stack.sh <image> [bildordner] [worker-image]   (Chromium für Playwright muss installiert sein)
 set -euo pipefail
 
@@ -77,4 +78,5 @@ if [ -n "$WORKER_IMAGE" ]; then
   if [ -n "$SHOTS" ]; then cp "$XML_DIR"/*.xml "$SHOTS/"; fi
   rm -rf "$XML_DIR"
   with_worker E2E_INVOICE_LAYOUTS e2e/invoice-layouts.spec.ts
+  with_worker E2E_TWO_COMPANIES e2e/two-companies.spec.ts
 fi

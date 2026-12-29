@@ -1,4 +1,5 @@
 import { handleContacts, mockContact, type MockContact } from './contacts.ts';
+import { handleTakeover } from './takeover.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { handleAdmin, newAdminState, onUploaded, type AdminState } from './dms-admin.ts';
 import { handleImports, type ImportRun, type MockNote } from './dms-import.ts';
@@ -737,6 +738,7 @@ export function createDmsMock() {
 
 	/** Contacts of the core (K5), see `contacts.ts`. */
 	const contacts = (ctx: DmsContext) => handleContacts(ctx, tenantData(ctx.tenantId).contacts);
+	const takeover = (ctx: DmsContext) => handleTakeover(ctx, tenantData(ctx.tenantId).contacts);
 
 	/** Test helper: adds contacts (`clear` removes the others first). */
 	function seedContacts(tenantId: string, list: ({ name: string } & Partial<MockContact>)[], clear: boolean) {
@@ -853,5 +855,5 @@ export function createDmsMock() {
 	/** Stored bytes of the tenant (settings page: used storage). */
 	const usedBytes = (tenantId: string): number => tenantData(tenantId).docs.reduce((sum, doc) => sum + doc.file.bytes.length, 0);
 
-	return { handle, contacts, seedContacts, links, reset, seed, contactName, usedBytes };
+	return { handle, contacts, takeover, seedContacts, links, reset, seed, contactName, usedBytes };
 }

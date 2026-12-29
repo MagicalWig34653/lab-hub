@@ -14,7 +14,7 @@ final class AuthPermissionTests: AuthTestCase {
         ("POST", "/api/v1/auth/bootstrap/options", .open), ("POST", "/api/v1/auth/bootstrap/verify", .open),
         ("POST", "/api/v1/auth/register/options", .open), ("POST", "/api/v1/auth/register/verify", .open),
         ("POST", "/api/v1/auth/login/options", .open), ("POST", "/api/v1/auth/login/verify", .open),
-        ("POST", "/api/v1/auth/recovery/login", .open),
+        ("POST", "/api/v1/auth/recovery/login", .open), ("GET", "/api/v1/auth/setup", .open),
         ("GET", "/api/v1/auth/session", .anySession), ("POST", "/api/v1/auth/logout", .anySession), ("POST", "/api/v1/auth/logout-all", .anySession),
         ("POST", "/api/v1/me/passkeys/options", .anySession), ("POST", "/api/v1/me/passkeys/verify", .anySession),
         ("GET", "/api/v1/auth/sessions", .normalSession), ("DELETE", "/api/v1/auth/sessions/{id}", .normalSession),

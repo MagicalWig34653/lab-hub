@@ -229,20 +229,7 @@ struct InvoiceMasterSpec: Sendable {
                 next = n
             }
             try await spec.beforeCreate(values, tenant: tenant, on: s)
-            var columns: [String] = [], binds: [SQLQueryString] = []
-            for f in spec.fields { if let v = values[f.name], v != .null { columns.append(f.name); binds.append(v.sql) } }
-            if spec.segment == "series", case .text(let format)? = values["number_format"] {
-                columns.append("counter_scope"); binds.append("\(bind: try InvoiceNumberFormat.parse(format).scope.rawValue)")
-            }
-            var q: SQLQueryString = "INSERT INTO \(unsafeRaw: spec.table) (tenant_id"
-            for c in columns { q += ", \(unsafeRaw: c)" }
-            q += ") VALUES (\(bind: tenant)"
-            for b in binds { q += ", "; q += b }
-            q += ") RETURNING id"
-            let row: (any SQLRow)?
-            do { row = try await s.raw(q).first() } catch let e as any DatabaseError where e.isConstraintFailure { throw InvoiceError.duplicate }
-            guard let row else { throw Abort(.internalServerError) }
-            let id = try row.decode(column: "id", as: UUID.self)
+            let id = try await spec.insert(values, tenant: tenant, actor: actor, requestID: requestID, on: s)
             if next > 1 || next != start {
                 // Sets the core counter of the running period (audit `counter.raised`); the counters live in the core, never here
                 let period = try await InvoiceNumbering.currentPeriod(on: s)
@@ -250,11 +237,30 @@ struct InvoiceMasterSpec: Sendable {
                 let key = InvoiceNumbering.counterKey(series: id, scope: try InvoiceNumberFormat.parse(format).scope, year: period.year, month: period.month)
                 try await CounterService(s, auditHook: AuditLogCounterHook()).ensureAtLeast(tenant: tenant, key: key, value: Int64(next) - 1, reason: next == start ? "series_start" : "series_next", on: s)
             }
-            try await AuditLog.record(AuditEvent(action: "invoice.\(spec.audit).created", actor: actor, tenant: tenant, subjectType: "invoice.\(spec.audit)", subjectID: id.uuidString,
-                                                 requestID: requestID), on: s)
             guard let out = try await Self.fetch(spec, tenant: tenant, id: id, on: s) else { throw Abort(.internalServerError) }
             return try await spec.decorate([out], tenant: tenant, on: s)[0]
         }
+    }
+
+    /// Inserts checked values and records it; also used by the takeover of customers and articles.
+    func insert(_ values: [String: InvoiceValue], tenant: UUID, actor: UUID, requestID: String, on s: any SQLDatabase) async throws -> UUID {
+        var columns: [String] = [], binds: [SQLQueryString] = []
+        for f in fields { if let v = values[f.name], v != .null { columns.append(f.name); binds.append(v.sql) } }
+        if segment == "series", case .text(let format)? = values["number_format"] {
+            columns.append("counter_scope"); binds.append("\(bind: try InvoiceNumberFormat.parse(format).scope.rawValue)")
+        }
+        var q: SQLQueryString = "INSERT INTO \(unsafeRaw: table) (tenant_id"
+        for c in columns { q += ", \(unsafeRaw: c)" }
+        q += ") VALUES (\(bind: tenant)"
+        for b in binds { q += ", "; q += b }
+        q += ") RETURNING id"
+        let row: (any SQLRow)?
+        do { row = try await s.raw(q).first() } catch let e as any DatabaseError where e.isConstraintFailure { throw InvoiceError.duplicate }
+        guard let row else { throw Abort(.internalServerError) }
+        let id = try row.decode(column: "id", as: UUID.self)
+        try await AuditLog.record(AuditEvent(action: "invoice.\(audit).created", actor: actor, tenant: tenant, subjectType: "invoice.\(audit)", subjectID: id.uuidString,
+                                             requestID: requestID), on: s)
+        return id
     }
 
     /// Fachliche Prüfung vor dem Einfügen (nach der Feldprüfung, innerhalb der Transaktion).

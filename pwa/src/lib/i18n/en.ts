@@ -15,7 +15,7 @@ export const en: Record<MessageKey, string> = {
 	'login.recoverLink': 'Lost your passkey? Use a recovery code',
 
 	'setup.title': 'Initial setup',
-	'setup.description': 'Create the first user and the first company. The setup token is part of the server configuration.',
+	'setup.description': 'Create the first user and the first company. The installation showed the setup token on the server.',
 	'setup.token': 'Setup token',
 	'setup.handle': 'Handle',
 	'setup.handleHint': '3 to 32 characters: lowercase letters, digits, dot, underscore, hyphen.',
@@ -343,7 +343,7 @@ export const en: Record<MessageKey, string> = {
 	'leave.cancel': 'Keep editing',
 	'access.invoice.customers.read.title': 'Read customers',
 	'access.invoice.customers.read.text': 'Read only: names, addresses, e-mail and VAT numbers of your customers and contacts.',
-	'access.invoice.customers.write.title': 'Create, change and delete customers',
+	'access.invoice.customers.write.title': 'Create, change and delete customers, take over articles',
 	'access.invoice.customers.write.text': 'Takes effect at once, without confirmation in the app. Finished documents stay unchanged.',
 	'access.invoice.layouts.read.title': 'Read invoice layouts',
 	'access.invoice.layouts.read.text': 'Read only: layouts, preview and file. Nothing is changed.',

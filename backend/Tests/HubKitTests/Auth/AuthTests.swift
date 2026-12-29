@@ -28,6 +28,8 @@ final class AuthTests: AuthTestCase {
         XCTAssertEqual(wrong.status, .forbidden); XCTAssertEqual(wrong.problemCode, "setup_token_invalid")
         let usersBefore = try await scalar("SELECT count(*)::bigint AS v FROM users", as: Int64.self)
         XCTAssertEqual(usersBefore, 0)
+        let fresh = try await call(app2, .GET, "api/v1/auth/setup")
+        XCTAssertEqual(fresh.json["needed"] as? Bool, true)
 
         let auth = VirtualAuthenticator()
         let s = try await bootstrap(app1, auth)
@@ -41,6 +43,8 @@ final class AuthTests: AuthTestCase {
         for app in [app1!, app2!] {
             let again = try await call(app, .POST, "api/v1/auth/bootstrap/options", json: ["setup_token": setupToken, "handle": "mallory", "display_name": "M"])
             XCTAssertEqual(again.status, .notFound)
+            let state = try await call(app, .GET, "api/v1/auth/setup")
+            XCTAssertEqual(state.json["needed"] as? Bool, false)
         }
     }
 
