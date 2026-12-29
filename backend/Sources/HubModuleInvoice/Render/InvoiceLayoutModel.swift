@@ -146,6 +146,10 @@ struct InvoiceRenderLayout: Sendable {
     let params: InvoiceLayoutParams?
     let logo: Data?
     let logoType: String?
+    /// Schema 2: imported positional layout with its pictures and uploaded fonts by SHA-256.
+    var positional: InvoicePositionalLayout?
+    var assets: [String: Asset] = [:]
+    struct Asset: Sendable { let contentType: String; let data: Data }
 
     init(key: String, version: Int, params: InvoiceLayoutParams?, logo: Data? = nil, logoType: String? = nil) {
         self.key = key; self.version = version; self.params = params; self.logo = logo; self.logoType = logoType
@@ -162,8 +166,9 @@ struct InvoiceRenderLayout: Sendable {
 /// Prüfung hochgeladener Logos: nur PNG und JPEG, Bytes passend zum angegebenen Typ, Größe und Pixelmaße begrenzt. Das Bild wird hier nicht dekodiert;
 /// das tut Typst im Worker in einem eigenen Prozess mit Speicher- und Zeitlimit (die Maßgrenze begrenzt den Speicher beim Dekodieren).
 enum InvoiceLogo {
-    static let maxBytes = 512 * 1024
-    static let maxPixels = 2000
+    /// A letterhead logo comes in print resolution (the first real one has 1772 × 998 pixels).
+    static let maxBytes = 4 * 1024 * 1024
+    static let maxPixels = 6000
     static let types = ["image/png", "image/jpeg"]
 
     struct Info: Equatable { let contentType: String; let width: Int; let height: Int }

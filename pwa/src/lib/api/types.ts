@@ -3112,10 +3112,71 @@ export interface paths {
         put?: never;
         /**
          * Logo hochladen (Berechtigung invoice.master.manage)
-         * @description Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 2000 x 2000 Pixel (dimensions) und 512 KiB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256.
+         * @description Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256.
          */
         post: operations["uploadInvoiceLayoutLogo"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Layoutdatei importieren (Berechtigung invoice.master.manage)
+         * @description Datei .taxlayout (hoechstens 20 MB, sonst 413). Legt immer ein neues Layout an; ein vergebener Name bekommt eine Zahl. Bilder der Datei werden gespeichert. 422 errors[file]: not_a_layout, newer_version, damaged, no_table, too_complex, too_many_pictures, picture_too_large, picture_damaged. Was die Datei nicht mitbringt oder was nicht gedruckt wird, steht in params.warnings. Importierte Layouts gelten nur fuer Rechnungen.
+         */
+        post: operations["importInvoiceLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eigene Schriften des Mandanten (Berechtigung invoice.master.read) */
+        get: operations["listInvoiceLayoutFonts"];
+        put?: never;
+        /**
+         * Schrift hochladen (Berechtigung invoice.master.manage)
+         * @description Rohe Bytes einer TrueType- oder OpenType-Datei, hoechstens 5 MB (413) und 50 je Mandant. 422 errors[font]: invalid, web_font, font_collection, embedding_forbidden (die Datei verbietet das Einbetten), too_many. Gleiche Bytes ergeben dieselbe Schrift.
+         */
+        post: operations["uploadInvoiceLayoutFont"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/fonts/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Schrift loeschen (Berechtigung invoice.master.manage)
+         * @description Loescht auch die Datei. 409 conflict (detail in_use), solange ein Layout oder eine fertige Rechnung ohne PDF sie braucht.
+         */
+        delete: operations["deleteInvoiceLayoutFont"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3135,6 +3196,54 @@ export interface paths {
         get: operations["getInvoiceLayout"];
         put?: never;
         post?: never;
+        /**
+         * Layout loeschen (Berechtigung invoice.master.manage)
+         * @description Das Layout verschwindet aus Listen und Zuordnungen; war es die Vorgabe, gilt wieder das Standardlayout. Fertige Rechnungen behalten ihr Aussehen.
+         */
+        delete: operations["deleteInvoiceLayout"];
+        options?: never;
+        head?: never;
+        /**
+         * Layout aendern (Berechtigung invoice.master.manage)
+         * @description Nur genannte Felder. name benennt um; logo_sha256 (Bild aus POST layouts/logos, null leert den Platz) und fonts (sha256 null = Ersatzschrift) gibt es nur bei importierten Layouts und sie ergeben eine neue Version: fertige Rechnungen behalten ihr Aussehen. 422 errors[logo_sha256]: no_place, not_found, not_imported, invalid; errors[fonts]: not_used, not_found, invalid; errors[name]: invalid.
+         */
+        patch: operations["updateInvoiceLayout"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Layout als Datei .taxlayout (Berechtigung invoice.master.read)
+         * @description Nur importierte Layouts, sonst 409 layout_not_exportable. Eigene Schriften sind nicht enthalten.
+         */
+        get: operations["exportInvoiceLayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vorschau eines Layouts mit erfundenen Daten (Berechtigung invoice.master.read)
+         * @description Neueste Version, eigener Briefkopf, alles andere erfunden, zwei Seiten. Abruf und Grenzen wie bei der Vorschau eines Entwurfs (GET previews/{id}); document_id fehlt.
+         */
+        post: operations["requestInvoiceLayoutPreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3189,9 +3298,29 @@ export interface paths {
         get: operations["listInvoiceLayoutAssignments"];
         /**
          * Zuordnung ersetzen (Berechtigung invoice.master.manage)
-         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found.
+         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte Layouts gelten nur fuer document_kind invoice (422 invoice_only).
          */
         put: operations["replaceInvoiceLayoutAssignments"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layout-assignments/invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Layout fuer neue Rechnungen waehlen (Berechtigung invoice.master.manage)
+         * @description layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found.
+         */
+        put: operations["setDefaultInvoiceLayout"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3210,7 +3339,7 @@ export interface paths {
         put?: never;
         /**
          * Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)
-         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft).
+         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes Layout nur bei Rechnungen (422 layout_id invoice_only).
          */
         post: operations["requestInvoiceDocumentPreview"];
         delete?: never;
@@ -4120,7 +4249,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -5200,6 +5329,8 @@ export interface components {
             /** @description false, solange nichts gespeichert wurde (Standardwerte) */
             configured: boolean;
             sender_name?: string | null;
+            /** @description Zweite Zeile im Briefkopf */
+            sender_addition?: string | null;
             street?: string | null;
             postal_code?: string | null;
             city?: string | null;
@@ -5209,6 +5340,8 @@ export interface components {
             vat_id?: string | null;
             email?: string | null;
             phone?: string | null;
+            mobile?: string | null;
+            fax?: string | null;
             website?: string | null;
             bank_name?: string | null;
             /** @description ohne Leerzeichen, Pruefziffer geprueft */
@@ -5231,6 +5364,8 @@ export interface components {
         };
         InvoiceSettingsInput: {
             sender_name: string;
+            /** @description Zweite Zeile im Briefkopf */
+            sender_addition?: string | null;
             street?: string | null;
             postal_code?: string | null;
             city?: string | null;
@@ -5239,6 +5374,8 @@ export interface components {
             vat_id?: string | null;
             email?: string | null;
             phone?: string | null;
+            mobile?: string | null;
+            fax?: string | null;
             website?: string | null;
             bank_name?: string | null;
             iban?: string | null;
@@ -5257,6 +5394,8 @@ export interface components {
         /** @description Wie InvoiceSettingsInput, alle Felder optional; nur genannte Felder werden geaendert. */
         InvoiceSettingsPatch: {
             sender_name?: string;
+            /** @description Zweite Zeile im Briefkopf */
+            sender_addition?: string | null;
             street?: string | null;
             postal_code?: string | null;
             city?: string | null;
@@ -5265,6 +5404,8 @@ export interface components {
             vat_id?: string | null;
             email?: string | null;
             phone?: string | null;
+            mobile?: string | null;
+            fax?: string | null;
             website?: string | null;
             bank_name?: string | null;
             iban?: string | null;
@@ -5684,13 +5825,44 @@ export interface components {
             version: number;
             /** Format: uuid */
             version_id: string;
-            params: components["schemas"]["InvoiceLayoutParams"];
+            /** @description Gilt fuer neue Rechnungen, solange die Serie kein eigenes Layout hat */
+            is_default: boolean;
+            params: components["schemas"]["InvoiceLayoutParams"] | components["schemas"]["InvoiceImportedLayoutParams"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
             /** Format: date-time */
             version_created_at: string;
+        };
+        /** @description Importiertes Layout (Schema 2): was man wissen und aendern kann. Die Anordnung selbst liefert der Export. */
+        InvoiceImportedLayoutParams: {
+            /** @enum {integer} */
+            schema: 2;
+            /** @description Das Layout hat einen Platz fuer ein Logo */
+            logo_place: boolean;
+            logo_sha256: string | null;
+            fonts: {
+                /** @enum {string} */
+                area: "letterhead" | "document";
+                /** @description Schrift, die das Layout nennt */
+                name: string;
+                /** @description Freie Schrift, die ohne eigene Datei gedruckt wird */
+                substitute: string;
+                /** @description Eigene Schrift */
+                sha256: string | null;
+                label: string | null;
+            }[];
+            warnings: {
+                /** @enum {string} */
+                code: "unknown_placeholder" | "unsupported_element" | "picture_not_supported" | "missing_number" | "missing_date" | "missing_recipient" | "missing_total" | "missing_positions";
+                detail: string | null;
+            }[];
+        };
+        InvoiceLayoutFont: {
+            sha256: string;
+            label: string;
+            size: number;
         };
         InvoiceLayoutLogo: {
             sha256: string;
@@ -5713,8 +5885,11 @@ export interface components {
         InvoicePreview: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            document_id: string;
+            /**
+             * Format: uuid
+             * @description Fehlt bei der Vorschau eines Layouts
+             */
+            document_id?: string;
             /** @enum {string} */
             status: "pending";
             /** Format: date-time */
@@ -12968,6 +13143,124 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    importInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listInvoiceLayoutFonts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schriften */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["InvoiceLayoutFont"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    uploadInvoiceLayoutFont: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayoutFont"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteInvoiceLayoutFont: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
     getInvoiceLayout: {
         parameters: {
             query?: never;
@@ -12993,6 +13286,128 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    deleteInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    logo_sha256?: string | null;
+                    fonts?: {
+                        /** @enum {string} */
+                        area: "letterhead" | "document";
+                        name: string;
+                        sha256: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Layout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    exportInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Layoutdatei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    requestInvoiceLayoutPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eingereiht */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
         };
     };
     createInvoiceLayoutVersion: {
@@ -13096,6 +13511,40 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InvoiceLayoutAssignments"];
+            };
+        };
+        responses: {
+            /** @description Neue Zuordnungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayoutAssignments"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    setDefaultInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    layout_id: string | null;
+                };
             };
         };
         responses: {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { formatProblem, formatScope, previewNumber } from '../src/lib/modules-impl/invoice/masters.ts';
 import { defaultSender, patchSender, senderView } from './contacts.ts';
+import { createLayoutsMock } from './layouts.ts';
 import type { DmsContext } from './dms.ts';
 
 /**
@@ -130,6 +131,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	let seedMasters = true;
 	/** Sender data; `null`: nothing stored (`GET settings` says configured=false, finalize answers 422 like the backend). */
 	let sender = defaultSender();
+	const layouts = createLayoutsMock();
 
 	function state(tenantId: string): TenantState {
 		let s = tenants.get(tenantId);
@@ -378,6 +380,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			return true;
 		}
 		if (handleMasters(ctx, s, resource, id)) return true;
+		if (layouts.handle(ctx)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource === 'open-items') return handleOpenItems(ctx, s, id);
 		if (resource !== 'documents') return false;
@@ -678,6 +681,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			foreign.clear();
 			seedMasters = true;
 			sender = defaultSender();
+			layouts.reset();
 		},
 		/** Test helper: one final invoice per entry, due that many days from today (null: no due date). */
 		seedOpenItems: (tenantId: string, dueInDays: (number | null)[]) => {
