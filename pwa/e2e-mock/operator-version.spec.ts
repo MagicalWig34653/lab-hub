@@ -2,6 +2,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { alreadySetUp } from './already-set-up';
 
 // WP-ST5 against the mock backend: operator module switch (AK-ST5-3) and the API version notice (AK-ST5-2).
 
@@ -66,7 +67,7 @@ test('AK-ST5-3 without the operator flag there is no installation switch and the
 });
 
 test('AK-ST5-2 a server with another API version shows a notice with a reload button', async ({ page }) => {
-	await page.route('**/api/v1/auth/setup', (route) => route.fulfill({ json: { needed: false } }));
+	await alreadySetUp(page);
 	await page.goto('/login');
 	await expect(page.getByTestId('login-passkey')).toBeVisible();
 	await expect(page.getByTestId('update-notice')).toHaveCount(0);

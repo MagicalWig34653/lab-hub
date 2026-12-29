@@ -1,12 +1,9 @@
 import { expect, test } from '../e2e/systemprotokolle';
-import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_INVITE_TOKEN, MOCK_RECOVERY_CODE, MOCK_SETUP_TOKEN } from '../mock/api';
+import { alreadySetUp } from './already-set-up';
 
 // AK-F1-2 against the mock backend: invitation -> passkey (virtual authenticator) -> dashboard.
-
-/** Someone has an account already: the sign-in page stays instead of leading to the setup page. */
-const alreadySetUp = (page: Page) => page.route('**/api/v1/auth/setup', (route) => route.fulfill({ json: { needed: false } }));
 
 test.beforeEach(async ({ request }) => {
 	const response = await request.post('/api/__mock/reset');
