@@ -23,7 +23,7 @@ FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
   .env.example deploy/README.md deploy/compose/compose.yaml deploy/compose/compose.s3.yaml
   deploy/swarm scripts/swarm-deploy.sh
-  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-S3.md docs/ENV-INVENTUR.md docs/LIZENZEN.md docs/PAPERLESS-ABLOESUNG.md docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
+  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-SWARM-START.md docs/ANLEITUNG-S3.md docs/ENV-INVENTUR.md docs/LIZENZEN.md docs/PAPERLESS-ABLOESUNG.md docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )
 
 TMP="$(mktemp -d)"; IDX="$(mktemp -u)"; trap 'rm -rf "$TMP" "$IDX" "$IDX.lock"' EXIT
@@ -55,6 +55,7 @@ cd lab-hub-deploy
 deploy/swarm/setup.sh --save-generated ~/labhub-secrets   # fragt alles ab, erzeugt Secrets, startet den Stack
 deploy/swarm/update.sh                                     # neueste Version; --force rollt auch ohne neue Version neu aus
 deploy/swarm/settings.sh                                   # Einstellungen ansehen und ändern, --check prüft
+deploy/swarm/restore.sh --list                             # Sicherungen ansehen; mit Namen: zurückspielen
 ```
 
 Schon mit den früheren Befehlen eingerichtet? `git pull --ff-only`, dann `deploy/swarm/update.sh`: es übernimmt `deploy/.env`
@@ -63,6 +64,7 @@ und die vorhandenen Secrets selbst. `deploy/update.sh`, `deploy/settings.sh` und
 Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3), `deploy/update.sh`, `deploy/settings.sh`.
 
 - Einstellungen liegen in `.env` im Projektordner; die früheren `deploy/swarm/stack.env` und `deploy/.env` gelten noch eine Version lang (mit Hinweis)
+- **Kurzanleitung Swarm** (einrichten, S3, Datenbank-Knoten, Sicherung zurückspielen): `docs/ANLEITUNG-SWARM-START.md`
 - Betrieb in Kurzform: `docs/BETRIEB.md`
 - Dateien auf einem S3-Server speichern: `docs/ANLEITUNG-S3.md`
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
