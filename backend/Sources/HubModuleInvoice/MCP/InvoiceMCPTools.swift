@@ -39,7 +39,7 @@ enum InvoiceMCP {
         "country":{"type":"string","description":"ISO 3166-1 alpha-2, e.g. DE."},"email":{"type":"string"},"vat_id":{"type":"string","description":"e.g. DE123456789"},
         "note":{"type":"string","maxLength":4000,"description":"Internal note, never printed."}
         """
-    private static let senderFields = ["sender_name", "street", "postal_code", "city", "country", "tax_number", "vat_id", "email", "phone", "website", "bank_name", "iban", "bic", "currency", "abbreviation"]
+    private static let senderFields = ["sender_name", "sender_addition", "street", "postal_code", "city", "country", "tax_number", "vat_id", "email", "phone", "mobile", "fax", "website", "bank_name", "iban", "bic", "currency", "abbreviation"]
 
     /// The contact fields for the given arguments. `current` is the stored contact when changing one; its further addresses and e-mails are kept.
     private static func body(_ a: MCPArguments, current: ContactOut?) throws -> ContactBody {
@@ -183,9 +183,9 @@ enum InvoiceMCP {
                 description: "Changes only the given fields; an empty text clears a field. The first save needs sender_name. Applies to documents finalized from now on. "
                     + "require_einvoice can only be switched off (false): while it is on, no invoice without a complete e-invoice can be finalized.",
                 scope: writeSender, permission: "invoice.master.manage", readOnly: false, inputSchema: """
-                {"type":"object","additionalProperties":false,"properties":{"sender_name":{"type":"string","maxLength":200,"description":"Company name."},"street":{"type":"string","maxLength":200},
+                {"type":"object","additionalProperties":false,"properties":{"sender_name":{"type":"string","maxLength":200,"description":"Company name."},"sender_addition":{"type":"string","maxLength":200,"description":"Second line under the name, e.g. the trade."},"street":{"type":"string","maxLength":200},
                 "postal_code":{"type":"string","maxLength":20},"city":{"type":"string","maxLength":100},"country":{"type":"string","description":"ISO 3166-1 alpha-2, e.g. DE."},
-                "tax_number":{"type":"string","maxLength":40},"vat_id":{"type":"string","maxLength":20},"email":{"type":"string"},"phone":{"type":"string","maxLength":50},
+                "tax_number":{"type":"string","maxLength":40},"vat_id":{"type":"string","maxLength":20},"email":{"type":"string"},"phone":{"type":"string","maxLength":50},"mobile":{"type":"string","maxLength":50},"fax":{"type":"string","maxLength":50},
                 "website":{"type":"string","maxLength":200},"bank_name":{"type":"string","maxLength":100},"iban":{"type":"string"},"bic":{"type":"string"},
                 "currency":{"type":"string","description":"ISO 4217, e.g. EUR."},"abbreviation":{"type":"string","description":"1 to 10 letters or digits for document numbers."},
                 "require_einvoice":{"type":"boolean","enum":[false]}}}
@@ -203,6 +203,6 @@ enum InvoiceMCP {
 }
 
 extension InvoiceModule {
-    public var tokenScopes: [String] { InvoiceMCP.scopes }
-    public var mcpTools: [MCPTool] { InvoiceMCP.tools }
+    public var tokenScopes: [String] { InvoiceMCP.scopes + InvoiceLayoutMCP.scopes }
+    public var mcpTools: [MCPTool] { InvoiceMCP.tools + InvoiceLayoutMCP.tools(layoutService) }
 }

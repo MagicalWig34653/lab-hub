@@ -1,0 +1,3927 @@
+{
+  "format" : "lab.layout",
+  "formatVersion" : 1,
+  "layout" : {
+    "media" : [
+      {
+        "byteCount" : 1699,
+        "data" : "iVBORw0KGgoAAAANSUhEUgAAAMgAAABwCAIAAADUo6jRAAAAAXNSR0IArs4c6QAAADhlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAAqACAAQAAAABAAAAyKADAAQAAAABAAAAcAAAAACYJFx6AAAGGUlEQVR4Ae2dP4icVRTFb0wMRmLSRCVdIMFEQQWRaGIqsVGxWK2MCGqnlSAasFC0CMQ/YKWd2qiVbiFqI1aaaBBBBU3EhXQBtYkGIzFBf8PAsCyrO86+87573XOr2WXmfued++ObmTfv3bfurwevDocdaO3AJa0TOp8dGDlgsMyBxAGDJbHVSQ2WGZA4YLAktjqpwTIDEgcMlsRWJzVYZkDigMGS2OqkBssMSBwwWBJbndRgmQGJAwZLYquTGiwzIHHAYElsdVKDZQYkDhgsia1OarDMgMQBgyWx1UkNlhmQOGCwJLY6qcEyAxIHDJbEVic1WGZA4oDBktjqpBtSW7BxU1yzN3bcGNt3xvZdsfXKuGxzbNo80nzubPxxNs78HKd/jNMLcerr+OF4nD+XejhrSdy6jFvsr9gW++fi5rtj502xYeO05bhwPha+ii8/iKPz8dsv077Kz9M4kAys3bfGXY/FDbfH+lXcSi9eiG8+iQ9fjZOfa0xz1pUdSAPWtbfFvU/F7ltWljz9M05+Ee8eiRNHp3+Fn9nKgQRgbb0qDj4X++ZaDWlpnmPz8fazceanpf/330oHhgZr7z3xyMtx+RblGCN+/zVefyKOv6+9irMvcmA4sNZfGg88H3c8vEiM+OHHb8Rbz8TFP8WXcfqRAwOBxazB42/GdQd6F+G7T+OVh0bzFA6xA0NMkDKb8PT8AFRhJShzaQQ4xA50B4t71ZPvxI7rxeP65/RcGgHIcCgd6AsWn6t4BxyQqrGVCEAGYhwyB/qCxaf1/p+rlvUOGYhxyBzoCBYzCz2/A65oGWKQ5NA40AssZkGZr8oWSEKYQ+BAL7CYW1fPgs7gDpIQ5hA40AWsPfuFv9is0hR+SkKeo7UDXcC671Br2U3zJZfXdKzdkunB2rOv8ZqF5t6wpAKRjqYO6MG689GmgjXJSojUDF2UVQwWP56wai9/INK/8zQtkxgsVhivZi1o06H+WzJEItXRzgExWKxbrxKFpFawVAkWe2zYDVElkIpgRyMHlGCxc2v6PTaNxjN7GqQi2NHIASVY7AesFeUEJ7ZXCRa7TGtFOcGJ7ZWCtSvxwJeTxmZrRyMHlGCxI75WlBOc2F4lWOWW/5YTvEbBGnfvSDz4pdLKCV46gER/K+9YiYZpKb0dUIJFp6FaUU5wYnuVYJXbF1pO8BoFi65otaKc4MT2Ku9Y9NqrFeUEJ7ZXCtZC4oEvJ42Wk45GDijBoi9orSgnOLG9SrDoNktf0CqBVAQ7GjmgBIsexnSbrRJIddPldsVSgoVKehhXiUJSK1gqBovO2PQwzh+IRKqjnQNisOi3Tmfs/IFIt4ZvWiYxWGil33r+KCEyv42LFOrBoos//dYzB/J81EDrAunBQvF7L7SW3TQfhww4WjvQBazvPwu6+OcMhPnoCkFpuoCFbs6GoIt/tkASwhwCB3qBxYkjnA2RLZDko1A0RekFFuo5cYSzIfIEYnwIiqwcHcFiDLzvcDZEhkAGx584ZA70BYsfejlx5NS3suFMlxgByPChOtO5Nduz+oKFRpb/vnj/kGxBFQK8Cnk2XqZ+VXewUMaPJ4fnhnlP5B2QS/vXm6n5mPmJQ4CFWG4YLx3s/VmeT+u+V81Myn984UDHyk1U+iDMiRX/rwcD3bEmJvKF/9AB7bw8c+tcwjMLE8+7PBj6jjUZJF386bfuw8YnhhR/kAassY/0W6czNj2MV9MSl1V7rK/66LU4cax4dQrLTwbW2Mkt20ZHpNBtlr6g0zebZJKMdeusMGYtqL/3Dc1kSrAmptBtlr6gdHCk1x5d0ehfRaehcU8Y+izw1ZK9y+wyZT8gO7fYY+PdEBPrhn6QG6yh3fH1Z3Zg6G+FMwv3C3M7YLBy16esOoNVtnS5hRus3PUpq85glS1dbuEGK3d9yqozWGVLl1u4wcpdn7LqDFbZ0uUWbrBy16esOoNVtnS5hRus3PUpq85glS1dbuEGK3d9yqozWGVLl1u4wcpdn7LqDFbZ0uUWbrBy16esOoNVtnS5hRus3PUpq85glS1dbuEGK3d9yqozWGVLl1u4wcpdn7LqDFbZ0uUW/jfcrirSm+PwOwAAAABJRU5ErkJggg==",
+        "id" : "logo",
+        "kind" : "png",
+        "location" : "native"
+      }
+    ],
+    "metaInfo" : {
+
+    },
+    "modelVersion" : 1,
+    "packageInfo" : {
+
+    },
+    "pages" : [
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 842,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 2,
+              "width" : 18,
+              "x" : 0,
+              "y" : 245.8
+            },
+            "id" : "mark-top",
+            "kind" : "shape",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 2,
+              "width" : 16.6,
+              "x" : 0,
+              "y" : 419.3
+            },
+            "id" : "mark-middle",
+            "kind" : "shape",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 2,
+              "width" : 18.4,
+              "x" : 0,
+              "y" : 543.7
+            },
+            "id" : "mark-bottom",
+            "kind" : "shape",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 107.2
+            },
+            "id" : "sender-name",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 121.2
+            },
+            "id" : "sender-line",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 135.2
+            },
+            "id" : "sender-address",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 149.2
+            },
+            "id" : "sender-phone",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 163.2
+            },
+            "id" : "sender-mobile",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 177.2
+            },
+            "id" : "sender-fax",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 191.2
+            },
+            "id" : "sender-mail",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 252.8,
+              "x" : 300,
+              "y" : 205.2
+            },
+            "id" : "sender-web",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 8,
+              "width" : 300,
+              "x" : 73.2,
+              "y" : 105.2
+            },
+            "id" : "return-address",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 70,
+              "width" : 280,
+              "x" : 73.2,
+              "y" : 118
+            },
+            "id" : "recipient",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 28,
+              "width" : 145,
+              "x" : 108.2,
+              "y" : 225
+            },
+            "id" : "title",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 28,
+              "width" : 160,
+              "x" : 253.6,
+              "y" : 225
+            },
+            "id" : "number",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 183.8,
+              "x" : 370,
+              "y" : 234.1
+            },
+            "id" : "date",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 46,
+              "width" : 330,
+              "x" : 108.2,
+              "y" : 260.5
+            },
+            "id" : "opening",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 473,
+              "width" : 595,
+              "x" : 0,
+              "y" : 321.5
+            },
+            "id" : "table",
+            "kind" : "table",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 56.4,
+              "width" : 100.2,
+              "x" : 452.6,
+              "y" : 42.5
+            },
+            "id" : "logo",
+            "kind" : "image",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+              "logo"
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 134.8,
+              "x" : 150,
+              "y" : 811.8
+            },
+            "id" : "tax",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 6,
+              "x" : 290,
+              "y" : 811.8
+            },
+            "id" : "bar",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 80,
+              "x" : 297.8,
+              "y" : 811.8
+            },
+            "id" : "bank",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 24,
+              "x" : 379.8,
+              "y" : 811.8
+            },
+            "id" : "iban-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 162.8,
+              "x" : 390,
+              "y" : 811.8
+            },
+            "id" : "iban",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "first",
+        "line" : {
+
+        },
+        "role" : "page",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 842,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 28,
+              "width" : 160,
+              "x" : 108.2,
+              "y" : 81.5
+            },
+            "id" : "next-title",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 28,
+              "width" : 160,
+              "x" : 259.4,
+              "y" : 81.5
+            },
+            "id" : "next-number",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 200,
+              "x" : 108.2,
+              "y" : 108.7
+            },
+            "id" : "next-date",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 629,
+              "width" : 595,
+              "x" : 0,
+              "y" : 165.6
+            },
+            "id" : "next-table",
+            "kind" : "table",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 56.4,
+              "width" : 100.2,
+              "x" : 452.6,
+              "y" : 42.5
+            },
+            "id" : "logo2",
+            "kind" : "image",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+              "logo"
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 134.8,
+              "x" : 150,
+              "y" : 811.8
+            },
+            "id" : "next-tax",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 6,
+              "x" : 290,
+              "y" : 811.8
+            },
+            "id" : "next-bar",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 80,
+              "x" : 297.8,
+              "y" : 811.8
+            },
+            "id" : "next-bank",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 24,
+              "x" : 379.8,
+              "y" : 811.8
+            },
+            "id" : "next-iban-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 14,
+              "width" : 162.8,
+              "x" : 390,
+              "y" : 811.8
+            },
+            "id" : "next-iban",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "next",
+        "line" : {
+
+        },
+        "role" : "page",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      }
+    ],
+    "report" : {
+      "entries" : [
+
+      ]
+    },
+    "rowTemplates" : [
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 26.1,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 10,
+              "width" : 34,
+              "x" : 72.6,
+              "y" : 0
+            },
+            "id" : "head-qty",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 10,
+              "width" : 200,
+              "x" : 108,
+              "y" : 0
+            },
+            "id" : "head-desc",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 10,
+              "width" : 70,
+              "x" : 419.3,
+              "y" : 0
+            },
+            "id" : "head-price",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 10,
+              "width" : 40,
+              "x" : 511.3,
+              "y" : 0
+            },
+            "id" : "head-total",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Header",
+        "identifier" : "_$(EntryHeader)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 22.9,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 17,
+              "width" : 420,
+              "x" : 108,
+              "y" : 0
+            },
+            "id" : "group",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Title",
+        "identifier" : "_$(EntryTitle)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 30,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 17,
+              "width" : 62.7,
+              "x" : 40,
+              "y" : 0
+            },
+            "id" : "qty",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 17,
+              "width" : 275,
+              "x" : 108,
+              "y" : 0
+            },
+            "id" : "item-title",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 17,
+              "width" : 83.9,
+              "x" : 380,
+              "y" : 0
+            },
+            "id" : "price",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 17,
+              "width" : 81.5,
+              "x" : 466,
+              "y" : 0
+            },
+            "id" : "total",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 275,
+              "x" : 108,
+              "y" : 14.8
+            },
+            "id" : "item-desc",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 6,
+              "width" : 10,
+              "x" : 108,
+              "y" : 30.8
+            },
+            "id" : "item-pad",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Item",
+        "identifier" : "_$(EntryItem)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 22,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 340,
+              "x" : 108,
+              "y" : 0
+            },
+            "id" : "note",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 6,
+              "width" : 10,
+              "x" : 108,
+              "y" : 16
+            },
+            "id" : "note-pad",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Note",
+        "identifier" : "_$(EntryNote)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 22,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 300,
+              "x" : 108,
+              "y" : 0
+            },
+            "id" : "subtotal",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : 0
+            },
+            "id" : "subtotal-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Subtotal",
+        "identifier" : "_$(EntrySubtotal)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 22,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 300,
+              "x" : 108,
+              "y" : 0
+            },
+            "id" : "cost",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : 0
+            },
+            "id" : "cost-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-AdditionalCost",
+        "identifier" : "_$(EntryAdditionalCost)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 21.6,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 2,
+              "width" : 100,
+              "x" : 448,
+              "y" : -6
+            },
+            "id" : "net-line",
+            "kind" : "shape",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 248.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "net-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "net-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-NetTotal",
+        "identifier" : "_$(EntryNetTotal)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 21.6,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 248.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "discount-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "discount-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Discount",
+        "identifier" : "_$(EntryDiscount)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 28.9,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 249.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "tax-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "tax-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Tax",
+        "identifier" : "_$(EntryTax)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 21.6,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 248.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "gross-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "gross-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Total",
+        "identifier" : "_$(EntryTotal)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 14.6,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 248.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "payment-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "payment-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-Payment",
+        "identifier" : "_$(EntryPayment)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 21.6,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 248.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "paid-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "paid-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-TotalPaid",
+        "identifier" : "_$(EntryTotalPaid)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 34.3,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 2,
+              "width" : 100,
+              "x" : 449,
+              "y" : -7.9
+            },
+            "id" : "balance-top",
+            "kind" : "shape",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 248.5,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "balance-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 99.5,
+              "x" : 448,
+              "y" : -0.6
+            },
+            "id" : "balance-value",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 2,
+              "width" : 100,
+              "x" : 449,
+              "y" : 15.600000000000001
+            },
+            "id" : "balance-bottom",
+            "kind" : "shape",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-OpenBalance",
+        "identifier" : "_$(EntryOpenBalance)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 21.6,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 439.5,
+              "x" : 108,
+              "y" : -0.6
+            },
+            "id" : "request",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-RequiredPayment",
+        "identifier" : "_$(EntryRequiredPayment)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      },
+      {
+        "background" : {
+
+        },
+        "bounds" : {
+          "height" : 140,
+          "width" : 595,
+          "x" : 0,
+          "y" : 0
+        },
+        "elements" : [
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 122.4,
+              "x" : 180,
+              "y" : -0.6
+            },
+            "id" : "term-label",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 200,
+              "x" : 306.6,
+              "y" : -0.6
+            },
+            "id" : "term",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 440,
+              "x" : 108,
+              "y" : 72.1
+            },
+            "id" : "closing",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 440,
+              "x" : 108,
+              "y" : 94
+            },
+            "id" : "service",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          },
+          {
+            "background" : {
+
+            },
+            "children" : [
+
+            ],
+            "flow" : {
+
+            },
+            "frame" : {
+              "height" : 16,
+              "width" : 440,
+              "x" : 108,
+              "y" : 112
+            },
+            "id" : "tax-notice",
+            "kind" : "text",
+            "line" : {
+
+            },
+            "mediaIDs" : [
+
+            ],
+            "sourceClass" : "App",
+            "visibility" : {
+              "hidden" : false
+            }
+          }
+        ],
+        "flow" : {
+
+        },
+        "id" : "row-EndNote",
+        "identifier" : "_$(EntryEndNote)",
+        "line" : {
+
+        },
+        "role" : "rowTemplate",
+        "sourceClass" : "App",
+        "visibility" : {
+          "hidden" : false
+        }
+      }
+    ],
+    "scripts" : [
+
+    ],
+    "sourceFormat" : "native",
+    "unmapped" : [
+
+    ]
+  },
+  "name" : "Briefbogen · Rechnung",
+  "options" : {
+    "decorations" : {
+      "balance-bottom" : {
+        "isLine" : true,
+        "stroke" : [
+          0.251,
+          0.251,
+          0.251
+        ],
+        "width" : 1.5
+      },
+      "balance-top" : {
+        "isLine" : true,
+        "stroke" : [
+          0.251,
+          0.251,
+          0.251
+        ],
+        "width" : 0.5
+      },
+      "mark-bottom" : {
+        "isLine" : true,
+        "stroke" : [
+          1,
+          0.145,
+          0
+        ],
+        "width" : 0.5
+      },
+      "mark-middle" : {
+        "isLine" : true,
+        "stroke" : [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "width" : 1
+      },
+      "mark-top" : {
+        "isLine" : true,
+        "stroke" : [
+          1,
+          0.145,
+          0
+        ],
+        "width" : 0.5
+      },
+      "net-line" : {
+        "isLine" : true,
+        "stroke" : [
+          0.251,
+          0.251,
+          0.251
+        ],
+        "width" : 0.5
+      }
+    },
+    "follows" : {
+      "item-desc" : "item-title",
+      "item-pad" : "item-desc",
+      "note-pad" : "note",
+      "service" : "closing",
+      "tax-notice" : "service"
+    },
+    "hideWithout" : {
+      "bar" : "me.bankName",
+      "iban-label" : "me.iban",
+      "next-bar" : "me.bankName",
+      "next-iban-label" : "me.iban",
+      "next-tax" : "me.taxNumber",
+      "sender-fax" : "me.fax",
+      "sender-mobile" : "me.mobile",
+      "sender-phone" : "me.phone",
+      "tax" : "me.taxNumber"
+    },
+    "maxPages" : 1000,
+    "paymentIndices" : {
+
+    },
+    "rowTemplateIDs" : {
+
+    },
+    "shortDates" : true,
+    "taxIndices" : {
+
+    },
+    "text" : {
+      "balance-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "ZU ZAHLENDER BETRAG"
+            }
+          }
+        ]
+      },
+      "balance-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.openBalance"
+            }
+          }
+        ]
+      },
+      "bank" : {
+        "fontName" : "HelveticaNeue-Bold",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.bankName"
+            }
+          }
+        ]
+      },
+      "bar" : {
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "|"
+            }
+          }
+        ]
+      },
+      "closing" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 14.6,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.closing"
+            }
+          }
+        ]
+      },
+      "cost" : {
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.title"
+            }
+          }
+        ]
+      },
+      "cost-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.totalPrice"
+            }
+          }
+        ]
+      },
+      "date" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.city"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : ", den "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "entry.entryDate"
+            }
+          }
+        ]
+      },
+      "discount-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "DOKUMENTRABATT"
+            }
+          }
+        ]
+      },
+      "discount-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.discount"
+            }
+          }
+        ]
+      },
+      "gross-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "SUMME BRUTTO"
+            }
+          }
+        ]
+      },
+      "gross-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.gross"
+            }
+          }
+        ]
+      },
+      "group" : {
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "lineHeight" : 14.75,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.title"
+            }
+          }
+        ]
+      },
+      "head-desc" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 7,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "BESCHREIBUNG"
+            }
+          }
+        ]
+      },
+      "head-price" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 7,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "EINZELPREIS"
+            }
+          }
+        ]
+      },
+      "head-qty" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 7,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "MENGE"
+            }
+          }
+        ]
+      },
+      "head-total" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 7,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "PREIS"
+            }
+          }
+        ]
+      },
+      "iban" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Bold",
+        "fontSize" : 10,
+        "kern" : 0.32,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.iban"
+            }
+          }
+        ]
+      },
+      "iban-label" : {
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "IBAN"
+            }
+          }
+        ]
+      },
+      "item-desc" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 14.6,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.desc"
+            }
+          }
+        ]
+      },
+      "item-pad" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : ""
+            }
+          }
+        ]
+      },
+      "item-title" : {
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "lineHeight" : 14.75,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.title"
+            }
+          }
+        ]
+      },
+      "net-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "SUMME NETTO"
+            }
+          }
+        ]
+      },
+      "net-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.net"
+            }
+          }
+        ]
+      },
+      "next-bank" : {
+        "fontName" : "HelveticaNeue-Bold",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.bankName"
+            }
+          }
+        ]
+      },
+      "next-bar" : {
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "|"
+            }
+          }
+        ]
+      },
+      "next-date" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "kern" : 0.56,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "VOM "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "entry.entryDate"
+            }
+          }
+        ]
+      },
+      "next-iban" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Bold",
+        "fontSize" : 10,
+        "kern" : 0.32,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.iban"
+            }
+          }
+        ]
+      },
+      "next-iban-label" : {
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "IBAN"
+            }
+          }
+        ]
+      },
+      "next-number" : {
+        "fontName" : "Helvetica-Bold",
+        "fontSize" : 24,
+        "kern" : 0.62,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.nr"
+            }
+          }
+        ]
+      },
+      "next-tax" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "kern" : 0.31,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "ST-NR. "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.taxNumber"
+            }
+          }
+        ]
+      },
+      "next-title" : {
+        "fontName" : "Helvetica-Bold",
+        "fontSize" : 24,
+        "kern" : 0.62,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "RECHNUNG"
+            }
+          }
+        ]
+      },
+      "note" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 14.6,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.desc"
+            }
+          }
+        ]
+      },
+      "note-pad" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : ""
+            }
+          }
+        ]
+      },
+      "number" : {
+        "fontName" : "Helvetica-Bold",
+        "fontSize" : 24,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.nr"
+            }
+          }
+        ]
+      },
+      "opening" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 13.6,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.opening"
+            }
+          }
+        ]
+      },
+      "paid-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "BEREITS BEZAHLT"
+            }
+          }
+        ]
+      },
+      "paid-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.totalPaid"
+            }
+          }
+        ]
+      },
+      "payment-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "ZAHLUNG "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "payment.paymentDate"
+            }
+          }
+        ]
+      },
+      "payment-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "payment.amount"
+            }
+          }
+        ]
+      },
+      "price" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.price"
+            }
+          }
+        ]
+      },
+      "qty" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.quantity"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : " "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "item.unit"
+            }
+          }
+        ]
+      },
+      "recipient" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 13.35,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "object.resolvedFormattedAddress"
+            }
+          }
+        ]
+      },
+      "request" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.requestedPaymentText"
+            }
+          }
+        ]
+      },
+      "return-address" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 5,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.company"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : " "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.custom1"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : "  |  "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.streetNr"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : "  |  "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.zip"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : " "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.city"
+            }
+          }
+        ]
+      },
+      "sender-address" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.streetNr"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : ", "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.zip"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : " "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.city"
+            }
+          }
+        ]
+      },
+      "sender-fax" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "Fax "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.fax"
+            }
+          }
+        ]
+      },
+      "sender-line" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.custom1"
+            }
+          }
+        ]
+      },
+      "sender-mail" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.email"
+            }
+          }
+        ]
+      },
+      "sender-mobile" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "Mobil "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.mobile"
+            }
+          }
+        ]
+      },
+      "sender-name" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.company"
+            }
+          }
+        ]
+      },
+      "sender-phone" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "Fon "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.phone"
+            }
+          }
+        ]
+      },
+      "sender-web" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "me.website"
+            }
+          }
+        ]
+      },
+      "service" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 14.6,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.serviceText"
+            }
+          }
+        ]
+      },
+      "subtotal" : {
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.title"
+            }
+          }
+        ]
+      },
+      "subtotal-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.totalPrice"
+            }
+          }
+        ]
+      },
+      "tax" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Thin",
+        "fontSize" : 10,
+        "kern" : 0.31,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "ST-NR. "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "me.taxNumber"
+            }
+          }
+        ]
+      },
+      "tax-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "ZUZÜGLICH "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "item.title"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : " "
+            }
+          },
+          {
+            "placeholder" : {
+              "_0" : "item.taxRate"
+            }
+          },
+          {
+            "literal" : {
+              "_0" : "%"
+            }
+          }
+        ]
+      },
+      "tax-notice" : {
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "lineHeight" : 14.6,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.taxNotice"
+            }
+          }
+        ]
+      },
+      "tax-value" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Light",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.amount"
+            }
+          }
+        ]
+      },
+      "term" : {
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "kern" : 0.56,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.paymentTermText"
+            }
+          }
+        ]
+      },
+      "term-label" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "kern" : 0.56,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "entry.paymentTermLabel"
+            }
+          }
+        ]
+      },
+      "title" : {
+        "fontName" : "Helvetica-Bold",
+        "fontSize" : 24,
+        "tokens" : [
+          {
+            "literal" : {
+              "_0" : "RECHNUNG"
+            }
+          }
+        ]
+      },
+      "total" : {
+        "alignment" : "right",
+        "fontName" : "HelveticaNeue-Medium",
+        "fontSize" : 11,
+        "tokens" : [
+          {
+            "placeholder" : {
+              "_0" : "item.totalPrice"
+            }
+          }
+        ]
+      }
+    },
+    "textColors" : {
+      "balance-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "balance-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "bank" : [
+        0.875,
+        0.155,
+        0.063
+      ],
+      "bar" : [
+        0.875,
+        0.155,
+        0.063
+      ],
+      "closing" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "cost" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "cost-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "date" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "discount-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "discount-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "gross-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "gross-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "group" : [
+        1,
+        0.145,
+        0
+      ],
+      "head-desc" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "head-price" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "head-qty" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "head-total" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "iban" : [
+        0.875,
+        0.155,
+        0.063
+      ],
+      "iban-label" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "item-desc" : [
+        0.502,
+        0.502,
+        0.502
+      ],
+      "item-pad" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "item-title" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "net-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "net-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "next-bank" : [
+        0.875,
+        0.155,
+        0.063
+      ],
+      "next-bar" : [
+        0.875,
+        0.155,
+        0.063
+      ],
+      "next-date" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "next-iban" : [
+        0.875,
+        0.155,
+        0.063
+      ],
+      "next-iban-label" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "next-number" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "next-tax" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "next-title" : [
+        1,
+        0.145,
+        0
+      ],
+      "note" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "note-pad" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "number" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "opening" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "paid-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "paid-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "payment-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "payment-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "price" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "qty" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "recipient" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "request" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "return-address" : [
+        0,
+        0,
+        0
+      ],
+      "sender-address" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-fax" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-line" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-mail" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-mobile" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-name" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-phone" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "sender-web" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "service" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "subtotal" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "subtotal-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "tax" : [
+        0.34,
+        0.34,
+        0.34
+      ],
+      "tax-label" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "tax-notice" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "tax-value" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "term" : [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "term-label" : [
+        1,
+        0.145,
+        0
+      ],
+      "title" : [
+        1,
+        0.145,
+        0
+      ],
+      "total" : [
+        0.251,
+        0.251,
+        0.251
+      ]
+    }
+  }
+}

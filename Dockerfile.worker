@@ -14,8 +14,19 @@ FROM ghcr.io/typst/typst:0.15.1@sha256:032e292249bcd378480cc7c142cfa324b63ef8aad
 
 FROM ubuntu:24.04 AS fonts
 ADD --checksum=sha256:9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip /tmp/inter.zip
+# Free substitutes for imported invoice layouts (InvoiceLayoutFont.swift); licences in legal/third-party/
+ADD --checksum=sha256:72fb4879348de928b7a8ea24a0d83e58640483d3a970fd955022885131b71791 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-ExtraLight.ttf /fonts/
+ADD --checksum=sha256:809a32275b12d39c91cbd5cda7c6d8226254c47f09c2f229d1cfe70df25c0edc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Light.ttf /fonts/
+ADD --checksum=sha256:cfc5795f8333c94332ec2d2634056a9a7637484f89fa0f6f7d1a4efcfdfb0efa https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Regular.ttf /fonts/
+ADD --checksum=sha256:fcd1b63fe155f79ed604db024a02644969f64e39e26c38834ea810d53d978b53 https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Medium.ttf /fonts/
+ADD --checksum=sha256:9e031fc8f55dbc6ba253dae593f434dc52e1c0a838b4b66cd226cc6ca3463ebc https://raw.githubusercontent.com/googlefonts/NunitoSans/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf/NunitoSans-Bold.ttf /fonts/
+ADD --checksum=sha256:fda623da606ee230c84dab1c79e534341557510663c81b56ba57a320d36cbc2d https://github.com/googlefonts/roboto-3-classic/releases/download/v3.012/Roboto_v3.012.zip /tmp/roboto.zip
+ADD --checksum=sha256:7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz /tmp/liberation.tar.gz
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/* \
- && unzip -j /tmp/inter.zip extras/ttf/Inter-Regular.ttf extras/ttf/Inter-Bold.ttf -d /fonts && chmod 0644 /fonts/*
+ && unzip -j /tmp/inter.zip extras/ttf/Inter-Regular.ttf extras/ttf/Inter-Bold.ttf -d /fonts \
+ && unzip -j /tmp/roboto.zip android/static/Roboto-Thin.ttf android/static/Roboto-Light.ttf android/static/Roboto-Regular.ttf android/static/Roboto-Medium.ttf android/static/Roboto-Bold.ttf -d /fonts \
+ && tar -xzf /tmp/liberation.tar.gz -C /fonts --strip-components=1 --no-same-owner liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf \
+ && chmod 0755 /fonts && chmod 0644 /fonts/*
 
 FROM swift:6.2-noble AS build
 WORKDIR /src

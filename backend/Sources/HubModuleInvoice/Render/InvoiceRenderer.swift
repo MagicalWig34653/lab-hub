@@ -35,26 +35,41 @@ struct InvoiceRenderTools: Sendable {
 
 struct InvoiceRenderer: Sendable {
     /// Ohne diese Dateien nähme Typst still eine Ersatzschrift und das PDF sähe anders aus.
-    static let requiredFonts = ["Inter-Regular.ttf", "Inter-Bold.ttf"]
+    static let requiredFonts = ["Inter-Regular.ttf", "Inter-Bold.ttf"] + InvoiceFontSubstitute.files
 
     var tools = InvoiceRenderTools()
 
     func render(_ documentJSON: Data, attachment: InvoiceRenderAttachment? = nil, layout: InvoiceRenderLayout? = nil) async throws -> Data {
-        let prepared = try InvoiceRenderData.prepare(documentJSON, attach: attachment != nil, layout: layout)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let json: Data, template: String, createdAt: Int, usesLogo: Bool
+        if let layout, let positional = layout.positional {
+            let prepared = try InvoicePositionalData.prepare(documentJSON, attach: attachment != nil, layout: positional, assets: layout.assets)
+            (json, template, createdAt, usesLogo) = (try encoder.encode(prepared.data), InvoicePositionalTemplate.template, prepared.createdAt, false)
+        } else {
+            let prepared = try InvoiceRenderData.prepare(documentJSON, attach: attachment != nil, layout: layout)
+            (json, template, createdAt, usesLogo) = (try encoder.encode(prepared.data), InvoiceStandardLayout.template, prepared.createdAt, prepared.data.layout?.logo != nil)
+        }
         guard Self.requiredFonts.allSatisfy({ FileManager.default.fileExists(atPath: tools.fontDirectory + "/" + $0) }) else { throw InvoiceRenderError.toolMissing("fonts") }
         let dir = URL(fileURLWithPath: tools.tempRoot, isDirectory: true).appendingPathComponent("lh-render-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(prepared.data).write(to: dir.appendingPathComponent("data.json"))
-        try Data(InvoiceStandardLayout.template.utf8).write(to: dir.appendingPathComponent("main.typ"))
+        try json.write(to: dir.appendingPathComponent("data.json"))
+        try Data(template.utf8).write(to: dir.appendingPathComponent("main.typ"))
         if let attachment { try attachment.xml.write(to: dir.appendingPathComponent(FacturXMetadata.fileName)) }
         // WP-R6d: Logo unter festem Namen (geprüftes PNG/JPEG des Mandanten), nur wenn die Vorlage es verwendet
-        if let logo = layout?.logo, let name = layout?.logoFileName, prepared.data.layout?.logo != nil { try logo.write(to: dir.appendingPathComponent(name)) }
+        if let logo = layout?.logo, let name = layout?.logoFileName, usesLogo { try logo.write(to: dir.appendingPathComponent(name)) }
+        for (sha, asset) in layout?.assets ?? [:] {
+            if asset.contentType.hasPrefix("font/") {
+                guard let font = InvoiceLayoutFont.renamed(asset.data, family: InvoiceLayoutFont.family(sha)) else { throw InvoiceRenderError.invalidDocument("font") }
+                try font.write(to: dir.appendingPathComponent("font-\(sha.prefix(16)).otf"))
+            } else {
+                try asset.data.write(to: dir.appendingPathComponent(InvoicePositionalData.fileName(sha256: sha, contentType: asset.contentType)))
+            }
+        }
 
-        try await compilePDF(in: dir, createdAt: prepared.createdAt)
+        try await compilePDF(in: dir, createdAt: createdAt)
         guard let attachment else { return try Data(contentsOf: dir.appendingPathComponent("out.pdf")) }
         return try await addFacturXMetadata(attachment.conformanceLevel, dir: dir)
     }
@@ -63,7 +78,7 @@ struct InvoiceRenderer: Sendable {
         // Paketverzeichnisse zeigen ins Leere: die Vorlage importiert nichts, und ein Paket würde auch nicht geladen
         let packages = dir.appendingPathComponent("packages").path
         try await run("typst", tools.typst, [
-            "compile", "--root", dir.path, "--ignore-system-fonts", "--font-path", tools.fontDirectory,
+            "compile", "--root", dir.path, "--ignore-system-fonts", "--font-path", tools.fontDirectory, "--font-path", dir.path,
             "--package-path", packages, "--package-cache-path", packages, "--pdf-standard", "a-3b",
             "--creation-timestamp", String(createdAt), "--jobs", "1", "main.typ", "out.pdf"
         ], dir: dir)
