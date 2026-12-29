@@ -2,13 +2,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from './virtual-authenticator';
+import { chooseCustomer } from './choose-customer';
 
 // Card 3E3CDA78 against the REAL backend: a fresh tenant has no document types and no number series. The master data page
 // sets up the standard set, an own series with a first number above 1 is only "first number set" (not "numbers issued"), a
 // type gets a new series from its own form, a new order without customers and a draft without sender data say what is
 // missing (finalize locked until the sender data exist), and after a finalized quote its series shows "Nummern vergeben" (format locked). Synthetic data only.
 // Runs against the built image: `scripts/e2e-invoice-stack.sh <image> [shotdir]` (also in the Docker workflow, pictures as
-// artifact). The customer and the sender data come through the API: the PWA has no page for them yet (follow-up card).
+// artifact). The customer and the sender data come through the API here; invoice-customers.spec.ts enters them in the interface.
 const setupToken = process.env.E2E_SETUP_TOKEN;
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 
@@ -116,14 +117,14 @@ test('AK-F6m-6 real backend: fresh tenant -> standard set -> own series -> hints
 	await expect(page.getByTestId('invoice-no-contacts')).toContainText('Noch keine Kunden');
 	await shots(page, 'auftrag-ohne-kunden');
 
-	// 5. a customer through the API (no PWA page yet); finalize without sender data says what is missing
+	// 5. a customer through the API; finalize without sender data says what is missing
 	const contact = await context.request.post(`/api/v1/tenants/${tenant}/contacts`, {
 		headers,
 		data: { kind: 'organization', display_name: 'Muster GmbH', is_customer: true, addresses: [{ street: 'Hauptstraße 2', postal_code: '54321', city: 'Beispielort', country: 'DE' }] }
 	});
 	expect(contact.status()).toBe(201);
 	await page.goto('/invoice/new?kind=quote');
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('120');
 	await page.getByTestId('invoice-save').click();

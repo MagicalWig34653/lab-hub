@@ -1,7 +1,10 @@
+import Building2 from '@lucide/svelte/icons/building-2';
 import Hash from '@lucide/svelte/icons/hash';
 import ReceiptText from '@lucide/svelte/icons/receipt-text';
 import Truck from '@lucide/svelte/icons/truck';
+import Users from '@lucide/svelte/icons/users';
 import type { ModuleManifest } from '#lib/modules/manifest';
+import { customersDe, customersEn } from './messages-customers';
 import { mastersDe, mastersEn } from './messages-masters';
 
 /** Invoice hook-in (WP-F6a slice, the rest of WP-F6 follows): routes below `src/routes/(app)/invoice/`, components next to this file. */
@@ -17,6 +20,8 @@ export const invoiceManifest: ModuleManifest = {
 			items: [
 				{ id: 'documents', path: '/invoice', labelKey: 'invoice.nav.documents', icon: ReceiptText, permission: 'invoice.document.read', testId: 'nav-invoice', matches: /^\/invoice(\/new|\/[0-9A-Fa-f-]{36}(\/edit)?)?$/ },
 				{ id: 'foreign', path: '/invoice/foreign-orders', labelKey: 'invoice.nav.foreign', icon: Truck, permission: 'invoice.document.read', testId: 'invoice-nav-foreign' },
+				{ id: 'customers', path: '/invoice/customers', labelKey: 'invoice.nav.customers', icon: Users, permission: 'contact.contact.read', testId: 'invoice-nav-customers' },
+				{ id: 'sender', path: '/invoice/sender', labelKey: 'invoice.nav.sender', icon: Building2, permission: 'invoice.master.read', testId: 'invoice-nav-sender' },
 				{ id: 'masters', path: '/invoice/masters', labelKey: 'invoice.nav.masters', icon: Hash, permission: 'invoice.master.read', testId: 'invoice-nav-masters' }
 			]
 		}
@@ -24,6 +29,7 @@ export const invoiceManifest: ModuleManifest = {
 	messages: {
 		de: {
 			...mastersDe,
+			...customersDe,
 			'nav.invoice': 'invoice',
 			'invoice.open.open.title': 'Offene Rechnungen',
 			'invoice.open.open.lead': 'Fertige Rechnungen, die noch nicht vollständig bezahlt sind.',
@@ -72,7 +78,6 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.titleQuote': 'Neues Angebot',
 			'invoice.form.titleOrder': 'Neuer Auftrag',
 			'invoice.form.contact': 'Kunde',
-			'invoice.form.contactChoose': 'Kunde wählen …',
 			'invoice.form.issueDate': 'Belegdatum',
 			'invoice.form.deliveryDate': 'Liefertermin',
 			'invoice.form.note': 'Notiz',
@@ -107,7 +112,6 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.toDocument': 'Zum Beleg',
 			'invoice.form.leadEdit': 'Die Summen rechnet der Server mit. Gespeichert wird erst mit „Änderungen speichern“.',
 			'invoice.form.saveEdit': 'Änderungen speichern',
-			'invoice.form.contactStored': 'Bisheriger Kunde',
 			'invoice.form.line.text': 'Textzeile',
 			'invoice.preview.title': 'Summen',
 			'invoice.preview.current': 'Vorschau, noch nicht gespeichert.',
@@ -141,16 +145,12 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.conflict.both': '{field}: auch an anderer Stelle geändert. Im Formular steht deine Fassung.',
 			'invoice.conflict.bothStored': 'Gespeichert ist „{value}“.',
 			'invoice.conflict.lost': 'Deine Änderungen konnten deshalb nicht übernommen werden.',
-			'invoice.leave.cancel': 'Weiter bearbeiten',
 			'invoice.form.titleEditFor': 'Entwurf bearbeiten: {kind} für {name}',
 			'invoice.detail.saved': 'Änderungen gespeichert.',
 			'invoice.edit.forbidden': 'Du darfst diesen Beleg ansehen, aber nicht bearbeiten. Bearbeiten darf nur, wer Belege bearbeiten darf. Bitte eine solche Person um die Änderung.',
 			'invoice.edit.home': 'Zur Startseite',
 			'invoice.conflict.view': 'Gespeicherten Stand ansehen (neuer Tab)',
 			'invoice.conflict.reload': 'Gespeicherten Stand laden (verwirft meine Eingaben)',
-			'invoice.leave.title': 'Änderungen verwerfen?',
-			'invoice.leave.text': 'Deine Änderungen sind noch nicht gespeichert.',
-			'invoice.leave.confirm': 'Verwerfen',
 			'invoice.form.loadTitle': 'Entwurf bearbeiten',
 			'invoice.form.loadFailed': 'Der Entwurf konnte nicht geladen werden.',
 			'invoice.pdf.who': 'Erzeugen darf es nur, wer Belege abschließen darf. Bitte eine solche Person darum und prüfe danach erneut.',
@@ -240,6 +240,7 @@ export const invoiceManifest: ModuleManifest = {
 		},
 		en: {
 			...mastersEn,
+			...customersEn,
 			'nav.invoice': 'invoice',
 			'invoice.open.open.title': 'Open invoices',
 			'invoice.open.open.lead': 'Final invoices that are not fully paid yet.',
@@ -288,7 +289,6 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.titleQuote': 'New quote',
 			'invoice.form.titleOrder': 'New order',
 			'invoice.form.contact': 'Customer',
-			'invoice.form.contactChoose': 'Choose a customer …',
 			'invoice.form.issueDate': 'Document date',
 			'invoice.form.deliveryDate': 'Delivery date',
 			'invoice.form.note': 'Note',
@@ -323,7 +323,6 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.toDocument': 'Open the document',
 			'invoice.form.leadEdit': 'The server calculates the totals as you type. Nothing is stored until you save the changes.',
 			'invoice.form.saveEdit': 'Save changes',
-			'invoice.form.contactStored': 'Current customer',
 			'invoice.form.line.text': 'Text line',
 			'invoice.preview.title': 'Totals',
 			'invoice.preview.current': 'Preview, not saved yet.',
@@ -357,16 +356,12 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.conflict.both': '{field}: also changed elsewhere. The form shows your version.',
 			'invoice.conflict.bothStored': 'Stored is “{value}”.',
 			'invoice.conflict.lost': 'So your changes could not be applied.',
-			'invoice.leave.cancel': 'Keep editing',
 			'invoice.form.titleEditFor': 'Edit draft: {kind} for {name}',
 			'invoice.detail.saved': 'Changes saved.',
 			'invoice.edit.forbidden': 'You may view this document but not edit it. Only people who may edit documents can change it. Ask one of them.',
 			'invoice.edit.home': 'Go to the start page',
 			'invoice.conflict.view': 'View saved version (new tab)',
 			'invoice.conflict.reload': 'Load saved version (discards my input)',
-			'invoice.leave.title': 'Discard changes?',
-			'invoice.leave.text': 'Your changes are not saved yet.',
-			'invoice.leave.confirm': 'Discard',
 			'invoice.form.loadTitle': 'Edit draft',
 			'invoice.form.loadFailed': 'The draft could not be loaded.',
 			'invoice.pdf.who': 'Only someone who may finalize documents can create it. Ask such a person, then check again.',

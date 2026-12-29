@@ -22,7 +22,7 @@ export async function loadMasters(tenant: string): Promise<Masters> {
 		safe(dmsApi.types(tenant)),
 		safe(dmsApi.tags(tenant)),
 		safe(dmsApi.customFields(tenant)),
-		safe(contactApi.list(tenant, { limit: 200 })),
+		safe(contactApi.all(tenant).then((items) => ({ items }))),
 		safe(dmsAdminApi.masters(tenant, 'storage-paths'))
 	]);
 	const named = (list: DmsMaster[]) => list.map((x) => ({ id: x.id, name: x.name ?? '' }));

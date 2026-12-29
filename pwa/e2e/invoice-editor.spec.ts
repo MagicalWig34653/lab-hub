@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from './virtual-authenticator';
+import { chooseCustomer } from './choose-customer';
 
 // WP-F6b against the REAL backend and render worker: create a draft, change a position in the editor, the totals preview (computed by
 // the server) updates, save, finalize, then view and download the PDF of the server renderer. Synthetic data only.
@@ -75,7 +76,7 @@ test('AK-F6b real backend: draft -> change position -> server totals update -> f
 
 	// draft
 	await page.goto('/invoice/new?kind=quote');
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('100');
 	await page.getByTestId('invoice-save').click();

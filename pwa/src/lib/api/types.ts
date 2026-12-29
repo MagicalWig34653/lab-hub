@@ -238,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
-         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes `dms.read` und `dms.suggest`, an einen Mandanten gebunden. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes der Module (`dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`), an einen Mandanten gebunden. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
          */
         post: operations["postMcp"];
         delete?: never;
@@ -2560,7 +2560,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Einzelne Absenderdaten und Einstellungen aendern (Berechtigung invoice.master.manage)
+         * @description Aendert nur die genannten Felder, null leert ein Feld; alles andere bleibt. Beim ersten Speichern ist sender_name Pflicht. Audit invoice.settings.updated; rev zaehlt jede Aenderung.
+         */
+        patch: operations["updateInvoiceSettings"];
         trace?: never;
     };
     "/api/v1/tenants/{tenant}/invoice/settings/reporting": {
@@ -4190,6 +4194,10 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Nur in der Liste: Ort der ersten Anschrift */
+            city?: string;
+            /** @description Nur in der Liste: erste E-Mail-Adresse */
+            email?: string;
             /** @description Nur in der Einzelansicht */
             addresses?: components["schemas"]["Address"][];
             emails?: components["schemas"]["ContactEmail"][];
@@ -5246,6 +5254,28 @@ export interface components {
             /** @default 3 */
             foreign_order_warn_days: number;
         };
+        /** @description Wie InvoiceSettingsInput, alle Felder optional; nur genannte Felder werden geaendert. */
+        InvoiceSettingsPatch: {
+            sender_name?: string;
+            street?: string | null;
+            postal_code?: string | null;
+            city?: string | null;
+            country?: string | null;
+            tax_number?: string | null;
+            vat_id?: string | null;
+            email?: string | null;
+            phone?: string | null;
+            website?: string | null;
+            bank_name?: string | null;
+            iban?: string | null;
+            bic?: string | null;
+            currency?: string;
+            payment_term_days?: number;
+            abbreviation?: string | null;
+            footer_text?: string | null;
+            require_einvoice?: boolean;
+            foreign_order_warn_days?: number;
+        };
         InvoiceTaxPeriod: {
             /** Format: uuid */
             id: string;
@@ -5401,6 +5431,8 @@ export interface components {
             kind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
             /** Format: uuid */
             contact_id: string | null;
+            /** @description Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt */
+            contact_name?: string | null;
             /** Format: uuid */
             series_id: string | null;
             /** @enum {string} */
@@ -8054,8 +8086,11 @@ export interface operations {
                 count?: components["parameters"]["Count"];
                 /** @description Suche in Name, Aliasen, USt-ID, E-Mail */
                 q?: string;
-                role?: "customer" | "supplier" | "correspondent";
+                /** @description non_customer = alle Kontakte ohne Kundenmerkmal */
+                role?: "customer" | "supplier" | "correspondent" | "non_customer";
                 kind?: "person" | "organization";
+                /** @description created = nach Anlage (Standard), name = nach Anzeigename; ein Cursor gilt nur fuer seine Sortierung */
+                sort?: "created" | "name";
             };
             header?: never;
             path: {
@@ -11537,6 +11572,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InvoiceSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceSettingsPatch"];
             };
         };
         responses: {

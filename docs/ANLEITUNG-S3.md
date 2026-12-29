@@ -3,6 +3,24 @@
 lab-hub spricht die allgemeine S3-API (Signatur v4, Path-Style: `https://server/bucket/schlüssel`). Der S3-Server läuft
 **außerhalb** des Stacks; lab-hub bringt keinen mit. Welcher Server im Cluster läuft, ist noch offen.
 
+## Kurz: das stellst du ein
+
+1. Am S3-Server (zum Beispiel Garage oder MinIO) einen **Bucket** anlegen, etwa `labhub`.
+2. Dort einen **Zugangsschlüssel** nur für diesen Bucket anlegen. Du bekommst zwei Werte: Zugriffsschlüssel und geheimer Schlüssel.
+3. In lab-hub diese Werte eintragen (wie, steht unter [Einstellen](#einstellen)):
+
+   | Einstellung | Wert |
+   |---|---|
+   | `OBJECT_STORE` | `s3` |
+   | `S3_ENDPOINT` | Adresse des S3-Servers, z. B. `https://s3.example.org` (ohne Bucket am Ende) |
+   | `S3_BUCKET` | Name des Buckets |
+   | `S3_REGION` | Region des Servers. Garage: meist `garage`, sonst `us-east-1` (Vorgabe) |
+   | `S3_ACCESS_KEY` | Zugriffsschlüssel, verdeckt eingeben |
+   | `S3_SECRET_KEY` | geheimer Schlüssel, verdeckt eingeben |
+
+4. Ausrollen. Das Skript prüft die Verbindung selbst und nennt den Fehler, falls etwas nicht passt.
+5. In lab-hub ein Dokument hochladen und wieder öffnen. Fertig.
+
 ## Was sich ändert
 
 - Neue Dateien gehen in den Bucket. **Ältere bleiben, wo sie sind** (PostgreSQL oder Volume) und bleiben lesbar. Es wird nichts verschoben.
