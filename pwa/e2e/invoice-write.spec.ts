@@ -112,6 +112,9 @@ test('real backend: invoice written directly, finalized, XRechnung, part payment
 			await page.getByTestId('customer-city').fill('Beispielort');
 			await page.getByTestId('customer-email').fill('einkauf@example.org');
 			await page.getByTestId('customer-save').click();
+			// the open sheet keeps the focus: whatever is typed before it closes is lost
+			await expect(page.getByTestId('customer-sheet')).toBeHidden();
+			await expect(page.getByTestId('invoice-contact')).toContainText('Beispiel Verlag GmbH');
 		} else await chooseCustomer(page, 'Beispiel Verlag GmbH');
 		await fillInvoice();
 		await shot(page, `1-neu-${device}`);
