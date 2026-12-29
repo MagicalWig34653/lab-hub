@@ -90,6 +90,38 @@ final class DMSS3StoreTests: DMSTestBase, @unchecked Sendable {
         try await switched.asyncShutdown()
     }
 
+    /// Upload, view and delete for good: with S3 the document's bytes leave the bucket when it is purged.
+    func testUploadViewDeleteInBucket() async throws {
+        let s3 = try TestS3.store()
+        let w = try await world()
+        let tenant = try XCTUnwrap(UUID(uuidString: w.tenantA))
+        useS3 = true
+        let app = try await makeApp()
+        do {
+            let data = pdf("delete-\(UUID().uuidString)", padding: 70_000)
+            let key = try ObjectKey(tenantID: tenant, sha256: hex(data))
+            let created = try await upload(w.alice, w.tenantA, data, query: "filename=weg.pdf", via: app)
+            XCTAssertEqual(created.status, .created, "\(created.json)")
+            let id = try XCTUnwrap(created.json["id"] as? String)
+            let document = base(w.tenantA) + "/documents/\(id)"
+            let viewed = try await raw(app, .GET, document + "/file", token: w.alice.token)
+            XCTAssertEqual(viewed.body, data)
+            try await aTrue(try await s3.exists(key))
+
+            try await db.raw("UPDATE dms_documents SET doc_date = '2001-02-03' WHERE id = \(bind: UUID(uuidString: id)!)").run() // retention period over
+            let trashed = try await call(app, .POST, document + "/trash", json: ["reason": "test"], token: w.alice.token)
+            XCTAssertEqual(trashed.status, .ok, "\(trashed.json)")
+            try await aTrue(try await s3.exists(key))   // the trash keeps the bytes
+            let purged = try await raw(app, .POST, document + "/purge", token: w.alice.token)
+            XCTAssertEqual(purged.status, .ok, "\(purged.json)")
+            XCTAssertEqual(purged.json["blobs_removed"] as? Int, 1)
+            try await aTrue(try await !s3.exists(key))
+            let gone = try await raw(app, .GET, document + "/file", token: w.alice.token)
+            XCTAssertEqual(gone.status, .notFound)
+        } catch { try await app.asyncShutdown(); throw error }
+        try await app.asyncShutdown()
+    }
+
     /// Retention deletes and the orphan sweep reach the earlier store as well as the bucket.
     func testDeleteAndSweepReachBothStores() async throws {
         let config = try TestS3.config()
