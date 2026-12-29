@@ -316,7 +316,7 @@ test('operator: a shorter default retention is explained and asked for, only whe
 	await page.getByTestId('docop-save').click();
 	const box = page.getByTestId('docop-shorter');
 	await expect(box).toContainText('12 Jahre');
-	await expect(box).toContainText('aller Mandanten');
+	await expect(box).toContainText('aller Firmen');
 	await expect(box).toContainText('endgültig löschen');
 	await expect(page.getByTestId('docop-retention')).toBeDisabled();
 	expect(await op()).toBe(12);
