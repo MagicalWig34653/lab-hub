@@ -239,3 +239,44 @@ test('connected AI clients: on the backup page without the document module, on t
 	await page.getByTestId('grant-revoke-dialog').getByRole('button', { name: 'Widerrufen' }).click();
 	await expect(page.getByTestId('grants-empty')).toHaveText('Noch kein KI-Client verbunden.');
 });
+
+// A tenant owner can revoke a webhook client's access even without the DMS or backup pages.
+test('a tenant owner without the document module can revoke webhook access', async ({ page, context, browser }) => {
+	await bootstrap(page, context);
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toHaveCount(0);
+	const session = await (await page.request.get('/api/v1/auth/session')).json();
+	const invitation = await page.request.post(`/api/v1/tenants/${session.memberships[0].tenant_id}/invitations`, {
+		headers: { 'X-CSRF-Token': session.csrf_token },
+		data: { role: 'owner' }
+	});
+	const { token } = await invitation.json();
+	const other = await browser.newContext({ locale: 'de-DE' });
+	try {
+		const owner = await other.newPage();
+		await addVirtualAuthenticator(other, owner);
+		await owner.goto(`/invite/${token}`);
+		await owner.getByLabel('Kennung').fill('tenant-owner');
+		await owner.getByLabel('Anzeigename').fill('Mara Muster');
+		await owner.getByRole('button', { name: 'Passkey anlegen' }).click();
+		await expect(owner).toHaveURL(/\/dashboard$/);
+		let active = true;
+		await owner.route('**/api/v1/auth/oauth/grants', (route) => route.fulfill({ json: { items: active ? [{
+			id: REQUEST, client_name: 'Belegassistent', tenant_id: session.memberships[0].tenant_id, tenant_name: 'Hauptmandant',
+			scopes: ['tenant.webhook.manage'], created_at: '2026-12-29T10:00:00Z', last_used_at: null
+		}] : [] } }));
+		await owner.route(`**/api/v1/auth/oauth/grants/${REQUEST}`, async (route) => {
+			expect(route.request().method()).toBe('DELETE');
+			active = false;
+			await route.fulfill({ status: 204 });
+		});
+
+		await owner.goto('/settings/devices');
+		await expect(owner.getByTestId('grant-row')).toContainText('Dienste verbinden und Verbindungen löschen');
+		await owner.getByRole('button', { name: 'Token Belegassistent widerrufen' }).click();
+		await owner.getByTestId('grant-revoke-dialog').getByRole('button', { name: 'Widerrufen' }).click();
+		await expect(owner.getByTestId('grants-empty')).toBeVisible();
+	} finally {
+		await other.close();
+	}
+});
