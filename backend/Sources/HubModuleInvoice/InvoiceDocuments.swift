@@ -105,6 +105,15 @@ enum InvoiceDocuments {
         return try row.decode(column: "j", as: String.self)
     }
 
+    /// The document as it is printed: a credit note names the invoice it corrects (section 31 (5) UStDV).
+    static func fetchForPrint(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
+        let json = try await fetch(id, tenant: tenant, on: s)
+        guard let invoice = try await InvoiceEInvoiceReference.corrected(by: id, tenant: tenant, on: s),
+              var object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return json }
+        object["corrected_invoice"] = ["number": invoice.number, "issue_date": invoice.issueDate]
+        return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
+    }
+
     // MARK: Prüfung der Eingabe
 
     private static func code(_ e: any Error) -> String { (e as? HubError)?.errors.first?.code ?? "invalid" }

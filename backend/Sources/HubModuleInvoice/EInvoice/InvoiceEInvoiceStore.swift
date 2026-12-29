@@ -7,6 +7,16 @@ import HubCore
 // danach nie neu erzeugt (F-37). `GET documents/{id}/e-invoice?format=facturx|xrechnung` (Recht invoice.document.read) liefert genau die
 // gespeicherten Bytes. Codes (409) wie beim PDF, dazu `xml_unavailable` mit den Gründen als Feldfehlern.
 
+extension InvoiceEInvoiceReference {
+    /// The finalized invoice a credit note was made from, `nil` for every other document.
+    static func corrected(by document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> InvoiceEInvoiceReference? {
+        try await s.raw("""
+            SELECT d.number, d.issue_date::text AS issued FROM invoice_document_links l JOIN invoice_documents d ON d.id = l.from_document_id AND d.tenant_id = l.tenant_id
+            WHERE l.tenant_id = \(bind: tenant) AND l.to_document_id = \(bind: document) AND l.kind = 'credit_note' AND d.number IS NOT NULL
+            """).first().map { InvoiceEInvoiceReference(number: try $0.decode(column: "number", as: String.self), issueDate: try $0.decode(column: "issued", as: String.self)) }
+    }
+}
+
 /// Ergebnis eines Profils vor dem Speichern.
 struct InvoiceEInvoiceBuilt: Sendable {
     let profile: InvoiceEInvoiceProfile
@@ -15,13 +25,7 @@ struct InvoiceEInvoiceBuilt: Sendable {
     /// Für beide Profile aus den eingefrorenen Daten. Andere Belegarten als Rechnung und Gutschrift haben keine E-Rechnung (leer).
     static func all(documentJSON: Data, kind: String, document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> [InvoiceEInvoiceBuilt] {
         guard kind == "invoice" || kind == "credit_note" else { return [] }
-        var preceding: InvoiceEInvoiceReference?
-        if kind == "credit_note", let row = try await s.raw("""
-            SELECT d.number, d.issue_date::text AS issued FROM invoice_document_links l JOIN invoice_documents d ON d.id = l.from_document_id AND d.tenant_id = l.tenant_id
-            WHERE l.tenant_id = \(bind: tenant) AND l.to_document_id = \(bind: document) AND l.kind = 'credit_note' AND d.number IS NOT NULL
-            """).first() {
-            preceding = InvoiceEInvoiceReference(number: try row.decode(column: "number", as: String.self), issueDate: try row.decode(column: "issued", as: String.self))
-        }
+        let preceding = kind == "credit_note" ? try await InvoiceEInvoiceReference.corrected(by: document, tenant: tenant, on: s) : nil
         // Steuerkategorien (F-40): Standardrichtlinie `.current`; 0 % in der Regelbesteuerung bleibt offen
         return InvoiceEInvoiceProfile.allCases.map { InvoiceEInvoiceBuilt(profile: $0, outcome: InvoiceEInvoice.build(documentJSON, profile: $0, preceding: preceding)) }
     }

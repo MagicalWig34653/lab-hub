@@ -85,6 +85,7 @@ struct InvoiceRenderData: Encodable, Sendable {
             let sender_addition, mobile, fax: String?
         }
         struct Address: Decodable { let street, postal_code, city, country: String? }
+        struct CorrectedInvoice: Decodable { let number, issue_date: String }
         struct Recipient: Decodable { let display_name, first_name, last_name, company_name, vat_id: String?; let address: Address? }
 
         let kind, status, issue_date, currency, price_mode, net_total, gross_total, discount_total, rounding_mode: String
@@ -95,6 +96,8 @@ struct InvoiceRenderData: Encodable, Sendable {
         let tax_totals: [TaxTotal]
         let sender: Sender?
         let recipient: Recipient?
+        /// Only on a credit note (`InvoiceDocuments.fetchForPrint`).
+        let corrected_invoice: CorrectedInvoice?
 
         /// Date of supply as printed: the day in `format`, or the month.
         func supplied(_ format: (String) -> String) -> String? { delivery_date.map { delivery_period == "month" ? InvoiceRenderFormat.month($0) : format($0) } }
@@ -169,6 +172,7 @@ struct InvoiceRenderData: Encodable, Sendable {
         func pair(_ label: String, _ value: String?) { if let value, !value.isEmpty { data.meta.append(.init(label: label, value: value)) } }
         pair(numberLabel, number)
         pair(dateLabel, InvoiceRenderFormat.date(doc.issue_date))
+        pair("Zu Rechnung", doc.corrected_invoice.map { "\($0.number) vom \(InvoiceRenderFormat.date($0.issue_date))" })
         pair(["quote", "delivery_note"].contains(doc.kind) ? "Lieferdatum" : "Liefer-/Leistungsdatum", doc.supplied(InvoiceRenderFormat.date))
         if doc.kind == "invoice" { pair("Fällig am", doc.due_date.map(InvoiceRenderFormat.date)) }
         if doc.kind == "quote" { pair("Gültig bis", doc.due_date.map(InvoiceRenderFormat.date)) }
