@@ -71,7 +71,7 @@ struct InvoicePositionalData: Encodable, Sendable {
         if mixedRates, !smallBusiness { notes.append("Nettobeträge je Steuersatz: " + (try doc.tax_totals.map { "\(try plain($0.rate)) % auf \(money(try Base.validated($0.net)))" }.joined(separator: ", ")) + ".") }
         if let skonto { notes.append(skonto) }
         if Base.present(sender.tax_number).isEmpty { notes += Base.present(sender.vat_id).map { "USt-IdNr.: " + $0 } }
-        let service = Base.present(doc.delivery_date.map { "Liefer-/Leistungsdatum: " + date($0) }, recipient.vat_id.flatMap { $0.isEmpty ? nil : "Ihre USt-IdNr.: " + $0 },
+        let service = Base.present(doc.supplied(date).map { "Liefer-/Leistungsdatum: " + $0 }, recipient.vat_id.flatMap { $0.isEmpty ? nil : "Ihre USt-IdNr.: " + $0 },
                                    doc.buyer_reference.flatMap { $0.isEmpty ? nil : "Ihre Referenz: " + $0 })
         let iban = (sender.iban ?? "").filter { !$0.isWhitespace }
         let total = money(try Base.validated(doc.gross_total)), net = money(try Base.validated(doc.net_total))
@@ -149,9 +149,9 @@ struct InvoicePositionalData: Encodable, Sendable {
         var sum = Decimal(0)
         for (i, line) in doc.lines.enumerated() {
             guard line.kind == "item" else {
-                let heading = i + 1 < doc.lines.count && doc.lines[i + 1].kind == "item" && isHeading(line.description)
+                let heading = line.kind == "heading"
                 let texts = heading ? ["item.title": line.description] : ["item.title": "", "item.desc": line.description]
-                if let r = row(heading ? "Title" : "Note", texts, keep: heading) ?? row("Item", texts, keep: heading) { rows.append(r) } else { missing.append(line.description) }
+                if let r = row(heading ? "Title" : "Note", texts, keep: heading && i + 1 < doc.lines.count) ?? row("Item", texts, keep: heading && i + 1 < doc.lines.count) { rows.append(r) } else { missing.append(line.description) }
                 continue
             }
             guard let quantity = line.quantity, let price = line.unit_price, let rate = line.tax_rate else { throw InvoiceRenderError.invalidDocument("line") }
@@ -216,12 +216,6 @@ struct InvoicePositionalData: Encodable, Sendable {
         }
         return Prepared(data: InvoicePositionalData(title: "Rechnung", number: number, senderName: sender.sender_name ?? "", attach: attach, preview: doc.status == "preview", pages: pages,
                                                     header: header, rows: rows), createdAt: createdAt)
-    }
-
-    /// A short single line right above a position is a heading for the positions below it (the hub has text lines only, no heading kind).
-    static func isHeading(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !t.isEmpty && t.count <= 60 && !t.contains("\n") && !".,;:!?".contains(t.last ?? ".")
     }
 
     static func days(from start: String, to end: String) -> Int? {

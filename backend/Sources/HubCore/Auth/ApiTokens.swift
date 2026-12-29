@@ -115,7 +115,7 @@ enum ApiTokens {
         for key in body.keys where !["name", "scopes", "expires_in_days", "tenant_id"].contains(key) { throw HubError.invalid(key, "unknown") }
         guard let name = (body["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), (1...80).contains(name.count),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw HubError.invalid("name") }
-        guard let requested = body["scopes"] as? [String], !requested.isEmpty, requested.count <= 8 else { throw HubError.invalid("scopes") }
+        guard let requested = body["scopes"] as? [String], !requested.isEmpty, requested.count <= 64 else { throw HubError.invalid("scopes") }
         guard Set(requested).isSubset(of: scopes) else { throw HubError.invalid("scopes", "unknown_scope") }
         let days: Int
         if let raw = body["expires_in_days"] {

@@ -8,6 +8,8 @@ const scopes = [
 	'backup.read', 'backup.run', 'dms.read', 'dms.suggest',
 	'invoice.customers.read', 'invoice.customers.write', 'invoice.layouts.read', 'invoice.layouts.write',
 	'invoice.sender.read', 'invoice.sender.write',
+	'invoice.documents.read', 'invoice.documents.write', 'invoice.documents.finalize',
+	'invoice.payments.read', 'invoice.payments.write',
 	'tenant.webhook.read', 'tenant.webhook.manage'
 ];
 

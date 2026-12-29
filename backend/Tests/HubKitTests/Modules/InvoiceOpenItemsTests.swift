@@ -15,7 +15,7 @@ final class InvoiceOpenItemsTests: InvoicePaymentTestBase, @unchecked Sendable {
         let overdue = try await invoice(s, extra: ["due_date": day(-10)])
         let soon = try await invoice(s, extra: ["due_date": day(3)])
         let later = try await invoice(s, extra: ["due_date": day(30)])
-        let noDate = try await invoice(s)
+        let noDate = try await invoice(s, extra: ["due_date": NSNull()])
         // Not counted: paid in full, a draft, a final quote.
         let paid = try await invoice(s, extra: ["due_date": day(-10)])
         let payment = try await payment(s, "119")

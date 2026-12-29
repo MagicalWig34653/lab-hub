@@ -59,7 +59,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -84,6 +84,7 @@ public struct InvoiceModule: HubModule {
         routes.on(.GET, "documents", ":id", permission: "invoice.document.read") { req in try await InvoiceDocuments.get(req) }
         routes.on(.PATCH, "documents", ":id", permission: "invoice.document.update") { req in try await InvoiceDocuments.update(req) }
         routes.on(.DELETE, "documents", ":id", permission: "invoice.document.update") { req in try await InvoiceDocuments.delete(req) }
+        routes.on(.POST, "documents", "calculate", permission: "invoice.document.create") { req in try await InvoiceDocuments.calculateNew(req) }
         routes.on(.POST, "documents", ":id", "calculate", permission: "invoice.document.update") { req in try await InvoiceDocuments.calculate(req) }
         routes.on(.POST, "documents", ":id", "finalize", permission: "invoice.document.finalize") { req in try await InvoiceDocuments.finalize(req) }
         // WP-R6c: PDF des finalen Belegs (Render-Job `invoice.render`)
@@ -149,6 +150,9 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "documents", ":id", "links", permission: "invoice.document.update") { req in try await InvoiceLinks.create(req) }
         routes.on(.DELETE, "documents", ":id", "links", ":link", permission: "invoice.document.update") { req in try await InvoiceLinks.delete(req) }
         routes.on(.GET, "documents", ":id", "balance", permission: "invoice.payment.read") { req in try await InvoicePayments.balance(req) }
+        // Card 87A186A3: payment on an invoice in one step, and back again
+        routes.on(.POST, "documents", ":id", "payments", permission: "invoice.payment.write", body: .collect(maxSize: "16kb")) { req in try await InvoicePayments.record(req) }
+        routes.on(.DELETE, "documents", ":id", "payments", ":payment", permission: "invoice.payment.write") { req in try await InvoicePayments.takeBack(req) }
         routes.on(.GET, "open-items", permission: "invoice.payment.read") { req in try await InvoicePayments.openItems(req) }
         routes.on(.GET, "open-items", "summary", permission: "invoice.payment.read") { req in try await InvoicePayments.openItemsSummary(req) }
         routes.on(.GET, "payments", permission: "invoice.payment.read") { req in try await InvoicePayments.list(req) }

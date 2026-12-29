@@ -24,7 +24,7 @@
 			<PageHeader title={tx('invoice.new.choose')} lead={tx('invoice.new.chooseLead')} testid="invoice-new-choose" />
 			<div class="flex flex-wrap gap-3 max-sm:flex-col">
 				{#each ENTRY_KINDS as entry (entry)}
-					<Button href={`/invoice/new?kind=${entry}`} variant={entry === 'order_confirmation' ? 'default' : 'outline'} data-testid={`invoice-new-${entry}`}>{tx(`invoice.new.${entry}`)}</Button>
+					<Button href={`/invoice/new?kind=${entry}`} variant={entry === 'invoice' ? 'default' : 'outline'} data-testid={`invoice-new-${entry}`}>{tx(`invoice.new.${entry}`)}</Button>
 				{/each}
 			</div>
 		{:else}

@@ -265,6 +265,18 @@ final class PostgresObjectStoreTests: XCTestCase {
         // second instance = second store object on the same database (separate pool access)
         try await contract().concurrentIdenticalPuts(second: PostgresObjectStore(db))
     }
+    /// A concurrent identical upload publishes the hash first and deletes it again because its own request failed: this upload must still succeed.
+    func testPutSurvivesWinnerThatDiscardsItsObject() async throws {
+        let t = UUID(), bytes = Array("same bytes".utf8), hash = sha256Hex(bytes)
+        let racing = VanishingWinnerDatabase(base: db, tenant: t, hash: hash)
+        let stored = try await PostgresObjectStore(racing).put(tenant: t, stream: streamOf(bytes), expectedSHA256: hash)
+        XCTAssertTrue(racing.winnerCameAndWent)
+        XCTAssertFalse(stored.deduplicated)
+        let rows = try await db.raw("SELECT sha256, data FROM object_chunks WHERE tenant_id = \(bind: t)").all()
+        XCTAssertEqual(try rows.map { try $0.decode(column: "sha256", as: String.self) }, [hash])
+        XCTAssertEqual(try rows.map { try $0.decode(column: "data", as: Data.self) }, [Data(bytes)])
+    }
+
     func testAKD1_1_streaming1GiBBoundedMemory() async throws { try await contract().streamingLargeObjectBoundedMemory() }
 
     func testFilesTableDedupAndMigrationRevert() async throws {
@@ -278,7 +290,7 @@ final class PostgresObjectStoreTests: XCTestCase {
         // WP-K1: Migrationen nach `files` (Auth, 006-012) zuerst zurücknehmen, damit der Stand dieses Tests (Version 5) gilt.
         let later: [any AsyncMigration] = [CreateUsers(), CreatePasskeyCredentials(), CreateSessions(), CreateInvitations(),
                                            CreateRecoveryCodes(), CreateAuditLog(), CreateAuthSupport(), CreateTenants(), CreateModules(), CreateContacts(), CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(),
-                                           CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateApiTokens(), CreateApiTokenTenant(), CreateDMSScanBridge(), CreateJobsPriority(), CreateDMSOCRQuarantineSync(), CreateUserAccent(), CreateObjectChunkAge(), CreateDMSExportExpiry(), CreateDeviceLogins(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateDMSChangeFeed(), CreateInvoiceChangeFeedLock(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateMcpAudit(), CreateOAuth(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateEventsAndWebhooks(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover()]  // WP-H17: braucht jobs.last_error (017), daher nach CreateJobsPriority;  // WP-D2/O1/S1/O2/D3/D5/D4: DMS-Tabellen verweisen auf `files`
+                                           CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateApiTokens(), CreateApiTokenTenant(), CreateDMSScanBridge(), CreateJobsPriority(), CreateDMSOCRQuarantineSync(), CreateUserAccent(), CreateObjectChunkAge(), CreateDMSExportExpiry(), CreateDeviceLogins(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateDMSChangeFeed(), CreateInvoiceChangeFeedLock(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateMcpAudit(), CreateOAuth(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateEventsAndWebhooks(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts()]  // WP-H17: braucht jobs.last_error (017), daher nach CreateJobsPriority;  // WP-D2/O1/S1/O2/D3/D5/D4: DMS-Tabellen verweisen auf `files`
         for m in later.reversed() { try await m.revert(on: app.db(.psql)) }
         var v = try await db.raw("SELECT version FROM schema_version").first()!.decode(column: "version", as: Int.self)
         XCTAssertEqual(v, 5)
@@ -289,5 +301,32 @@ final class PostgresObjectStoreTests: XCTestCase {
         XCTAssertNil(gone)
         try await CreateFiles().prepare(on: app.db(.psql))   // re-apply works
         for m in later { try await m.prepare(on: app.db(.psql)) }
+    }
+}
+
+/// Plays the winner of an upload race: publishes the hash right before the first promotion and deletes it as soon as that promotion has failed.
+private final class VanishingWinnerDatabase: SQLDatabase, @unchecked Sendable {
+    let base: any SQLDatabase, tenant: UUID, hash: String
+    private(set) var winnerCameAndWent = false
+    init(base: any SQLDatabase, tenant: UUID, hash: String) { self.base = base; self.tenant = tenant; self.hash = hash }
+
+    var logger: Logger { base.logger }
+    var eventLoop: any EventLoop { base.eventLoop }
+    var dialect: any SQLDialect { base.dialect }
+
+    func execute(sql query: any SQLExpression, _ onRow: @escaping @Sendable (any SQLRow) -> ()) -> EventLoopFuture<Void> {
+        eventLoop.makeFutureWithTask { try await self.execute(sql: query, onRow) }
+    }
+
+    func execute(sql query: any SQLExpression, _ onRow: @escaping @Sendable (any SQLRow) -> ()) async throws {
+        guard !winnerCameAndWent, base.serialize(query).sql.hasPrefix("UPDATE object_chunks SET sha256") else {
+            return try await base.execute(sql: query, onRow)
+        }
+        winnerCameAndWent = true
+        try await base.raw("INSERT INTO object_chunks (tenant_id, sha256, seq, data) VALUES (\(bind: tenant), \(bind: hash), 0, \(bind: Data("winner".utf8)))").run()
+        do { try await base.execute(sql: query, onRow) } catch {
+            try await base.raw("DELETE FROM object_chunks WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: hash)").run()
+            throw error
+        }
     }
 }

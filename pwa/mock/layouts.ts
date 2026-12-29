@@ -43,6 +43,12 @@ export function createLayoutsMock() {
 	const previews = new Map<string, number>();
 	const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
+	const startPreview = () => {
+		const preview = randomUUID();
+		previews.set(preview, 0);
+		return { id: preview, status: 'pending', expires_at: new Date(Date.now() + 15 * 60_000).toISOString() };
+	};
+
 	const view = (l: MockLayout) => ({
 		id: l.id, name: l.name, is_default: chosen.get(l.tenant) === l.id, version: l.version, version_id: `${l.id}-${l.version}`,
 		created_at: l.created_at, updated_at: l.created_at, version_created_at: l.created_at,
@@ -121,11 +127,7 @@ export function createLayoutsMock() {
 			ctx.sendRaw(200, layout.file, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="layout.taxlayout"' });
 			return true;
 		}
-		if (action === 'preview') {
-			const preview = randomUUID();
-			previews.set(preview, 0);
-			return send(202, { id: preview, status: 'pending', expires_at: new Date(Date.now() + 15 * 60_000).toISOString() });
-		}
+		if (action === 'preview') return send(202, startPreview());
 		if (ctx.method === 'DELETE') {
 			layouts = layouts.filter((l) => l !== layout);
 			if (chosen.get(ctx.tenantId) === layout.id) chosen.delete(ctx.tenantId);
@@ -143,6 +145,7 @@ export function createLayoutsMock() {
 
 	return {
 		handle,
+		startPreview,
 		reset() {
 			layouts = [];
 			fonts = [];

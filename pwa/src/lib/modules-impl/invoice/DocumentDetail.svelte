@@ -1,21 +1,23 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
-	import { goto } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import Sheet from '#lib/components/app/Sheet.svelte';
-	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceDocument, type InvoiceDocumentType, type InvoiceSettings } from '#lib/api/client';
+	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceBalance, type InvoiceDocument, type InvoiceDocumentLink, type InvoiceDocumentType, type InvoiceSettings } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { CONVERSIONS, orderStateKey, typeForKind } from './documents';
+	import { CONVERSIONS, orderStateKey, paymentState, serviceText, toCents, typeForKind, xrechnungSenderGaps } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
 	import { lacksAddress, senderGaps, type SenderField } from './customers';
 	import ForeignOrdersBlock from './ForeignOrdersBlock.svelte';
+	import PaymentBlock from './PaymentBlock.svelte';
 	import PdfBlock from './PdfBlock.svelte';
+	import PdfPreview from './PdfPreview.svelte';
 	import SenderForm from './SenderForm.svelte';
 	import Totals from './Totals.svelte';
 
@@ -67,30 +69,89 @@
 			types = t.items;
 			error = null;
 			if (d.status === 'draft' || !d.recipient) void check(d);
+			if (d.kind === 'invoice' && d.status === 'final') void loadBalance();
+			if ((d.kind === 'invoice' && d.status === 'final') || d.kind === 'credit_note') void loadLinks();
+			// "finalize" in the form of a new invoice stored it first and goes on here; once only, also after going back
+			if ((page.state as { finalize?: boolean }).finalize) {
+				replaceState('', {});
+				if (d.status === 'draft' && workspace.can('invoice.document.finalize')) void requestFinalize();
+			}
 		} catch (e) {
 			error = errorMessage(e);
 		}
 	}
 	void load();
 
+	// ---- money of a final invoice and the credit notes around it ----
+	let balance = $state<InvoiceBalance | null>(null);
+	let balanceError = $state(false);
+	async function loadBalance() {
+		if (!workspace.can('invoice.payment.read')) return;
+		balanceError = false;
+		try {
+			balance = await invoiceApi.balance(tenant, id);
+		} catch {
+			balanceError = true;
+		}
+	}
+	let links = $state<InvoiceDocumentLink[]>([]);
+	async function loadLinks() {
+		try {
+			links = (await invoiceApi.links(tenant, id)).items.filter((l) => l.kind === 'credit_note');
+		} catch {
+			// without the links the page only lacks the reference to the other document
+		}
+	}
+	const final = $derived(doc?.status === 'final');
+	/** Invoice and credit note: with payments, files and an e-invoice. */
+	const billing = $derived(doc?.kind === 'invoice' || doc?.kind === 'credit_note');
+	/** The law wants the date of supply on an invoice; without it finalizing would fail. */
+	const missingService = $derived(doc?.kind === 'invoice' && doc.status === 'draft' && !doc.delivery_date);
+	/** A preview of the PDF was asked for. */
+	let previewing = $state(false);
+	const isCredit = $derived(doc?.kind === 'credit_note');
+	const creditedInvoice = $derived(isCredit ? links.find((l) => l.direction === 'incoming')?.document : undefined);
+	const creditDraft = $derived(isCredit ? undefined : links.find((l) => l.direction === 'outgoing' && l.document.status === 'draft')?.document);
+	const mayCredit = $derived(doc?.kind === 'invoice' && final && workspace.can('invoice.document.create') && !(balance && toCents(balance.credited) >= toCents(balance.gross_total)));
+	const creditLead = $derived(
+		isCredit && !final && creditedInvoice?.number
+			? contactName
+				? tx('invoice.credit.lead', { number: creditedInvoice.number, name: contactName })
+				: tx('invoice.credit.leadShort', { number: creditedInvoice.number })
+			: undefined
+	);
+
 	const stateKey = $derived(doc ? orderStateKey(doc) : null);
 	const targets = $derived(doc && doc.status === 'final' ? (CONVERSIONS[doc.kind] ?? []) : []);
 
 	// ---- what a complete invoice still lacks: asked before finalizing, never blocking ----
-	type Gap = 'tax' | 'address' | 'customer';
-	/** The rows of the question; they stay while it is open and get a tick once filled in. */
-	let asked = $state<Gap[]>([]);
+	type Gap = 'tax' | 'address' | 'customer' | 'xsender' | 'xcustomer';
+	/** The rows of the question with their text; they stay while it is open and get a tick once filled in. */
+	let asked = $state<{ gap: Gap; text: string }[]>([]);
 	let asking = $state(false);
-	const gapsNow = $derived<Gap[]>([...(settings?.configured ? [...senderGaps(settings)].reverse() : []), ...(contact && !contactGone && lacksAddress(contact) ? (['customer'] as const) : [])]);
-	const allDone = $derived(asked.every((g) => !gapsNow.includes(g)));
+	// a reference of the customer says that an XRechnung is wanted; what it needs beyond a complete invoice
+	const wantsXrechnung = $derived(!!doc?.buyer_reference);
+	const xSender = $derived(wantsXrechnung && settings?.configured ? xrechnungSenderGaps(settings) : []);
+	const xCustomer = $derived(wantsXrechnung && contact && !contactGone && !contact.emails?.[0]?.email ? (['email'] as const) : []);
+	const gapsNow = $derived<Gap[]>([
+		...(settings?.configured ? [...senderGaps(settings)].reverse() : []),
+		...(contact && !contactGone && lacksAddress(contact) ? (['customer'] as const) : []),
+		...(xSender.length > 0 ? (['xsender'] as const) : []),
+		...(xCustomer.length > 0 ? (['xcustomer'] as const) : [])
+	]);
+	const allDone = $derived(asked.every((g) => !gapsNow.includes(g.gap)));
+	const gapText = (gap: Gap) => {
+		const fields = (gap === 'xsender' ? xSender : xCustomer).map((f) => tx(`invoice.gapname.${f}`)).join(', ');
+		return tx(`invoice.gaps.${gap}`, { name: contactName, fields });
+	};
 
 	async function requestFinalize() {
 		if (doc!.kind !== 'invoice') return finalize();
 		busy = true;
 		await check(doc!);
 		busy = false;
-		if (missingSender || contactGone) return;
-		asked = gapsNow;
+		if (missingSender || contactGone || missingService) return;
+		asked = gapsNow.map((gap) => ({ gap, text: gapText(gap) }));
 		if (asked.length > 0) asking = true;
 		else await finalize();
 	}
@@ -101,9 +162,12 @@
 		missingSender = false;
 		try {
 			doc = await invoiceApi.finalize(tenant, id);
+			if (doc.kind === 'invoice') void loadBalance();
 		} catch (e) {
 			if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;
 			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'contact_id' && f.code === 'not_found')) contactGone = true;
+			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_exceeds_invoice')) error = tx('invoice.credit.exceeds');
+			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_must_be_negative')) error = tx('invoice.credit.negative');
 			else error = errorMessage(e);
 		} finally {
 			busy = false;
@@ -115,10 +179,10 @@
 	let sheet = $state<{ form: 'sender'; focus: SenderField } | { form: 'customer' } | null>(null);
 	let sheetDirty = $state(false);
 	let sheetBusy = $state(false);
-	const mayEnter = (gap: Gap) => workspace.can(gap === 'customer' ? 'contact.contact.update' : 'invoice.master.manage');
+	const mayEnter = (gap: Gap) => workspace.can(gap === 'customer' || gap === 'xcustomer' ? 'contact.contact.update' : 'invoice.master.manage');
 	function enter(gap: Gap) {
 		sheetDirty = false;
-		sheet = gap === 'customer' ? { form: 'customer' } : { form: 'sender', focus: gap === 'tax' ? 'tax_number' : 'street' };
+		sheet = gap === 'customer' || gap === 'xcustomer' ? { form: 'customer' } : { form: 'sender', focus: gap === 'xsender' ? xSender[0] : gap === 'tax' ? 'tax_number' : 'street' };
 	}
 	async function enterSender() {
 		if (!settings) await check(doc!);
@@ -127,7 +191,7 @@
 		else error = `${tx('invoice.sender.loadError')} ${tx('invoice.retryText')}`;
 	}
 
-	async function convert(kind: (typeof targets)[number]) {
+	async function convert(kind: (typeof targets)[number] | 'credit_note') {
 		const type = typeForKind(types, kind);
 		if (!type) {
 			error = tx('invoice.detail.noType', { kind: tx(`invoice.kind.${kind}`) });
@@ -136,7 +200,7 @@
 		busy = true;
 		error = null;
 		try {
-			const created = await invoiceApi.convert(tenant, id, type.id);
+			const created = await (kind === 'credit_note' ? invoiceApi.creditNote(tenant, id, type.id) : invoiceApi.convert(tenant, id, type.id));
 			await goto(`/invoice/${created.id}`);
 		} catch (e) {
 			error = errorMessage(e);
@@ -154,6 +218,12 @@
 		{/if}
 	</div>
 {/if}
+{#if missingService}
+	<div role="status" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-missing-service">
+		<p>{tx('invoice.detail.missingService')}</p>
+		{#if workspace.can('invoice.document.update')}<Button href={`/invoice/${id}/edit`} class="bg-warning-foreground text-warning hover:bg-warning-foreground/90 max-sm:w-full" data-testid="invoice-enter-service">{tx('invoice.detail.enterService')}</Button>{/if}
+	</div>
+{/if}
 {#if contactGone && doc?.status === 'draft'}
 	<div role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-customer-gone">
 		<p>{tx('invoice.customers.gone')}</p>
@@ -161,45 +231,36 @@
 	</div>
 {/if}
 
-{#if doc}
-	<PageHeader title={`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim()} testid="invoice-detail-title">
-		{#snippet actions()}
-			<Button href="/invoice" variant="outline">{tx('invoice.detail.back')}</Button>
-		{/snippet}
-	</PageHeader>
-
-	<div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-testid="invoice-detail-meta">
-		<span class="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-medium" data-testid="invoice-detail-status">
-			{stateKey ? tx(stateKey) : tx(`invoice.status.${doc.status}`)}
-		</span>
-		{#if doc.order_origin}<span class="text-muted-foreground" data-testid="invoice-origin">{tx(`invoice.order.origin.${doc.order_origin}`)}</span>{/if}
-		<span class="text-muted-foreground">{tx('invoice.col.date')}: {formatDate(doc.issue_date, i18n.locale)}</span>
-		{#if doc.delivery_date}<span class="text-muted-foreground">{tx('invoice.detail.deliveryDate')}: {formatDate(doc.delivery_date, i18n.locale)}</span>{/if}
-		{#if contactName}<span class="text-muted-foreground">{tx('invoice.detail.customer')}: {contactName}</span>{/if}
-	</div>
-
-	{#if doc.status === 'draft' && (page.state as { invoiceSaved?: boolean }).invoiceSaved}
-		<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-saved">{tx('invoice.detail.saved')}</p>
-	{/if}
+{#snippet positions(doc: InvoiceDocument)}
+	{#if doc.header_text}<p class="mb-3 max-w-3xl text-sm break-words whitespace-pre-line" data-testid="invoice-detail-header-text">{doc.header_text}</p>{/if}
 	<div class="overflow-x-auto rounded-lg border">
 		<table class="w-full text-xs sm:text-sm" data-testid="invoice-detail-lines">
 			<caption class="sr-only">{tx('invoice.detail.lines')}</caption>
 			<thead class="bg-muted/50 text-left">
 				<tr>
-					<th scope="col" class="px-2 py-2 font-medium sm:px-3">{tx('invoice.form.line.description')}</th>
-					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.quantity')}</th>
-					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.unitPrice')}</th>
-					<th scope="col" class="px-2 py-2 text-right font-medium whitespace-nowrap sm:px-3">{tx('invoice.form.line.taxRate')}</th>
+					<th scope="col" class="px-2 py-2 align-bottom font-medium sm:px-3">{tx('invoice.form.line.description')}</th>
+					<th scope="col" class="px-2 py-2 text-right align-bottom font-medium sm:px-3">{tx('invoice.form.line.quantity')}</th>
+					<th scope="col" class="px-2 py-2 text-right align-bottom font-medium sm:px-3">{tx('invoice.form.line.unitPrice')}</th>
+					<th scope="col" class="px-2 py-2 text-right align-bottom font-medium sm:px-3">{tx('invoice.form.line.taxRate')}</th>
 				</tr>
 			</thead>
 			<tbody>
 				{#each doc.lines ?? [] as line (line.id)}
-					<tr class="border-t">
-						<td class="px-2 py-2 sm:px-3">{line.description}</td>
-						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}</td>
-						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
-						<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.tax_rate, i18n.locale)}</td>
-					</tr>
+					{#if line.kind === 'heading'}
+						<tr class="bg-muted/30 border-t"><th scope="colgroup" colspan="4" class="px-2 py-2 text-left font-semibold break-words sm:px-3">{line.description}</th></tr>
+					{:else if line.kind === 'text'}
+						<tr class="border-t"><td colspan="4" class="px-2 py-2 break-words whitespace-pre-line sm:px-3">{line.description}</td></tr>
+					{:else}
+						{@const [first, ...more] = line.description.split('\n')}
+						<tr class="border-t align-top">
+							<td class="px-2 py-2 break-words sm:px-3">
+								{#if more.length > 0}<strong class="font-semibold">{first}</strong><span class="text-muted-foreground block whitespace-pre-line">{more.join('\n')}</span>{:else}{first}{/if}
+							</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.quantity, i18n.locale)}{line.unit ? `\u00a0${line.unit}` : ''}</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatMoney(line.unit_price, doc.currency, i18n.locale)}</td>
+							<td class="px-2 py-2 text-right tabular-nums whitespace-nowrap sm:px-3">{formatDecimal(line.tax_rate, i18n.locale)}</td>
+						</tr>
+					{/if}
 				{/each}
 			</tbody>
 		</table>
@@ -207,14 +268,58 @@
 	<div class="mt-3">
 		<Totals totals={doc} currency={doc.currency} testid="invoice-detail-totals" />
 	</div>
+	{#if doc.footer_text}<p class="mt-3 max-w-3xl text-sm break-words whitespace-pre-line" data-testid="invoice-detail-footer-text">{doc.footer_text}</p>{/if}
+{/snippet}
 
+{#if doc}
+	<PageHeader title={`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim()} lead={creditLead} testid="invoice-detail-title">
+		{#snippet actions()}
+			<Button href="/invoice" variant="outline">{tx('invoice.detail.back')}</Button>
+		{/snippet}
+	</PageHeader>
+
+	<div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-testid="invoice-detail-meta">
+		<span class="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-medium" data-testid="invoice-detail-status">
+			{stateKey ? tx(stateKey) : final && balance ? tx(`invoice.pay.status.${paymentState(balance)}`) : tx(`invoice.status.${doc.status}`)}
+		</span>
+		{#if doc.order_origin}<span class="text-muted-foreground" data-testid="invoice-origin">{tx(`invoice.order.origin.${doc.order_origin}`)}</span>{/if}
+		{#if doc.kind === 'invoice' && doc.due_date}<span class="text-muted-foreground" data-testid="invoice-detail-due">{tx('invoice.detail.dueDate', { date: formatDate(doc.due_date, i18n.locale) })}</span>{/if}
+		<span class="text-muted-foreground">{tx('invoice.col.date')}: {formatDate(doc.issue_date, i18n.locale)}</span>
+		{#if doc.delivery_date}<span class="text-muted-foreground">{tx(billing ? 'invoice.detail.serviceDate' : 'invoice.detail.deliveryDate')}: {serviceText(doc.delivery_date, doc.delivery_period, i18n.locale)}</span>{/if}
+		{#if contactName}<span class="text-muted-foreground">{tx('invoice.detail.customer')}: {contactName}</span>{/if}
+		{#if isCredit && final && creditedInvoice}
+			<a class="text-ui-accent-ink underline-offset-2 hover:underline" href={`/invoice/${creditedInvoice.id}`} data-testid="invoice-credited">{tx('invoice.credit.to', { number: creditedInvoice.number ?? '' })}</a>
+		{/if}
+	</div>
+
+	{#if doc.status === 'draft' && (page.state as { invoiceSaved?: boolean }).invoiceSaved}
+		<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-saved">{tx('invoice.detail.saved')}</p>
+	{/if}
+	{#if final && doc.kind === 'invoice' && balance}
+		<div class="mb-5"><PaymentBlock {tenant} bind:balance /></div>
+	{:else if balanceError}
+		<div class="panel mb-5 flex flex-wrap items-center justify-between gap-3" data-testid="invoice-pay-error">
+			<p role="alert" class="text-sm">{tx('invoice.pay.loadError')}</p>
+			<Button type="button" variant="outline" onclick={() => void loadBalance()}>{tx('common.retry')}</Button>
+		</div>
+	{/if}
+	{#if final && billing}
+		<div class="mb-5"><PdfBlock {tenant} id={doc.id} eInvoice /></div>
+	{/if}
+	{@render positions(doc)}
+
+	{#if isCredit && !final}
+		<p class="mt-6 max-w-2xl text-sm" data-testid="invoice-credit-hint">{tx('invoice.credit.hint')}</p>
+	{/if}
 	<div class="mt-6 flex flex-wrap items-center gap-2">
 		{#if doc.status === 'draft' && workspace.can('invoice.document.update')}
-			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx('invoice.detail.edit')}</Button>
+			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx(isCredit ? 'invoice.credit.edit' : 'invoice.detail.edit')}</Button>
+			<!-- the preview prints the sender data, without them the server refuses it -->
+			{#if !previewing && !missingSender}<Button type="button" variant="outline" onclick={() => (previewing = true)} data-testid="draft-preview-make">{tx('invoice.detail.preview')}</Button>{/if}
 		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button working={busy} failed={!!error || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone} onclick={requestFinalize} data-testid="invoice-finalize">{tx('invoice.detail.finalize')}</Button>
-			<span class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHint')}</span>
+			<Button working={busy} failed={!!error || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
+			<span class="text-muted-foreground text-sm">{tx(isCredit ? 'invoice.credit.finalizeHint' : doc.kind === 'invoice' ? 'invoice.detail.finalizeHintInvoice' : 'invoice.detail.finalizeHint')}</span>
 		{/if}
 		{#if targets.length > 0 && workspace.can('invoice.document.create')}
 			<span class="text-sm font-medium">{tx('invoice.detail.convert')}:</span>
@@ -224,8 +329,20 @@
 				</Button>
 			{/each}
 		{/if}
+		{#if mayCredit}
+			{#if creditDraft}
+				<Button href={`/invoice/${creditDraft.id}`} variant="outline" data-testid="invoice-credit-draft">{tx('invoice.credit.openDraft')}</Button>
+			{:else}
+				<Button type="button" variant="outline" disabled={busy} onclick={() => void convert('credit_note')} data-testid="invoice-credit">{tx('invoice.credit.create')}</Button>
+			{/if}
+		{/if}
 	</div>
-	{#if doc.status === 'final'}
+	{#if previewing && !final}
+		<div class="mt-6 max-w-3xl">
+			<PdfPreview {tenant} ask={() => invoiceApi.preview(tenant, id)} text={tx('invoice.detail.previewText')} frame={tx('invoice.detail.previewFrame')} testid="draft-preview" />
+		</div>
+	{/if}
+	{#if final && !billing}
 		<PdfBlock {tenant} id={doc.id} />
 	{/if}
 	{#if doc.kind === 'order_confirmation' && doc.status === 'final'}
@@ -246,9 +363,9 @@
 	oncancel={() => (asking = false)}
 >
 	<ul class="divide-y border-y">
-		{#each asked as gap (gap)}
+		{#each asked as { gap, text } (gap)}
 			<li class="flex min-h-14 items-center justify-between gap-3 py-2" data-testid={`invoice-gap-${gap}`}>
-				<span class="min-w-0 break-words">{tx(`invoice.gaps.${gap}`, { name: contactName })}</span>
+				<span class="min-w-0 break-words">{text}</span>
 				{#if !gapsNow.includes(gap)}
 					<span class="inline-flex shrink-0 items-center gap-1 font-medium" data-testid="invoice-gap-done"><Check class="size-4" aria-hidden="true" />{tx('invoice.gaps.done')}</span>
 				{:else if mayEnter(gap)}

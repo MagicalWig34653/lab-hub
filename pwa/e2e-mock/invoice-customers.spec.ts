@@ -43,10 +43,11 @@ async function draft(page: Page, kind: string, customer: string) {
 	await chooseCustomer(page, customer);
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('120');
+	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-save').click();
 	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
 }
-/** Invoices come from an order (there is no button "new invoice" yet). */
+/** The invoice of this suite comes from an order; writing one directly: invoice-write.spec.ts. */
 async function invoiceDraft(page: Page, customer: string) {
 	await draft(page, 'order_confirmation', customer);
 	await page.getByTestId('invoice-finalize').click();
@@ -227,6 +228,7 @@ test('at the document: the first customer and the sender data are entered withou
 	await expect(page.getByTestId('invoice-no-contacts')).toContainText('Noch keine Kunden.');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('120');
+	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('customer-new-here').click();
 	const sheet = page.getByTestId('customer-sheet');
 	await sheet.getByTestId('customer-name').fill('Beispiel Verlag GmbH');
@@ -455,6 +457,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await expect(page.getByTestId('customer-sheet')).toBeHidden();
 		await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 		await page.getByTestId('invoice-line-price').fill('120');
+		await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 		await page.getByTestId('invoice-save').click();
 		await page.getByTestId('invoice-finalize').click();
 		await page.getByTestId('invoice-convert-invoice').click();

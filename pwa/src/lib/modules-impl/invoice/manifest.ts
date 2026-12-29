@@ -9,6 +9,7 @@ import { customersDe, customersEn } from './messages-customers';
 import { layoutsDe, layoutsEn } from './messages-layouts';
 import { mastersDe, mastersEn } from './messages-masters';
 import { takeoverDe, takeoverEn } from './messages-takeover';
+import { writingDe, writingEn } from './messages-writing';
 
 /** Invoice hook-in (WP-F6a slice, the rest of WP-F6 follows): routes below `src/routes/(app)/invoice/`, components next to this file. */
 export const invoiceManifest: ModuleManifest = {
@@ -34,6 +35,7 @@ export const invoiceManifest: ModuleManifest = {
 		de: {
 			...mastersDe,
 			...customersDe,
+			...writingDe,
 			...layoutsDe,
 			...takeoverDe,
 			'nav.invoice': 'invoice',
@@ -51,7 +53,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.new.choose': 'Neuer Beleg',
 			'invoice.new.chooseLead': 'Was möchtest du anlegen?',
 			'invoice.title': 'Belege',
-			'invoice.lead': 'Angebote und Aufträge anlegen, abschließen und in Lieferschein oder Rechnung umwandeln.',
+			'invoice.lead': 'Angebote, Aufträge und Rechnungen schreiben, abschließen und weiterführen.',
 			'invoice.noPermission': 'Für die Belege fehlt die Berechtigung.',
 			'invoice.new.quote': 'Neues Angebot',
 			'invoice.new.order_confirmation': 'Neuer Auftrag',
@@ -70,7 +72,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.order.state.invoiced': 'Abgerechnet',
 			'invoice.order.origin.direct': 'Ohne Angebot angelegt',
 			'invoice.order.origin.quote': 'Aus einem Angebot',
-			'invoice.list.empty': 'Noch keine Belege. Lege ein Angebot oder einen Auftrag an.',
+			'invoice.list.empty': 'Noch keine Belege. Lege ein Angebot, einen Auftrag oder eine Rechnung an.',
 			'invoice.list.emptySetup': 'Noch keine Belege.',
 			'invoice.list.count': '{count} Belege',
 			'invoice.list.countOne': '{count} Beleg',
@@ -86,14 +88,12 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.contact': 'Kunde',
 			'invoice.form.issueDate': 'Belegdatum',
 			'invoice.form.deliveryDate': 'Liefertermin',
-			'invoice.form.note': 'Notiz',
 			'invoice.form.lines': 'Positionen',
 			'invoice.form.line.description': 'Beschreibung',
 			'invoice.form.line.quantity': 'Menge',
 			'invoice.form.line.unitPrice': 'Einzelpreis (netto)',
 			'invoice.form.line.taxRate': 'USt %',
 			'invoice.form.line.add': 'Position hinzufügen',
-			'invoice.form.line.remove': 'Position {n} entfernen',
 			'invoice.form.save': 'Entwurf speichern',
 			'invoice.form.saving': 'Speichere …',
 			'invoice.form.cancel': 'Abbrechen',
@@ -247,6 +247,7 @@ export const invoiceManifest: ModuleManifest = {
 		en: {
 			...mastersEn,
 			...customersEn,
+			...writingEn,
 			...layoutsEn,
 			...takeoverEn,
 			'nav.invoice': 'invoice',
@@ -264,7 +265,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.new.choose': 'New document',
 			'invoice.new.chooseLead': 'What would you like to create?',
 			'invoice.title': 'Documents',
-			'invoice.lead': 'Create quotes and orders, finalize them and turn them into a delivery note or an invoice.',
+			'invoice.lead': 'Write quotes, orders and invoices, finalize them and carry them on.',
 			'invoice.noPermission': 'You lack the permission to view documents.',
 			'invoice.new.quote': 'New quote',
 			'invoice.new.order_confirmation': 'New order',
@@ -283,7 +284,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.order.state.invoiced': 'Invoiced',
 			'invoice.order.origin.direct': 'Created without a quote',
 			'invoice.order.origin.quote': 'From a quote',
-			'invoice.list.empty': 'No documents yet. Create a quote or an order.',
+			'invoice.list.empty': 'No documents yet. Create a quote, an order or an invoice.',
 			'invoice.list.emptySetup': 'No documents yet.',
 			'invoice.list.count': '{count} documents',
 			'invoice.list.countOne': '{count} document',
@@ -299,14 +300,12 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.contact': 'Customer',
 			'invoice.form.issueDate': 'Document date',
 			'invoice.form.deliveryDate': 'Delivery date',
-			'invoice.form.note': 'Note',
 			'invoice.form.lines': 'Lines',
 			'invoice.form.line.description': 'Description',
 			'invoice.form.line.quantity': 'Quantity',
 			'invoice.form.line.unitPrice': 'Unit price (net)',
 			'invoice.form.line.taxRate': 'VAT %',
 			'invoice.form.line.add': 'Add line',
-			'invoice.form.line.remove': 'Remove line {n}',
 			'invoice.form.save': 'Save draft',
 			'invoice.form.saving': 'Saving …',
 			'invoice.form.cancel': 'Cancel',

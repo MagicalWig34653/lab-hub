@@ -1,3 +1,4 @@
+import Fluent
 import Foundation
 import NIOCore
 import SQLKit
@@ -36,26 +37,34 @@ public struct PostgresObjectStore: ObjectStore {
             let hash = hasher.finish()
             if let expected, expected != hash { throw ObjectStoreError.hashMismatch }
             let key = try ObjectKey(tenantID: tenant, sha256: hash)
-            // Karte 3: Dedup frischt die Zeit des vorhandenen Objekts auf (Schonfrist des Aufräumlaufs). Löscht der Aufräumlauf es gerade (Zeilensperre),
-            // wartet das UPDATE, findet danach keine Zeile mehr, und dieser Upload legt die Bytes neu ab.
-            if try await db.raw("UPDATE object_chunks SET created_at = now() WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: hash) AND seq = 0 RETURNING seq").first() != nil {
-                try await discard(tenant, staging)
-                return StoredObject(key: key, size: hasher.size, deduplicated: true)
-            }
-            do {
-                // Karte 3: only promote a complete staging set. A `put` stalled beyond the grace period may have lost parts to the orphan sweep;
-                // it must fail instead of publishing a truncated object under the hash.
-                let promoted = try await db.raw("""
-                    UPDATE object_chunks SET sha256 = \(bind: hash), created_at = now() WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: staging)
-                      AND (SELECT count(*) FROM object_chunks WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: staging)) = \(bind: seq)
-                    RETURNING seq
-                    """).all()
-                if promoted.isEmpty { throw ObjectStoreError.io("staging incomplete") }
-            } catch {
-                // concurrent identical upload won the primary-key race
-                try await discard(tenant, staging)
-                if try await exists(key) { return StoredObject(key: key, size: hasher.size, deduplicated: true) }
-                throw error
+            // An identical concurrent upload may publish the hash first and delete it again because its own request failed.
+            // Then nobody holds the hash any more, so our complete staging set is promoted in another round instead of failing.
+            var rounds = 10
+            while true {
+                rounds -= 1
+                // Card 3: a dedup hit refreshes the time of the stored object (grace period of the orphan sweep). If the sweep is deleting it right now (row lock),
+                // the UPDATE waits, finds no row afterwards, and this upload stores the bytes again.
+                if try await db.raw("UPDATE object_chunks SET created_at = now() WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: hash) AND seq = 0 RETURNING seq").first() != nil {
+                    try await discard(tenant, staging)
+                    return StoredObject(key: key, size: hasher.size, deduplicated: true)
+                }
+                do {
+                    // Card 3: only promote a complete staging set. A `put` stalled beyond the grace period may have lost parts to the orphan sweep;
+                    // it must fail instead of publishing a truncated object under the hash.
+                    let promoted = try await db.raw("""
+                        UPDATE object_chunks SET sha256 = \(bind: hash), created_at = now() WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: staging)
+                          AND (SELECT count(*) FROM object_chunks WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: staging)) = \(bind: seq)
+                        RETURNING seq
+                        """).all()
+                    if promoted.isEmpty { throw ObjectStoreError.io("staging incomplete") }
+                    break
+                } catch let error as any DatabaseError where error.isConstraintFailure && rounds > 0 {
+                    continue   // a concurrent identical upload won the primary-key race
+                } catch {
+                    try await discard(tenant, staging)
+                    if try await exists(key) { return StoredObject(key: key, size: hasher.size, deduplicated: true) }
+                    throw error
+                }
             }
             return StoredObject(key: key, size: hasher.size, deduplicated: false)
         } catch {

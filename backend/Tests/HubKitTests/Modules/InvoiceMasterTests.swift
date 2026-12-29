@@ -595,6 +595,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await aEq((try await call(app1, .GET, "ready")).status, .ok)
         let migration = CreateInvoiceMaster()
         let database = app1.db(.psql)
+        try await CreateInvoiceSeriesStart().revert(on: database)
         try await CreateInvoiceTakeover().revert(on: database)
         try await CreateInvoiceReportPDF().revert(on: database)
         try await CreateInvoiceReportingSettings().revert(on: database)
@@ -639,6 +640,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceReportingSettings().prepare(on: database)
         try await CreateInvoiceReportPDF().prepare(on: database)
         try await CreateInvoiceTakeover().prepare(on: database)
+        try await CreateInvoiceSeriesStart().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await scalar("SELECT max(version)::int AS v FROM schema_version", as: Int.self), versionBefore)
         XCTAssertFalse(w.tenantA.isEmpty)

@@ -238,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
-         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste des Kerns und der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), an einen Mandanten gebunden. Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.customers.read|write` und `invoice.sender.read|write`. `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht. Das Signaturgeheimnis steht nur im Ergebnis von `webhook_create`. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste des Kerns und der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), an einen Mandanten gebunden. Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`, `invoice.documents.read|write|finalize` und `invoice.payments.read|write`. `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht. Das Signaturgeheimnis steht nur im Ergebnis von `webhook_create`. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
          */
         post: operations["postMcp"];
         delete?: never;
@@ -2712,7 +2712,7 @@ export interface paths {
         put?: never;
         /**
          * Nummernserien anlegen (Berechtigung invoice.master.manage)
-         * @description Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number hebt den Kernzaehler des laufenden Zeitraums an (Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused).
+         * @description Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number ist die erste Nummer jedes neuen Zeitraums (Jahr, Monat); next_number setzt im laufenden Zeitraum fort (Wechsel aus einem anderen Programm, Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused).
          */
         post: operations["createInvoiceSeries"];
         delete?: never;
@@ -3012,6 +3012,26 @@ export interface paths {
          * @description Teilaenderung des Kopfs; lines und charges ersetzen die bisherigen komplett, fehlen sie, bleiben sie. Summen werden neu berechnet. Ein finalisierter Beleg ist unveraenderlich: 409 document_final_immutable.
          */
         patch: operations["updateInvoiceDocuments"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/documents/calculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Summenvorschau eines noch nicht gespeicherten Belegs (Berechtigung invoice.document.create)
+         * @description Rechnet die uebergebenen Positionen wie Speichern (Nettopreise, Waehrung der Einstellungen) und schreibt nichts.
+         */
+        post: operations["calculateNewInvoiceDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/tenants/{tenant}/invoice/documents/{id}/calculate": {
@@ -3460,6 +3480,46 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/documents/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zahlung an einer finalisierten Rechnung eintragen (Berechtigung invoice.payment.write)
+         * @description Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key.
+         */
+        post: operations["recordInvoicePayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/documents/{id}/payments/{payment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Zahlung von einer Rechnung zuruecknehmen (Berechtigung invoice.payment.write)
+         * @description Nimmt die Zuordnung zurueck. Galt die Zahlung nur dieser Rechnung, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo.
+         */
+        delete: operations["takeBackInvoicePayment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5071,7 +5131,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -5390,6 +5450,9 @@ export interface components {
             payment_term_days: number;
             /** @description Kuerzel fuer {ABBR} im Nummernformat */
             abbreviation?: string | null;
+            /** @description Einleitung, mit der eine neue Rechnung beginnt */
+            header_text?: string | null;
+            /** @description Schlusstext, mit dem eine neue Rechnung beginnt */
             footer_text?: string | null;
             /** @description true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false */
             require_einvoice: boolean;
@@ -5422,6 +5485,7 @@ export interface components {
             /** @default 14 */
             payment_term_days: number;
             abbreviation?: string | null;
+            header_text?: string | null;
             footer_text?: string | null;
             /** @default false */
             require_einvoice: boolean;
@@ -5450,6 +5514,7 @@ export interface components {
             currency?: string;
             payment_term_days?: number;
             abbreviation?: string | null;
+            header_text?: string | null;
             footer_text?: string | null;
             require_einvoice?: boolean;
             foreign_order_warn_days?: number;
@@ -5516,6 +5581,11 @@ export interface components {
             name: string;
             number_format: string;
             /**
+             * Format: int64
+             * @description erste Nummer jedes neuen Zeitraums (Jahr, Monat; ohne Zeitraum: der Serie)
+             */
+            start_number: number;
+            /**
              * @description folgt aus dem Format (MM = je Monat, YYYY/YY = je Jahr)
              * @enum {string}
              */
@@ -5545,9 +5615,14 @@ export interface components {
             active: boolean;
             /**
              * Format: int64
-             * @description nur beim Anlegen; hebt den Kernzaehler auf start_number - 1 an
+             * @description erste Nummer jedes neuen Zeitraums, Standard 1; ein Zeitraum, der schon zaehlt, zaehlt ohne Luecke weiter
              */
             start_number?: number;
+            /**
+             * Format: int64
+             * @description nur beim Anlegen: naechste Nummer im laufenden Zeitraum, Standard start_number
+             */
+            next_number?: number;
         };
         InvoiceItem: {
             /** Format: uuid */
@@ -5622,8 +5697,16 @@ export interface components {
             issue_date: string;
             /** Format: date */
             due_date: string | null;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Liefer- oder Leistungsdatum; bei delivery_period month der letzte Tag des Monats
+             */
             delivery_date: string | null;
+            /**
+             * @description month: Als Leistungsdatum gilt und erscheint der Kalendermonat
+             * @enum {string}
+             */
+            delivery_period: "day" | "month";
             currency: string;
             /** @enum {string} */
             price_mode: "net" | "gross";
@@ -5682,7 +5765,7 @@ export interface components {
                 id: string;
                 position: number;
                 /** @enum {string} */
-                kind: "item" | "text";
+                kind: "item" | "text" | "heading";
                 /** Format: uuid */
                 item_id: string | null;
                 description: string;
@@ -5743,10 +5826,21 @@ export interface components {
              * @description Standard: heute (UTC, Datenbankuhr)
              */
             issue_date?: string;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Rechnung: Faelligkeit; fehlt das Feld beim Anlegen, gilt das Zahlungsziel der Einstellungen (payment_term_days) ab issue_date, null laesst sie leer. Angebot: gueltig bis
+             */
             due_date?: string | null;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Liefer- oder Leistungsdatum; eine Rechnung ohne laesst sich nicht finalisieren (422 delivery_date required)
+             */
             delivery_date?: string | null;
+            /**
+             * @description Standard day; month: von delivery_date zaehlt nur der Monat, gespeichert wird sein letzter Tag
+             * @enum {string}
+             */
+            delivery_period?: "day" | "month";
             /** @description Standard: Waehrung der Einstellungen, sonst EUR */
             currency?: string;
             /**
@@ -5763,7 +5857,9 @@ export interface components {
              * @enum {string}
              */
             rounding_mode: "halfAwayFromZero" | "halfEven" | "towardZero";
+            /** @description Text ueber den Positionen; fehlt das Feld beim Anlegen einer Rechnung, gilt der Text der Einstellungen, null laesst ihn leer */
             header_text?: string | null;
+            /** @description Text unter den Summen; sonst wie header_text */
             footer_text?: string | null;
             note?: string | null;
             /** @description Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht */
@@ -5774,12 +5870,13 @@ export interface components {
             skonto_days?: number | null;
             lines?: {
                 /**
-                 * @description item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile
+                 * @description item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile; heading: Zwischenueberschrift ueber den folgenden Positionen
                  * @enum {string}
                  */
-                kind: "item" | "text";
+                kind: "item" | "text" | "heading";
                 /** Format: uuid */
                 item_id?: string | null;
+                /** @description Die erste Zeile steht fett ueber den weiteren */
                 description: string;
                 unit?: string | null;
                 quantity?: string;
@@ -5938,6 +6035,20 @@ export interface components {
             due_soon: number;
             warn_days: number;
         };
+        InvoiceRecordPaymentInput: {
+            /** @description Dezimal-String, groesser 0, hoechstens 2 Nachkommastellen */
+            amount: string;
+            /** Format: date */
+            paid_on: string;
+            /**
+             * @default bank_transfer
+             * @enum {string}
+             */
+            method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
+            note?: string | null;
+            /** @description Standard false: mehr als offen ist ein Fehler */
+            overpayment?: boolean;
+        };
         InvoiceBalance: {
             /** Format: uuid */
             document_id: string;
@@ -5969,6 +6080,8 @@ export interface components {
                 payment_id: string;
                 /** Format: date */
                 paid_on: string;
+                /** @enum {string} */
+                method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
                 amount: string;
                 skonto_amount: string;
                 overpayment: boolean;
@@ -10902,7 +11015,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat
@@ -13020,6 +13133,39 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    calculateNewInvoiceDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: Record<string, never>[];
+                };
+            };
+        };
+        responses: {
+            /** @description Summen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceCalculation"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     calculateInvoiceDocument: {
         parameters: {
             query?: never;
@@ -13876,6 +14022,67 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    recordInvoicePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceRecordPaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Eingetragen */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceBalance"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    takeBackInvoicePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+                payment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zurueckgenommen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceBalance"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     listInvoiceDocumentLinks: {

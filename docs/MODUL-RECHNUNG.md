@@ -151,7 +151,7 @@ Umgesetzt als HubModule `invoice` (`backend/Sources/HubModuleInvoice/`), Migrati
 | Nummernserien | `series` | `invoice_series` | Format-Syntax `{YYYY} {YY} {MM} {N:n} {ABBR} {CLIENT} {PROJECT}`, Gültigkeitsbereich folgt aus dem Format; Zähler liegt im Kern |
 | Artikel | `items` | `invoice_items` | `numeric(18,4)`/`numeric(7,4)`, Beträge nur als Dezimal-Strings |
 
-Zählerschlüssel (Grundlage für WP-R2): `CounterKey(space: "invoice", name: <serie-uuid>[-<jjjj>[-<mm>]])`, je nach Gültigkeitsbereich fortlaufend, je Jahr oder je Monat. Eine Serie gilt als benutzt, sobald ein Zähler-Eintrag existiert (auch durch `start_number`); dann sind Format und Löschen gesperrt (409 `series_in_use`). `start_number` beim Anlegen hebt den Zähler des laufenden Zeitraums (UTC, Datenbankuhr) über `ensureAtLeast` an (Audit `counter.raised`). Nummernformat und Zählerschlüssel sind gegen die Testvektoren `number-format.json` geprüft (F-27: Neuimplementierung).
+Zählerschlüssel (Grundlage für WP-R2): `CounterKey(space: "invoice", name: <serie-uuid>[-<jjjj>[-<mm>]])`, je nach Gültigkeitsbereich fortlaufend, je Jahr oder je Monat. Eine Serie gilt als benutzt, sobald ein Zähler-Eintrag existiert (auch durch `start_number`); dann sind Format und Löschen gesperrt (409 `series_in_use`). `start_number` beim Anlegen hebt den Zähler des laufenden Zeitraums (UTC, Datenbankuhr) über `ensureAtLeast` an (Audit `counter.raised`). Nummernformat und Zählerschlüssel sind gegen die Testvektoren `number-format.json` geprüft (F-27: Neuimplementierung). Seit Karte 87A186A3 (Migration `invoice_054_series_start`) speichert die Serie `start_number`: Jeder Zeitraum ohne Zähler beginnt damit; einen laufenden Zeitraum hebt sie nie an.
 
 Berechtigungen: `invoice.master.read` (accountant, member, tax_advisor, Owner) und `invoice.master.manage` (accountant, Owner); `customer_viewer` hat keinen Zugriff auf Stammdaten (Annahme, da hier keine feinere Matrix steht). Anlegen akzeptiert optional `Idempotency-Key`. Annahmen und offene Punkte: `docs/handoff/WP-R1.md`.
 
@@ -162,11 +162,13 @@ Migration `invoice_028_documents` (Expand-only, Revert vorhanden), Code in `back
 | Route | Berechtigung | Verhalten |
 | --- | --- | --- |
 | `GET documents` | `invoice.document.read` | Liste (Filter `status`, `kind`, `contact_id`), ohne Positionen |
-| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key` |
+| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key`; eine Rechnung beginnt ohne `header_text`/`footer_text` mit den Texten der Einstellungen, `null` lässt sie leer |
 | `GET documents/{id}` | `invoice.document.read` | Beleg mit `lines`, `charges`, `tax_totals` |
 | `PATCH documents/{id}` | `invoice.document.update` | Kopf teilweise, `lines`/`charges` ersetzen komplett; nur Entwurf (sonst 409 `document_final_immutable`) |
 | `DELETE documents/{id}` | `invoice.document.update` | nur Entwurf |
-| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten |
+| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten; eine Rechnung braucht `delivery_date` (sonst 422 `required`), bei `delivery_period` = `month` zählt nur der Monat |
+
+**Zeilenarten (Karte 694E14F5):** `item` (Position mit Menge, Einheit, Preis, Steuersatz; die erste Zeile einer mehrzeiligen Beschreibung wird fett gedruckt), `text` (Text ohne Betrag), `heading` (Zwischenüberschrift über den folgenden Positionen, ohne Nummer, bleibt beim Seitenumbruch bei der nächsten Position). In die E-Rechnung gehen nur `item`-Zeilen, die Einheit als Code nach UN/ECE Rec. 20.
 
 **Rechenkern** (`InvoiceCalculator`, F-27: Neuimplementierung gegen `backend/Tests/Fixtures/invoice-vectors/`): Rundung nur je Steuersatz auf Belegebene, Netto- und Brutto-Modus, Positions- und Belegrabatt (Prozent oder fester Betrag), Zusatzkosten ohne Rabatt, Rundungsmodi `halfAwayFromZero`/`halfEven`/`towardZero`, Zweitmenge. Alle 14 + 16 Vektoren grün (die 15 Zahlenformat- und 5 Saldo-Vektoren betreffen WP-R3/R6). Beträge nur als Dezimal-Strings, nie Gleitkomma; Summen auf 2 Stellen. Der Client sendet keine Summen (422 `unknown_field`), sie entstehen bei jedem Speichern aus den gespeicherten Zeilen.
 
@@ -187,6 +189,8 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 | `POST payments/{id}/allocations` | `invoice.payment.write` | einziger Weg zur Zuordnung: `document_id`, `amount`, optional `skonto_amount`, `overpayment`, Pflicht `confirmed: true` |
 | `DELETE payments/{id}/allocations/{allocation}` | `invoice.payment.write` | Rücknahme, Historie bleibt |
 | `POST payments/{id}/void` | `invoice.payment.write` | Storno mit Grund, nur ohne aktive Zuordnung |
+| `POST documents/{id}/payments` | `invoice.payment.write` | Karte 87A186A3: Zahlung an der Rechnung in einem Schritt (Betrag, Datum, Art), Antwort ist der Saldo |
+| `DELETE documents/{id}/payments/{payment}` | `invoice.payment.write` | nimmt sie zurück: Zuordnung aufgehoben, Zahlung storniert, wenn sie nur diese Rechnung deckte |
 | `GET documents/{id}/balance` | `invoice.payment.read` | `paid`, `skonto`, `credited`, `open_balance`, `total_balance`, Status |
 | `POST documents/{id}/convert` | `invoice.document.create` | Entwurf der Zielart aus finalem Beleg, Verknüpfung `conversion` |
 | `POST documents/{id}/credit-note` | `invoice.document.create` | Gutschrift-Entwurf mit negierten Mengen, Verknüpfung `credit_note`; wurde der Kontakt der Rechnung inzwischen zusammengeführt, mit dem Zielkontakt |

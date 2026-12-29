@@ -16,7 +16,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import LayoutPreview from './LayoutPreview.svelte';
+	import PdfPreview from './PdfPreview.svelte';
 	import { fontKey, importedParams, layoutChanges, layoutProblem, logoProblem, warningTexts, type LayoutForm } from './layouts';
 
 	/** One layout: name, logo and fonts with one "Speichern", the preview next to it, and whether new invoices use it. */
@@ -325,7 +325,13 @@
 			{/if}
 		</div>
 		<!-- phone: the preview comes first, it is what people look for -->
-		<div class="max-lg:order-first">{#key layout.version_id}<LayoutPreview tenant={tenantId} id={layoutId} name={layout.name} />{/key}</div>
+		<div class="max-lg:order-first">{#key layout.version_id}<PdfPreview
+			tenant={tenantId}
+			ask={() => invoiceLayoutApi.preview(tenantId, layoutId)}
+			text={tx('invoice.layouts.preview.text')}
+			frame={tx('invoice.layouts.preview.frame', { name: layout.name })}
+			testid="layout-preview"
+		/>{/key}</div>
 	</div>
 {/if}
 

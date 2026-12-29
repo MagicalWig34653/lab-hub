@@ -7,6 +7,7 @@ const series = (over: Partial<InvoiceSeries>): InvoiceSeries => ({
 	code: 'angebot',
 	name: 'Angebote',
 	number_format: 'AN-{YYYY}-{N:4}',
+	start_number: 1,
 	counter_scope: 'per_year',
 	active: true,
 	in_use: false,

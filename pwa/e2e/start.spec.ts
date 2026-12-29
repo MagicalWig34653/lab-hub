@@ -46,6 +46,7 @@ test('start page: warning at zero codes, quick actions, open invoices and both c
 			contact_id: contact.id,
 			issue_date: day(-20),
 			due_date: day(due),
+			delivery_date: day(-20),
 			currency: 'EUR',
 			lines: [{ kind: 'item', description: 'Flyer A5, 500 Stück', quantity: '1', unit_price: String(100 + index * 25), tax_rate: '19' }]
 		});

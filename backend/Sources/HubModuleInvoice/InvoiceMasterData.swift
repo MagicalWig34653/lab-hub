@@ -61,7 +61,9 @@ struct InvoiceMasterSpec: Sendable {
             .init(name: "default_series_id", kind: .ref(table: "invoice_series")), .init(name: "active", kind: .bool)], order: "lower(r.name), r.id"),
         InvoiceMasterSpec(segment: "series", audit: "series", table: "invoice_series", fields: [
             .init(name: "code", kind: .pattern("^[a-z][a-z0-9_]{0,39}$", max: 40), required: true), .init(name: "name", kind: .text(max: 100), required: true),
-            .init(name: "number_format", kind: .numberFormat, required: true), .init(name: "active", kind: .bool)], order: "lower(r.name), r.id"),
+            .init(name: "number_format", kind: .numberFormat, required: true),
+            // First number of every period (year, month); a period that already counts keeps counting.
+            .init(name: "start_number", kind: .int(1...InvoiceSeries.maxNumber), defaultValue: .int(1)), .init(name: "active", kind: .bool)], order: "lower(r.name), r.id"),
         InvoiceMasterSpec(segment: "items", audit: "item", table: "invoice_items", fields: [
             .init(name: "sku", kind: .text(max: 60)), .init(name: "name", kind: .text(max: 200), required: true), .init(name: "description", kind: .text(max: 2000)),
             .init(name: "unit", kind: .text(max: 20)),
@@ -217,20 +219,23 @@ struct InvoiceMasterSpec: Sendable {
         let body = try InvoiceValidation.body(req)
         let spec = self
         return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let values = try await spec.checked(body, extra: spec.segment == "series" ? ["start_number"] : [], requireAll: true, tenant: tenant, on: s)
-            var start: Int64 = 1
-            if spec.segment == "series", let raw = body["start_number"] {
-                guard case .int(let n) = raw, (1...999_999_999_999).contains(n) else { throw InvoiceError.invalid("start_number") }
-                start = Int64(n)
+            let values = try await spec.checked(body, extra: spec.segment == "series" ? ["next_number"] : [], requireAll: true, tenant: tenant, on: s)
+            // `next_number` continues the running period of another program; without it the period begins with the first number of the series.
+            var start = 1
+            if case .int(let n)? = values["start_number"] { start = n }
+            var next = start
+            if spec.segment == "series", let raw = body["next_number"] {
+                guard case .int(let n) = raw, (1...InvoiceSeries.maxNumber).contains(n) else { throw InvoiceError.invalid("next_number") }
+                next = n
             }
             try await spec.beforeCreate(values, tenant: tenant, on: s)
             let id = try await spec.insert(values, tenant: tenant, actor: actor, requestID: requestID, on: s)
-            if start > 1 {
-                // Anfangsnummer: hebt den Kernzähler des laufenden Zeitraums an (Audit `counter.raised`); Zähler im Kern, nie hier
+            if next > 1 || next != start {
+                // Sets the core counter of the running period (audit `counter.raised`); the counters live in the core, never here
                 let period = try await InvoiceNumbering.currentPeriod(on: s)
                 guard case .text(let format)? = values["number_format"] else { throw Abort(.internalServerError) }
                 let key = InvoiceNumbering.counterKey(series: id, scope: try InvoiceNumberFormat.parse(format).scope, year: period.year, month: period.month)
-                try await CounterService(s, auditHook: AuditLogCounterHook()).ensureAtLeast(tenant: tenant, key: key, value: start - 1, reason: "series_start", on: s)
+                try await CounterService(s, auditHook: AuditLogCounterHook()).ensureAtLeast(tenant: tenant, key: key, value: Int64(next) - 1, reason: next == start ? "series_start" : "series_next", on: s)
             }
             guard let out = try await Self.fetch(spec, tenant: tenant, id: id, on: s) else { throw Abort(.internalServerError) }
             return try await spec.decorate([out], tenant: tenant, on: s)[0]
@@ -350,6 +355,8 @@ enum InvoiceTaxPeriods {
 // MARK: Nummernserien
 
 enum InvoiceSeries {
+    static let maxNumber = 999_999_999_999
+
     /// Hat die Serie schon Nummern vergeben (Zähler im Kern vorhanden)? Dann sind Format und Löschen gesperrt.
     static func isUsed(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
         let prefix = InvoiceNumbering.space + ":" + id.uuidString.lowercased()
@@ -376,7 +383,7 @@ enum InvoiceSeries {
                   let parsed = try? InvoiceNumberFormat.parse(format) else { return row }
             let prefix = InvoiceNumbering.space + ":" + id.uuidString.lowercased()
             let key = InvoiceNumbering.counterKey(series: id, scope: parsed.scope, year: period.year, month: period.month).rawValue
-            let next = (values[key] ?? 0) + 1
+            let next = (values[key] ?? (object["start_number"] as? Int64 ?? 1) - 1) + 1
             object["in_use"] = values.keys.contains { $0 == prefix || $0.hasPrefix(prefix + "-") }
             object["numbers_issued"] = issued.contains(id)
             object["next_number"] = next
@@ -396,7 +403,8 @@ enum InvoiceSettings {
         .init(name: "fax", kind: .text(max: 50)), .init(name: "website", kind: .text(max: 200)), .init(name: "bank_name", kind: .text(max: 100)),
         .init(name: "iban", kind: .iban), .init(name: "bic", kind: .bic), .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "payment_term_days", kind: .int(0...365), defaultValue: .int(14)), .init(name: "abbreviation", kind: .pattern("^[A-Za-z0-9]{1,10}$", max: 10)),
-        .init(name: "footer_text", kind: .text(max: 2000)),
+        // Texts a new invoice starts with (card 694E14F5)
+        .init(name: "header_text", kind: .text(max: 2000)), .init(name: "footer_text", kind: .text(max: 2000)),
         // F-40 (d): Finalisieren ablehnen, wenn keine E-Rechnung entstehen kann (je Mandant, Standard aus)
         .init(name: "require_einvoice", kind: .bool, defaultValue: .bool(false)),
         // WP-FA1: Ampel der Fremdaufträge, gelb ab so vielen Tagen vor der Zusage (je Mandant, Standard 3)

@@ -7,6 +7,7 @@
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import FormField from '#lib/components/app/FormField.svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { Textarea } from '#lib/components/ui/textarea';
 	import { i18n, tx } from '#lib/i18n/index.svelte';
 	import { SENDER_FIELDS, senderForm, senderGaps, senderPatch, senderProblems, stillWrong, type FieldErrors, type SenderField } from './customers';
 	import { checkMessage, focusFirstInvalid, notSaved, serverFieldErrors } from './form-errors';
@@ -153,6 +154,18 @@
 					<FormField {...field('bank_name')} label={tx('invoice.sender.bankName')} bind:value={form.bank_name} error={text('bank_name')} autocomplete="off" />
 					<FormField {...field('iban')} label={tx('invoice.sender.iban')} bind:value={form.iban} error={text('iban')} autocomplete="off" autocapitalize="characters" spellcheck={false} />
 					<FormField {...field('bic')} label={tx('invoice.sender.bic')} bind:value={form.bic} error={text('bic')} autocomplete="off" autocapitalize="characters" spellcheck={false} />
+				</section>
+				<section class={card} aria-labelledby={`${uid}-terms`}>
+					<h2 id={`${uid}-terms`} class="panel-title">{tx('invoice.sender.terms')}</h2>
+					<FormField {...field('payment_term_days')} label={tx('invoice.sender.termDays')} hint={tx('invoice.sender.termDaysHint')} bind:value={form.payment_term_days} error={text('payment_term_days')} inputmode="numeric" autocomplete="off" />
+					{#each [['header_text', 'headerText'], ['footer_text', 'footerText']] as const as [key, name] (key)}
+						{@const { id, testid } = field(key)}
+						<FormField {id} {testid} label={tx(`invoice.form.${name}`)} hint={tx(`invoice.sender.${name}Hint`)} error={text(key)}>
+							{#snippet children({ id, invalid, describedby })}
+								<Textarea {id} bind:value={form[key]} lines={3} maxlength={2000} {readonly} class={readonly ? 'bg-muted' : ''} aria-invalid={invalid} aria-describedby={describedby} data-testid={testid} />
+							{/snippet}
+						</FormField>
+					{/each}
 				</section>
 				{#if !readonly}
 					<Button type="submit" class="max-sm:w-full" working={busy} failed={!!message} disabled={busy} data-testid="sender-save">{tx('invoice.sender.save')}</Button>

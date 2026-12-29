@@ -42,10 +42,10 @@ enum PositionalFixture {
             "sender": sender,
             "recipient": ["company_name": "Atelierhaus Sonnenberg", "address": ["street": "Beispielstr. 7", "postal_code": "12345", "city": "Musterstadt", "country": "DE"]],
             "lines": [
-                ["kind": "text", "description": "PROJEKT NORD"],
+                ["kind": "heading", "description": "PROJEKT NORD"],
                 item("PLAKATSERIE STERNENPAPIER: DREI ENTWÜRFE + Reinzeichnung + Druckdatenpaket\nEntwurfsrunde am 02.05.2031 im Atelier,\nUmfang: drei Motive, zwei Formate,\nFarbabstimmung am Bildschirm und auf\nProbedruck, eine Korrekturschleife,\nÜbergabe als druckfertige Dateien mit\nBeschnitt und eingebetteten Schriften,\nNutzung für die Sternwartenwoche und\nderen Ankündigungen.", "1", "Stk.", "460.0000"),
                 item("PFLEGE der Programmseite\nPflege der öffentlichen Programmseite:\nwolkenmodul.example\nUmfang: neue Termine anlegen und alte\nEinträge ins Archiv verschieben,\nBilder zuschneiden und verkleinern,\nBerechnet wird je angefangene Einheit.\nJe 40 € Pauschale.", "4", "AE", "40.0000"),
-                ["kind": "text", "description": "PROJEKT SÜD Tagung"],
+                ["kind": "heading", "description": "PROJEKT SÜD Tagung"],
                 item("PFLEGE der Programmseite\nPflege der öffentlichen Programmseite:\ntagung.wolkenmodul.example\nUmfang: Ablaufplan der Tagung einpflegen,\nmit ausgewählten Fotos vom Vorjahr,\nAnmeldeformular für Gäste einrichten,\nTexte aus der gelieferten Datei setzen.\nBerechnet wird je angefangene Einheit.\nJe 40 € Pauschale.", "6", "AE", "40.0000")]]
         change(&o)
         return try JSONSerialization.data(withJSONObject: o)
@@ -355,6 +355,25 @@ final class InvoiceRenderPositionalTests: XCTestCase {
             }
             XCTAssertEqual(covering, [], "\(name): another text lies on the date")
             XCTAssertLessThan(date.y1, 780, name)
+        }
+    }
+
+    /// Card 694E14F5: the same document in the own layout: month of supply, headings above their positions, units, descriptions, over several pages.
+    func testHeadingsAndServiceMonthOverAPageBreak() async throws {
+        try await RenderFixtures.requireTools()
+        for groups in 2...5 {
+            let pdf = try await render(DocumentTextFixture.document(groups: groups))
+            try RenderFixtures.keep(pdf, as: "positional-texts-\(groups)")
+            let words = try await PositionalFixture.words(pdf)
+            let text = words.map(\.text).joined(separator: " ")
+            for part in ["Leistungsdatum: November 2026", "wir berechnen Ihnen wie folgt:", "Vielen Dank und freundliche Grüße"] { XCTAssertTrue(text.contains(part), "\(groups): \(part)") }
+            for g in 1...groups {
+                let heading = try XCTUnwrap(zip(words, words.dropFirst()).first { $0.0.text == "Bereich" && $0.1.text == "\(g)" }?.0, "Bereich \(g)")
+                let first = try XCTUnwrap(zip(words, words.dropFirst()).first { $0.0.text == "Leistung" && $0.1.text == "\(g).1" }?.0)
+                XCTAssertEqual(heading.page, first.page, "\(groups): heading \(g) stands apart from its position")
+                XCTAssertLessThan(heading.y0, first.y0)
+                for p in 1...DocumentTextFixture.positions { XCTAssertTrue(text.contains("Zeile B \(g).\(p)")) }
+            }
         }
     }
 

@@ -4,7 +4,7 @@
 
 enum InvoiceStandardLayout {
     static let key = "standard"
-    static let version = 1
+    static let version = 2
 
     static let template = #"""
     #let d = json("data.json")
@@ -111,10 +111,14 @@ enum InvoiceStandardLayout {
       ..d.rows.map(row => {
         if row.kind == "text" {
           (table.cell(colspan: d.columns.len(), align: left)[#row.text],)
+        } else if row.kind == "heading" {
+          // a heading of level two stays with the position below it
+          (table.header(level: 2, repeat: false, table.cell(colspan: d.columns.len(), align: left, inset: (top: 9pt), text(size: 1.1em, weight: "bold", ..accent)[#row.text])),)
         } else {
           row.cells.enumerate().map(((i, value)) => {
-            if d.columns.at(i).key == "description" and row.at("detail", default: none) != none {
-              [#value \ #text(size: 7.5pt, fill: luma(90))[#row.detail]]
+            let (more, detail) = (row.at("more", default: none), row.at("detail", default: none))
+            if d.columns.at(i).key == "description" and (more != none or detail != none) {
+              [#if more != none [#text(weight: "bold")[#value] \ #more] else [#value]#if detail != none [ \ #text(size: 7.5pt, fill: luma(90))[#detail]]]
             } else {
               [#value]
             }

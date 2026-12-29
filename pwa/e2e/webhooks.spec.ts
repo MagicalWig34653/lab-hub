@@ -74,8 +74,9 @@ test('connected services from the browser and MCP against the same running hub',
 		await page.reload();
 		await expect(secret).toBeHidden();
 
+		const today = new Date().toISOString().slice(0, 10);
 		const doc = await send('post', '/invoice/documents', {
-			document_type_id: type.id, contact_id: contact.id, issue_date: new Date().toISOString().slice(0, 10), currency: 'EUR',
+			document_type_id: type.id, contact_id: contact.id, issue_date: today, delivery_date: today, currency: 'EUR',
 			lines: [{ kind: 'item', description: 'Flyer A5', quantity: '1', unit_price: '100', tax_rate: '19' }]
 		});
 		const log = process.env.E2E_WORKER_LOG ? openSync(process.env.E2E_WORKER_LOG, 'a') : 'ignore';

@@ -80,7 +80,7 @@ Der Code wendet die Regel nicht an; die Notiz im Bericht sagt das. Das ist ein F
 ## Offen (keine Annahme im Code, vor Produktivbetrieb klären)
 
 - **O1** Lieferdatum am Anlagegut: optionales Feld „Anschaffung (Lieferung) am“; ohne Angabe gilt das Rechnungsdatum (heute).
-- **O2** Soll ohne Leistungsdatum: die Rechnung muss den Leistungszeitpunkt nennen (§ 14 Abs. 4 Satz 1 Nr. 6 UStG); fehlt `delivery_date`, gilt im Hub das Belegdatum. Sinnvoll: beim Finalisieren Leistungsdatum verlangen oder „Leistungsdatum = Rechnungsdatum“ ausdrücklich speichern.
+- **O2** Soll ohne Leistungsdatum: die Rechnung muss den Leistungszeitpunkt nennen (§ 14 Abs. 4 Satz 1 Nr. 6 UStG); fehlt `delivery_date`, gilt im Hub das Belegdatum. **Erledigt für neue Rechnungen (Karte 694E14F5, 29.12.2026):** ohne Leistungsdatum (Tag oder Monat) lässt sich keine Rechnung mehr abschließen.
 - **O3** Vorsteuer aus Rechnungen von Ist-Versteuerern: Die EU erlaubt den Mitgliedstaaten, den Abzug bis zur Zahlung aufzuschieben (Art. 167a MwStSystRL); Deutschland hatte eine solche Regel geplant, nach Wissen des Modells aber nicht in Kraft gesetzt. Vor Produktivbetrieb Gesetzesstand prüfen.
 - **O4** Uneinbringliche Forderungen bei Soll (§ 17 Abs. 2 Nr. 1 UStG) bildet der Hub nicht ab; eine Gutschrift ist kein Ersatz. Bis dahin außerhalb des Hubs berichtigen.
 - **O5** § 19 UStG mit § 13b bei einem Anlagegut: die nicht abziehbare § 13b-Steuer gehört zu den Anschaffungskosten; der Hub zählt sie über `vat_payment` sofort als Ausgabe. Kleiner, seltener Fall.

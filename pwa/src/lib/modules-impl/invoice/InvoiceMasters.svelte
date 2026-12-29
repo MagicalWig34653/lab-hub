@@ -101,7 +101,7 @@
 	// ---- number series ----
 	/** `undefined`: no form; `null`: creating; a row: editing it. */
 	let editingSeries = $state<InvoiceSeries | null | undefined>(undefined);
-	let seriesForm = $state({ name: '', format: '', start: '1', active: true });
+	let seriesForm = $state({ name: '', format: '', start: '1', next: '', active: true });
 	let seriesSubmitted = $state(false);
 	let seriesError = $state<string | null>(null);
 	let seriesSaving = $state(false);
@@ -114,7 +114,7 @@
 		status = null;
 		seriesSubmitted = false;
 		seriesError = null;
-		seriesForm = row ? { name: row.name, format: row.number_format, start: '1', active: row.active } : { name: '', format: 'RE-{YYYY}-{N:4}', start: '1', active: true };
+		seriesForm = row ? { name: row.name, format: row.number_format, start: String(row.start_number), next: '', active: row.active } : { name: '', format: 'RE-{YYYY}-{N:4}', start: '1', next: '', active: true };
 	}
 
 	const formatLocked = $derived(editingSeries?.in_use === true);
@@ -124,11 +124,21 @@
 	const formatIssueText = $derived(
 		formatIssue ? tx(`invoice.masters.series.problem.${formatIssue}`, { token: formatProblemToken(seriesForm.format) ?? '' }) : null
 	);
-	const startValid = $derived(/^\d{1,12}$/.test(seriesForm.start.trim()) && Number(seriesForm.start) >= 1);
+	const isNumber = (text: string) => /^\d{1,12}$/.test(text.trim()) && Number(text) >= 1;
+	const startValid = $derived(isNumber(seriesForm.start));
+	/** The period of the pattern: every new year (month) begins with the first number again. */
+	const seriesScope = $derived(editingSeries?.in_use ? editingSeries.counter_scope : formatIssue ? null : formatScope(seriesForm.format));
+	const periodic = $derived(seriesScope === 'per_year' || seriesScope === 'per_month');
+	/** A series that counts on for ever has its first number behind it once it is used. */
+	const showStart = $derived(!editingSeries?.in_use || periodic);
+	/** Only for a new series: the running year of another program goes on without a gap. */
+	const showNext = $derived(!editingSeries && periodic);
+	const nextValid = $derived(!showNext || !seriesForm.next.trim() || isNumber(seriesForm.next));
 	const seriesExample = $derived.by(() => {
 		if (editingSeries?.in_use) return editingSeries.next_number_preview;
 		if (formatIssue) return null;
-		const counter = editingSeries ? editingSeries.next_number : startValid ? Number(seriesForm.start) : 1;
+		const first = startValid ? Number(seriesForm.start) : 1;
+		const counter = showNext && isNumber(seriesForm.next) ? Number(seriesForm.next) : first;
 		return previewNumber(seriesForm.format, { counter, abbreviation });
 	});
 
@@ -137,12 +147,13 @@
 		seriesSubmitted = true;
 		seriesError = null;
 		const name = seriesForm.name.trim();
-		if (!name || formatIssue || (!editingSeries && !startValid)) return;
+		if (!name || formatIssue || (showStart && !startValid) || !nextValid) return;
 		seriesSaving = true;
 		try {
 			let createdId: string | null = null;
 			if (editingSeries) {
-				const body: { name: string; active: boolean; number_format?: string } = { name, active: seriesForm.active };
+				const body: { name: string; active: boolean; number_format?: string; start_number?: number } = { name, active: seriesForm.active };
+				if (showStart && Number(seriesForm.start) !== editingSeries.start_number) body.start_number = Number(seriesForm.start);
 				if (!editingSeries.in_use && seriesForm.format.trim() !== editingSeries.number_format) body.number_format = seriesForm.format.trim();
 				await invoiceMasterApi.updateSeries(tenantId, editingSeries.id, body);
 			} else {
@@ -152,7 +163,8 @@
 					name,
 					number_format: seriesForm.format.trim(),
 					active: seriesForm.active,
-					...(start > 1 ? { start_number: start } : {})
+					...(start > 1 ? { start_number: start } : {}),
+					...(showNext && seriesForm.next.trim() ? { next_number: Number(seriesForm.next) } : {})
 				});
 				createdId = created.id;
 			}
@@ -468,13 +480,23 @@
 							{:else}
 								<p id="series-format-help" class="text-muted-foreground text-xs" data-testid="series-format-help">{tx('invoice.masters.series.formatHelp')}</p>
 							{/if}
-							{#if !editingSeries}
-								<label class="block max-w-xs text-sm">
-									<span class="mb-1 block">{tx('invoice.masters.series.start')}</span>
+							{#if showStart}
+							<div class="grid gap-3 sm:grid-cols-2">
+								<label class="block text-sm">
+									<span class="mb-1 block">{tx(`invoice.masters.series.start.${seriesScope ?? 'continuous'}`)}</span>
 									<Input bind:value={seriesForm.start} inputmode="numeric" aria-invalid={!startValid} aria-describedby={startValid ? 'series-start-help' : 'series-start-error series-start-help'} data-testid="series-start" />
 									{#if !startValid}<span id="series-start-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.series.problem.start')}</span>{/if}
-									<span id="series-start-help" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.masters.series.startHelp')}</span>
+									<span id="series-start-help" class="text-muted-foreground mt-1 block text-xs">{tx(`invoice.masters.series.startHelp.${editingSeries ? 'edit' : periodic ? 'period' : 'continuous'}`)}</span>
 								</label>
+								{#if showNext}
+									<label class="block text-sm">
+										<span class="mb-1 block">{tx(`invoice.masters.series.next.${seriesScope}`)}</span>
+										<Input bind:value={seriesForm.next} inputmode="numeric" aria-invalid={!nextValid} aria-describedby={nextValid ? 'series-next-help' : 'series-next-error series-next-help'} data-testid="series-next" />
+										{#if !nextValid}<span id="series-next-error" class="text-destructive mt-1 block text-xs">{tx('invoice.masters.series.problem.start')}</span>{/if}
+										<span id="series-next-help" class="text-muted-foreground mt-1 block text-xs">{tx('invoice.masters.series.nextHelp')}</span>
+									</label>
+								{/if}
+							</div>
 							{/if}
 							<p class="text-sm" aria-live="polite">
 								<span class="text-muted-foreground">{tx('invoice.masters.series.example')}:</span>

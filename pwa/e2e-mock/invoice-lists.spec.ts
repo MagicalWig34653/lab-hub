@@ -58,6 +58,7 @@ async function save(page: Page, kind: string, customer: string) {
 	await page.getByTestId('customer-option').click();
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('1000');
+	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-save').click();
 	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
 }

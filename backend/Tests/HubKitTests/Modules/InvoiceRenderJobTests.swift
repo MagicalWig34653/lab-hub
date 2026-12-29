@@ -93,7 +93,7 @@ class InvoiceRenderTestBase: InvoiceTestBase {
     }
 
     func draftBody(_ s: Setup) -> [String: Any] {
-        ["document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
+        ["document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
          "lines": [["kind": "item", "description": "Beratung", "quantity": "3", "unit_price": "49.99", "tax_rate": "19"]]]
     }
 
@@ -228,7 +228,7 @@ final class InvoiceRenderJobTests: InvoiceRenderTestBase {
         try await aEq(try await count("files", where: "content_type = 'application/pdf'"), 1)
         try await aEq(try await value("SELECT count(DISTINCT sha256)::bigint AS v FROM object_chunks", as: Int64.self), 1)
         XCTAssertGreaterThanOrEqual(renderer.callCount, 1)
-        XCTAssertEqual(rows.first?.layoutKey, "standard"); XCTAssertEqual(rows.first?.layoutVersion, 1); XCTAssertEqual(rows.first?.rendererVersion, "fake 1.0")
+        XCTAssertEqual(rows.first?.layoutKey, "standard"); XCTAssertEqual(rows.first?.layoutVersion, InvoiceStandardLayout.version); XCTAssertEqual(rows.first?.rendererVersion, "fake 1.0")
         let hash = try await value("SELECT content_hash AS v FROM invoice_documents WHERE id = '\(id)'", as: String.self)
         XCTAssertEqual(rows.first?.inputHash, hash, "Inhalt-Hash der Eingabe = eingefrorener Belegstand")
     }

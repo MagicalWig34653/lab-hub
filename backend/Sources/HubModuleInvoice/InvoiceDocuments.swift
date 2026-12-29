@@ -17,6 +17,8 @@ enum InvoiceDocuments {
         .init(name: "document_type_id", kind: .ref(table: "invoice_document_types"), required: true),
         .init(name: "contact_id", kind: .ref(table: "contacts")), .init(name: "series_id", kind: .ref(table: "invoice_series")),
         .init(name: "issue_date", kind: .date), .init(name: "due_date", kind: .date), .init(name: "delivery_date", kind: .date),
+        // § 31 Abs. 4 UStDV: the date of supply may be a month; `delivery_date` is then its last day
+        .init(name: "delivery_period", kind: .oneOf(["day", "month"]), defaultValue: .text("day")),
         .init(name: "currency", kind: .currency, defaultValue: .text("EUR")),
         .init(name: "price_mode", kind: .oneOf(["net", "gross"]), defaultValue: .text("net")),
         .init(name: "discount_percent", kind: .decimal(intDigits: 3, min: 0, max: 100), defaultValue: .decimal("0")),
@@ -29,7 +31,7 @@ enum InvoiceDocuments {
         .init(name: "skonto_percent", kind: .decimal(intDigits: 2, min: Decimal(string: "0.0001"), max: nil)), .init(name: "skonto_days", kind: .int(0...365))], order: "")
 
     static let lineSpec = InvoiceMasterSpec(segment: "lines", audit: "line", table: "invoice_lines", fields: [
-        .init(name: "kind", kind: .oneOf(["item", "text"]), required: true), .init(name: "item_id", kind: .ref(table: "invoice_items")),
+        .init(name: "kind", kind: .oneOf(["item", "text", "heading"]), required: true), .init(name: "item_id", kind: .ref(table: "invoice_items")),
         .init(name: "description", kind: .text(max: 5000), required: true), .init(name: "unit", kind: .text(max: 20)),
         .init(name: "quantity", kind: .decimal(intDigits: 14, min: nil, max: nil)), .init(name: "second_quantity", kind: .decimal(intDigits: 14, min: nil, max: nil)),
         .init(name: "unit_price", kind: .decimal(intDigits: 14, min: nil, max: nil)), .init(name: "tax_rate", kind: .decimal(intDigits: 3, min: 0, max: 100)),
@@ -69,7 +71,7 @@ enum InvoiceDocuments {
         'status', r.status, 'series_id', upper(r.series_id::text), 'number', r.number, 'counter_value', r.counter_value, 'tax_regime', r.tax_regime,
         'sender', r.sender, 'recipient', r.recipient, 'content_hash', r.content_hash, 'finalized_at', r.finalized_at, 'finalized_by', upper(r.finalized_by::text),
         'rev', r.rev, 'created_at', r.created_at, 'updated_at', r.updated_at, 'skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days,
-        'buyer_reference', r.buyer_reference, 'order_origin', \(orderOrigin), 'order_state', \(orderState), 'client_ref', r.client_ref
+        'buyer_reference', r.buyer_reference, 'delivery_period', r.delivery_period, 'order_origin', \(orderOrigin), 'order_state', \(orderState), 'client_ref', r.client_ref
         """
     // WP-R2b: Auftrag ohne Angebot. Herkunft und Zustand entstehen nur aus den Verknüpfungen (keine Spalte, kein Zustand außerhalb der Datenbank) und nur für
     // die Auftragsbestätigung; sie gehören nicht zum Inhaltshash. `invoiced`: finale Rechnung direkt oder über einen finalen Lieferschein des Auftrags.
@@ -88,8 +90,8 @@ enum InvoiceDocuments {
           ELSE 'open' END END
         """
     /// Inhalt des Belegs (Kopf, Positionen, Zusatzkosten, Steuersummen) ohne Metadaten: Grundlage des Inhaltshashs.
-    /// Die Skontobedingung (WP-R3) und die Käuferreferenz (WP-R5) stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.
-    static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days, 'buyer_reference', r.buyer_reference)))"
+    /// Die Skontobedingung (WP-R3), die Käuferreferenz (WP-R5) und der Leistungsmonat stehen nur dann im Inhalt, wenn sie gesetzt sind: Hashes älterer Belege bleiben nachrechenbar.
+    static let contentJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(childPairs)) || jsonb_strip_nulls(jsonb_build_object('skonto_percent', r.skonto_percent::text, 'skonto_days', r.skonto_days, 'buyer_reference', r.buyer_reference, 'delivery_period', nullif(r.delivery_period, 'day'))))"
     static let fullJSON = "(\(contentJSON) || jsonb_build_object(\(metaPairs)))::text"
     /// Customer in the lists: the name a finished document was issued with, for a draft the current name of the contact.
     private static let contactName = """
@@ -175,8 +177,12 @@ enum InvoiceDocuments {
     }
 
     private static func children(_ req: Request, _ body: [String: InvoiceJSON]) throws -> Children {
+        try children(req.body.data.map { Data(buffer: $0) } ?? Data(), body)
+    }
+
+    static func children(_ json: Data, _ body: [String: InvoiceJSON]) throws -> Children {
         for key in ["lines", "charges"] where body[key] == .null { throw InvoiceError.invalid(key) }
-        guard let c = try? req.content.decode(Children.self) else {
+        guard let c = try? JSONDecoder().decode(Children.self, from: json) else {
             throw InvoiceError.invalid(body["lines"] == .other || body["lines"] == nil ? "charges" : "lines")
         }
         return c
@@ -215,7 +221,12 @@ enum InvoiceDocuments {
 
     /// Rechnet den Entwurf (Kopf und Zusatzkosten aus der Datenbank, Positionen gespeichert oder `unsaved`) mit dem Kern; die einzige Rechnung für
     /// Speichern, Finalisieren und die Summenvorschau (WP-F6b).
-    private static func compute(_ id: UUID, tenant: UUID, unsaved: [InvoiceCalculator.Line]?, on s: any SQLDatabase) async throws -> InvoiceCalculator.Result {
+    private static func compute(_ id: UUID?, tenant: UUID, unsaved: [InvoiceCalculator.Line]?, on s: any SQLDatabase) async throws -> InvoiceCalculator.Result {
+        guard let id else {
+            let lines = unsaved ?? []
+            return try checkedSize(InvoiceCalculator.calculate(.init(priceMode: .net, lines: lines, charges: [], documentDiscountPercent: 0, documentDiscountAmount: nil,
+                                                                     rounding: InvoiceRounding(mode: .halfAwayFromZero, scale: 2))), lines)
+        }
         guard let head = try await s.raw("""
             SELECT price_mode, rounding_mode, discount_percent::text AS dp, discount_amount::text AS da FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
             """).first() else { throw InvoiceError.notFound }
@@ -238,8 +249,11 @@ enum InvoiceDocuments {
         for r in try await s.raw("SELECT tax_rate::text AS tr, amount::text AS a FROM invoice_charges WHERE document_id = \(bind: id) ORDER BY position").all() {
             charges.append(.init(taxRate: try dec(r, "tr") ?? 0, amount: try dec(r, "a") ?? 0))
         }
-        let result = InvoiceCalculator.calculate(.init(priceMode: mode, lines: lines, charges: charges, documentDiscountPercent: try dec(head, "dp") ?? 0,
-                                                       documentDiscountAmount: try dec(head, "da"), rounding: rounding))
+        return try checkedSize(InvoiceCalculator.calculate(.init(priceMode: mode, lines: lines, charges: charges, documentDiscountPercent: try dec(head, "dp") ?? 0,
+                                                       documentDiscountAmount: try dec(head, "da"), rounding: rounding)), lines)
+    }
+
+    private static func checkedSize(_ result: InvoiceCalculator.Result, _ lines: [InvoiceCalculator.Line]) throws -> InvoiceCalculator.Result {
         let all = [result.net, result.tax, result.gross, result.documentDiscount] + result.byRate.flatMap { [$0.net, $0.tax, $0.gross] } + lines.map(\.value)
         if all.contains(where: { $0 >= amountLimit || $0 <= -amountLimit }) { throw InvoiceError.invalid("lines", "amount_too_large") }
         return result
@@ -304,9 +318,32 @@ enum InvoiceDocuments {
     }
 
     static func create(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+        let caller = try InvoiceCaller(req)
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await insert(body, kids, caller, on: s) }
+    }
+
+    /// Due date of a new invoice when none was given: the term of the company (`payment_term_days`) from the invoice date.
+    static func defaultDueDate(issue: SQLQueryString, tenant: UUID) -> SQLQueryString {
+        var q: SQLQueryString = "("; q += issue
+        q += " + COALESCE((SELECT payment_term_days FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 14))"
+        return q
+    }
+
+    /// Text a new invoice starts with when none was given (`header_text`, `footer_text` of the company).
+    static func suggestedText(_ column: String, tenant: UUID) -> SQLQueryString { "(SELECT \(unsafeRaw: column) FROM invoice_settings WHERE tenant_id = \(bind: tenant))" }
+
+    /// A service date that names a month is stored as the last day of it: reports count the document in that month.
+    private static func completeMonth(_ id: UUID, on s: any SQLDatabase) async throws {
+        try await s.raw("""
+            UPDATE invoice_documents SET delivery_date = (date_trunc('month', delivery_date) + interval '1 month - 1 day')::date WHERE id = \(bind: id) AND delivery_period = 'month'
+            """).run()
+    }
+
+    /// Creates a draft; the caller provides the transaction.
+    static func insert(_ body: [String: InvoiceJSON], _ kids: Children, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
         // AK-R4c-3: Kennung der App für offline vorgemerkte Entwürfe; nur beim Anlegen, danach unveränderlich.
         var clientRef: String?
         switch body["client_ref"] {
@@ -317,73 +354,77 @@ enum InvoiceDocuments {
         default: throw InvoiceError.invalid("client_ref", "invalid")
         }
         let reference = clientRef
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            let h = try await headerSpec.checked(body, extra: ["lines", "charges", "client_ref"], requireAll: true, tenant: tenant, on: s)
-            guard let kind = try await typeKind(h, tenant: tenant, on: s) else { throw InvoiceError.invalid("document_type_id", "required") }
-            try await checkContact(h, tenant: tenant, on: s)
-            if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
-            try checkSkonto(h)
-            let lines = try await checkedLines(kids.lines ?? [], tenant: tenant, on: s), charges = try await checkedCharges(kids.charges ?? [], tenant: tenant, on: s)
-            var columns: [String] = ["document_type_id", "kind"], values: [SQLQueryString] = [(h["document_type_id"] ?? .null).sql, "\(bind: kind)"]
-            for name in ["contact_id", "series_id", "due_date", "delivery_date", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
-                if let v = h[name], v != .null { columns.append(name); values.append(v.sql) }
-            }
-            columns.append("issue_date"); values.append(h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date")
-            columns.append("currency"); values.append(h["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')")
-            if reference != nil { columns.append("client_ref") }
-            var q: SQLQueryString = "INSERT INTO invoice_documents (tenant_id"
-            for c in columns { q += ", \(unsafeRaw: c)" }
-            q += ") VALUES (\(bind: tenant)"
-            for v in values { q += ", "; q += v }
-            if let reference { q += ", \(bind: reference)" }
-            // Wiederholung (auch gleichzeitig über eine andere Instanz): der vorhandene Beleg zählt, es entsteht kein zweiter.
-            q += reference == nil ? ") RETURNING id" : ") ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id"
-            guard let row = try await s.raw(q).first() else {
-                guard let reference, let existing = try await s.raw("SELECT id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND client_ref = \(bind: reference)").first()
-                else { throw Abort(.internalServerError) }
-                return try await fetch(try existing.decode(column: "id", as: UUID.self), tenant: tenant, on: s)
-            }
-            let id = try row.decode(column: "id", as: UUID.self)
-            try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
-            try await recalculate(id, tenant: tenant, on: s)
-            try await AuditLog.record(AuditEvent(action: "invoice.document.created", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        let h = try await headerSpec.checked(body, extra: ["lines", "charges", "client_ref"], requireAll: true, tenant: tenant, on: s)
+        guard let kind = try await typeKind(h, tenant: tenant, on: s) else { throw InvoiceError.invalid("document_type_id", "required") }
+        try await checkContact(h, tenant: tenant, on: s)
+        if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
+        try checkSkonto(h)
+        let lines = try await checkedLines(kids.lines ?? [], tenant: tenant, on: s), charges = try await checkedCharges(kids.charges ?? [], tenant: tenant, on: s)
+        var columns: [String] = ["document_type_id", "kind"], values: [SQLQueryString] = [(h["document_type_id"] ?? .null).sql, "\(bind: kind)"]
+        for name in ["contact_id", "series_id", "due_date", "delivery_date", "delivery_period", "discount_amount", "header_text", "footer_text", "note", "price_mode", "rounding_mode", "discount_percent", "skonto_percent", "skonto_days", "buyer_reference"] {
+            if let v = h[name], v != .null { columns.append(name); values.append(v.sql) }
         }
+        let issue: SQLQueryString = h["issue_date"].map { $0.sql } ?? "(now() AT TIME ZONE 'UTC')::date"
+        columns.append("issue_date"); values.append(issue)
+        if kind == "invoice", h["due_date"] == nil { columns.append("due_date"); values.append(defaultDueDate(issue: issue, tenant: tenant)) }
+        if kind == "invoice" { for name in ["header_text", "footer_text"] where h[name] == nil { columns.append(name); values.append(suggestedText(name, tenant: tenant)) } }
+        columns.append("currency"); values.append(h["currency"].map { $0.sql } ?? "COALESCE((SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)), 'EUR')")
+        if reference != nil { columns.append("client_ref") }
+        var q: SQLQueryString = "INSERT INTO invoice_documents (tenant_id"
+        for c in columns { q += ", \(unsafeRaw: c)" }
+        q += ") VALUES (\(bind: tenant)"
+        for v in values { q += ", "; q += v }
+        if let reference { q += ", \(bind: reference)" }
+        // Wiederholung (auch gleichzeitig über eine andere Instanz): der vorhandene Beleg zählt, es entsteht kein zweiter.
+        q += reference == nil ? ") RETURNING id" : ") ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id"
+        guard let row = try await s.raw(q).first() else {
+            guard let reference, let existing = try await s.raw("SELECT id FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND client_ref = \(bind: reference)").first()
+            else { throw Abort(.internalServerError) }
+            return try await fetch(try existing.decode(column: "id", as: UUID.self), tenant: tenant, on: s)
+        }
+        let id = try row.decode(column: "id", as: UUID.self)
+        try await completeMonth(id, on: s)
+        try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
+        try await recalculate(id, tenant: tenant, on: s)
+        try await caller.audit("invoice.document.created", "invoice.document", id, on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 
     static func update(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let id = try InvoiceValidation.id(req)
-        let match = try ifMatch(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try ifMatch(req)
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
-        let out: String = try await invoiceTransaction(req.db) { s in
-            try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
-            let h = try await headerSpec.checked(body, extra: ["lines", "charges"], requireAll: false, tenant: tenant, on: s)
-            if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
-            try await checkContact(h, tenant: tenant, on: s)
-            var assignments: [SQLQueryString] = []
-            if let kind = try await typeKind(h, tenant: tenant, on: s) {
-                try await InvoiceLinks.checkKindChange(id, to: kind, on: s)
-                assignments.append("kind = \(bind: kind)")
-            }
-            if let stored = try await s.raw("SELECT skonto_percent IS NOT NULL AS p, skonto_days IS NOT NULL AS d FROM invoice_documents WHERE id = \(bind: id)").first() {
-                try checkSkonto(h, stored: (try stored.decode(column: "p", as: Bool.self), try stored.decode(column: "d", as: Bool.self)))
-            }
-            for name in headerSpec.fields.map(\.name) { if let v = h[name] { var a: SQLQueryString = "\(unsafeRaw: name) = "; a += v.sql; assignments.append(a) } }
-            var lines: [[String: InvoiceValue]]?, charges: [[String: InvoiceValue]]?
-            if let raw = kids.lines { lines = try await checkedLines(raw, tenant: tenant, on: s) }
-            if let raw = kids.charges { charges = try await checkedCharges(raw, tenant: tenant, on: s) }
-            var q: SQLQueryString = "UPDATE invoice_documents SET updated_at = now(), rev = rev + 1"
-            for a in assignments { q += ", "; q += a }
-            q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
-            try await s.raw(q).run()
-            try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
-            try await recalculate(id, tenant: tenant, on: s)
-            try await AuditLog.record(AuditEvent(action: "invoice.document.updated", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        return invoiceJSONResponse(try await invoiceTransaction(req.db) { s in try await modify(id, body, kids, ifMatch: match, caller, on: s) }, status: .ok)
+    }
+
+    /// Changes the given fields of a draft; the caller provides the transaction.
+    static func modify(_ id: UUID, _ body: [String: InvoiceJSON], _ kids: Children, ifMatch match: Int?, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
+        try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
+        let h = try await headerSpec.checked(body, extra: ["lines", "charges"], requireAll: false, tenant: tenant, on: s)
+        if h["issue_date"] == .null { throw InvoiceError.invalid("issue_date", "required") }
+        try await checkContact(h, tenant: tenant, on: s)
+        var assignments: [SQLQueryString] = []
+        if let kind = try await typeKind(h, tenant: tenant, on: s) {
+            try await InvoiceLinks.checkKindChange(id, to: kind, on: s)
+            assignments.append("kind = \(bind: kind)")
         }
-        return invoiceJSONResponse(out, status: .ok)
+        if let stored = try await s.raw("SELECT skonto_percent IS NOT NULL AS p, skonto_days IS NOT NULL AS d FROM invoice_documents WHERE id = \(bind: id)").first() {
+            try checkSkonto(h, stored: (try stored.decode(column: "p", as: Bool.self), try stored.decode(column: "d", as: Bool.self)))
+        }
+        for name in headerSpec.fields.map(\.name) { if let v = h[name] { var a: SQLQueryString = "\(unsafeRaw: name) = "; a += v.sql; assignments.append(a) } }
+        var lines: [[String: InvoiceValue]]?, charges: [[String: InvoiceValue]]?
+        if let raw = kids.lines { lines = try await checkedLines(raw, tenant: tenant, on: s) }
+        if let raw = kids.charges { charges = try await checkedCharges(raw, tenant: tenant, on: s) }
+        var q: SQLQueryString = "UPDATE invoice_documents SET updated_at = now(), rev = rev + 1"
+        for a in assignments { q += ", "; q += a }
+        q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
+        try await s.raw(q).run()
+        try await completeMonth(id, on: s)
+        try await replaceChildren(id, tenant: tenant, lines: lines, charges: charges, on: s)
+        try await recalculate(id, tenant: tenant, on: s)
+        try await caller.audit("invoice.document.updated", "invoice.document", id, on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 
     static func delete(_ req: Request) async throws -> Response {
@@ -420,19 +461,33 @@ enum InvoiceDocuments {
 
     /// Summen eines Entwurfs mit den übergebenen (sonst den gespeicherten) Positionen, geprüft wie beim Speichern. Schreibt nichts.
     static func calculate(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req)
+        try await calculate(req, draft: try InvoiceValidation.id(req))
+    }
+
+    /// Totals of a document that is not stored yet (new form): net prices, currency of the company.
+    static func calculateNew(_ req: Request) async throws -> Response { try await calculate(req, draft: nil) }
+
+    private static func calculate(_ req: Request, draft id: UUID?) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID
         let body = try InvoiceValidation.body(req)
         if let first = Set(body.keys).subtracting(["lines"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
         let kids = try children(req, body)
         let s = try sql(req.db)
-        guard let doc = try await s.raw("SELECT status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first()
-        else { throw InvoiceError.notFound }
-        if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+        let currency: String
+        if let id {
+            guard let doc = try await s.raw("SELECT status, currency FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first()
+            else { throw InvoiceError.notFound }
+            if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+            currency = try doc.decode(column: "currency", as: String.self)
+        } else {
+            guard kids.lines != nil else { throw InvoiceError.invalid("lines", "required") }
+            currency = try await s.raw("SELECT currency FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "currency", as: String.self) ?? "EUR"
+        }
         var unsaved: [InvoiceCalculator.Line]?
         if let raw = kids.lines { unsaved = calculatorLines(try await checkedLines(raw, tenant: tenant, on: s)) }
         let result = try await compute(id, tenant: tenant, unsaved: unsaved, on: s)
         func money(_ d: Decimal) -> String { InvoiceDecimal.string(d, scale: 2) }
-        return try await Calculation(currency: try doc.decode(column: "currency", as: String.self), net_total: money(result.net), tax_total: money(result.tax),
+        return try await Calculation(currency: currency, net_total: money(result.net), tax_total: money(result.tax),
                            gross_total: money(result.gross), discount_total: money(result.documentDiscount),
                            tax_totals: result.byRate.map { .init(rate: InvoiceDecimal.string($0.rate, scale: 4), net: money($0.net), tax: money($0.tax), gross: money($0.gross)) }).encodeResponse(for: req)
     }
@@ -473,64 +528,69 @@ enum InvoiceDocuments {
     /// Finalisiert einen Entwurf: Vorbedingungen prüfen, Nummer aus dem Hub-Zähler, Absender/Empfänger einfrieren, Hash, Status. Alles in einer Transaktion
     /// (mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel). Jeder Fehler rollt auch den Zähler zurück.
     static func finalize(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let id = try InvoiceValidation.id(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant, status: .ok) { s in
-            try await InvoiceNumbering.lockTenant(tenant, on: s)
-            guard let doc = try await s.raw("""
-                SELECT status, kind, series_id, contact_id, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
-                       (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series
-                FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
-                """).first() else { throw InvoiceError.notFound }
-            if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
-            guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
-            guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
-            guard let seriesID = try doc.decode(column: "series_id", as: UUID?.self) ?? doc.decode(column: "default_series", as: UUID?.self) else { throw InvoiceError.invalid("series_id", "required") }
-            guard let series = try await s.raw("SELECT number_format, active FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
-            guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }
-            guard let settings = try await senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
-            // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird. Follows contact merges, so this runs before the recipient is read.
-            if try doc.decode(column: "kind", as: String.self) == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
-            guard let recipientJSON = try await recipientJSON(contact: contact, tenant: tenant, on: s) else { throw InvoiceError.invalid("contact_id", "not_found") }
-            let senderJSON = settings.json
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req)
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant, status: .ok) { s in try await finalize(id, caller, on: s) }
+    }
 
-            // Nummer: Format der Serie, Zähler im Kern (Schlüssel je Serie und Zeitraum nach Belegdatum), in dieser Transaktion
-            let parsed: InvoiceNumberFormat
-            do { parsed = try InvoiceNumberFormat.parse(try series.decode(column: "number_format", as: String.self)) } catch { throw InvoiceError.invalid("series_id", "invalid_format") }
-            let year = try doc.decode(column: "y", as: Int.self), month = try doc.decode(column: "m", as: Int.self)
-            let counter = try await CounterService(s).next(tenant: tenant, key: InvoiceNumbering.counterKey(series: seriesID, scope: parsed.scope, year: year, month: month), on: s)
-            let number: String
-            do { number = try parsed.format(counter: counter, year: year, month: month, abbreviation: settings.abbreviation, clientNumber: nil, projectCode: nil) }
-            catch let e as InvoiceNumberFormat.Failure { throw InvoiceError.invalid("series_id", e.fieldCode) }
+    static func finalize(_ id: UUID, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+        let tenant = caller.tenant
+        try await InvoiceNumbering.lockTenant(tenant, on: s)
+        guard let doc = try await s.raw("""
+            SELECT status, kind, series_id, contact_id, delivery_date IS NOT NULL AS supplied, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
+                   (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series
+            FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
+            """).first() else { throw InvoiceError.notFound }
+        if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
+        guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
+        guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
+        // § 14 Abs. 4 Nr. 6 UStG: an invoice names the date (or month) of supply
+        if try doc.decode(column: "kind", as: String.self) == "invoice", try !doc.decode(column: "supplied", as: Bool.self) { throw InvoiceError.invalid("delivery_date", "required") }
+        guard let seriesID = try doc.decode(column: "series_id", as: UUID?.self) ?? doc.decode(column: "default_series", as: UUID?.self) else { throw InvoiceError.invalid("series_id", "required") }
+        guard let series = try await s.raw("SELECT number_format, active, start_number FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
+        guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }
+        guard let settings = try await senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
+        // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird. Follows contact merges, so this runs before the recipient is read.
+        if try doc.decode(column: "kind", as: String.self) == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
+        guard let recipientJSON = try await recipientJSON(contact: contact, tenant: tenant, on: s) else { throw InvoiceError.invalid("contact_id", "not_found") }
+        let senderJSON = settings.json
 
-            let regime = try await taxRegime(issueDate: try doc.decode(column: "issue", as: String.self), tenant: tenant, on: s)
-            guard let content = try await s.raw("SELECT \(unsafeRaw: contentJSON)::text AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)").first() else { throw InvoiceError.notFound }
-            let hash = InvoiceValidation.sha256([try content.decode(column: "j", as: String.self), number, String(counter), seriesID.uuidString.lowercased(), regime, senderJSON, recipientJSON]
-                .flatMap { [Data($0.utf8), Data([10])] })
+        // Nummer: Format der Serie, Zähler im Kern (Schlüssel je Serie und Zeitraum nach Belegdatum), in dieser Transaktion
+        let parsed: InvoiceNumberFormat
+        do { parsed = try InvoiceNumberFormat.parse(try series.decode(column: "number_format", as: String.self)) } catch { throw InvoiceError.invalid("series_id", "invalid_format") }
+        let year = try doc.decode(column: "y", as: Int.self), month = try doc.decode(column: "m", as: Int.self)
+        let key = InvoiceNumbering.counterKey(series: seriesID, scope: parsed.scope, year: year, month: month)
+        let counter = try await InvoiceNumbering.next(start: try series.decode(column: "start_number", as: Int64.self), tenant: tenant, key: key, on: s)
+        let number: String
+        do { number = try parsed.format(counter: counter, year: year, month: month, abbreviation: settings.abbreviation, clientNumber: nil, projectCode: nil) }
+        catch let e as InvoiceNumberFormat.Failure { throw InvoiceError.invalid("series_id", e.fieldCode) }
 
-            // WP-R6d: Layoutversion nach Zuordnung (Belegart, Serie) einfrieren; ohne Zuordnung bleibt das Standardlayout (NULL)
-            let layoutVersion = try await InvoiceLayouts.resolve(kind: try doc.decode(column: "kind", as: String.self), series: seriesID, tenant: tenant, on: s)
-            do {
-                try await s.raw("""
-                    UPDATE invoice_documents SET status = 'final', series_id = \(bind: seriesID), number = \(bind: number), counter_value = \(bind: counter), tax_regime = \(bind: regime),
-                      sender = \(bind: senderJSON)::text::jsonb, recipient = \(bind: recipientJSON)::text::jsonb, content_hash = \(bind: hash),
-                      finalized_at = now(), finalized_by = \(bind: actor), rev = rev + 1, updated_at = now(), layout_version_id = \(bind: layoutVersion)
-                    WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
-                    """).run()
-            } catch let e as any DatabaseError where e.isConstraintFailure { throw HubError(.conflict, "number_conflict") }
-            // F-40 (d): Ist die Einstellung des Mandanten an, entsteht ohne mögliche E-Rechnung kein finaler Beleg (Nummer, Beleg und Job rollen zurück)
-            if try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "require_einvoice", as: Bool.self) == true {
-                let frozen = try await fetch(id, tenant: tenant, on: s)
-                let built = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(frozen.utf8), kind: try doc.decode(column: "kind", as: String.self), document: id, tenant: tenant, on: s)
-                var seen = Set<String>(), issues: [InvoiceEInvoiceIssue] = []
-                for issue in built.flatMap({ $0.outcome.issues }) where seen.insert("\(issue.field) \(issue.code)").inserted { issues.append(issue) }
-                if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
-            }
-            // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
-            try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
-            try await EventOutbox.publish("invoice.document.finalized", tenant: tenant, source: "invoice", data: ["document_id": id.uuidString.lowercased()], on: s)
-            try await AuditLog.record(AuditEvent(action: "invoice.document.finalized", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-            return try await fetch(id, tenant: tenant, on: s)
+        let regime = try await taxRegime(issueDate: try doc.decode(column: "issue", as: String.self), tenant: tenant, on: s)
+        guard let content = try await s.raw("SELECT \(unsafeRaw: contentJSON)::text AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)").first() else { throw InvoiceError.notFound }
+        let hash = InvoiceValidation.sha256([try content.decode(column: "j", as: String.self), number, String(counter), seriesID.uuidString.lowercased(), regime, senderJSON, recipientJSON]
+            .flatMap { [Data($0.utf8), Data([10])] })
+
+        // WP-R6d: Layoutversion nach Zuordnung (Belegart, Serie) einfrieren; ohne Zuordnung bleibt das Standardlayout (NULL)
+        let layoutVersion = try await InvoiceLayouts.resolve(kind: try doc.decode(column: "kind", as: String.self), series: seriesID, tenant: tenant, on: s)
+        do {
+            try await s.raw("""
+                UPDATE invoice_documents SET status = 'final', series_id = \(bind: seriesID), number = \(bind: number), counter_value = \(bind: counter), tax_regime = \(bind: regime),
+                  sender = \(bind: senderJSON)::text::jsonb, recipient = \(bind: recipientJSON)::text::jsonb, content_hash = \(bind: hash),
+                  finalized_at = now(), finalized_by = \(bind: caller.user), rev = rev + 1, updated_at = now(), layout_version_id = \(bind: layoutVersion)
+                WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
+                """).run()
+        } catch let e as any DatabaseError where e.isConstraintFailure { throw HubError(.conflict, "number_conflict") }
+        // F-40 (d): Ist die Einstellung des Mandanten an, entsteht ohne mögliche E-Rechnung kein finaler Beleg (Nummer, Beleg und Job rollen zurück)
+        if try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "require_einvoice", as: Bool.self) == true {
+            let frozen = try await fetch(id, tenant: tenant, on: s)
+            let built = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(frozen.utf8), kind: try doc.decode(column: "kind", as: String.self), document: id, tenant: tenant, on: s)
+            var seen = Set<String>(), issues: [InvoiceEInvoiceIssue] = []
+            for issue in built.flatMap({ $0.outcome.issues }) where seen.insert("\(issue.field) \(issue.code)").inserted { issues.append(issue) }
+            if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
         }
+        // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
+        try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
+        try await EventOutbox.publish("invoice.document.finalized", tenant: tenant, source: "invoice", data: ["document_id": id.uuidString.lowercased()], on: s)
+        try await caller.audit("invoice.document.finalized", "invoice.document", id, on: s)
+        return try await fetch(id, tenant: tenant, on: s)
     }
 }

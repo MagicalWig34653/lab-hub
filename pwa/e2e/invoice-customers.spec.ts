@@ -72,6 +72,7 @@ test('real backend: sender data and customer through the interface, then an invo
 	await page.getByTestId('invoice-new-order_confirmation').click();
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('120');
+	await page.getByTestId('invoice-delivery-date').fill(`${year}-12-15`);
 	await page.getByTestId('customer-new-here').click();
 	await page.getByTestId('customer-name').fill('Beispiel Verlag GmbH');
 	await page.getByTestId('customer-street').fill('Hauptstraße 2');

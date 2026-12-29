@@ -279,7 +279,7 @@ final class InvoiceImportTests: InvoiceTestBase, @unchecked Sendable {
         ], token: w.alice.token)
         let draft = try await call(app1, .POST, path + "/documents", json: [
             "document_type_id": try XCTUnwrap(type.json["id"] as? String), "contact_id": try XCTUnwrap(contact.json["id"] as? String),
-            "issue_date": "2026-03-05", "lines": [["kind": "item", "description": "Synthetic item", "quantity": "1", "unit_price": "10", "tax_rate": "19"]]
+            "issue_date": "2026-03-05", "delivery_date": "2026-03-05", "lines": [["kind": "item", "description": "Synthetic item", "quantity": "1", "unit_price": "10", "tax_rate": "19"]]
         ], token: w.alice.token)
         let draftID = try XCTUnwrap(draft.json["id"] as? String)
         let run = try await call(app1, .POST, runs, json: manifest("b", tenant: tenant), token: token)
