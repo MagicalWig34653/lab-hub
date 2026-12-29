@@ -1,7 +1,9 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e/systemprotokolle';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { webhookPictures } from '../e2e/webhook-pictures';
 
 const eventType = 'invoice.document.finalized';
 const url = 'https://ablage.example.org/hub';
@@ -59,12 +61,16 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 	await expect(page.getByRole('heading', { name: 'Verbundene Dienste' })).toBeVisible();
 	await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
 	await page.getByRole('button', { name: 'Dienst verbinden' }).click();
+	await page.getByRole('button', { name: 'Verbinden', exact: true }).click();
+	await expect(page.getByLabel('Zieladresse')).toBeFocused();
+	await expect(page.getByText('Wähle mindestens ein Ereignis.')).toBeVisible();
 	await page.getByLabel('Zieladresse').fill(url);
 	await page.getByRole('checkbox', { name: 'Rechnung abgeschlossen' }).check();
 	await page.getByRole('button', { name: 'Verbinden', exact: true }).click();
 
 	const secret = page.getByRole('dialog', { name: 'Signaturgeheimnis sichern' });
 	await expect(secret).toContainText(exampleSecret);
+	await expect(secret.getByRole('button', { name: 'Geheimnis kopieren' })).toBeFocused();
 	await secret.getByRole('button', { name: 'Geheimnis kopieren' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(exampleSecret);
 	await secret.getByRole('button', { name: 'Fertig' }).click();
@@ -76,8 +82,13 @@ test('an owner connects a service, copies the secret, reads deliveries and remov
 	await expect(page.getByText(/Der Dienst war vorübergehend nicht verfügbar/)).toBeVisible();
 	await expect(page.getByText('Endgültig fehlgeschlagen')).toBeVisible();
 	await expect(page.getByText('Der Dienst hat die Anfrage abgelehnt.')).toBeVisible();
+	await expect(page.getByText('Prüfe die Zieladresse und die Einstellungen beim verbundenen Dienst.')).toBeVisible();
 	await expect(page.getByText(/HTTP 50[0-9]/)).toHaveCount(0);
 	await expect(page.getByText('http_status', { exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Aktualisieren' })).toHaveCount(0);
+	await webhookPictures(page, 'endgueltig-fehlgeschlagen');
+	const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	expect(a11y.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? '')).map((violation) => violation.id)).toEqual([]);
 
 	await page.getByRole('button', { name: 'Verbindung löschen' }).click();
 	const removal = page.getByRole('dialog', { name: 'Verbindung löschen?' });
@@ -106,11 +117,13 @@ test('a failed load can be retried and does not masquerade as an empty list', as
 		await page.goto('/settings/webhooks');
 		await expect(page.getByTestId('webhooks-loading')).toBeVisible();
 		await expect(page.getByText('Noch keine Dienste verbunden.')).toHaveCount(0);
+		await webhookPictures(page, 'ladend');
 	} finally {
 		reply();
 	}
-	await expect(page.getByRole('alert')).toContainText('Die verbundenen Dienste konnten nicht geladen werden.');
+	await expect(page.getByTestId('error-banner')).toContainText('Die verbundenen Dienste konnten nicht geladen werden.');
 	await expect(page.getByText('Noch keine Dienste verbunden.')).toHaveCount(0);
+	await webhookPictures(page, 'ladefehler');
 	await page.getByRole('button', { name: 'Erneut versuchen' }).click();
 	await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
 });
@@ -142,6 +155,7 @@ test('a member gets an explanation on direct navigation without requesting webho
 		await expect(member.getByText('Nur Personen mit der passenden Berechtigung können die verbundenen Dienste sehen.')).toBeVisible();
 		await expect(member.getByRole('link', { name: 'Verbundene Dienste' })).toHaveCount(0);
 		expect(requested).toBe(false);
+		await webhookPictures(member, 'ohne-recht');
 	} finally {
 		await other.close();
 	}

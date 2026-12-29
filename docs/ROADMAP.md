@@ -143,7 +143,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 **WP-K7 Events/Outbox/Webhooks (M).** Akzeptanz: AK-K7-1…3 (`ARCHITEKTUR.md` 4.9); Webhook-Signatur, Retry/Backoff, SSRF-Schutz getestet; `LISTEN/NOTIFY` als Weckruf. Abh.: K3.
 *Status WP-K7 (24.12.2026): umgesetzt und getestet (`WebhookTests.swift`): Kern-Outbox `events`, `webhook_endpoints`, `event_deliveries` (Migration `029_events_webhooks`), Job `webhook.deliver`, API und Vertrag, keine Oberfläche, keine MCP-Werkzeuge. Ereignisse: `dms.document.classified`, `invoice.document.finalized`. Offen: Zustellung an Module (kommt mit dem ersten Modul, das ein Ereignis abnimmt), Aufräumen alter Ereignisse, PWA-Live-Updates, weitere Ereignisarten; Tabelle `dms_event_outbox` wird nicht mehr beschrieben und später entfernt (Contract-Schritt).*
 
-*Nachtrag B970F69A (29.12.2026): MCP-Werkzeuge mit denselben Mandantenrechten sind umgesetzt und mit PostgreSQL geprüft. Die Einstellungsseite wartet auf die Freigabe des Entwurfs. Stand und Tests stehen in [der Übergabe zu WP-K7](handoff/WP-K7.md).*
+*Nachtrag B970F69A (29.12.2026): Einstellungen → Verbundene Dienste und die MCP-Werkzeuge setzen AK-K7-4/5 mit denselben Mandantenrechten um. Stand und Tests stehen in [der Übergabe zu WP-K7](handoff/WP-K7.md).*
 
 ## Phase 1 – DMS M1
 

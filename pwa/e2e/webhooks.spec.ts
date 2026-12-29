@@ -1,16 +1,15 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './systemprotokolle';
 import { addVirtualAuthenticator } from './virtual-authenticator';
+import { webhookPictures } from './webhook-pictures';
 
 const setupToken = process.env.E2E_SETUP_TOKEN;
 const appBin = process.env.E2E_APP_BIN;
 const backend = process.env.E2E_BACKEND_URL;
-const shotDir = process.env.E2E_SCREENSHOT_DIR;
 
 test.skip(process.env.E2E_SPEC !== 'e2e/webhooks.spec.ts' || !setupToken || !appBin || !backend,
 	'Needs a fresh hub database, a worker binary and a local webhook receiver');
@@ -60,16 +59,17 @@ test('connected services from the browser and MCP against the same running hub',
 
 		await page.goto('/settings/webhooks');
 		await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
-		await pictures(page, 'leer');
+		await webhookPictures(page, 'leer');
 		await page.getByRole('button', { name: 'Dienst verbinden' }).click();
 		await page.getByLabel('Zieladresse').fill(url);
 		await page.getByRole('checkbox', { name: 'Rechnung abgeschlossen' }).check();
+		await webhookPictures(page, 'verbinden');
 		await page.getByRole('button', { name: 'Verbinden', exact: true }).click();
 		const secret = page.getByRole('dialog', { name: 'Signaturgeheimnis sichern' });
 		await expect(secret).toBeVisible();
 		await secret.getByRole('button', { name: 'Geheimnis kopieren' }).click();
 		expect(await page.evaluate(async () => (await navigator.clipboard.readText()).startsWith('whsec_'))).toBe(true);
-		await pictures(page, 'geheimnis', [secret.locator('code')]);
+		await webhookPictures(page, 'geheimnis', [secret.locator('code')]);
 		await secret.getByRole('button', { name: 'Fertig' }).click();
 		await page.reload();
 		await expect(secret).toBeHidden();
@@ -108,16 +108,16 @@ test('connected services from the browser and MCP against the same running hub',
 		await page.getByRole('button', { name: 'Zustellungen anzeigen' }).click();
 		await expect(page.getByText('Erneuter Versuch geplant')).toBeVisible();
 		await expect(page.getByText('Der Dienst war vorübergehend nicht verfügbar.')).toBeVisible();
-		await pictures(page, 'wiederholung');
+		await webhookPictures(page, 'wiederholung');
 		await expect.poll(async () => (await mcp('webhook_deliveries', { id: endpoint.id })).items[0]?.state, { timeout: 20_000 }).toBe('delivered');
 		await page.getByRole('button', { name: 'Zustellungen ausblenden' }).click();
 		await page.getByRole('button', { name: 'Zustellungen anzeigen' }).click();
 		await expect(page.getByText('Zugestellt', { exact: true })).toBeVisible();
 		expect(received).toEqual(['invoice.document.finalized', 'invoice.document.finalized']);
-		await pictures(page, 'zugestellt');
+		await webhookPictures(page, 'zugestellt');
 
 		await page.getByRole('button', { name: 'Verbindung löschen' }).click();
-		await pictures(page, 'loeschen');
+		await webhookPictures(page, 'loeschen');
 		await page.getByRole('dialog').getByRole('button', { name: 'Löschen', exact: true }).click();
 		await expect(page.getByText('Noch keine Dienste verbunden.')).toBeVisible();
 		expect((await mcp('webhook_list')).items).toHaveLength(0);
@@ -139,22 +139,3 @@ test('connected services from the browser and MCP against the same running hub',
 		await new Promise<void>((resolve, reject) => receiver.close((error) => error ? reject(error) : resolve()));
 	}
 });
-
-async function pictures(page: Page, state: string, mask: Locator[] = []) {
-	if (!shotDir) return;
-	mkdirSync(shotDir, { recursive: true });
-	const initial = page.viewportSize()!;
-	for (const [width, height] of [[1280, 900], [820, 900], [390, 844]]) {
-		await page.setViewportSize({ width, height });
-		for (const mode of ['light', 'dark'] as const) {
-			await page.emulateMedia({ colorScheme: mode });
-			if (mode === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-			else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-			await page.evaluate(() => document.fonts.ready.then(() => undefined));
-			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-			await page.screenshot({ path: `${shotDir}/webhooks-${state}-${width}-${mode}.png`, fullPage: true, animations: 'disabled', mask });
-		}
-	}
-	await page.setViewportSize(initial);
-	await page.emulateMedia({ colorScheme: 'light' });
-}

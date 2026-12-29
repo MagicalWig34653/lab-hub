@@ -3,6 +3,7 @@ import HardDriveDownload from '@lucide/svelte/icons/hard-drive-download';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Monitor from '@lucide/svelte/icons/monitor';
 import Palette from '@lucide/svelte/icons/palette';
+import Plug from '@lucide/svelte/icons/plug';
 import Puzzle from '@lucide/svelte/icons/puzzle';
 import Shield from '@lucide/svelte/icons/shield';
 import Smartphone from '@lucide/svelte/icons/smartphone';
@@ -25,6 +26,7 @@ export function coreSettings(can: (permission: string) => boolean, isOperator = 
 		{ id: 'modules', labelKey: 'settings.modules', icon: Puzzle, permission: 'tenant.module.manage' },
 		{ id: 'documents', labelKey: 'settings.documents', icon: FileText, permission: 'dms.settings.read' },
 		{ id: 'members', labelKey: 'settings.members', icon: Users, permission: 'tenant.member.read' },
+		{ id: 'webhooks', labelKey: 'settings.webhooks', icon: Plug, permission: 'tenant.webhook.read' },
 		{ id: 'backup', labelKey: 'settings.backup', icon: HardDriveDownload, operatorOnly: true }
 	] as const;
 	return {
