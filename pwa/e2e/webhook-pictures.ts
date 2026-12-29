@@ -14,7 +14,11 @@ export async function webhookPictures(page: Page, state: string, mask: Locator[]
 			if (mode === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
 			else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 			await page.evaluate(() => document.fonts.ready.then(() => undefined));
-			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+			const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+				scrollWidth: document.documentElement.scrollWidth,
+				clientWidth: document.documentElement.clientWidth
+			}));
+			expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 			await page.screenshot({ path: `${shotDir}/webhooks-${state}-${width}-${mode}.png`, fullPage: true, animations: 'disabled', mask, maskColor: '#6c7f82' });
 		}
 	}

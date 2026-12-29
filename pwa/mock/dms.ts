@@ -1,10 +1,11 @@
+import { handleContacts, mockContact, type MockContact } from './contacts.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { handleAdmin, newAdminState, onUploaded, type AdminState } from './dms-admin.ts';
 import { handleImports, type ImportRun, type MockNote } from './dms-import.ts';
 import { handleSources } from './dms-sources.ts';
 
 /**
- * Mock of the DMS routes (contracts/openapi.yaml: dms/*, contacts list). Test double with synthetic data only.
+ * Mock of the DMS routes (contracts/openapi.yaml: dms/*). Test double with synthetic data only.
  *
  * Behaviour: an upload returns `ingest_item_id` and starts as status `processing`; after `MOCK_PROCESSING_MS` the status is
  * `needs_review`. `GET …/processing` reports the ingest phase (queued, processing, done, failed) and
@@ -142,7 +143,7 @@ export interface TenantData {
 	docs: MockDoc[];
 	types: { id: string; name: string }[];
 	tags: { id: string; name: string }[];
-	contacts: { id: string; name: string }[];
+	contacts: MockContact[];
 	fields: { id: string; name: string; code: string; data_type: string; options?: string[] }[];
 	groups: { id: string; name: string; exclusive?: boolean }[];
 	paths: { id: string; name: string; template: string }[];
@@ -186,7 +187,10 @@ export function createDmsMock() {
 				docs: [],
 				types: ['Rechnung', 'Vertrag', 'Brief'].map((name) => ({ id: randomUUID(), name })),
 				tags: ['Steuer', 'Privat', 'Wichtig'].map((name) => ({ id: randomUUID(), name })),
-				contacts: ['Muster GmbH', 'Beispiel AG'].map((name) => ({ id: randomUUID(), name })),
+				// both also appear as sender of documents and as supplier of foreign orders
+				contacts: ['Muster GmbH', 'Beispiel AG'].map((name, i) =>
+					mockContact(name, { is_supplier: true, is_correspondent: true, addresses: [{ street: `Musterstraße ${12 + i}`, postal_code: '12345', city: 'Musterstadt', country: 'DE' }], emails: [{ email: `post${i + 1}@example.org` }] })
+				),
 				fields: [
 					{ id: randomUUID(), name: 'Rechnungsnummer', code: 'invoice_no', data_type: 'string' },
 					{ id: randomUUID(), name: 'Priorität', code: 'priority', data_type: 'select', options: ['niedrig', 'hoch'] }
@@ -731,23 +735,14 @@ export function createDmsMock() {
 		return false;
 	}
 
-	/** Contacts (K5) as far as the DMS UI needs them. */
-	function contacts(ctx: DmsContext) {
-		const d = tenantData(ctx.tenantId);
-		const q = (ctx.query.get('q') ?? '').toLowerCase();
-		const items = d.contacts
-			.filter((c) => !q || c.name.toLowerCase().includes(q))
-			.map((c) => ({
-				id: c.id,
-				kind: 'organization',
-				display_name: c.name,
-				is_customer: false,
-				is_supplier: true,
-				is_correspondent: true,
-				created_at: new Date().toISOString(),
-				updated_at: new Date().toISOString()
-			}));
-		ctx.send(200, { items, next_cursor: null });
+	/** Contacts of the core (K5), see `contacts.ts`. */
+	const contacts = (ctx: DmsContext) => handleContacts(ctx, tenantData(ctx.tenantId).contacts);
+
+	/** Test helper: adds contacts (`clear` removes the others first). */
+	function seedContacts(tenantId: string, list: ({ name: string } & Partial<MockContact>)[], clear: boolean) {
+		const d = tenantData(tenantId);
+		if (clear) d.contacts = [];
+		d.contacts.push(...list.map(({ name, ...extra }) => mockContact(name, extra)));
 	}
 
 	/**
@@ -858,5 +853,5 @@ export function createDmsMock() {
 	/** Stored bytes of the tenant (settings page: used storage). */
 	const usedBytes = (tenantId: string): number => tenantData(tenantId).docs.reduce((sum, doc) => sum + doc.file.bytes.length, 0);
 
-	return { handle, contacts, links, reset, seed, contactName, usedBytes };
+	return { handle, contacts, seedContacts, links, reset, seed, contactName, usedBytes };
 }

@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
-	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
+	import { goto } from '$app/navigation';
+	import LeaveGuard, { Leave } from '#lib/components/app/LeaveGuard.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Sheet from '#lib/components/app/Sheet.svelte';
 	import { ApiError, contactApi, invoiceApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -11,13 +12,16 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { draftProblems, emptyLine, formFromDocument, lineInputs, mergeForm, previewLines, toInput, todayIso, typeForKind, type Carry, type DraftForm, type DraftProblem, type EntryKind } from './documents';
+	import CustomerForm from './CustomerForm.svelte';
+	import CustomerPicker from './CustomerPicker.svelte';
+	import { sameVat } from './customers';
+	import SameVatHint from './SameVatHint.svelte';
 	import Totals from './Totals.svelte';
 
 	/** New quote or order (`kind`), or the editor of a stored draft (`draft`, WP-F6b) with a live totals preview. */
 	let { tenant, kind, draft, carry, onreload }: { tenant: string; kind?: EntryKind; draft?: InvoiceDocument; carry?: Carry; onreload?: (carry?: Carry) => void } = $props();
 
 	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm';
-	let contacts = $state<Contact[]>([]);
 	let types = $state<InvoiceDocumentType[]>([]);
 	let ready = $state(false);
 	let error = $state<string | null>(null);
@@ -34,7 +38,7 @@
 	// what the other side stored for a field both changed; lines are too long to repeat, the saved version shows them
 	const storedValue = (k: keyof DraftForm): string => {
 		if (k === 'lines') return '';
-		if (k === 'contactId') return contacts.find((c) => c.id === stored.contactId)?.display_name ?? '';
+		if (k === 'contactId') return known[stored.contactId]?.display_name ?? '';
 		if (k === 'note') return stored.note;
 		return stored[k] ? formatDate(stored[k], i18n.locale) : '';
 	};
@@ -42,28 +46,40 @@
 	// unsaved input is never dropped without asking; closing the tab gets the browser's own question
 	const initial = JSON.stringify(stored);
 	const dirty = $derived(JSON.stringify(form) !== initial);
-	let leaveTo = $state<URL | null>(null);
-	let leaving = false;
-	beforeNavigate((navigation) => {
-		if (leaving || !dirty) return;
-		navigation.cancel();
-		if (!navigation.willUnload && navigation.to) leaveTo = navigation.to.url;
-	});
-	async function leave() {
-		const target = leaveTo!;
-		leaving = true;
-		leaveTo = null;
-		await goto(target);
-	}
+	const leave = new Leave();
 	/** The draft changed elsewhere (412) or was finalized meanwhile: saving again cannot work, the input stays. */
 	let conflict = $state<'changed' | 'final' | null>(null);
 	let problemBox = $state<HTMLDivElement | null>(null);
 	const reapply = () => onreload?.({ base: JSON.parse(initial), mine: $state.snapshot(form) });
 
+	/** Contacts this form names: the stored customer, the chosen one. `null`: deleted or merged meanwhile. */
+	let known = $state<Record<string, Contact | null>>({});
+	const chosen = $derived(form.contactId ? (known[form.contactId] ?? null) : null);
+	const contactGone = $derived(!!form.contactId && known[form.contactId] === null);
+	async function loadContact(id: string) {
+		try {
+			const contact = await contactApi.get(tenant, id);
+			known[id] = contact.merged_into ? null : contact;
+		} catch (e) {
+			if (e instanceof ApiError && e.status === 404) known[id] = null;
+			else throw e;
+		}
+	}
+	let twins = $state<{ id: string; name: string }[]>([]);
+	function choose(contact: Contact) {
+		known[contact.id] = contact;
+		form.contactId = contact.id;
+		twins = sameVat(contact);
+	}
+	/** New customer in a sheet over the document: the document keeps everything typed so far. */
+	let creating = $state(false);
+	let sheetDirty = $state(false);
+	let sheetBusy = $state(false);
+
 	async function load() {
 		try {
-			const [c, t] = await Promise.all([contactApi.list(tenant, { limit: 200 }), invoiceApi.types(tenant)]);
-			contacts = c.items;
+			const ids = [...new Set([form.contactId, stored.contactId])].filter(Boolean);
+			const [t] = await Promise.all([invoiceApi.types(tenant), ...ids.map(loadContact)]);
 			types = t.items;
 		} catch (e) {
 			error = errorMessage(e);
@@ -82,7 +98,7 @@
 	const editTitle = $derived.by(() => {
 		if (!draft) return '';
 		const kindName = tx(`invoice.kind.${draft.kind}`);
-		const name = contacts.find((c) => c.id === draft.contact_id)?.display_name;
+		const name = known[draft.contact_id ?? '']?.display_name;
 		return name ? tx('invoice.form.titleEditFor', { kind: kindName, name }) : tx('invoice.form.titleEdit', { kind: kindName });
 	});
 
@@ -129,7 +145,7 @@
 		event.preventDefault();
 		if (conflict) return;
 		submitted = true;
-		if ((!draft && !documentType) || draftProblems(form).length > 0) {
+		if ((!draft && !documentType) || draftProblems(form).length > 0 || contactGone) {
 			// the message sits at the top; on a phone the button is far below it
 			await tick();
 			problemBox?.focus();
@@ -139,6 +155,8 @@
 		busy = true;
 		error = null;
 		try {
+			// a contact from elsewhere (e.g. from a document) becomes a customer with the first document
+			if (chosen && !chosen.is_customer && workspace.can('contact.contact.update')) known[chosen.id] = await contactApi.update(tenant, chosen.id, { is_customer: true });
 			const saved = draft
 				? await invoiceApi.update(
 						tenant,
@@ -147,12 +165,13 @@
 						draft.rev
 					)
 				: await invoiceApi.create(tenant, toInput(form, documentType!.id));
-			leaving = true;
+			leave.free = true;
 			await goto(`/invoice/${saved.id}`, draft ? { state: { invoiceSaved: true } } : undefined);
 		} catch (e) {
-			leaving = false;
+			leave.free = false;
 			if (draft && e instanceof ApiError && (e.status === 412 || e.code === 'document_final_immutable'))
 				conflict = e.code === 'document_final_immutable' ? 'final' : 'changed';
+			else if (e instanceof ApiError && (e.code === 'contact_merged' || e.fieldErrors.some((f) => f.field === 'contact_id') || (e.status === 404 && !draft))) known[form.contactId] = null;
 			else error = errorMessage(e);
 			busy = false;
 		}
@@ -178,12 +197,6 @@
 			<p class="text-muted-foreground text-sm">{tx('invoice.masters.empty.readonly')}</p>
 		{/if}
 	</div>
-{:else if !draft && contacts.length === 0 && !error}
-	<!-- no customers: say what is missing and where it comes from instead of an empty choice (WP-F6m acceptance B2) -->
-	<section class="panel max-w-2xl space-y-2" data-testid="invoice-no-contacts" aria-labelledby="invoice-no-contacts-title">
-		<h2 id="invoice-no-contacts-title" class="panel-title">{tx('invoice.form.noContacts.title')}</h2>
-		<p class="text-muted-foreground text-sm">{tx('invoice.form.noContacts.text')}</p>
-	</section>
 {:else}
 	<form class="max-w-3xl space-y-5 max-sm:[&_input]:scroll-mb-24" onsubmit={save} novalidate data-testid={draft ? 'invoice-editor' : 'invoice-form'} data-kind={draft?.kind ?? kind}>
 		{#if merged && !conflict}
@@ -219,14 +232,13 @@
 					</select>
 				</label>
 			{/if}
-			<label class="block text-sm sm:col-span-3">
-				<span class="mb-1 block">{tx('invoice.form.contact')}</span>
-				<select class={selectClass} bind:value={form.contactId} data-testid="invoice-contact" aria-invalid={problems.includes('contact')}>
-					<option value="">{tx('invoice.form.contactChoose')}</option>
-					{#if draft?.contact_id && !contacts.some((c) => c.id === draft.contact_id)}<option value={draft.contact_id}>{tx('invoice.form.contactStored')}</option>{/if}
-					{#each contacts as c (c.id)}<option value={c.id}>{c.display_name}</option>{/each}
-				</select>
-			</label>
+			<div class="space-y-2 sm:col-span-3">
+				{#if contactGone}
+					<p role="alert" class="text-destructive text-sm" data-testid="invoice-contact-gone">{tx('invoice.picker.gone')}</p>
+				{/if}
+				<CustomerPicker {tenant} {chosen} invalid={contactGone || problems.includes('contact')} onchoose={choose} onnew={workspace.can('contact.contact.create') ? () => (creating = true) : undefined} />
+				<SameVatHint others={twins} />
+			</div>
 			<label class="block text-sm">
 				<span class="mb-1 block">{tx('invoice.form.issueDate')}</span>
 				<Input type="date" bind:value={form.issueDate} data-testid="invoice-issue-date" aria-invalid={problems.includes('issueDate')} />
@@ -344,7 +356,17 @@
 			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
 	</form>
-	<ConfirmDialog open={leaveTo !== null} title={tx('invoice.leave.title')} confirmLabel={tx('invoice.leave.confirm')} cancelLabel={tx('invoice.leave.cancel')} destructive testid="invoice-leave" onconfirm={leave} oncancel={() => (leaveTo = null)}>
-		<p>{tx('invoice.leave.text')}</p>
-	</ConfirmDialog>
+	<LeaveGuard {dirty} {leave} testid="invoice-leave" />
+	<Sheet open={creating} title={tx('invoice.customers.new')} dirty={sheetDirty} busy={sheetBusy} testid="customer-sheet" onclose={() => (creating = false)}>
+		<CustomerForm
+			{tenant}
+			sheet
+			bind:dirty={sheetDirty}
+			bind:busy={sheetBusy}
+			onsaved={(saved) => {
+				choose(saved);
+				creating = false;
+			}}
+		/>
+	</Sheet>
 {/if}

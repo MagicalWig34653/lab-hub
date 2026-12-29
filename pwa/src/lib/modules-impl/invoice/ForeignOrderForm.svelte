@@ -23,9 +23,9 @@
 
 	async function load() {
 		try {
-			const [o, s] = await Promise.all([invoiceApi.list(tenant, { kind: 'order_confirmation', status: 'final' }), contactApi.list(tenant, { role: 'supplier', limit: 200 })]);
+			const [o, s] = await Promise.all([invoiceApi.list(tenant, { kind: 'order_confirmation', status: 'final' }), contactApi.all(tenant, 'supplier')]);
 			orders = o.items;
-			suppliers = s.items;
+			suppliers = s;
 		} catch (e) {
 			error = errorMessage(e);
 		} finally {

@@ -3,6 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { chooseCustomer } from '../e2e/choose-customer';
 
 // WP-F6b follow-up (acceptance f-96a0d5cd): the editor and PDF states beyond the happy path. Failures are produced by
 // intercepting requests; synthetic data only. E2E_STATES_DIR=<dir> writes every state at 1280/390 px, light and dark.
@@ -74,7 +75,7 @@ async function state(page: Page, name: string) {
 
 async function createDraft(page: Page) {
 	await page.getByTestId('invoice-new-quote').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-price').fill('200');
 	await page.getByTestId('invoice-save').click();

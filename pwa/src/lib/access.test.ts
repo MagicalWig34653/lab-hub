@@ -4,7 +4,11 @@ import { de } from './i18n/de';
 import { en } from './i18n/en';
 
 // Card CFEFB4A7 (acceptance): consent page and client list word every access of an AI client and say how far it reaches.
-const scopes = ['backup.read', 'backup.run', 'dms.read', 'dms.suggest', 'tenant.webhook.read', 'tenant.webhook.manage'];
+const scopes = [
+	'backup.read', 'backup.run', 'dms.read', 'dms.suggest',
+	'invoice.customers.read', 'invoice.customers.write', 'invoice.sender.read', 'invoice.sender.write',
+	'tenant.webhook.read', 'tenant.webhook.manage'
+];
 
 describe('access of AI clients', () => {
 	it('has a plain title and explanation for every scope, in both languages', () => {
@@ -12,7 +16,7 @@ describe('access of AI clients', () => {
 			for (const scope of scopes) {
 				for (const key of [`access.${scope}.title`, `access.${scope}.text`]) {
 					expect(catalogue[key], key).toBeTruthy();
-				expect(catalogue[key]).not.toMatch(/\b(backup|dms|tenant)[._][a-z]/);
+				expect(catalogue[key]).not.toMatch(/\b(backup|dms|invoice|tenant)[._][a-z]/);
 				}
 			}
 		}
