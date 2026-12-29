@@ -123,7 +123,9 @@ const OWNER_PERMISSIONS = [
 	'tenant.member.invite',
 	'tenant.member.manage',
 	'tenant.module.read',
-	'tenant.module.manage'
+	'tenant.module.manage',
+	'tenant.webhook.read',
+	'tenant.webhook.manage'
 ];
 const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE, ...CONTACT_WRITE];
 const ACCOUNTANT_PERMISSIONS = [...MEMBER_PERMISSIONS, 'contact.contact.delete', 'invoice.master.manage', 'invoice.document.finalize', 'dms.settings.read'];

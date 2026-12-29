@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { accessTitle } from '#lib/access';
-	import { oauthApi, type OAuthConsent } from '#lib/api/client';
+	import { ApiError, oauthApi, type OAuthConsent } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
@@ -50,7 +50,7 @@
 			phase = approve ? 'done' : 'denied';
 			window.location.assign(answer.redirect_to);
 		} catch (e) {
-			error = errorMessage(e);
+			error = e instanceof ApiError && e.code === 'forbidden' ? t('oauthConsent.tenantPermission') : errorMessage(e);
 			phase = 'ask';
 		}
 	}
