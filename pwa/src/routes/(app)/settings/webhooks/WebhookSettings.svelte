@@ -186,7 +186,7 @@
 					<Card.Content>
 						<div class="flex flex-wrap items-center justify-between gap-3">
 							<div class="min-w-0 max-w-full">
-								<h2 class="panel-title [overflow-wrap:anywhere]">{item.url}</h2>
+								<h2 class="panel-title [overflow-wrap:anywhere]">{#each item.url.split(/(?<=[/?&#])/u) as part}{part}<wbr />{/each}</h2>
 								<p class="text-muted-foreground mt-1 text-sm">
 									{item.event_types.map((type) => t(eventLabel(type), { type })).join(' · ')}
 								</p>
