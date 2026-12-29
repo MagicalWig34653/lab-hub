@@ -311,6 +311,7 @@ export const de = {
 	'companies.leave': 'Verlassen',
 	'companies.leaveNamed': '{name} verlassen',
 	'companies.onlyOwner': 'Du bist der einzige Inhaber. Verlassen kannst du die Firma, sobald ein weiterer Inhaber dabei ist.',
+	'companies.askOwner': 'Möchtest du diese Firma verlassen? Bitte einen Inhaber, dich zu entfernen.',
 	'companies.leaveTitle': 'Firma verlassen?',
 	'companies.leaveText': 'Du verlierst sofort den Zugriff auf {name}, auch mit deinen Apps und KI-Clients. Zurücknehmen lässt sich das nicht. Die Daten der Firma bleiben für die anderen Mitglieder erhalten.',
 	'companies.leaveConfirm': 'Firma verlassen',

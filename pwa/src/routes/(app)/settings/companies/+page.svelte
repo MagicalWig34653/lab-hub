@@ -135,6 +135,7 @@
 								</div>
 								<div class="text-muted-foreground text-xs">{roleText(company.role)}</div>
 								{#if onlyOwner[company.tenant_id]}<p class="text-muted-foreground mt-1 max-w-prose text-xs" data-testid="company-only-owner">{t('companies.onlyOwner')}</p>{/if}
+								{#if company.role !== 'owner'}<p class="text-muted-foreground mt-1 max-w-prose text-xs" data-testid="company-ask-owner">{t('companies.askOwner')}</p>{/if}
 							</div>
 							{#if company.role === 'owner' && onlyOwner[company.tenant_id] === false}
 								<Button

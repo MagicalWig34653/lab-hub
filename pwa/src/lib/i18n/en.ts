@@ -313,6 +313,7 @@ export const en: Record<MessageKey, string> = {
 	'companies.leave': 'Leave',
 	'companies.leaveNamed': 'Leave {name}',
 	'companies.onlyOwner': 'You are the only owner. You can leave as soon as there is another owner.',
+	'companies.askOwner': 'Do you want to leave this company? Ask an owner to remove you.',
 	'companies.leaveTitle': 'Leave this company?',
 	'companies.leaveText': 'You lose access to {name} immediately, also with your apps and AI clients. This cannot be undone. The data of the company stays with its other members.',
 	'companies.leaveConfirm': 'Leave company',
