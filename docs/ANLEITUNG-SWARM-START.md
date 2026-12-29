@@ -41,8 +41,8 @@ Am Ende zeigt es das **Einrichtungs-Token** (einmalig). Danach:
 1. **Einstellungen → Firmen:** Namen eintragen, anlegen, „Inhaber einladen“ und den Link weitergeben. Der Link gilt für ein neues
    Konto. Danach kann der Betreiber die Firma verlassen und sieht nichts mehr von ihr.
 2. Der Inhaber schaltet unter **Einstellungen → Module** die Rechnungen ein.
-3. **Kunden → Aus anderem Programm übernehmen:** Datei wählen, Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu.
-   Alte Belege bleiben im bisherigen Programm.
+3. **Kunden → Aus Totals übernehmen:** Totals beenden, die Totals-Datenbank im Finder mit der rechten Maustaste komprimieren und die
+   ZIP-Datei wählen. Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu. Alte Belege bleiben in Totals.
 
 ## 2. Prüfen
 

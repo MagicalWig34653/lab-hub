@@ -96,9 +96,10 @@ Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?p
 
 ### 8.1 Kunden und Artikel aus einer Datei (Karte 2197CF55)
 
-Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1/tenants/{tenant}/invoice/takeover`, in der Oberfläche „Kunden → Aus anderem Programm übernehmen“, für Agenten `invoice_take_over_master_data`. Belege, Zahlungen und Nummern gehören nicht dazu; sie bleiben im alten Programm.
+Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1/tenants/{tenant}/invoice/takeover`, in der Oberfläche „Kunden → Aus Totals übernehmen“, für Agenten `invoice_take_over_master_data`. Belege, Zahlungen und Nummern gehören nicht dazu; sie bleiben im alten Programm.
 
-- **Datei:** JSON, `format: "lab-hub-master-data"`, `version: 1`, dazu `customers` und `items` (Schema `InvoiceTakeover` im Vertrag), höchstens 8 MB und 10.000 Einträge. Sie entsteht außerhalb des Hubs mit einem eigenen Werkzeug auf dem Rechner, auf dem das alte Programm liegt; das Original wird dabei nur gelesen.
+- **Datei:** JSON, `format: "lab-hub-master-data"`, `version: 1`, dazu `customers` und `items` (Schema `InvoiceTakeover` im Vertrag), höchstens 8 MB und 10.000 Einträge. Agenten und eigene Programme schicken sie direkt.
+- **Totals:** Die Seite nimmt die im Finder komprimierte Totals-Datenbank (`.totalsdb`, `.totalsdb3`) und macht daraus im Browser dieselbe Anfrage (`totals.ts`, `sqlite.ts`, `zip.ts` in `pwa/src/lib/modules-impl/invoice/`). An den Server gehen nur Kunden, Lieferanten und Artikel; Belege und der Rest der Datenbank verlassen das Gerät nicht. Angaben ohne eigenes Feld (Kundennummer, Telefon, Bankverbindung ohne gültige IBAN …) stehen in der Notiz.
 - **Wiederholbar:** Jeder Eintrag trägt eine feste `origin_ref`. Sie steht je Mandant in `invoice_takeover_origins`. Ein zweiter Lauf legt nur Neues an; was hier geändert wurde, bleibt. Ein hier gelöschter Kunde kommt nicht wieder, ein gelöschter Artikel schon (dessen Zeile ist dann weg).
 - **Vorhandene Einträge:** Gibt es genau einen Kontakt mit demselben Namen (und ohne abweichende PLZ) bzw. einen Artikel mit gleicher Nummer und gleichem Namen, wird er weiterbenutzt; nur fehlende Angaben kommen dazu. Ist nur die Artikelnummer vergeben, kommt der Artikel ohne Nummer.
 - **Vorschau:** `dry_run` (Vorgabe `true`) ist derselbe Lauf, am Ende zurückgerollt; ihre Zahlen sind deshalb die echten. Artikel ohne Steuersatz kommen nur mit `default_tax_rate`.

@@ -9,7 +9,7 @@ export function handleTakeover(ctx: DmsContext, contacts: MockContact[]) {
 	const body = ctx.json as {
 		dry_run?: boolean;
 		default_tax_rate?: string;
-		customers?: { origin_ref: string; name: string; vat_id?: string }[];
+		customers?: { origin_ref: string; name: string; addresses?: { postal_code?: string }[] }[];
 		items?: { origin_ref: string; name: string; tax_rate?: string }[];
 	};
 	const refs = taken.get(contacts) ?? new Set<string>();
@@ -21,9 +21,9 @@ export function handleTakeover(ctx: DmsContext, contacts: MockContact[]) {
 		const { origin_ref, name, ...rest } = c;
 		const same = contacts.find((x) => x.name.toLowerCase() === name.toLowerCase());
 		if (refs.has(origin_ref)) report.customers.present++;
-		else if (rest.vat_id && !/^[A-Z]{2}\w{2,}$/.test(rest.vat_id)) {
+		else if (!name || rest.addresses?.some((a) => (a.postal_code ?? '').length > 20)) {
 			report.customers.rejected++;
-			report.notes.push({ kind: 'customer', name, code: 'rejected', field: 'vat_id' });
+			report.notes.push({ kind: 'customer', name, code: 'rejected', field: name ? 'addresses.postal_code' : 'display_name' });
 		} else {
 			if (same) report.notes.push({ kind: 'customer', name, code: 'linked', field: null });
 			report.customers[same ? 'linked' : 'created']++;

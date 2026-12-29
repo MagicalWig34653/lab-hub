@@ -113,6 +113,7 @@ enum InvoiceTakeover {
             if (has?.emails ?? []).isEmpty { added.emails = c.emails }
             if (has?.bank_accounts ?? []).isEmpty { added.bank_accounts = c.bank_accounts }
             if has?.note == nil { added.note = c.note }
+            if has?.vat_id == nil { added.vat_id = c.vat_id }
             _ = try await ContactService.update(existing, tenant: x.tenant, actor: x.actor, fields: try ContactFields(added, creating: false), requestID: x.requestID, on: db)
             id = existing
             report.customers.linked += 1

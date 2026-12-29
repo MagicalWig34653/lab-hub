@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Page } from '@playwright/test';
+import { totalsZip, zip, type Store } from '../e2e/totals-store';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
@@ -26,11 +27,10 @@ async function bootstrap(page: Page, context: BrowserContext) {
 	await expect(page.getByTestId('nav-invoice')).toBeVisible();
 }
 const helper = async (page: Page, path: string, data: unknown = {}) => expect((await page.request.post(`/api/__mock/${path}`, { data })).status()).toBe(204);
-const customer = (n: number, name: string, extra = {}) => ({ origin_ref: `old:client:${n}`, name, addresses: [{ city: 'Beispielort' }], ...extra });
-const article = (n: number, name: string, extra = {}) => ({ origin_ref: `old:item:${n}`, name, unit_price: '12.50', ...extra });
-const choose = (page: Page, content: unknown, name = 'kunden.json') =>
-	page.getByTestId('takeover-file').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(typeof content === 'string' ? content : JSON.stringify(content)) });
-const data = (customers: unknown[], items: unknown[] = []) => ({ format: 'lab-hub-master-data', version: 1, customers, items });
+const customer = (n: number, company: string) => ({ uniqueID: `c-${n}`, company, isClient: 1 });
+const article = (n: number, title: string, extra = {}) => ({ uniqueID: `i-${n}`, title, price: 12.5, ...extra });
+const choose = (page: Page, content: Store | Buffer) =>
+	page.getByTestId('takeover-file').setInputFiles({ name: 'Beispiel.totalsdb3.zip', mimeType: 'application/zip', buffer: Buffer.isBuffer(content) ? content : totalsZip(content) });
 
 async function shots(page: Page, name: string) {
 	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -59,20 +59,21 @@ test('take over: preview first, tax rate for articles without one, then only new
 	await expect(page.getByTestId('customers-take-over')).toHaveCount(1);
 	await shots(page, 'uebernahme-einstieg-liste');
 	await page.getByTestId('customers-take-over').click();
-	await expect(page.getByTestId('takeover-how')).toContainText('totals-export');
+	await expect(page.getByTestId('takeover-how')).toContainText('Komprimieren');
 	await expect(page.getByTestId('takeover-title')).toHaveText('Kunden übernehmen');
 	await shots(page, 'uebernahme-datei');
 
-	const first = data(
-		[customer(1, 'Birkenhof GmbH'), customer(2, 'Kim Muster', { kind: 'person', first_name: 'Kim', last_name: 'Muster' }), customer(3, 'Beispiel Verlag GmbH'), customer(4, 'Falsch AG', { vat_id: '123' })],
-		[article(1, 'Brett', { tax_rate: '19' }), article(2, 'Kleinteil')]
-	);
-	await choose(page, first);
+	await choose(page, {
+		Client: [customer(1, 'Birkenhof GmbH'), customer(2, ''), customer(3, 'Beispiel Verlag GmbH'), customer(4, 'Falsch AG')],
+		ClientContact: [{ firstName: 'Kim', lastName: 'Muster', client: 2 }],
+		Address: [{ zip: '12345', city: 'Beispielort', client: 1 }, { zip: '12345 Beispielort, Hinterhaus', client: 4 }],
+		Item: [article(1, 'Brett', { tax: 19 }), article(2, 'Kleinteil')]
+	});
 	const preview = page.getByTestId('takeover-preview');
 	await expect(preview).toContainText('Noch ist nichts gespeichert.');
 	await expect(page.getByTestId('takeover-customers')).toHaveText(/2 neu\s*1 mit vorhandenen verbunden\s*1 nicht übernehmbar/);
 	await expect(page.getByTestId('takeover-items')).toHaveText(/1 neu\s*1 nicht übernehmbar/);
-	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Falsch AG: USt-IdNr. ungültig');
+	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Falsch AG: Anschrift ungültig');
 	// both groups that stay behind carry the word of the counters above
 	await expect(page.getByTestId('takeover-note-rejected')).toContainText('Nicht übernehmbar: Angabe ungültig (1)');
 	await expect(page.getByTestId('takeover-note-tax_rate_missing')).toContainText('Nicht übernehmbar: Artikel ohne Steuersatz (1)');
@@ -91,10 +92,10 @@ test('take over: preview first, tax rate for articles without one, then only new
 
 	// the same file again: nothing new, nothing twice; a newer file brings only the new customer
 	await page.getByTestId('customers-take-over').click();
-	await choose(page, data([customer(1, 'Birkenhof GmbH')], [article(1, 'Brett')]));
+	await choose(page, { Client: [customer(1, 'Birkenhof GmbH')], Item: [article(1, 'Brett')] });
 	await expect(page.getByTestId('takeover-nothing')).toBeVisible();
 	await expect(page.getByTestId('takeover-take')).toHaveCount(0);
-	await choose(page, data([customer(1, 'Birkenhof GmbH'), customer(5, 'Neu dabei OHG')], [article(3, 'Ohne Satz')]));
+	await choose(page, { Client: [customer(1, 'Birkenhof GmbH'), customer(5, 'Neu dabei OHG')], Item: [article(3, 'Ohne Satz')] });
 	await expect(page.getByTestId('takeover-customers')).toHaveText(/1 neu\s*1 schon übernommen/);
 	await page.getByTestId('takeover-take').click();
 	// the choice is gone on the last page, so the hint says how to get the article after all
@@ -113,17 +114,19 @@ test('take over: foreign, empty and failing files are explained, nothing is writ
 	await shots(page, 'uebernahme-einstieg-leer');
 	await page.getByTestId('customers-take-over').click();
 	const error = page.getByTestId('takeover-error');
-	await choose(page, 'Name;Ort\nBeispiel;Ort', 'kunden.csv');
-	await expect(error).toContainText('Diese Datei passt nicht.');
-	await choose(page, data([]));
+	for (const foreign of [Buffer.from('Name;Ort\nBeispiel;Ort'), zip({ 'kunden.csv': Buffer.from('Name;Ort') })]) {
+		await choose(page, foreign);
+		await expect(error).toContainText('In dieser Datei ist keine Totals-Datenbank.');
+	}
+	await choose(page, {});
 	await expect(error).toContainText('keine Kunden und keine Artikel');
-	await choose(page, ' '.repeat(8 * 1024 * 1024 + 1));
-	await expect(error).toContainText('höchstens 8 MB');
+	await choose(page, { Client: Array.from({ length: 10_001 }, (_, n) => customer(n, `Kunde ${n}`)) });
+	await expect(error).toContainText('höchstens 10.000');
 	await expect(page.getByTestId('takeover-retry')).toHaveCount(0);
 
 	const route = '**/invoice/takeover';
 	await page.route(route, (r) => r.abort());
-	await choose(page, data([customer(1, 'Birkenhof GmbH')]));
+	await choose(page, { Client: [customer(1, 'Birkenhof GmbH')] });
 	await expect(error).toContainText('Die Vorschau hat nicht geklappt. Es wurde nichts übernommen.');
 	// one card: trying again is the main action
 	await expect(page.getByTestId('takeover-choose')).toHaveCount(1);

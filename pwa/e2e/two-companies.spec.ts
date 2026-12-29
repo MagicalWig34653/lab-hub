@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test } from './systemprotokolle';
 import type { Browser, Page } from '@playwright/test';
+import { totalsZip } from './totals-store';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 2197CF55 against the REAL backend: the operator sets LAB hub up, creates two companies and invites their owners; each owner takes
@@ -21,13 +22,16 @@ async function shot(page: Page, name: string) {
 	}
 }
 
-/** Both files carry the same marks (`origin_ref`), as two stores of the same program do. */
-const file = (company: string, names: string[]) =>
-	JSON.stringify({
-		format: 'lab-hub-master-data', version: 1,
-		customers: names.map((name, i) => ({ origin_ref: `old:client:${i + 1}`, name, addresses: [{ street: 'Hauptstraße 2', postal_code: '54321', city: 'Beispielort', country: 'DE' }], emails: [{ email: `kunde${i + 1}@example.org` }] })),
-		items: [{ origin_ref: 'old:item:1', name: `Artikel von ${company}`, unit_price: '12.50', tax_rate: '19' }, { origin_ref: 'old:item:2', name: 'Kleinteil', unit_price: '1' }]
-	});
+/** Both databases use the same keys (`uniqueID`): they must not get in each other's way. */
+const file = (company: string, names: string[]) => ({
+	name: `${company}.totalsdb3.zip`, mimeType: 'application/zip',
+	buffer: totalsZip({
+		Client: names.map((name, i) => ({ uniqueID: `c-${i + 1}`, company: name, isClient: 1, nr: `K-${i + 1}`, taxId: 'DE 123 456 789', comments: 'Erfunden' })),
+		Address: names.map((_, i) => ({ label: 'Rechnung', streetNr: 'Hauptstraße 2', zip: '54321', city: 'Beispielort', country: 'Deutschland', client: i + 1 })),
+		ClientContact: names.map((_, i) => ({ firstName: 'Erika', lastName: 'Beispiel', email: `kunde${i + 1}@example.org`, phone: '0123 456', client: i + 1 })),
+		Item: [{ uniqueID: 'i-1', title: `Artikel von ${company}`, unit: 'Stk.', price: 12.5, tax: 19 }, { uniqueID: 'i-2', title: 'Kleinteil', price: 1 }]
+	})
+});
 
 async function invite(page: Page, company: string) {
 	await page.goto('/settings/companies');
@@ -60,7 +64,7 @@ async function join(browser: Browser, link: string, handle: string, name: string
 async function takeOver(page: Page, company: string, names: string[], picture?: string) {
 	await page.goto('/invoice/customers');
 	await page.getByTestId('customers-take-over').click();
-	await page.getByTestId('takeover-file').setInputFiles({ name: 'kunden.json', mimeType: 'application/json', buffer: Buffer.from(file(company, names)) });
+	await page.getByTestId('takeover-file').setInputFiles(file(company, names));
 	await expect(page.getByTestId('takeover-customers')).toContainText(`${names.length} neu`);
 	await page.getByTestId('takeover-tax').selectOption('19');
 	await expect(page.getByTestId('takeover-items')).toContainText('2 neu');
@@ -72,7 +76,7 @@ async function takeOver(page: Page, company: string, names: string[], picture?: 
 	if (picture) await shot(page, `${picture}-kunden`);
 	// the same file once more brings nothing
 	await page.getByTestId('customers-take-over').click();
-	await page.getByTestId('takeover-file').setInputFiles({ name: 'kunden.json', mimeType: 'application/json', buffer: Buffer.from(file(company, names)) });
+	await page.getByTestId('takeover-file').setInputFiles(file(company, names));
 	await expect(page.getByTestId('takeover-nothing')).toBeVisible();
 	await expect(page.getByTestId('takeover-customers')).toContainText(`${names.length} schon übernommen`);
 }

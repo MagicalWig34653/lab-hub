@@ -5,7 +5,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
-	import { fieldLabel, MAX_BYTES, noteGroups, readTakeoverFile, type TakeoverFile } from './takeover';
+	import { fieldLabel, noteGroups, readTakeoverFile, type TakeoverFile } from './takeover';
 
 	/** Page "Kunden übernehmen": choose the file, look at the preview of the server, take over. Repeating it adds only what is new. */
 	let { tenant }: { tenant: string } = $props();
@@ -20,7 +20,7 @@
 	/** The file has articles without a tax rate; stays true after one was chosen. */
 	let asksTax = $state(false);
 	let report = $state.raw<InvoiceTakeoverReport | null>(null);
-	let busy = $state<'preview' | 'take' | null>(null);
+	let busy = $state<'read' | 'preview' | 'take' | null>(null);
 	let error = $state<{ text: string; retry: boolean } | null>(null);
 	let doneTitle = $state<HTMLElement>();
 
@@ -31,14 +31,13 @@
 		const chosen = input?.files?.[0];
 		if (!chosen) return;
 		[file, report, error, asksTax, taxRate, fileName] = [null, null, null, false, '', chosen.name];
-		if (chosen.size > MAX_BYTES) error = { text: tx('invoice.takeover.tooLarge'), retry: false };
+		busy = 'read';
+		const read = await readTakeoverFile(chosen);
+		busy = null;
+		if (typeof read === 'string') error = { text: tx(({ empty: 'invoice.takeover.emptyFile', foreign: 'invoice.takeover.foreign', tooLarge: 'invoice.takeover.tooLarge' } as const)[read]), retry: false };
 		else {
-			const read = readTakeoverFile(await chosen.text().catch(() => ''));
-			if (typeof read === 'string') error = { text: tx(read === 'empty' ? 'invoice.takeover.emptyFile' : 'invoice.takeover.foreign'), retry: false };
-			else {
-				file = read;
-				await send(true);
-			}
+			file = read;
+			await send(true);
 		}
 		// the same file can be chosen again after a correction
 		if (input) input.value = '';
@@ -69,7 +68,7 @@
 	{/snippet}
 </PageHeader>
 
-<input bind:this={input} type="file" hidden accept=".json,application/json" onchange={pick} data-testid="takeover-file" />
+<input bind:this={input} type="file" hidden accept=".zip,application/zip" onchange={pick} data-testid="takeover-file" />
 
 {#snippet otherFile()}
 	<Button type="button" variant="outline" class="max-sm:w-full" disabled={busy !== null} onclick={() => input?.click()} data-testid="takeover-choose">{tx('invoice.takeover.chooseOther')}</Button>

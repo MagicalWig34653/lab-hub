@@ -1,26 +1,22 @@
-import type { InvoiceTakeover, InvoiceTakeoverReport } from '#lib/api/client';
+import type { InvoiceTakeoverReport } from '#lib/api/client';
+import { readTotalsZip, type MasterData } from './totals';
 
 /** Taking over customers and articles writes both; the server asks for the same rights. */
 export const canTakeOver = (can: (permission: string) => boolean) => ['contact.contact.create', 'contact.contact.update', 'invoice.master.manage'].every(can);
 
-/** Largest file the server takes. */
-export const MAX_BYTES = 8 * 1024 * 1024;
+/** The server takes this much at once, in bytes and entries. */
+const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_ENTRIES = 10_000;
 
-export type TakeoverFile = Pick<InvoiceTakeover, 'format' | 'version' | 'customers' | 'items'>;
+export type TakeoverFile = MasterData;
 
-/** The content of the chosen file, or why it cannot be used. */
-export function readTakeoverFile(text: string): TakeoverFile | 'foreign' | 'empty' {
-	let data: unknown;
-	try {
-		data = JSON.parse(text);
-	} catch {
-		return 'foreign';
-	}
-	const file = data as Partial<TakeoverFile> | null;
-	if (typeof file !== 'object' || file?.format !== 'lab-hub-master-data' || file.version !== 1) return 'foreign';
-	const { format, version, customers = [], items = [] } = file;
-	if (!Array.isArray(customers) || !Array.isArray(items)) return 'foreign';
-	return customers.length + items.length === 0 ? 'empty' : { format, version, customers, items };
+/** Customers and articles in the chosen file, or why it cannot be used. */
+export async function readTakeoverFile(file: Blob): Promise<TakeoverFile | 'foreign' | 'empty' | 'tooLarge'> {
+	const data = await readTotalsZip(file).catch(() => null);
+	if (!data) return 'foreign';
+	const entries = data.customers.length + data.items.length;
+	if (entries === 0) return 'empty';
+	return entries > MAX_ENTRIES || new Blob([JSON.stringify(data)]).size > MAX_BYTES - 1024 ? 'tooLarge' : data;
 }
 
 export type NoteCode = InvoiceTakeoverReport['notes'][number]['code'];

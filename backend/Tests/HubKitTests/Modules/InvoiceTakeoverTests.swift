@@ -92,6 +92,7 @@ final class InvoiceTakeoverTests: InvoiceTestBase, @unchecked Sendable {
             try await aEq(try await call(app1, .POST, path + "invoice/items", json: ["sku": sku, "name": name, "unit_price": "1", "tax_rate": "19"], token: w.alice.token).status, .created)
         }
         var customers = Self.customers
+        customers[0]["vat_id"] = "DE123456789"
         customers[2]["addresses"] = [["postal_code": "12345", "city": "Musterstadt"]]
         let r = try await takeOver(w, ["customers": customers, "items": [Self.articles[0], ["origin_ref": "old:i3", "sku": "T-9", "name": "Stuhl", "unit_price": "5", "tax_rate": "19"]]])
         XCTAssertEqual(counts(r, "customers"), [2, 1, 0, 0], "\(r.json)"); XCTAssertEqual(counts(r, "items"), [1, 1, 0, 0])
@@ -99,6 +100,7 @@ final class InvoiceTakeoverTests: InvoiceTestBase, @unchecked Sendable {
         let merged = try await call(app1, .GET, path + "contacts/\(known.json["id"] as? String ?? "")", token: w.alice.token)
         XCTAssertEqual(merged.json["is_customer"] as? Bool, true); XCTAssertEqual(merged.json["is_correspondent"] as? Bool, true)
         XCTAssertEqual(merged.json["note"] as? String, "von Hand", "what is there stays")
+        XCTAssertEqual(merged.json["vat_id"] as? String, "DE123456789", "what was missing is added")
         XCTAssertEqual((merged.json["addresses"] as? [[String: Any]])?.first?["city"] as? String, "Musterstadt", "what was missing is added")
         try await aEq(try await count("contacts", where: "display_name = 'Holz & Co'"), 2)
         try await aEq(try await count("invoice_items", where: "name = 'Stuhl' AND sku IS NULL"), 1)
