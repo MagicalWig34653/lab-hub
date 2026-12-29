@@ -71,6 +71,18 @@ enum KindMeasure {
 }
 
 final class ExtractionKindsTests: XCTestCase {
+    func testPremiumExtractionPreservesInterval() {
+        let text = "Premium: 12.50 EUR\nPayment frequency: quarterly\u{0301}"
+
+        let result = InsuranceDetector.premium(text as NSString)
+        let document = DocumentExtractor.extract(ExtractionInput(text: "Example Insurance Policy\n" + text))
+
+        XCTAssertEqual(result?.interval?.value, "quarterly")
+        XCTAssertNil(result?.interval?.range)
+        XCTAssertEqual(KindMeasure.best(document, FactType.premium.rawValue)?.value, "12.50")
+        XCTAssertEqual(KindMeasure.best(document, FactType.paymentInterval.rawValue)?.value, "quarterly")
+    }
+
     // MARK: AK-D8-1…5 Qualität je Art (Entwicklungskorpus)
 
     func testAKD8_dev_corpusSizes() {

@@ -206,7 +206,10 @@ struct AuthorityDetector: DocumentDetector {
         // Behörde: Briefkopfzeile mit Behördenwort, sonst Absender
         if let l = KS.lines(ns, limit: 14).first(where: { $0.text.count <= 100 && AuthorityDetector.authority.first($0.text as NSString) != nil && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }) {
             let name = KS.trimValue(l.text)
-            out.append(KS.make(.authority, name, 0.8, "Behörde: Zeile \(l.index + 1) im Briefkopf nennt eine Behörde", ns, NSRange(location: l.range.location + (l.text as NSString).range(of: name).location, length: (name as NSString).length)))
+            let nameOffset = (l.text as NSString).range(of: name).location
+            if nameOffset != NSNotFound {
+                out.append(KS.make(.authority, name, 0.8, "Behörde: Zeile \(l.index + 1) im Briefkopf nennt eine Behörde", ns, NSRange(location: l.range.location + nameOffset, length: (name as NSString).length)))
+            }
         } else if let sender = ctx.input.sender, AuthorityDetector.authority.first(sender as NSString) != nil {
             let name = KS.trimValue(sender.components(separatedBy: "<").first ?? sender)
             if !name.isEmpty { out.append(ExtractedFact(.authority, value: name, confidence: 0.65, reason: "Behörde: Absender der Mail", source: nil)) }

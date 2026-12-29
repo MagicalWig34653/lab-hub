@@ -11,6 +11,21 @@ import SQLKit
 // AK-D8-10 Fristen erscheinen in der Fälligkeitsspalte und lassen sich über due_from/due_to filtern und sortieren (Behörde: früheste Frist, Vertrag: Ende)
 // Mandantentrennung und Rechte der Route sind in D7 getestet (DMSExtractionTests.testAKD7_8/9) und unverändert.
 final class DMSKindsApiTests: DMSRulesTestBase {
+    func testAKD8_documentProcessingReturnsPremiumFacts() async throws {
+        let w = try await world()
+        let engine = ScriptedOCREngine()
+        let text = "Example Insurance Policy\nPremium: 12.50 EUR\nPayment frequency: quarterly\u{0301}"
+        let documentID = try await uploadText(w, engine, seed: "insurance-example", text: text)
+        try await drain(engine)
+
+        let response = try await call(app1, .GET, base(w.tenantA) + "/documents/\(documentID)/extraction", token: w.alice.token)
+
+        XCTAssertEqual(response.status, .ok, "\(response.json)")
+        let facts = response.json["facts"] as? [[String: Any]] ?? []
+        XCTAssertTrue(facts.contains { $0["type"] as? String == "premium" && $0["value"] as? String == "12.50" })
+        XCTAssertTrue(facts.contains { $0["type"] as? String == "payment_interval" && $0["value"] as? String == "quarterly" })
+    }
+
     func testAKD8_8_10_rerunAllKindsAndDueFilters() async throws {
         let w = try await world()
         let engine = ScriptedOCREngine()
