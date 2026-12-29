@@ -16,6 +16,7 @@ export const dmsManifest: ModuleManifest = {
 	messages: {
 		de: {
 			'nav.dms': 'docs',
+			'nav.dms.about': 'Dokumente ablegen, durchsuchen und wiederfinden. Im Menü unter „docs“.',
 			'dms.title': 'docs',
 			'dms.noPermission': 'Für die Dokumente fehlt die Berechtigung.',
 
@@ -118,6 +119,7 @@ export const dmsManifest: ModuleManifest = {
 		},
 		en: {
 			'nav.dms': 'docs',
+			'nav.dms.about': 'Store documents, search them and find them again. In the menu under “docs”.',
 			'dms.title': 'docs',
 			'dms.noPermission': 'You lack the permission to view documents.',
 

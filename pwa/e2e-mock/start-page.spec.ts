@@ -68,14 +68,14 @@ test('warning strip: yellow with few codes, red with its own text at zero, butto
 	await setCodes(page, 0);
 	await page.reload();
 	await expect(hint).toHaveAttribute('data-level', 'none');
-	await expect(hint).toContainText('Keine Recovery-Codes mehr übrig');
+	await expect(hint).toContainText('Keine Recovery-Codes vorhanden');
 	await expect(hint).not.toContainText('wenige');
 	await expectNoSeriousA11y(page);
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await expectNoSeriousA11y(page);
 	await page.emulateMedia({ colorScheme: 'light' });
 	await shots(page, 'start-desktop-no-codes', false);
-	await hint.getByRole('link', { name: 'Neue Codes erzeugen' }).click();
+	await hint.getByRole('link', { name: 'Codes erzeugen', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings\/security$/);
 
 	await setCodes(page, 8);

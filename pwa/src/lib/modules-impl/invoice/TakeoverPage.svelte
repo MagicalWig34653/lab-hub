@@ -127,6 +127,7 @@
 				{/if}
 			</div>
 			<dl>{@render counts('customers')}{@render counts('items')}</dl>
+			{#if report.items.created + report.items.linked + report.items.present > 0}<p class="text-sm" data-testid="takeover-items-hint">{tx('invoice.takeover.items.hint')}</p>{/if}
 
 			{#if asksTax && !done}
 				<div class="max-w-sm">
@@ -159,7 +160,6 @@
 			{/each}
 
 			{#if done}
-				{#if report.items.created + report.items.linked > 0}<p class="text-sm">{tx('invoice.takeover.done.items')}</p>{/if}
 				<p class="text-muted-foreground text-sm">{tx('invoice.takeover.done.text')}</p>
 				<Button href="/invoice/customers" class="max-sm:w-full" data-testid="takeover-to-customers">{tx('invoice.customers.toList')}</Button>
 			{:else}

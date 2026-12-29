@@ -51,7 +51,7 @@ describe('WP-F4 i18n de/en completeness for the DMS module', () => {
 		const sources = dmsSourceFiles()
 			.map((f) => readFileSync(f, 'utf8'))
 			.join('\n');
-		const unused = Object.keys(de).filter((key) => key !== 'nav.dms' && !sources.includes(`'${key}'`));
+		const unused = Object.keys(de).filter((key) => !['nav.dms', 'nav.dms.about'].includes(key) && !sources.includes(`'${key}'`));
 		expect(unused).toEqual([]);
 	});
 });

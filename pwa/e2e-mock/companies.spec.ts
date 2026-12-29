@@ -131,6 +131,51 @@ test('a refused or failed action says what happened', async ({ page }) => {
 	await expect(page.getByTestId('company-name')).toHaveValue('Gärtnerei Birke');
 	await pictures(page, '9-create-failed');
 	await expect(page.getByTestId('company-created')).toHaveCount(0);
+	await page.unroute('**/api/v1/tenants');
+
+	// Leaving that fails: the dialog stays open, says so and can be tried again; the company is still there.
+	const members = /\/api\/v1\/tenants\/[^/]+\/members(\/[^/]+)?$/;
+	await page.route(members, async (route) => {
+		if (route.request().method() === 'DELETE') return route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, code: 'service_unavailable', title: 'x' } });
+		const response = await route.fetch();
+		const body = await response.json();
+		await route.fulfill({ response, json: { ...body, items: [...body.items, { ...body.items[0], user_id: '00000000-0000-4000-8000-00000000abcd', role: 'owner' }] } });
+	});
+	await page.reload();
+	await row(page, 'Tischlerei Ahorn').getByTestId('company-leave').click();
+	await page.getByTestId('company-leave-dialog-confirm').click();
+	const dialog = page.getByTestId('company-leave-dialog');
+	await expect(dialog).toContainText('Versuch es in ein paar Minuten noch einmal.');
+	await expect(page.getByTestId('company-leave-dialog-confirm')).toBeEnabled();
+	await pictures(page, '10-leave-failed');
+	await page.getByTestId('company-leave-dialog-cancel').click();
+	await expect(row(page, 'Tischlerei Ahorn')).toBeVisible();
+	await expect(page.getByTestId('company-left')).toHaveCount(0);
+});
+
+test('a new owner is told what the modules are and that there are no recovery codes yet', async ({ page, browser, request }) => {
+	if (dir) test.setTimeout(60_000);
+	await bootstrap(page);
+	await page.goto('/settings/companies');
+	await page.getByTestId('company-name').fill('Gärtnerei Birke');
+	await page.getByTestId('company-create').click();
+	await page.getByTestId('company-invite-owner').click();
+	await page.getByTestId('invite-create').click();
+	const guest = await join(browser, await page.getByTestId('invite-link').innerText(), 'kim');
+	expect((await request.post('/api/__mock/recovery-codes', { data: { remaining: 0 } })).ok()).toBe(true);
+	await guest.reload();
+	const hint = guest.getByTestId('recovery-hint');
+	await expect(hint).toContainText('Keine Recovery-Codes vorhanden');
+	await expect(hint).not.toContainText(/mehr übrig|neue Codes/i);
+	await pictures(guest, '11-new-owner');
+	await guest.goto('/settings/modules');
+	const invoicing = guest.locator('[data-module="invoice"]');
+	await expect(invoicing).toContainText('Im Menü unter „Rechnungen“.');
+	await expect(guest.locator('[data-module="dms"]')).toContainText('Dokumente ablegen');
+	await pictures(guest, '12-modules');
+	await guest.getByTestId('module-toggle-invoice').click();
+	await expect(guest.getByTestId('nav-group-invoice.main')).toHaveText('Rechnungen');
+	await guest.context().close();
 });
 
 test('without any company the page explains itself and the operator can still create one', async ({ page }) => {

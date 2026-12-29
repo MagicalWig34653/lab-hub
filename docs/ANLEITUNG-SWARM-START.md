@@ -15,7 +15,7 @@ Veröffentlichung in einem Wegwerf-Swarm aus zwei Knoten durch. Hintergrund und 
 ## 1. Einrichten
 
 ```
-git clone --branch deploy --single-branch --depth 1 https://github.com/MagicalWig34653/lab-hub.git lab-hub-deploy
+git clone -b deploy --depth 1 https://github.com/MagicalWig34653/lab-hub.git lab-hub-deploy
 cd lab-hub-deploy
 deploy/swarm/setup.sh --save-generated ~/labhub-secrets
 ```
@@ -35,8 +35,13 @@ Am Ende zeigt es das **Einrichtungs-Token** (einmalig). Danach:
 1. `~/labhub-secrets/labhub_secret_key` in den Passwortmanager übernehmen, dann den Ordner löschen. Ohne diesen Schlüssel
    sind gespeicherte Zugangsdaten nach einer Rücksicherung unlesbar.
 2. Im Browser `https://<deine Domain>/setup` öffnen (bei `localhost`: `http://localhost:8080/setup`) und mit dem Token das erste
-   Konto anlegen. Es ist der Betreiber. Die Seite wirkt nur, solange es kein Konto gibt. Token verloren? Neues erzeugen:
-   `openssl rand -hex 24 | tee /dev/stderr | deploy/swarm/settings.sh --secret SETUP_TOKEN && deploy/swarm/update.sh --force`
+   Konto anlegen. Es ist der Betreiber. Die Seite wirkt nur, solange es kein Konto gibt. Token verloren? Neues erzeugen
+   (es wird dabei angezeigt):
+
+```
+openssl rand -hex 24 | tee /dev/stderr | deploy/swarm/settings.sh --secret SETUP_TOKEN
+deploy/swarm/update.sh --force
+```
 
 Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md), Abschnitt 6; das Token erzeugt man dort selbst.
 
@@ -44,9 +49,11 @@ Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md),
 
 1. **Einstellungen → Firmen:** Namen eintragen, anlegen, „Inhaber einladen“ und den Link weitergeben. Der Link gilt für ein neues
    Konto. Danach kann der Betreiber die Firma verlassen und sieht nichts mehr von ihr.
-2. Der Inhaber schaltet unter **Einstellungen → Module** die Rechnungen ein.
+2. Der Inhaber schaltet unter **Einstellungen → Module** das Modul **invoice** (Rechnungen) ein. Seine Seiten stehen danach
+   im Menü unter „Rechnungen“.
 3. **Kunden → Aus Totals übernehmen:** Totals beenden, die Totals-Datenbank im Finder mit der rechten Maustaste komprimieren und die
    ZIP-Datei wählen. Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu. Alte Belege bleiben in Totals.
+   Artikel werden mit gespeichert, eine eigene Seite dafür gibt es noch nicht.
 
 ## 2. Prüfen
 
@@ -59,12 +66,12 @@ deploy/swarm/restore.sh --list            # Sicherungen; die erste kommt nach we
 ## 3. Ändern und aktualisieren
 
 ```
-git pull --ff-only                                # neue Skripte holen, immer zuerst
-deploy/swarm/update.sh                            # neueste Version
-deploy/swarm/update.sh --rollback                 # zurück auf die Version davor
-deploy/swarm/settings.sh --set BACKUP_KEEP=30     # Einstellung ändern …
-deploy/swarm/update.sh --force                    # … und ausrollen
-deploy/swarm/move-db.sh KNOTEN --files-shared     # Datenbank samt Daten auf einen anderen Knoten
+git pull --ff-only                              # neue Skripte holen, immer zuerst
+deploy/swarm/update.sh                          # neueste Version
+deploy/swarm/update.sh --rollback               # zurück auf die Version davor
+deploy/swarm/settings.sh --set BACKUP_KEEP=30   # Einstellung ändern …
+deploy/swarm/update.sh --force                  # … und ausrollen
+deploy/swarm/move-db.sh KNOTEN --files-shared   # Datenbank auf anderen Knoten umziehen
 ```
 
 `move-db.sh` lehnt den Umzug ohne `--files-shared` ab, weil ältere Dateien im Volume liegen könnten. Wer von Anfang an S3
