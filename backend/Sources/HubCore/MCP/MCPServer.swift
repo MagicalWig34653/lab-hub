@@ -99,7 +99,7 @@ public struct MCPTool: Sendable {
     /// Modul- oder Kernberechtigung der Rolle des Token-Inhabers (wie bei der entsprechenden Route).
     public let permission: String
     public let readOnly: Bool
-    /// The call removes something that cannot be brought back; clients ask the person first.
+    /// Ends something that cannot be taken back; clients ask the person before such a call.
     public let destructive: Bool
     /// JSON-Schema der Argumente als JSON-Text (Objekt).
     public let inputSchema: String
