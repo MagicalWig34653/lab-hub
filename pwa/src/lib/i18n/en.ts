@@ -278,7 +278,7 @@ export const en: Record<MessageKey, string> = {
 	'leave.cancel': 'Keep editing',
 	'access.invoice.customers.read.title': 'Read customers',
 	'access.invoice.customers.read.text': 'Read only: names, addresses, e-mail and VAT numbers of your customers and contacts.',
-	'access.invoice.customers.write.title': 'Create, change and delete customers',
+	'access.invoice.customers.write.title': 'Create, change and delete customers, take over articles',
 	'access.invoice.customers.write.text': 'Takes effect at once, without confirmation in the app. Finished documents stay unchanged.',
 	'access.invoice.sender.read.title': 'Read sender data',
 	'access.invoice.sender.read.text': 'Read only: name, address, tax numbers and bank details of your company.',

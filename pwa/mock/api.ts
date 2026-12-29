@@ -737,6 +737,7 @@ export function createMockApi(): MockApi {
 					return dms.links(ctx);
 				}
 				if (parts[2] === 'contacts') return dms.contacts(ctx);
+				if (sub === 'invoice/takeover' && method === 'POST') return dms.takeover(ctx);
 				if (parts[2] === 'invoice') {
 					if (invoice.handle(ctx)) return;
 				} else if (docSettings.handleTenant(ctx) || dms.handle(ctx)) return;

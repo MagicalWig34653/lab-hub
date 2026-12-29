@@ -276,7 +276,7 @@ export const de = {
 	'leave.cancel': 'Weiter bearbeiten',
 	'access.invoice.customers.read.title': 'Kunden lesen',
 	'access.invoice.customers.read.text': 'Nur lesen: Namen, Anschriften, E-Mail und USt-IdNr. deiner Kunden und Kontakte.',
-	'access.invoice.customers.write.title': 'Kunden anlegen, ändern und löschen',
+	'access.invoice.customers.write.title': 'Kunden anlegen, ändern und löschen, Artikel übernehmen',
 	'access.invoice.customers.write.text': 'Wirkt sofort, ohne Bestätigung in der App. Fertige Belege bleiben unverändert.',
 	'access.invoice.sender.read.title': 'Absenderdaten lesen',
 	'access.invoice.sender.read.text': 'Nur lesen: Name, Anschrift, Steuernummern und Bankverbindung deiner Firma.',
