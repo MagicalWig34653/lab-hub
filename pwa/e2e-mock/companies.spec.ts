@@ -72,6 +72,7 @@ test('the operator creates a company, invites the owner and leaves it', async ({
 	await page.getByTestId('company-create').click();
 	await expect(page.locator('#company-name-error')).toContainText('höchstens 80 Zeichen');
 	await expect(page.getByTestId('company-name')).toHaveAttribute('aria-invalid', 'true');
+	await pictures(page, '8-name-missing');
 
 	await page.getByTestId('company-name').fill('  Gärtnerei Birke ');
 	await page.getByTestId('company-create').click();
@@ -126,6 +127,7 @@ test('a refused or failed action says what happened', async ({ page }) => {
 	await page.getByTestId('company-create').click();
 	await expect(page.getByTestId('error-banner')).toContainText('vorübergehend nicht verfügbar');
 	await expect(page.getByTestId('company-name')).toHaveValue('Gärtnerei Birke');
+	await pictures(page, '9-create-failed');
 	await expect(page.getByTestId('company-created')).toHaveCount(0);
 });
 
