@@ -18,11 +18,11 @@ final class InvoiceDocumentTests: InvoiceTestBase {
     }
 
     /// Absender, Serie `RE-{N:4}`, Belegtyp „Rechnung“ mit Standardserie, ein Kontakt.
-    func setup(format: String = "RE-{N:4}") async throws -> Setup {
+    func setup(format: String = "RE-{N:4}", start: Int? = nil) async throws -> Setup {
         let w = try await world()
         let put = try await call(app1, .PUT, base(w.tenantA) + "/settings", json: ["sender_name": "Muster GmbH", "city": "Musterstadt", "currency": "EUR"], token: w.alice.token)
         XCTAssertEqual(put.status, .ok, "\(put.json)")
-        let s = try await series(w, format: format)
+        let s = try await series(w, format: format, extra: start.map { ["start_number": $0] } ?? [:])
         XCTAssertEqual(s.status, .created, "\(s.json)")
         let seriesID = s.json["id"] as! String
         let t = try await call(app1, .POST, base(w.tenantA) + "/document-types", json: ["code": "invoice", "name": "Rechnung", "kind": "invoice", "default_series_id": seriesID], token: w.alice.token)
@@ -318,6 +318,22 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await aEq((try await finalize(s, a)).json["number"] as? String, "RE-2026-001")
         try await aEq((try await finalize(s, b)).json["number"] as? String, "RE-2027-001")
         try await aEq((try await finalize(s, c)).json["number"] as? String, "RE-2026-002")
+    }
+
+    /// Card 87A186A3: the first number of a yearly series holds for every new year, not only for the year the series was created in
+    /// (created in 2026 with first number 100: 2026-100, 2027-100, 2028-100).
+    func testFirstNumberHoldsForEveryNewYear() async throws {
+        let s = try await setup(format: "{YYYY}-{N:3}", start: 100)
+        let year = try await scalar("SELECT extract(year FROM (now() AT TIME ZONE 'UTC'))::int AS v", as: Int.self)
+        func number(_ date: String) async throws -> String? {
+            let id = (try await create(s, ["issue_date": date])).json["id"] as! String
+            return (try await finalize(s, id)).json["number"] as? String
+        }
+        try await aEq(try await number("\(year + 1)-01-02"), "\(year + 1)-100")
+        try await aEq(try await number("\(year)-12-31"), "\(year)-100")
+        try await aEq(try await number("\(year + 1)-01-03"), "\(year + 1)-101")
+        try await aEq(try await number("\(year + 2)-06-01"), "\(year + 2)-100")
+        try await aEq(try await number("\(year)-12-31"), "\(year)-101")
     }
 
     // MARK: AK-R2-13 Unveränderlichkeit in der Datenbank
