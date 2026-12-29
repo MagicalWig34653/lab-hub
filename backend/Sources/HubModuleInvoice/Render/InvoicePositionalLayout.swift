@@ -1,7 +1,7 @@
 import Foundation
 import HubCore
 
-// Layout schema 2: a positional layout imported from a `.taxlayout` file (`lab.layout` version 1, docs/MODUL-RECHNUNG.md section 21).
+// Layout schema 2: a positional layout imported from a `.taxlayout` file (`lab.layout` version 1, docs/MODUL-RECHNUNG.md section 22).
 // The version row keeps the file's `layout` and `options` as they came, so an export returns the same layout. Only the picture bytes move out:
 // they live in the object store and `layout.media[]` holds their SHA-256. `fonts` maps a font name of the layout to an uploaded font of the tenant.
 // Coordinates are points (1/72 inch) from the top left corner. They are geometry, not money, so `Double` is fine here.

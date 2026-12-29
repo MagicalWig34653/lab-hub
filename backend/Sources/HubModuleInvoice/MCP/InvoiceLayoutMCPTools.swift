@@ -1,4 +1,3 @@
-import Crypto
 import Foundation
 import HubCore
 import SQLKit
@@ -70,7 +69,7 @@ enum InvoiceLayoutMCP {
                 if let picture {
                     guard let type = try a.string("logo_content_type", max: 20), InvoiceLogo.types.contains(type) else { throw InvoiceError.invalid("logo_content_type") }
                     _ = try await service.uploadPicture(picture, contentType: type, c)
-                    logo = .set(SHA256.hash(data: picture).map { String(format: "%02x", $0) }.joined())
+                    logo = .set(InvoiceValidation.sha256([picture]))
                 }
                 return try await service.update(id, name: name, logo: logo, fonts: fonts, c)
             },
