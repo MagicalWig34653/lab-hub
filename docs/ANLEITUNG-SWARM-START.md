@@ -34,7 +34,11 @@ Am Ende zeigt es das **Einrichtungs-Token** (einmalig). Danach:
 
 1. `~/labhub-secrets/labhub_secret_key` in den Passwortmanager übernehmen, dann den Ordner löschen. Ohne diesen Schlüssel
    sind gespeicherte Zugangsdaten nach einer Rücksicherung unlesbar.
-2. Die Adresse im Browser öffnen und mit dem Token das erste Konto anlegen. Es ist der Betreiber.
+2. Im Browser `https://<deine Domain>/setup` öffnen (bei `localhost`: `http://localhost:8080/setup`) und mit dem Token das erste
+   Konto anlegen. Es ist der Betreiber. Die Seite wirkt nur, solange es kein Konto gibt. Token verloren? Neues erzeugen:
+   `openssl rand -hex 24 | tee /dev/stderr | deploy/swarm/settings.sh --secret SETUP_TOKEN && deploy/swarm/update.sh --force`
+
+Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md), Abschnitt 6; das Token erzeugt man dort selbst.
 
 ## 2. Prüfen
 
