@@ -18,7 +18,8 @@ async function shots(page: Page, name: string, overlay = false) {
 	for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
 		for (const mode of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
-			await page.emulateMedia({ colorScheme: mode });
+			// no colour transition while the contrast is measured
+			await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
 			await page.waitForLoadState('networkidle');
 			const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 			expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
