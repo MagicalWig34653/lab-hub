@@ -41,7 +41,7 @@ async function pictures(page: Page, name: string) {
 	expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
 	if (!dir) return;
 	mkdirSync(dir, { recursive: true });
-	for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+	for (const [width, height] of [[1280, 900], [820, 1180], [390, 844]] as const) {
 		for (const mode of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: mode });
@@ -56,6 +56,8 @@ async function pictures(page: Page, name: string) {
 const row = (page: Page, name: string) => page.getByTestId('company-item').filter({ hasText: name });
 
 test('the operator creates a company, invites the owner and leaves it', async ({ page, browser }) => {
+	// the pictures take time
+	if (dir) test.setTimeout(60_000);
 	await bootstrap(page);
 	await page.goto('/settings/companies');
 	await expect(row(page, 'Tischlerei Ahorn')).toContainText('Geöffnet');

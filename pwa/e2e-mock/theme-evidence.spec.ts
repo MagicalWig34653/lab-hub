@@ -3,6 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { alreadySetUp } from './already-set-up';
 
 // Self-explaining pictures for WP-ST4 (acceptance f-b8be906a): each file is one composite with a title, numbered panels and a
 // "Hier prüfen" line, so it can be judged without the inventory. Synthetic data only. Runs only with SCREENSHOT_DIR set:
@@ -85,6 +86,7 @@ async function compose(context: BrowserContext, file: string, title: string, che
 
 test('Beleg vor App-Start: ohne und mit theme-init.js, System dunkel', async ({ page, context }) => {
 	test.setTimeout(60_000);
+	await alreadySetUp(page);
 	await page.emulateMedia({ colorScheme: 'dark' });
 	for (const [viewport, suffix, width] of [[PHONE, '-handy', 390], [DESKTOP, '', 1280]] as const) {
 		await page.setViewportSize(viewport);

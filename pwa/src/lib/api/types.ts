@@ -281,6 +281,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the installation still needs its first account (public) */
+        get: operations["setupState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/bootstrap/options": {
         parameters: {
             query?: never;
@@ -2726,6 +2743,26 @@ export interface paths {
         patch: operations["updateInvoiceSeries"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Kunden und Artikel aus einem anderen Programm uebernehmen (Berechtigungen invoice.master.manage, contact.contact.create und contact.contact.update)
+         * @description Jeder Eintrag traegt eine feste Herkunft origin_ref. Wiederholen legt nichts doppelt an; bereits Uebernommenes bleibt, wie es jetzt im Hub steht. dry_run (Standard true) rechnet denselben Lauf und verwirft ihn. Ein vorhandener Kontakt mit gleichem Namen (und passender Postleitzahl) wird weiterbenutzt und nur um fehlende Angaben ergaenzt, ebenso ein Artikel mit gleicher Nummer und gleichem Namen. Hoechstens 10000 Eintraege und 8 MB.
+         */
+        post: operations["takeOverInvoiceMasterData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/items": {
         parameters: {
             query?: never;
@@ -4155,7 +4192,7 @@ export interface components {
             setup_token: string;
             handle: string;
             display_name: string;
-            /** @description Name des ersten Mandanten (Standard Hauptmandant); der Nutzer wird Betreiber und Owner */
+            /** @description Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner */
             tenant_name?: string;
         };
         RegisterOptionsRequest: {
@@ -6429,6 +6466,71 @@ export interface components {
             skonto_amount: string;
             reasons: ("number_in_reference" | "amount_matches_open" | "amount_matches_skonto" | "same_contact")[];
         };
+        InvoiceTakeover: {
+            /** @enum {string} */
+            format: "lab-hub-master-data";
+            /** @enum {integer} */
+            version: 1;
+            /** @default true */
+            dry_run: boolean;
+            /** @description Prozent, z. B. 19; fuer Artikel ohne eigenen Steuersatz (ohne Angabe werden sie nicht uebernommen) */
+            default_tax_rate?: string;
+            customers?: {
+                origin_ref: string;
+                /**
+                 * @default organization
+                 * @enum {string}
+                 */
+                kind: "organization" | "person";
+                name: string;
+                first_name?: string;
+                last_name?: string;
+                vat_id?: string;
+                note?: string;
+                /** @default true */
+                is_customer: boolean;
+                /** @default false */
+                is_supplier: boolean;
+                addresses?: components["schemas"]["Address"][];
+                emails?: components["schemas"]["ContactEmail"][];
+                bank_accounts?: components["schemas"]["BankAccount"][];
+            }[];
+            items?: {
+                origin_ref: string;
+                sku?: string;
+                name: string;
+                description?: string;
+                unit?: string;
+                /** @description Dezimal-String */
+                unit_price: string;
+                /** @default false */
+                price_includes_tax: boolean;
+                /** @description Prozent als Dezimal-String */
+                tax_rate?: string;
+            }[];
+        };
+        InvoiceTakeoverCounts: {
+            created: number;
+            /** @description Vorhandener Eintrag wird weiterbenutzt */
+            linked: number;
+            /** @description Schon frueher uebernommen */
+            present: number;
+            rejected: number;
+        };
+        InvoiceTakeoverReport: {
+            dry_run: boolean;
+            customers: components["schemas"]["InvoiceTakeoverCounts"];
+            items: components["schemas"]["InvoiceTakeoverCounts"];
+            notes: {
+                /** @enum {string} */
+                kind: "customer" | "item";
+                name: string;
+                /** @enum {string} */
+                code: "linked" | "rejected" | "number_taken" | "tax_rate_missing";
+                /** @description Nur bei rejected: das Feld, das nicht passt */
+                field?: string | null;
+            }[];
+        };
         InvoiceItemInput: {
             sku?: string | null;
             name: string;
@@ -7110,6 +7212,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionInfo"];
+                };
+            };
+        };
+    };
+    setupState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State of the first setup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        needed: boolean;
+                    };
                 };
             };
         };
@@ -12289,6 +12413,37 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    takeOverInvoiceMasterData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceTakeover"];
+            };
+        };
+        responses: {
+            /** @description Ergebnis bzw. Vorschau */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceTakeoverReport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

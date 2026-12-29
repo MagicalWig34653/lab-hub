@@ -4,6 +4,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { alreadySetUp } from './already-set-up';
 
 // Pictures and contrast check for WP-ST4 (AK-ST4-3), synthetic data only. The scheme comes from the system setting (no manual
 // choice), so the pictures also show the default. Runs only with SCREENSHOT_DIR set:
@@ -37,6 +38,7 @@ for (const device of devices) {
 			}
 
 			// The moment before the app starts is shown as a labelled comparison in theme-evidence.spec.ts.
+			await alreadySetUp(page);
 			await page.goto('/login');
 			await expect(page.getByTestId('login-passkey')).toBeVisible();
 			await shot('anmeldung');

@@ -8,6 +8,7 @@ import type { ModuleManifest } from '#lib/modules/manifest';
 import { customersDe, customersEn } from './messages-customers';
 import { layoutsDe, layoutsEn } from './messages-layouts';
 import { mastersDe, mastersEn } from './messages-masters';
+import { takeoverDe, takeoverEn } from './messages-takeover';
 
 /** Invoice hook-in (WP-F6a slice, the rest of WP-F6 follows): routes below `src/routes/(app)/invoice/`, components next to this file. */
 export const invoiceManifest: ModuleManifest = {
@@ -34,6 +35,7 @@ export const invoiceManifest: ModuleManifest = {
 			...mastersDe,
 			...customersDe,
 			...layoutsDe,
+			...takeoverDe,
 			'nav.invoice': 'invoice',
 			'invoice.open.open.title': 'Offene Rechnungen',
 			'invoice.open.open.lead': 'Fertige Rechnungen, die noch nicht vollständig bezahlt sind.',
@@ -246,6 +248,7 @@ export const invoiceManifest: ModuleManifest = {
 			...mastersEn,
 			...customersEn,
 			...layoutsEn,
+			...takeoverEn,
 			'nav.invoice': 'invoice',
 			'invoice.open.open.title': 'Open invoices',
 			'invoice.open.open.lead': 'Final invoices that are not fully paid yet.',

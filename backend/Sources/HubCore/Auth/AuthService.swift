@@ -10,7 +10,7 @@ struct AuthService: Sendable {
 
     static let handlePattern = "^[a-z0-9][a-z0-9._-]{2,31}$"
     static let challengeTTLSeconds = 300
-    static let defaultTenantName = "Hauptmandant"
+    static let defaultTenantName = "Meine Firma"
     static let bootstrapLock: Int64 = 0x4C41_4248_5553  // Advisory-Lock: genau ein erster Nutzer
 
     struct Options: Sendable { let challengeID: UUID; let options: PasskeyOptions }
@@ -129,6 +129,8 @@ struct AuthService: Sendable {
     private func users(count s: any SQLDatabase) async throws -> Int64 {
         try await s.raw("SELECT count(*)::bigint AS n FROM users").first()?.decode(column: "n", as: Int64.self) ?? 0
     }
+
+    func needsFirstUser(on db: any Database) async throws -> Bool { try await users(count: try sql(db)) == 0 }
 
     /// AK-K1-1: Der erste Nutzer entsteht nur mit dem Setup-Token aus Env/Secret und nur, solange es noch keinen Nutzer gibt.
     func beginBootstrap(setupToken: String, handle: String, displayName: String, tenantName: String? = nil, on db: any Database) async throws -> Options {

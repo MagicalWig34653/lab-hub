@@ -219,3 +219,4 @@ if [ "$OBJECT_STORE" = s3 ]; then
     die "Gestartet, aber der S3-Speicher funktioniert nicht: Hochladen schlägt fehl. Angaben mit deploy/settings.sh korrigieren (docs/ANLEITUNG-S3.md)."
 fi
 say "Gestartet: $PUBLIC_URL (lokal ${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8080}); Reverse Proxy mit TLS davorschalten."
+say "Erstes Konto: deploy/settings.sh --setup-token new --apply zeigt das Einrichtungs-Token, dann $PUBLIC_URL/setup öffnen."

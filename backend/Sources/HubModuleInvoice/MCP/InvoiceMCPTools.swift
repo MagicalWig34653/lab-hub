@@ -154,6 +154,26 @@ enum InvoiceMCP {
             }
             return try mcpResult(CustomerRemoval(result: result))
         },
+        MCPTool(name: "invoice_take_over_master_data", title: "Take over customers and articles",
+                description: "Adds customers and articles from another program. Every entry needs a stable origin_ref: running the same data again creates nothing twice, and entries taken over before "
+                    + "stay as they are now. dry_run (default true) only reports what would happen; show the person that report before calling it with false. At most 256 KB per call, so send large "
+                    + "stocks in parts.",
+                scope: writeCustomers, permission: "invoice.master.manage", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["format","version"],"properties":{"format":{"type":"string","enum":["lab-hub-master-data"]},"version":{"type":"integer","enum":[1]},
+                "dry_run":{"type":"boolean","default":true},"default_tax_rate":{"type":"string","description":"Percent, e.g. 19. For articles without a tax_rate; without it they are not taken over."},
+                "customers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["origin_ref","name"],"properties":{"origin_ref":{"type":"string","maxLength":200},
+                "kind":{"type":"string","enum":["organization","person"]},"name":{"type":"string","maxLength":200},"first_name":{"type":"string"},"last_name":{"type":"string"},"vat_id":{"type":"string"},
+                "note":{"type":"string","maxLength":4000},"is_customer":{"type":"boolean","default":true},"is_supplier":{"type":"boolean","default":false},
+                "addresses":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"street":{"type":"string"},"postal_code":{"type":"string"},"city":{"type":"string"},
+                "country":{"type":"string","description":"ISO 3166-1 alpha-2"}}}},"emails":{"type":"array","items":{"type":"object","required":["email"],"properties":{"email":{"type":"string"},"label":{"type":"string"}}}},
+                "bank_accounts":{"type":"array","items":{"type":"object","required":["iban"],"properties":{"iban":{"type":"string"},"bic":{"type":"string"},"holder":{"type":"string"}}}}}}},
+                "items":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["origin_ref","name","unit_price"],"properties":{"origin_ref":{"type":"string","maxLength":200},
+                "sku":{"type":"string","maxLength":60},"name":{"type":"string","maxLength":200},"description":{"type":"string","maxLength":2000},"unit":{"type":"string","maxLength":20},
+                "unit_price":{"type":"string","description":"Decimal text, e.g. 19.9900"},"price_includes_tax":{"type":"boolean","default":false},"tax_rate":{"type":"string","description":"Percent, e.g. 19"}}}}}}
+                """) { ctx, a in
+            try a.only(["format", "version", "dry_run", "default_tax_rate", "customers", "items"])
+            return try mcpResult(try await InvoiceTakeover.run(try a.decoded(TakeoverBody.self), tenant: ctx.tenant, actor: ctx.user, requestID: ctx.requestID, on: ctx.db))
+        },
         MCPTool(name: "invoice_get_sender", title: "Get the sender data", description: "The own company as printed on offers and invoices: name, address, tax numbers, contact and bank details. configured is false while nothing is saved.",
                 scope: readSender, permission: "invoice.master.read", readOnly: true, inputSchema: #"{"type":"object","additionalProperties":false,"properties":{}}"#) { ctx, a in
             try a.only([])

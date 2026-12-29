@@ -13,7 +13,7 @@ export const de = {
 	'login.recoverLink': 'Passkey verloren? Recovery-Code verwenden',
 
 	'setup.title': 'Ersteinrichtung',
-	'setup.description': 'Lege den ersten Nutzer und die erste Firma an. Das Setup-Token steht in der Serverkonfiguration.',
+	'setup.description': 'Lege den ersten Nutzer und die erste Firma an. Das Setup-Token hat die Installation auf dem Server angezeigt.',
 	'setup.token': 'Setup-Token',
 	'setup.handle': 'Kennung',
 	'setup.handleHint': '3 bis 32 Zeichen: Kleinbuchstaben, Ziffern, Punkt, Unterstrich, Bindestrich.',
@@ -341,7 +341,7 @@ export const de = {
 	'leave.cancel': 'Weiter bearbeiten',
 	'access.invoice.customers.read.title': 'Kunden lesen',
 	'access.invoice.customers.read.text': 'Nur lesen: Namen, Anschriften, E-Mail und USt-IdNr. deiner Kunden und Kontakte.',
-	'access.invoice.customers.write.title': 'Kunden anlegen, ändern und löschen',
+	'access.invoice.customers.write.title': 'Kunden anlegen, ändern und löschen, Artikel übernehmen',
 	'access.invoice.customers.write.text': 'Wirkt sofort, ohne Bestätigung in der App. Fertige Belege bleiben unverändert.',
 	'access.invoice.layouts.read.title': 'Rechnungslayouts lesen',
 	'access.invoice.layouts.read.text': 'Nur lesen: Layouts, Vorschau und Datei. Daran ändert sich nichts.',

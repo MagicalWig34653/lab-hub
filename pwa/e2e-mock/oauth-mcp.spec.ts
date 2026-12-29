@@ -86,7 +86,7 @@ test('AK-OA consent: tenant and access are chosen, only the chosen scopes go to 
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('grant-row')).toHaveCount(1);
 	await expect(page.getByTestId('grant-row')).toContainText('Claude Code');
-	await expect(page.getByTestId('grant-row')).toContainText('Firma Hauptmandant: Dokumente lesen');
+	await expect(page.getByTestId('grant-row')).toContainText('Firma Meine Firma: Dokumente lesen');
 	await expect(page.getByTestId('grant-row')).not.toContainText('dms.');
 	await shot(page, 'verbundene-clients-hell', 'unter „Verbundene KI-Clients“ steht der Client mit Mandant und Zugriffen; Widerrufen beendet ihn sofort');
 	await page.getByTestId('grant-revoke').click();
@@ -121,7 +121,7 @@ test('AK-OA token page: the MCP access is created for the active tenant and says
 	});
 	await page.goto('/dms/tokens');
 	await expect(page.locator('body')).toContainText('ein KI-Client (MCP) kann damit Dokumente lesen');
-	await expect(page.getByTestId('token-hint')).toContainText('Hauptmandant');
+	await expect(page.getByTestId('token-hint')).toContainText('Meine Firma');
 	await expect(page.getByTestId('token-hint')).not.toContainText('allen deinen Mandanten');
 	// the intro points "below" for the sign-in way: the address to enter must be there, without choosing a token scope
 	await expect(page.getByTestId('grants-mcp-url')).toHaveText(`${new URL(page.url()).origin}/mcp`);
@@ -130,8 +130,8 @@ test('AK-OA token page: the MCP access is created for the active tenant and says
 	await expect(page.getByTestId('token-mcp-hint')).toContainText('/mcp');
 	await expect(page.getByTestId('token-mcp-hint')).toContainText('OAuth');
 	await page.getByTestId('token-create').click();
-	await expect(page.getByTestId('token-fresh-tenant')).toContainText('Hauptmandant');
-	await expect(page.getByTestId('token-row').first().getByTestId('token-tenant')).toHaveText('Hauptmandant');
+	await expect(page.getByTestId('token-fresh-tenant')).toContainText('Meine Firma');
+	await expect(page.getByTestId('token-row').first().getByTestId('token-tenant')).toHaveText('Meine Firma');
 	const body = JSON.parse(posted[0]);
 	expect(body.scopes).toEqual(['dms.read', 'dms.suggest']);
 	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/);
@@ -167,7 +167,7 @@ test('AK-OA consent and list: the tenant choice belongs only to the tenant acces
 			scopes: [access('backup.read', true), access('backup.run', true), access('dms.read', false)] } })
 	);
 	await page.route('**/api/v1/auth/oauth/grants', (route) =>
-		route.fulfill({ json: { items: [{ id: REQUEST, client_name: 'Claude Code', tenant_id: REQUEST, tenant_name: 'Hauptmandant',
+		route.fulfill({ json: { items: [{ id: REQUEST, client_name: 'Claude Code', tenant_id: REQUEST, tenant_name: 'Meine Firma',
 			scopes: ['backup.read', 'dms.read'], created_at: '2026-12-20T00:00:00Z', last_used_at: null }] } })
 	);
 	await page.goto(`/oauth-consent?request=${REQUEST}`);
@@ -185,7 +185,7 @@ test('AK-OA consent and list: the tenant choice belongs only to the tenant acces
 	}
 	await page.goto('/dms/tokens');
 	await expect(page.getByTestId('grant-row')).toContainText('Ganzer LAB hub: Stand der Sicherung ansehen');
-	await expect(page.getByTestId('grant-row')).toContainText('Firma Hauptmandant: Dokumente lesen');
+	await expect(page.getByTestId('grant-row')).toContainText('Firma Meine Firma: Dokumente lesen');
 });
 
 // Card 8B070B1F: the list is one core component; it sits on the token page, and on the backup page while the document module is off.
@@ -197,7 +197,7 @@ test('connected AI clients: on the backup page without the document module, on t
 	await page.getByLabel('Anzeigename').fill('Root');
 	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
 	await expect(page).toHaveURL(/\/dashboard$/);
-	let items = [{ id: REQUEST, client_name: 'Claude Code', tenant_id: REQUEST, tenant_name: 'Hauptmandant', scopes: ['backup.read'], created_at: '2026-12-20T00:00:00Z', last_used_at: null }];
+	let items = [{ id: REQUEST, client_name: 'Claude Code', tenant_id: REQUEST, tenant_name: 'Meine Firma', scopes: ['backup.read'], created_at: '2026-12-20T00:00:00Z', last_used_at: null }];
 	await page.route('**/api/v1/auth/oauth/grants', (route) => route.fulfill({ json: { items } }));
 	await page.route(`**/api/v1/auth/oauth/grants/${REQUEST}`, (route) => {
 		items = [];

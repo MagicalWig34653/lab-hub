@@ -309,6 +309,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VersionInfo"
+  /api/v1/auth/setup:
+    get:
+      operationId: setupState
+      summary: Whether the installation still needs its first account (public)
+      responses:
+        "200":
+          description: State of the first setup
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [needed]
+                properties:
+                  needed: { type: boolean }
   /api/v1/auth/bootstrap/options:
     post:
       operationId: bootstrapOptions
@@ -3990,6 +4004,32 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/takeover:
+    post:
+      operationId: takeOverInvoiceMasterData
+      summary: Kunden und Artikel aus einem anderen Programm uebernehmen (Berechtigungen invoice.master.manage, contact.contact.create und contact.contact.update)
+      description: >-
+        Jeder Eintrag traegt eine feste Herkunft origin_ref. Wiederholen legt nichts doppelt an; bereits Uebernommenes bleibt, wie es jetzt im Hub steht.
+        dry_run (Standard true) rechnet denselben Lauf und verwirft ihn. Ein vorhandener Kontakt mit gleichem Namen (und passender Postleitzahl) wird
+        weiterbenutzt und nur um fehlende Angaben ergaenzt, ebenso ein Artikel mit gleicher Nummer und gleichem Namen. Hoechstens 10000 Eintraege und 8 MB.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceTakeover" }
+      responses:
+        "200":
+          description: Ergebnis bzw. Vorschau
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceTakeoverReport" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/items:
     get:
       operationId: listInvoiceItems
@@ -6048,7 +6088,7 @@ components:
         setup_token: { type: string }
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
         display_name: { type: string, minLength: 1, maxLength: 80 }
-        tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Hauptmandant); der Nutzer wird Betreiber und Owner" }
+        tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner" }
     RegisterOptionsRequest:
       type: object
       required: [invite_token, handle, display_name]
@@ -8059,6 +8099,71 @@ components:
         amount: { type: string, description: "vorgeschlagener Betrag" }
         skonto_amount: { type: string }
         reasons: { type: array, items: { type: string, enum: [number_in_reference, amount_matches_open, amount_matches_skonto, same_contact] } }
+    InvoiceTakeover:
+      type: object
+      required: [format, version]
+      properties:
+        format: { type: string, enum: [lab-hub-master-data] }
+        version: { type: integer, enum: [1] }
+        dry_run: { type: boolean, default: true }
+        default_tax_rate: { type: string, description: "Prozent, z. B. 19; fuer Artikel ohne eigenen Steuersatz (ohne Angabe werden sie nicht uebernommen)" }
+        customers:
+          type: array
+          items:
+            type: object
+            required: [origin_ref, name]
+            properties:
+              origin_ref: { type: string, minLength: 1, maxLength: 200 }
+              kind: { type: string, enum: [organization, person], default: organization }
+              name: { type: string, maxLength: 200 }
+              first_name: { type: string }
+              last_name: { type: string }
+              vat_id: { type: string }
+              note: { type: string, maxLength: 4000 }
+              is_customer: { type: boolean, default: true }
+              is_supplier: { type: boolean, default: false }
+              addresses: { type: array, items: { $ref: "#/components/schemas/Address" } }
+              emails: { type: array, items: { $ref: "#/components/schemas/ContactEmail" } }
+              bank_accounts: { type: array, items: { $ref: "#/components/schemas/BankAccount" } }
+        items:
+          type: array
+          items:
+            type: object
+            required: [origin_ref, name, unit_price]
+            properties:
+              origin_ref: { type: string, minLength: 1, maxLength: 200 }
+              sku: { type: string, maxLength: 60 }
+              name: { type: string, maxLength: 200 }
+              description: { type: string, maxLength: 2000 }
+              unit: { type: string, maxLength: 20 }
+              unit_price: { type: string, description: "Dezimal-String" }
+              price_includes_tax: { type: boolean, default: false }
+              tax_rate: { type: string, description: "Prozent als Dezimal-String" }
+    InvoiceTakeoverCounts:
+      type: object
+      required: [created, linked, present, rejected]
+      properties:
+        created: { type: integer }
+        linked: { type: integer, description: "Vorhandener Eintrag wird weiterbenutzt" }
+        present: { type: integer, description: "Schon frueher uebernommen" }
+        rejected: { type: integer }
+    InvoiceTakeoverReport:
+      type: object
+      required: [dry_run, customers, items, notes]
+      properties:
+        dry_run: { type: boolean }
+        customers: { $ref: "#/components/schemas/InvoiceTakeoverCounts" }
+        items: { $ref: "#/components/schemas/InvoiceTakeoverCounts" }
+        notes:
+          type: array
+          items:
+            type: object
+            required: [kind, name, code]
+            properties:
+              kind: { type: string, enum: [customer, item] }
+              name: { type: string }
+              code: { type: string, enum: [linked, rejected, number_taken, tax_rate_missing] }
+              field: { type: [string, "null"], description: "Nur bei rejected: das Feld, das nicht passt" }
     InvoiceItemInput:
       type: object
       required: [name, unit_price, tax_rate]

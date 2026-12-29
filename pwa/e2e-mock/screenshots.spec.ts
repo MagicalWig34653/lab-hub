@@ -2,6 +2,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { alreadySetUp } from './already-set-up';
 
 // Design review pictures (WP-ST7), synthetic data only. Runs only with SCREENSHOT_DIR set:
 //   VITE_MOCK=1 npm run build && SCREENSHOT_DIR=../docs/screenshots/redesign npx playwright test -c playwright.mock.config.ts e2e-mock/screenshots.spec.ts
@@ -30,6 +31,7 @@ for (const device of devices) {
 			await addVirtualAuthenticator(context, page);
 			const name = (page_: string) => `${page_}-${device.name}-${mode}`;
 
+			await alreadySetUp(page);
 			await page.goto('/login');
 			await expect(page.getByTestId('login-passkey')).toBeVisible();
 			await shot(page, name('login'));
