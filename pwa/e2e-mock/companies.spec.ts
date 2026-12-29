@@ -62,6 +62,9 @@ test('the operator creates a company, invites the owner and leaves it', async ({
 	// The only owner is told why leaving is not offered.
 	await expect(row(page, 'Tischlerei Ahorn').getByTestId('company-only-owner')).toBeVisible();
 	await expect(row(page, 'Tischlerei Ahorn').getByTestId('company-leave')).toHaveCount(0);
+	// Nor does a member find a button: only owners may remove someone, and the page says so.
+	await expect(row(page, 'Praxis Linde').getByTestId('company-ask-owner')).toContainText('Inhaber');
+	await expect(row(page, 'Praxis Linde').getByTestId('company-leave')).toHaveCount(0);
 	await pictures(page, '1-companies');
 
 	// An empty name stays on the page with a message at the field.
