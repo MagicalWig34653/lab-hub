@@ -259,6 +259,46 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await aEq(try await count("audit_log", where: "meta::text ILIKE '%Muster%' OR meta::text ILIKE '%DE89%'"), 0, "Audit ohne Nutzdaten")
     }
 
+    /// Card 0CED3CEF: PATCH changes only the given sender fields; everything the page does not show stays. Without a row the company name is required.
+    func testSenderPatchKeepsWhatItDoesNotName() async throws {
+        let w = try await world()
+        let s = base(w.tenantA) + "/settings"
+        let nameless = try await call(app1, .PATCH, s, json: ["city": "Musterstadt"], token: w.alice.token)
+        XCTAssertEqual(nameless.status, .unprocessableEntity, "\(nameless.json)")
+        XCTAssertEqual((nameless.json["errors"] as? [[String: Any]])?.first?["field"] as? String, "sender_name")
+        try await aEq(try await count("invoice_settings"), 0)
+
+        let first = try await call(app1, .PATCH, s, json: ["sender_name": "Muster GmbH", "tax_number": "12/345/67890"], token: w.alice.token)
+        XCTAssertEqual(first.status, .ok, "\(first.json)")
+        XCTAssertEqual(first.json["payment_term_days"] as? Int, 14, "first save uses the defaults")
+        XCTAssertEqual(first.json["currency"] as? String, "EUR")
+
+        _ = try await call(app1, .PUT, s, json: ["sender_name": "Muster GmbH", "tax_number": "12/345/67890", "phone": "0123 456", "payment_term_days": 30, "footer_text": "Danke",
+                                                  "foreign_order_warn_days": 7, "require_einvoice": true], token: w.alice.token)
+        let patched = try await call(app2, .PATCH, s, json: ["city": "Musterstadt", "phone": NSNull()], token: w.alice.token)
+        XCTAssertEqual(patched.status, .ok, "\(patched.json)")
+        XCTAssertEqual(patched.json["city"] as? String, "Musterstadt")
+        XCTAssertNil(patched.json["phone"] as? String, "null clears a field")
+        XCTAssertEqual(patched.json["tax_number"] as? String, "12/345/67890")
+        XCTAssertEqual(patched.json["payment_term_days"] as? Int, 30)
+        XCTAssertEqual(patched.json["footer_text"] as? String, "Danke")
+        XCTAssertEqual(patched.json["foreign_order_warn_days"] as? Int, 7)
+        XCTAssertEqual(patched.json["require_einvoice"] as? Bool, true)
+        XCTAssertEqual(patched.json["rev"] as? Int, 3)
+
+        for body in [["sender_name": ""], ["iban": "DE89370400440532013001"], ["unknown": "x"]] {
+            let r = try await call(app1, .PATCH, s, json: body, token: w.alice.token)
+            XCTAssertEqual(r.problemCode, "validation_failed", "\(body)")
+        }
+        // Two people save different fields at the same time: both changes survive.
+        let rs = try await parallel(8) { i in try await self.call(i % 2 == 0 ? self.app1 : self.app2, .PATCH, s, json: i % 2 == 0 ? ["street": "Weg \(i)"] : ["website": "https://example.org/\(i)"], token: w.alice.token) }
+        XCTAssertTrue(rs.allSatisfy { $0.status == .ok })
+        let final = try await call(app1, .GET, s, token: w.alice.token)
+        XCTAssertNotNil(final.json["street"] as? String); XCTAssertNotNil(final.json["website"] as? String)
+        XCTAssertEqual(final.json["rev"] as? Int, 11)
+        try await aEq(try await count("audit_log", where: "action = 'invoice.settings.updated' AND tenant_id = '\(w.tenantA)'"), 11)
+    }
+
     // MARK: AK-R1-5 Steuerzeiträume
 
     /// AK-R1-5: Steuerzeiträume überlappen nicht (API und Datenbank), angrenzende sind erlaubt, offenes Ende nur zuletzt; parallele Anlage über zwei Instanzen: genau eine gewinnt.

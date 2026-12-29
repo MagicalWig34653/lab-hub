@@ -40,12 +40,14 @@ export type DmsOperatorSettings = Schemas['DmsOperatorSettings'];
 export type DmsTenantSettings = Schemas['DmsTenantSettings'];
 export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
+export type ContactInput = Schemas['ContactInput'];
 export type InvoiceDocument = Schemas['InvoiceDocument'];
 export type InvoiceDocumentType = Schemas['InvoiceDocumentType'];
 export type InvoiceDocumentTypeInput = Schemas['InvoiceDocumentTypeInput'];
 export type InvoiceSeries = Schemas['InvoiceSeries'];
 export type InvoiceSeriesInput = Schemas['InvoiceSeriesInput'];
 export type InvoiceSettings = Schemas['InvoiceSettings'];
+export type InvoiceSettingsPatch = Schemas['InvoiceSettingsPatch'];
 export type InvoiceForeignOrder = Schemas['InvoiceForeignOrder'];
 export type InvoiceForeignOrderEvent = Schemas['InvoiceForeignOrderEvent'];
 export type InvoiceForeignOrderInput = Schemas['InvoiceForeignOrderInput'];
@@ -513,11 +515,15 @@ export const linkApi = {
 };
 
 export const contactApi = {
-	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' } = {}) =>
-		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query }))
+	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' | 'non_customer'; sort?: 'created' | 'name' } = {}) =>
+		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query })),
+	get: (tenant: string, id: string) => request<Contact>('GET', `/tenants/${tenant}/contacts/${id}`),
+	create: (tenant: string, input: ContactInput) => request<Contact>('POST', `/tenants/${tenant}/contacts`, input),
+	update: (tenant: string, id: string, input: ContactInput) => request<Contact>('PATCH', `/tenants/${tenant}/contacts/${id}`, input),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/contacts/${id}`)
 };
 
-/** Invoice master data (WP-R1 routes): number series and document types; the settings only for the abbreviation in number examples. */
+/** Invoice master data (WP-R1 routes): number series, document types and the sender data (`settings`). */
 export const invoiceMasterApi = {
 	series: (tenant: string) => request<{ items: InvoiceSeries[] }>('GET', `/tenants/${tenant}/invoice/series`),
 	createSeries: (tenant: string, input: InvoiceSeriesInput) => request<InvoiceSeries>('POST', `/tenants/${tenant}/invoice/series`, input),
@@ -528,7 +534,9 @@ export const invoiceMasterApi = {
 	updateType: (tenant: string, id: string, input: Partial<InvoiceDocumentTypeInput>) =>
 		request<InvoiceDocumentType>('PATCH', `/tenants/${tenant}/invoice/document-types/${id}`, input),
 	deleteType: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invoice/document-types/${id}`),
-	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`)
+	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`),
+	/** Changes only the given fields; `null` clears one. */
+	updateSettings: (tenant: string, input: InvoiceSettingsPatch) => request<InvoiceSettings>('PATCH', `/tenants/${tenant}/invoice/settings`, input)
 };
 
 /** `rev` for If-Match; without it the server does not check. */

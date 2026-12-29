@@ -2,6 +2,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { chooseCustomer } from '../e2e/choose-customer';
 
 // Card 5E53F1F6: findings of the HIG review.
 
@@ -134,7 +135,7 @@ test('HIG-10 the list of documents on a phone shows state, a localized amount an
 	await bootstrap(page, context);
 	await page.goto('/invoice');
 	await page.getByTestId('invoice-new-order_confirmation').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5');
 	await page.getByTestId('invoice-line-price').fill('1000');

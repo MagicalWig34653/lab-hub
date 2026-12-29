@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { formatProblem, formatScope, previewNumber } from '../src/lib/modules-impl/invoice/masters.ts';
+import { defaultSender, patchSender, senderView } from './contacts.ts';
 import type { DmsContext } from './dms.ts';
 
 /**
@@ -127,8 +128,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	const tenants = new Map<string, TenantState>();
 	const foreign = new Map<string, Foreign[]>();
 	let seedMasters = true;
-	/** Test helper flag: no sender data stored (`GET settings` says configured=false, finalize answers 422 like the backend). */
-	let senderMissing = false;
+	/** Sender data; `null`: nothing stored (`GET settings` says configured=false, finalize answers 422 like the backend). */
+	let sender = defaultSender();
 
 	function state(tenantId: string): TenantState {
 		let s = tenants.get(tenantId);
@@ -363,13 +364,14 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 
 		if (resource === 'settings' && !id && ctx.method === 'GET') {
 			can('invoice.master.read');
-			// like the backend: without stored settings only defaults with configured=false
-			ctx.send(
-				200,
-				senderMissing
-					? { configured: false, rev: 0, abbreviation: null }
-					: { configured: true, rev: 1, abbreviation: null, sender_name: 'Beispiel Druck GmbH', street: 'Musterweg 1', postal_code: '12345', city: 'Musterstadt', country: 'DE' }
-			);
+			ctx.send(200, senderView(sender));
+			return true;
+		}
+		if (resource === 'settings' && !id && ctx.method === 'PATCH') {
+			can('invoice.master.manage');
+			const result = patchSender(sender, ctx.json);
+			if ('field' in result) ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [result] });
+			else ctx.send(200, (sender = result.sender));
 			return true;
 		}
 		if (handleMasters(ctx, s, resource, id)) return true;
@@ -468,7 +470,11 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
 			if (!doc.contact_id) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
-			if (senderMissing) {
+			if (!contactName(ctx.tenantId, doc.contact_id!)) {
+				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'contact_id', code: 'not_found' }] });
+				return true;
+			}
+			if (!sender) {
 				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'settings', code: 'required' }] });
 				return true;
 			}
@@ -668,7 +674,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			tenants.clear();
 			foreign.clear();
 			seedMasters = true;
-			senderMissing = false;
+			sender = defaultSender();
 		},
 		/** Test helper: one final invoice per entry, due that many days from today (null: no due date). */
 		seedOpenItems: (tenantId: string, dueInDays: (number | null)[]) => {
@@ -696,7 +702,10 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		},
 		/** Test helper: the tenant has no sender data stored. */
 		noSender: () => {
-			senderMissing = true;
+			sender = null;
+		},
+		setSender: (values: Record<string, unknown>) => {
+			sender = { ...senderView(sender), configured: true, ...values };
 		},
 		/** Test helper: tenants created from now on start without document types and series (a real fresh tenant). */
 		fresh: () => {

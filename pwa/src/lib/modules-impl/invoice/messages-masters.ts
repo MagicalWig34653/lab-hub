@@ -114,11 +114,6 @@ export const mastersDe = {
 	'invoice.setup.calloutReadonly': 'Es sind noch keine Belegtypen eingerichtet. Bitte die Buchhaltung oder den Inhaber, sie anzulegen.',
 	'invoice.setup.link': 'Belegtypen einrichten',
 	'invoice.form.type': 'Belegtyp',
-	'invoice.form.noContacts.title': 'Noch keine Kunden',
-	'invoice.form.noContacts.text':
-		'Ein Beleg braucht einen Kunden. Kunden lassen sich in LAB hub noch nicht anlegen, eine eigene Seite dafür folgt. Bis dahin kann sie nur die Administration über die Schnittstelle (API) anlegen.',
-	'invoice.detail.missingSender':
-		'Zum Abschließen fehlen die Absenderdaten (Name und Anschrift deiner Firma). Sie lassen sich in LAB hub noch nicht eintragen, eine eigene Seite dafür folgt. Bis dahin trägt sie die Administration über die Schnittstelle (API) ein.'
 };
 
 export const mastersEn: Record<keyof typeof mastersDe, string> = {
@@ -236,9 +231,4 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.setup.calloutReadonly': 'No document types are set up yet. Ask an accountant or the owner to create them.',
 	'invoice.setup.link': 'Set up document types',
 	'invoice.form.type': 'Document type',
-	'invoice.form.noContacts.title': 'No customers yet',
-	'invoice.form.noContacts.text':
-		'A document needs a customer. Customers cannot be created in LAB hub yet, a page for them will follow. Until then only the administration can create them through the interface (API).',
-	'invoice.detail.missingSender':
-		'Finalizing needs the sender data (name and address of your company). They cannot be entered in LAB hub yet, a page for them will follow. Until then the administration enters them through the interface (API).'
 };
