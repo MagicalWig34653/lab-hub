@@ -47,20 +47,28 @@ enum TenancyService {
     }
 
     /// Legt einen Mandanten an; der Aufrufer wird Owner. (Aufrufer prüft die Betreiberrolle.)
-    static func createTenant(name: String, owner: UUID, requestID: String, on db: any Database) async throws -> UUID {
-        guard (1...80).contains(name.count) else { throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "name", code: "invalid")]) }
-        return try await inTransaction(db) { s in
+    static func createTenant(name: String, owner: UUID, requestID: String, on db: any Database) async throws -> (id: UUID, name: String) {
+        try await inTransaction(db) { s in
             try await createTenant(name: name, owner: owner, requestID: requestID, on: s)
         }
     }
 
-    /// Variante in fremder Transaktion (Bootstrap).
-    static func createTenant(name: String, owner: UUID, requestID: String, on s: any SQLDatabase) async throws -> UUID {
+    /// 1 to 80 characters without outer spaces and control characters, otherwise `nil`.
+    static func cleanName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (1...80).contains(name.count) && !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) ? name : nil
+    }
+
+    /// Variant inside the caller's transaction (bootstrap, MCP). Returns the name as stored: outer spaces are cut.
+    static func createTenant(name raw: String, owner: UUID, requestID: String, on s: any SQLDatabase) async throws -> (id: UUID, name: String) {
+        guard let name = cleanName(raw) else {
+            throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "name", code: "invalid")])
+        }
         guard let row = try await s.raw("INSERT INTO tenants (name) VALUES (\(bind: name)) RETURNING id").first() else { throw Abort(.internalServerError) }
         let id = try row.decode(column: "id", as: UUID.self)
         try await s.raw("INSERT INTO memberships (tenant_id, user_id, role) VALUES (\(bind: id), \(bind: owner), 'owner')").run()
         try await AuditLog.record(AuditEvent(action: "tenant.created", actor: owner, tenant: id, subjectType: "tenant", subjectID: id.uuidString, requestID: requestID), on: s)
-        return id
+        return (id, name)
     }
 
     /// Sperrt den Mandanten (serialisiert Mitgliedschaftsänderungen), prüft die Berechtigung des Akteurs erneut und liefert die Zielrolle.

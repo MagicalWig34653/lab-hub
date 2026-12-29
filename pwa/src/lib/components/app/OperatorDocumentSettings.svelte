@@ -210,7 +210,8 @@
 
 			{#if settings.tenants.length > 0}
 				<div>
-					<h3 class="mb-2 text-sm font-medium">{t('docop.tenants')}</h3>
+					<h3 class="text-sm font-medium">{t('docop.tenants')}</h3>
+					<p class="text-muted-foreground mb-2 text-xs">{t('docop.tenantsHint')}</p>
 					<ul class="divide-y" data-testid="docop-tenants">
 						{#each settings.tenants as row (row.id)}
 							<li class="flex flex-wrap items-end justify-between gap-3 py-3" data-tenant={row.id}>

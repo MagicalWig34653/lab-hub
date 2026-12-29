@@ -339,6 +339,38 @@ final class WebhookTests: WebhookTestBase {
         XCTAssertEqual(audit, 2)
     }
 
+    /// Card 2197CF55: an endpoint works only while the person who connected it is a member. The operator who set up a company and
+    /// left it must not keep receiving its events; the company's own endpoint goes on.
+    func testWebhookOfSomeoneWhoLeftIsSilent() async throws {
+        receiver = try await .start()
+        let w = try await world()
+        let theirs = try await endpoint(w)
+        let invitation = try await invite(app1, by: w.alice, tenant: w.tenantA, role: "owner")
+        let registered = try await register(app1, VirtualAuthenticator(), invite: invitation, handle: "carol")
+        XCTAssertEqual(registered.status, .created, "\(registered.json)")
+        let carol = session(registered, handle: "carol")
+        try await publish(w.tenantA)   // still pending when the person leaves
+        let gone = try await call(app1, .DELETE, "api/v1/tenants/\(w.tenantA)/members/\(w.alice.userID)", token: w.alice.token)
+        XCTAssertEqual(gone.status, .noContent, "\(gone.json)")
+
+        try await runDue()
+        XCTAssertEqual(receiver.hits.count, 0, "an event from before the departure is not sent any more")
+        let closed = try await rowCount("event_deliveries", "state = 'failed' AND last_error = 'creator_left' AND attempts = 0")
+        XCTAssertEqual(closed, 1)
+        try await publish(w.tenantA)
+        let deliveries = try await rowCount("event_deliveries")
+        XCTAssertEqual(deliveries, 1, "later events create no delivery")
+
+        let own = try await call(app1, .POST, webhooks(w.tenantA), json: ["url": receiver.url, "event_types": ["invoice.document.finalized"]], token: carol.token)
+        XCTAssertEqual(own.status, .created, "\(own.json)")
+        let list = try await call(app1, .GET, webhooks(w.tenantA), token: carol.token)
+        let active = (list.json["items"] as? [[String: Any]] ?? []).reduce(into: [String: Bool]()) { $0[$1["id"] as? String ?? ""] = $1["active"] as? Bool }
+        XCTAssertEqual(active, [theirs.id: false, own.json["id"] as? String ?? "": true])
+        try await publish(w.tenantA)
+        try await runDue()
+        XCTAssertEqual(receiver.hits.count, 1)
+    }
+
     /// Events of a disabled module stay in the outbox and are not delivered (ARCHITEKTUR 3.3).
     func testDisabledModuleEventsAreHeld() async throws {
         receiver = try await .start()

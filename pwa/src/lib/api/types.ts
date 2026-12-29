@@ -498,7 +498,10 @@ export interface paths {
         /** Mandanten, in denen der Nutzer Mitglied ist (nur eigene) */
         get: operations["listTenants"];
         put?: never;
-        /** Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner. */
+        /**
+         * Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner.
+         * @description Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber seine eigene Mitgliedschaft beenden (DELETE members/{user} mit der eigenen ID) und sieht den Mandanten nicht mehr.
+         */
         post: operations["createTenant"];
         delete?: never;
         options?: never;
@@ -748,7 +751,7 @@ export interface paths {
          * Dokument-Einstellungen der Installation (nur Betreiber)
          * @description Karte 22D52A15: Texterkennung insgesamt, Obergrenze der Dateigroesse, Standard-Speichergrenze je Mandant und Standard der Aufbewahrung. null = Standard des Programms (siehe defaults).
          *     env_import nennt die Umgebungsvariablen, die beim ersten Gebrauch einmal uebernommen wurden (leer: nichts war gesetzt); danach gilt nur noch die Datenbank.
-         *     tenants: je Mandant eigene und wirksame Speichergrenze und der belegte Speicher.
+         *     tenants: eigene und wirksame Speichergrenze und belegter Speicher, nur fuer Mandanten, in denen der Betreiber Mitglied ist.
          */
         get: operations["getDmsOperatorSettings"];
         /**
@@ -773,7 +776,7 @@ export interface paths {
         get?: never;
         /**
          * Speichergrenze eines Mandanten festlegen (nur Betreiber)
-         * @description quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert.
+         * @description quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert. 404, wenn der Betreiber kein Mitglied des Mandanten ist.
          */
         put: operations["updateDmsTenantQuota"];
         post?: never;
@@ -3772,6 +3775,8 @@ export interface components {
             id: string;
             url: string;
             event_types: string[];
+            /** @description false, sobald die Person, die den Dienst angebunden hat, nicht mehr Mitglied ist; dann wird nichts mehr gesendet */
+            active: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -4900,7 +4905,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -10597,7 +10602,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat
