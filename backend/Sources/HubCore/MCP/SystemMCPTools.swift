@@ -1,4 +1,5 @@
 import Foundation
+import SQLKit
 import Vapor
 
 // Card CFEFB4A7 (backup) and 2197CF55 (companies): the only instance-wide tools. They belong to the core, not to a module, and need the instance operator
