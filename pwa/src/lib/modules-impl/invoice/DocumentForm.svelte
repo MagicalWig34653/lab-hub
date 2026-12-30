@@ -574,7 +574,7 @@
 
 		{#if showTotals && !totalsSeen}
 			<!-- phone: the totals sit below all lines, until they are on screen this bar shows the effect of typing (the section above announces it) -->
-			<p class="bg-background sticky bottom-14 z-10 border-t py-2 text-sm tabular-nums sm:hidden" aria-hidden="true" data-testid="invoice-mobile-totals">
+			<p class="bg-background sticky bottom-0 z-10 border-t pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm tabular-nums sm:hidden" aria-hidden="true" data-testid="invoice-mobile-totals">
 				{#if pending === null}
 					{tx('invoice.preview.barIncomplete')}
 				{:else if previewError}

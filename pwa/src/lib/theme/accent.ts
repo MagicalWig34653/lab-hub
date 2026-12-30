@@ -68,8 +68,11 @@ export function mix(top: string, share: number, base: string): string {
 }
 
 export interface AccentTokens {
+	/** fill of buttons */
 	primary: string;
 	foreground: string;
+	/** fill of lines, marks and other accent shapes without words; the same as `primary` except for the LAB orange */
+	accent: string;
 	/** fill on hover: moved away from the foreground, so the text gets more contrast, not less */
 	hover: string;
 	ink: string;
@@ -88,12 +91,13 @@ function shift(hex: string, towards: string, ok: (colour: string) => boolean): s
 	return colour;
 }
 
-/** The catalogue's own values for the LAB orange: dark words on the orange fill, not derived like a user colour. */
+/** The catalogue's own values for the LAB orange, not derived like a user colour. */
 const LAB_TOKENS = {
-	light: { primary: DEFAULT_ACCENT, ink: '#a03f00', share: 14 },
-	dark: { primary: '#ff9a4f', ink: '#ffb07a', share: 15 }
+	light: { accent: DEFAULT_ACCENT, ink: '#a03f00', share: 14 },
+	dark: { accent: '#ff9a4f', ink: '#ffb07a', share: 15 }
 } as const;
-const LAB_FOREGROUND = '#241003';
+/** Buttons in the LAB orange are darker than the accent so that they carry white words, light and dark (card 805C373A). */
+export const LAB_BUTTON = '#cf4400';
 
 export function accentTokens(input: string, dark: boolean): AccentTokens | null {
 	const hex = normalizeHex(input);
@@ -101,10 +105,10 @@ export function accentTokens(input: string, dark: boolean): AccentTokens | null 
 	const { background, sidebar } = dark ? SURFACES.dark : SURFACES.light;
 	const towards = dark ? '#ffffff' : '#000000';
 	if (hex === DEFAULT_ACCENT) {
-		const { primary, ink, share } = dark ? LAB_TOKENS.dark : LAB_TOKENS.light;
-		const checkedSurfaces = [background, sidebar, mix(primary, share, background), mix(primary, share, sidebar)];
-		const soft = `color-mix(in srgb, ${primary} ${share}%, transparent)`;
-		return { primary, foreground: LAB_FOREGROUND, hover: mix('#ffffff', 10, primary), ink, soft, checkedSurfaces };
+		const { accent, ink, share } = dark ? LAB_TOKENS.dark : LAB_TOKENS.light;
+		const checkedSurfaces = [background, sidebar, mix(accent, share, background), mix(accent, share, sidebar)];
+		const soft = `color-mix(in srgb, ${accent} ${share}%, transparent)`;
+		return { primary: LAB_BUTTON, foreground: '#ffffff', accent, hover: mix('#000000', 12, LAB_BUTTON), ink, soft, checkedSurfaces };
 	}
 	// A colour too close to the page (graphite on dark, yellow on white) is moved away until buttons stay visible.
 	const primary = shift(hex, towards, (c) => contrastRatio(c, background) >= MIN_FILL_CONTRAST && contrastRatio(textOn(c), c) >= MIN_TEXT_CONTRAST);
@@ -113,5 +117,5 @@ export function accentTokens(input: string, dark: boolean): AccentTokens | null 
 	const ink = shift(primary, towards, (c) => checkedSurfaces.every((s) => contrastRatio(c, s) >= MIN_TEXT_CONTRAST));
 	const foreground = textOn(primary);
 	const hover = mix(foreground === '#ffffff' ? '#000000' : '#ffffff', 12, primary);
-	return { primary, foreground, hover, ink, soft: `color-mix(in srgb, ${primary} ${share}%, var(--background))`, checkedSurfaces };
+	return { primary, foreground, accent: primary, hover, ink, soft: `color-mix(in srgb, ${primary} ${share}%, var(--background))`, checkedSurfaces };
 }

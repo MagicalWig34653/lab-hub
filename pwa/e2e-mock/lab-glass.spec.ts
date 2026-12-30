@@ -22,7 +22,7 @@ async function bootstrap(page: Page, context: BrowserContext) {
 const style = (page: Page, selector: string, property: string) =>
 	page.locator(selector).first().evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
 
-test('LG-1 the default look is laboratory glass: orange actions with dark text, glass ground, headings and brand mark', async ({ page, context }) => {
+test('LG-1 the default look is laboratory glass: orange actions with white text, glass ground, headings and brand mark', async ({ page, context }) => {
 	await page.emulateMedia({ colorScheme: 'light' });
 	await bootstrap(page, context);
 	await expect.poll(() => style(page, 'body', 'background-color')).toBe('oklch(0.9385 0.0064 197.05)');
@@ -38,8 +38,8 @@ test('LG-1 the default look is laboratory glass: orange actions with dark text, 
 
 	await page.goto('/settings/appearance');
 	const apply = page.getByTestId('accent-custom-apply');
-	await expect.poll(() => apply.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(244, 130, 47)');
-	expect(await apply.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(36, 16, 3)');
+	await expect.poll(() => apply.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(207, 68, 0)');
+	expect(await apply.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 255, 255)');
 
 	// The active page is a tinted plate with a neutral edge: no coloured border, no side stripe.
 	const active = '[data-testid="sidebar"] a[aria-current="page"]';
@@ -49,6 +49,7 @@ test('LG-1 the default look is laboratory glass: orange actions with dark text, 
 	});
 	expect(edge.left).toBe('0px');
 	expect(edge.shadow).not.toContain('244, 130, 47');
+	expect(edge.shadow).not.toContain('207, 68, 0');
 
 	// The glass layer of the floating sidebar follows the rounded corners of its plate.
 	const radii = await page.getByTestId('sidebar').evaluate((el) => {
