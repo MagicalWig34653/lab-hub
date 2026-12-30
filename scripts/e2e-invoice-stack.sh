@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# WP-F6m: Rechnungs-Stammdaten gegen das echte Image (pwa/e2e/invoice-masters.spec.ts). Eigene Wegwerf-Container (Postgres 17,
-# Migration, Backend mit PWA) auf einem eigenen Netz, Port nur auf 127.0.0.1, danach Aufräumen. Nur erfundene Daten.
+# WP-F6: Invoice master data and payment states against the real image, each on a fresh PostgreSQL 17 stack.
+# The backend serves the PWA on a localhost-only port. All test data is synthetic; containers are removed at exit.
 # Mit Worker-Image laufen danach auf je einem frischen Stack der Belegeditor mit PDF (WP-F6b, pwa/e2e/invoice-editor.spec.ts) und
 # der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts), eine Rechnung bis zu
 # Zahlung, Gutschrift und geprüfter XRechnung (Karte 87A186A3, pwa/e2e/invoice-write.spec.ts), Rechnungen mit Texten,
@@ -54,6 +54,10 @@ cd "$ROOT/pwa"
 [ -n "$SHOTS" ] && mkdir -p "$SHOTS"
 E2E_INVOICE=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
   npx playwright test -c playwright.stack.config.ts e2e/invoice-masters.spec.ts
+
+start_stack
+E2E_INVOICE_PAYMENT_STATE=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
+  npx playwright test -c playwright.stack.config.ts e2e/invoice-payment-state.spec.ts
 
 # with_worker <switch> <spec>: fresh stack with worker, then one spec
 with_worker() {

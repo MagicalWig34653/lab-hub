@@ -97,7 +97,9 @@ enum InvoiceDocuments {
     private static let contactName = """
         coalesce(r.recipient->>'display_name', (SELECT c.display_name FROM contacts c WHERE c.tenant_id = r.tenant_id AND c.id = r.contact_id AND c.deleted_at IS NULL))
         """
-    static let listJSON = "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(metaPairs)) || jsonb_build_object('contact_name', \(contactName)))::text"
+    static func listJSON(paymentState: String) -> String {
+        "(jsonb_build_object(\(headPairs)) || jsonb_build_object(\(metaPairs)) || jsonb_build_object('contact_name', \(contactName), 'payment_state', \(paymentState)))::text"
+    }
 
     static func fetch(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
         guard let row = try await s.raw("SELECT \(unsafeRaw: fullJSON) AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id)").first()
@@ -302,8 +304,14 @@ enum InvoiceDocuments {
     // MARK: Routen
 
     static func list(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID
-        var q: SQLQueryString = "SELECT \(unsafeRaw: listJSON) AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: tenant)"
+        let context = try req.requireTenant()
+        let paymentState = context.permissions.contains("invoice.payment.read") ? """
+            CASE WHEN r.status = 'final' AND r.kind = 'invoice' THEN (
+                SELECT \(InvoicePayments.paymentStatus(alias: "b", includesListStates: true))
+                FROM (\(InvoicePayments.balances)) b WHERE b.tenant_id = r.tenant_id AND b.id = r.id
+            ) END
+            """ : "NULL"
+        var q: SQLQueryString = "SELECT \(unsafeRaw: listJSON(paymentState: paymentState)) AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: context.tenantID)"
         if let status: String = req.query["status"] {
             guard ["draft", "final", "cancelled"].contains(status) else { throw InvoiceError.invalid("status") }
             q += " AND r.status = \(bind: status)"

@@ -357,8 +357,14 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		return full ? { ...base, lines: doc.lines, charges: [], tax_totals: [] } : base;
 	}
 
-	/** Both lists name the customer. */
-	const listed = (ctx: DmsContext, s: TenantState, d: Doc) => ({ ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null });
+	/** Both lists name the customer and include the payment state when permitted. */
+	function listed(ctx: DmsContext, s: TenantState, d: Doc) {
+		const bill = ctx.permissions.includes('invoice.payment.read') && d.kind === 'invoice' && d.status === 'final' ? balance(s, d) : null;
+		let state: string | null = bill?.payment_status ?? null;
+		if (bill && Number(bill.total_balance) > 0 && pastDue(d)) state = 'overdue';
+		if (state === 'settled' && bill?.paid === '0.00') state = 'credited';
+		return { ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null, payment_state: state };
+	}
 
 	/** Payments and credit notes of a final invoice (`GET documents/{id}/balance`). */
 	function balance(s: TenantState, doc: Doc) {
@@ -416,6 +422,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	};
 
 	const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+	const pastDue = (doc: Doc) => Boolean(doc.due_date && doc.due_date < isoDay(0));
 
 	/** Card 3388EE4C: final invoices that are not settled yet. */
 	function handleOpenItems(ctx: DmsContext, s: TenantState, id: string | undefined): boolean {
@@ -424,7 +431,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		const open = s.docs.filter((d) => d.kind === 'invoice' && d.status === 'final' && Number(balance(s, d).total_balance) > 0);
 		const filters: Record<string, (d: Doc) => boolean> = {
 			open: () => true,
-			overdue: (d) => Boolean(d.due_date) && d.due_date! < isoDay(0),
+			overdue: pastDue,
 			due_soon: (d) => Boolean(d.due_date) && d.due_date! >= isoDay(0) && d.due_date! <= isoDay(7)
 		};
 		if (id === 'summary') {

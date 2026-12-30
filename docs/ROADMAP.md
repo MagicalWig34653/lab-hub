@@ -264,6 +264,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 Karte EE2A0E7B: Der Abschließen-Dialog warnt vor einem PDF ohne E-Rechnung. Die Übergabe und die Regressionstests stehen in [WP-F6-E-Rechnungswarnung](handoff/WP-F6-E-RECHNUNGSWARNUNG.md).
 
+Karte FF6C6457: Die Belegliste zeigt den Zahlungsstand abgeschlossener Rechnungen. Die Übergabe und die Prüfungen stehen in [WP-F6-Zahlungsstand](handoff/WP-F6-ZAHLUNGSSTAND.md).
+
 **WP-F7 Layout-Verwaltung und Designer (L).** `FRONTEND.md` Abschnitt 13: Layoutliste, Import, Parameter, Vorschau; grafischer Designer nach Teilung in F7a (Verwaltung) und F7b (Designer) planen. Abh.: F6, R6.
 
 ## Phase 5 – Verknüpfung

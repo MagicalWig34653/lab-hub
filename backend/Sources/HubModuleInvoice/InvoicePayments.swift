@@ -35,6 +35,19 @@ enum InvoicePayments {
                             WHERE l.from_document_id = d.id AND l.kind = 'credit_note') r
         """
 
+    /// The lists also mark overdue balances and invoices settled entirely by credit notes.
+    static func paymentStatus(alias: String, includesListStates: Bool = false) -> String {
+        let overdue = includesListStates ? "WHEN \(alias).remaining > 0 AND \(pastDue(alias)) THEN 'overdue'" : ""
+        let settled = includesListStates ? "CASE WHEN \(alias).paid = 0 AND \(alias).skonto = 0 THEN 'credited' ELSE 'settled' END" : "'settled'"
+        return """
+            CASE \(overdue)
+              WHEN \(alias).remaining < 0 THEN 'overpaid'
+              WHEN \(alias).remaining = 0 THEN \(settled)
+              WHEN \(alias).paid + \(alias).skonto + \(alias).credited > 0 THEN 'partial'
+              ELSE 'open' END
+            """
+    }
+
     // MARK: Antwort-JSON
 
     static let paymentJSON = """
@@ -334,20 +347,22 @@ enum InvoicePayments {
     /// Days before the due date from which an unpaid invoice counts as "due soon".
     static let openItemWarnDays = 7
 
-    /// Conditions on `balances` (alias `b`); the start page counts and the filtered list share them.
+    private static func pastDue(_ alias: String) -> String { "\(alias).due_date < current_date" }
+
+    /// Conditions on `balances` (alias `r`); the start page counts and the filtered list share them.
     private static let openItemFilters = [
         "open": "TRUE",
-        "overdue": "b.due_date < current_date",
-        "due_soon": "b.due_date >= current_date AND b.due_date - current_date <= \(openItemWarnDays)",
+        "overdue": pastDue("r"),
+        "due_soon": "r.due_date >= current_date AND r.due_date - current_date <= \(openItemWarnDays)",
     ]
-    private static let openItemBase = "b.status = 'final' AND b.kind = 'invoice' AND b.remaining > 0"
+    private static let openItemBase = "r.status = 'final' AND r.kind = 'invoice' AND r.remaining > 0"
 
     static func openItemsSummary(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
         let counts = openItemFilters.map { "'\($0.key)', count(*) FILTER (WHERE \($0.value))" }.joined(separator: ", ")
         guard let row = try await sql(req.db).raw("""
             SELECT jsonb_build_object(\(unsafeRaw: counts), 'warn_days', \(unsafeRaw: String(openItemWarnDays)))::text AS j
-            FROM (\(unsafeRaw: balances)) b WHERE b.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase)
+            FROM (\(unsafeRaw: balances)) r WHERE r.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase)
             """).first() else { throw Abort(.internalServerError) }
         return invoiceJSONResponse(try row.decode(column: "j", as: String.self), status: .ok)
     }
@@ -357,9 +372,8 @@ enum InvoicePayments {
         let name: String = req.query["filter"] ?? "open"
         guard let condition = openItemFilters[name] else { throw InvoiceError.invalid("filter") }
         let rows = try await sql(req.db).raw("""
-            SELECT \(unsafeRaw: InvoiceDocuments.listJSON) AS j FROM invoice_documents r
-            WHERE r.tenant_id = \(bind: tenant) AND r.id IN (SELECT b.id FROM (\(unsafeRaw: balances)) b
-              WHERE b.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase) AND \(unsafeRaw: condition))
+            SELECT \(unsafeRaw: InvoiceDocuments.listJSON(paymentState: paymentStatus(alias: "r", includesListStates: true))) AS j FROM (\(unsafeRaw: balances)) r
+            WHERE r.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase) AND \(unsafeRaw: condition)
             ORDER BY r.due_date NULLS LAST, r.created_at, r.id LIMIT 1000
             """).all().map { try $0.decode(column: "j", as: String.self) }
         return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
@@ -433,7 +447,7 @@ enum InvoicePayments {
             SELECT jsonb_build_object('document_id', upper(b.id::text), 'currency', b.currency, 'gross_total', round(b.gross_total, 2)::text, 'paid', round(b.paid, 2)::text,
               'skonto', round(b.skonto, 2)::text, 'credited', round(b.credited, 2)::text, 'refunded', round(b.refunded, 2)::text, 'open_balance', round(b.gross_total - b.paid - b.skonto, 2)::text,
               'total_balance', round(b.remaining, 2)::text,
-              'payment_status', CASE WHEN b.remaining < 0 THEN 'overpaid' WHEN b.remaining = 0 THEN 'settled' WHEN b.paid + b.skonto + b.credited > 0 THEN 'partial' ELSE 'open' END,
+              'payment_status', \(unsafeRaw: paymentStatus(alias: "b")),
               'skonto_terms', CASE WHEN b.skonto_percent IS NULL THEN NULL ELSE jsonb_build_object('percent', b.skonto_percent::text, 'days', b.skonto_days,
                   'deadline', b.skonto_deadline::text, 'amount', b.skonto_max::numeric(18,2)::text) END,
               'allocations', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'payment_id', upper(a.payment_id::text), 'paid_on', p.paid_on::text, 'method', p.method,

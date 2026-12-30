@@ -5686,6 +5686,11 @@ export interface components {
             contact_id: string | null;
             /** @description Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt */
             contact_name?: string | null;
+            /**
+             * @description Nur in Listen, fuer finale Rechnungen mit invoice.payment.read. overdue gilt bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum).
+             * @enum {string|null}
+             */
+            payment_state?: "open" | "partial" | "settled" | "credited" | "overpaid" | "overdue" | null;
             /** Format: uuid */
             series_id: string | null;
             /** @enum {string} */
