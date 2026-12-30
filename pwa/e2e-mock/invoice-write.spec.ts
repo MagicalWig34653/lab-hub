@@ -435,17 +435,19 @@ test('missing input is said at every field it belongs to', async ({ page, contex
 	await page.getByTestId('invoice-issue-date').fill('');
 	await page.getByTestId('invoice-save-finalize').click();
 	/** The field is marked and names its own message. */
-	const says = async (testid: string, text: string) => {
+	const says = async (testid: string, text: string, marker = 'aria-invalid') => {
 		const field = page.getByTestId(testid).first();
-		await expect(field).toHaveAttribute('aria-invalid', 'true');
+		await expect(field).toHaveAttribute(marker, 'true');
 		await expect(field).toHaveAccessibleDescription(new RegExp(text));
 		await expect(page.locator(`[id="${(await field.getAttribute('aria-describedby'))!.split(' ').at(-1)}"]`)).toBeVisible();
 	};
-	await says('invoice-contact', 'Bitte wähle einen Kunden.');
+	// a button, which knows no aria-invalid
+	await says('invoice-contact', 'Bitte wähle einen Kunden.', 'data-invalid');
 	await says('invoice-issue-date', 'Bitte gib ein gültiges Belegdatum an.');
 	await says('invoice-delivery-date', 'Bitte gib an, wann du geliefert oder geleistet hast');
 	await says('invoice-line-description', 'Bitte gib mindestens eine Position an.');
 	await page.getByTestId('invoice-line-quantity').first().fill('x');
+	await page.getByTestId('invoice-line-price').first().fill('x');
 	await says('invoice-line-description', 'Bitte prüfe diese Angabe.');
 	await says('invoice-line-quantity', 'Bitte prüfe diese Angabe.');
 	await says('invoice-line-price', 'Bitte prüfe diese Angabe.');
@@ -487,7 +489,9 @@ test('small things: full cents in the suggestion, the next step stands out, tota
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByTestId('invoice-save').scrollIntoViewIfNeeded();
 	await expect(page.getByTestId('invoice-preview-totals')).toBeInViewport();
-	await expect(page.getByTestId('invoice-mobile-totals')).not.toBeInViewport();
+	await expect(page.getByTestId('invoice-mobile-totals')).toHaveCount(0);
+	await page.getByTestId('invoice-issue-date').scrollIntoViewIfNeeded();
+	await expect(page.getByTestId('invoice-mobile-totals')).toBeInViewport();
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.getByTestId('invoice-save').click();
 	await page.getByTestId('invoice-finalize').click();
@@ -497,8 +501,9 @@ test('small things: full cents in the suggestion, the next step stands out, tota
 	expect(await colour('invoice-convert-invoice')).not.toBe(await colour('invoice-pdf-view'));
 	expect(await colour('invoice-convert-delivery_note')).not.toBe(await colour('invoice-convert-invoice'));
 	await page.goto('/invoice/new?kind=invoice');
-	await fillInvoice(page, '126');
-	await page.getByTestId('invoice-line-price').fill('12,59664');
+	await fillInvoice(page);
+	await page.getByTestId('invoice-line-quantity').fill('1');
+	await page.getByTestId('invoice-line-price').fill('125,97');
 	await page.getByTestId('invoice-save-finalize').click();
 	await page.getByTestId('invoice-pay-add').click();
 	await expect(page.getByTestId('payment-amount')).toHaveValue('149,90');
@@ -626,5 +631,71 @@ for (const mode of ['light', 'dark'] as const) {
 		await page.getByTestId('series-format').fill('{YYYY}-{N:3}');
 		await page.getByTestId('series-start').fill('100');
 		await both('nummernserie');
+	});
+}
+
+for (const mode of ['light', 'dark'] as const) {
+	test(`pictures in ${mode}: errors in place, lost answer, marked fields, loading, member`, async ({ page, context }) => {
+		test.skip(!shotDir, 'only for pictures');
+		test.setTimeout(180_000);
+		await page.emulateMedia({ colorScheme: mode });
+		await bootstrap(page, context);
+		/** As it stands on the screen after the last tap: nothing is scrolled or enlarged. */
+		const screen = async (name: string, sizes: readonly (readonly [string, number, number])[] = [['', 1280, 900], ['-tablet', 820, 1100], ['-handy', 390, 844]], at?: string) => {
+			for (const [suffix, width, height] of sizes) {
+				await page.setViewportSize({ width, height });
+				if (at) await page.getByTestId(at).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+				await page.mouse.move(0, 0);
+				await page.waitForTimeout(300);
+				await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
+			}
+		};
+		const small = [['-375', 375, 667]] as const;
+		await page.route('**/document-types*', () => {});
+		await page.goto('/invoice/new?kind=invoice');
+		await expect(page.getByTestId('invoice-form-loading')).toBeVisible();
+		await screen('formular-laden');
+		await page.unroute('**/document-types*');
+		await page.goto('/invoice/new?kind=invoice');
+		await page.getByTestId('invoice-save-finalize').click();
+		await expect(page.getByTestId('invoice-problems')).toBeVisible();
+		await screen('felder-fehlen', undefined, 'invoice-service');
+		await finalInvoice(page);
+		await pay(page, '1050');
+		await expect(page.getByTestId('invoice-pay-entry')).toBeVisible();
+		await page.setViewportSize({ width: 375, height: 667 });
+		await screen('zahlung-ueber-1000', small, 'invoice-payments');
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await loseAnswer(page, '**/payments');
+		await page.getByTestId('invoice-pay-add').click();
+		await page.getByTestId('payment-save').click();
+		await expect(page.getByTestId('payment-form').getByTestId('error-banner')).toBeVisible();
+		await screen('zahlung-antwort-verloren');
+		await page.unroute('**/payments');
+		await page.getByTestId('payment-save').click();
+		await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(2);
+
+		await page.setViewportSize({ width: 375, height: 667 });
+		await page.getByTestId('invoice-credit').click();
+		await page.getByTestId('invoice-edit').click();
+		await page.getByTestId('invoice-line-quantity').fill('20');
+		await page.getByTestId('invoice-save').click();
+		await page.getByTestId('invoice-finalize').click();
+		await expect(page.getByTestId('error-banner')).toBeVisible();
+		await screen('gutschrift-zu-hoch', small);
+		await screen('gutschrift-zu-hoch', undefined, 'error-banner');
+
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await finalInvoice(page);
+		const open = page.url();
+		await helper(page, 'role', { role: 'member' });
+		await page.goto(open);
+		await expect(page.getByTestId('invoice-pay-who')).toBeVisible();
+		await screen('mitglied-rechnung');
+		await page.goto('/invoice/new?kind=invoice');
+		await fillInvoice(page);
+		await page.getByTestId('invoice-save').click();
+		await expect(page.getByTestId('invoice-finalize-who')).toBeVisible();
+		await screen('mitglied-entwurf', undefined, 'invoice-finalize-who');
 	});
 }

@@ -675,10 +675,11 @@ export const invoiceApi = {
 		throw error;
 	},
 	render: (tenant: string, id: string) => request<{ status: 'ready' | 'pending' }>('POST', `/tenants/${tenant}/invoice/documents/${id}/render`, {}),
-	convert: (tenant: string, id: string, documentTypeId: string) =>
-		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId }),
-	creditNote: (tenant: string, id: string, documentTypeId: string) =>
-		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/credit-note`, { document_type_id: documentTypeId }),
+	/** The key makes a repeated request (weak network) one draft; the same for a credit note. */
+	convert: (tenant: string, id: string, documentTypeId: string, key: string) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId }, { 'Idempotency-Key': key }),
+	creditNote: (tenant: string, id: string, documentTypeId: string, key: string) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/credit-note`, { document_type_id: documentTypeId }, { 'Idempotency-Key': key }),
 	links: (tenant: string, id: string) => request<{ items: InvoiceDocumentLink[] }>('GET', `/tenants/${tenant}/invoice/documents/${id}/links`),
 	balance: (tenant: string, id: string) => request<InvoiceBalance>('GET', `/tenants/${tenant}/invoice/documents/${id}/balance`),
 	/** Payment and allocation in one step; the key makes a repeated request (weak network) one payment. */

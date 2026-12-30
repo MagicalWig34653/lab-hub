@@ -105,6 +105,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.problem.issueDate': 'Bitte gib ein gültiges Belegdatum an.',
 			'invoice.form.problem.noLines': 'Bitte gib mindestens eine Position an.',
 			'invoice.form.problem.line': 'Position {n}: {field} ist ungültig.',
+			'invoice.form.problem.field': 'Bitte prüfe diese Angabe.',
 			'invoice.form.noType': 'Für diese Belegart gibt es noch keinen aktiven Belegtyp mit Nummernserie.',
 
 			'invoice.detail.back': 'Zurück zu den Belegen',
@@ -321,6 +322,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.problem.issueDate': 'Please enter a valid document date.',
 			'invoice.form.problem.noLines': 'Please enter at least one line.',
 			'invoice.form.problem.line': 'Line {n}: {field} is invalid.',
+			'invoice.form.problem.field': 'Please check this.',
 			'invoice.form.noType': 'There is no active document type with a number series for this kind yet.',
 
 			'invoice.detail.back': 'Back to the documents',

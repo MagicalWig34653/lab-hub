@@ -1,12 +1,14 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import { tick } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import Sheet from '#lib/components/app/Sheet.svelte';
 	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceBalance, type InvoiceDocument, type InvoiceDocumentLink, type InvoiceDocumentType, type InvoiceSettings } from '#lib/api/client';
+	import { isUnclear } from '#lib/api/create-once';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -32,6 +34,16 @@
 	// a finished document carries the customer as it was then
 	const contactName = $derived((doc?.recipient?.display_name as string | undefined) ?? contact?.display_name ?? '');
 	let error = $state<string | null>(null);
+	/** What went wrong with a button at the end of the page: said right there, not at the top out of sight. */
+	let failure = $state<string | null>(null);
+	/** A button was used since the page opened: "saved" from before no longer describes the last step. */
+	let acted = $state(false);
+	let failureBox = $state<HTMLElement | null>(null);
+	let warnings = $state<HTMLElement | null>(null);
+	async function showProblem() {
+		await tick();
+		(failure ? failureBox : warnings)?.scrollIntoView({ block: 'center' });
+	}
 	let busy = $state(false);
 	// Finalizing needs the sender data. Who may read the settings sees it before the click; for everyone else the first failed
 	// finalize says it. Either way the button stays locked, a second click would fail the same way (acceptance round 2, N6).
@@ -124,6 +136,8 @@
 
 	const stateKey = $derived(doc ? orderStateKey(doc) : null);
 	const targets = $derived(doc && doc.status === 'final' ? (CONVERSIONS[doc.kind] ?? []) : []);
+	/** What usually follows a finished document; that button stands out. */
+	const nextStep = $derived(!workspace.can('invoice.document.create') ? null : doc?.kind === 'quote' ? 'order_confirmation' : targets.length > 0 ? 'invoice' : null);
 
 	// ---- what a complete invoice still lacks: asked before finalizing, never blocking ----
 	type Gap = 'tax' | 'address' | 'customer' | 'xsender' | 'xcustomer';
@@ -157,11 +171,13 @@
 
 	async function requestFinalize() {
 		eInvoiceProblem = null;
+		failure = null;
+		acted = true;
 		if (doc!.kind !== 'invoice') return finalize();
 		busy = true;
 		await check(doc!);
 		busy = false;
-		if (missingSender || contactGone || missingService) return;
+		if (missingSender || contactGone || missingService) return showProblem();
 		asked = gapsNow.map((gap) => ({ gap, text: gapText(gap) }));
 		if (asked.length > 0) asking = true;
 		else await finalize();
@@ -169,11 +185,11 @@
 
 	async function finalize() {
 		busy = true;
-		error = null;
+		failure = null;
 		missingSender = false;
 		let showEInvoiceProblem = false;
 		try {
-			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'finalization_confirmation_required');
+			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'finalization_confirmation_required').catch(finalizedAnyway);
 			if (doc.kind === 'invoice') void loadBalance();
 		} catch (e) {
 			if (e instanceof ApiError && (e.code === 'finalization_confirmation_required' || e.code === 'xml_unavailable')) {
@@ -181,13 +197,22 @@
 				showEInvoiceProblem = true;
 			} else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;
 			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'contact_id' && f.code === 'not_found')) contactGone = true;
-			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_exceeds_invoice')) error = tx('invoice.credit.exceeds');
-			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_must_be_negative')) error = tx('invoice.credit.negative');
-			else error = errorMessage(e);
+			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_exceeds_invoice')) failure = tx('invoice.credit.exceeds');
+			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'credit_must_be_negative')) failure = tx('invoice.credit.negative');
+			else failure = isUnclear(e) ? tx('invoice.detail.finalizeUnclear') : errorMessage(e);
 		} finally {
 			busy = false;
 			asking = showEInvoiceProblem;
 		}
+		if (failure || missingSender || contactGone) await showProblem();
+	}
+	/** Without an answer, or refused because it is finalized already: look at the document itself before calling it a failure. */
+	async function finalizedAnyway(e: unknown): Promise<InvoiceDocument> {
+		if (isUnclear(e) || (e instanceof ApiError && e.code === 'document_final_immutable')) {
+			const now = await invoiceApi.get(tenant, id).catch(() => null);
+			if (now?.status === 'final') return now;
+		}
+		throw e;
 	}
 
 	/** Sheet over the document with the same form as on the page. */
@@ -209,25 +234,31 @@
 		else error = `${tx('invoice.sender.loadError')} ${tx('invoice.retryText')}`;
 	}
 
+	/** One key per kind of new draft: trying again after a lost answer opens the draft that was made then. */
+	const convertKeys: Record<string, string> = {};
 	async function convert(kind: (typeof targets)[number] | 'credit_note') {
 		const type = typeForKind(types, kind);
 		if (!type) {
-			error = tx('invoice.detail.noType', { kind: tx(`invoice.kind.${kind}`) });
-			return;
+			failure = tx('invoice.detail.noType', { kind: tx(`invoice.kind.${kind}`) });
+			return showProblem();
 		}
 		busy = true;
-		error = null;
+		failure = null;
+		const key = (convertKeys[kind] ??= crypto.randomUUID());
 		try {
-			const created = await (kind === 'credit_note' ? invoiceApi.creditNote(tenant, id, type.id) : invoiceApi.convert(tenant, id, type.id));
+			const created = await (kind === 'credit_note' ? invoiceApi.creditNote(tenant, id, type.id, key) : invoiceApi.convert(tenant, id, type.id, key));
 			await goto(`/invoice/${created.id}`);
 		} catch (e) {
-			error = errorMessage(e);
+			if (!isUnclear(e)) delete convertKeys[kind];
+			failure = isUnclear(e) ? tx('invoice.detail.convertUnclear') : errorMessage(e);
 			busy = false;
+			await showProblem();
 		}
 	}
 </script>
 
 <ErrorBanner message={error} />
+<div bind:this={warnings}>
 {#if missingSender}
 	<div role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-missing-sender">
 		<p>{tx(workspace.can('invoice.master.manage') ? 'invoice.detail.missingSender' : 'invoice.detail.missingSenderAsk')}</p>
@@ -248,6 +279,7 @@
 		{#if workspace.can('invoice.document.update')}<Button href={`/invoice/${id}/edit`} class="bg-warning-foreground text-warning hover:bg-warning-foreground/90 max-sm:w-full">{tx('invoice.detail.chooseOther')}</Button>{/if}
 	</div>
 {/if}
+</div>
 
 {#snippet positions(doc: InvoiceDocument)}
 	{#if doc.header_text}<p class="mb-3 max-w-3xl text-sm break-words whitespace-pre-line" data-testid="invoice-detail-header-text">{doc.header_text}</p>{/if}
@@ -310,7 +342,7 @@
 		{/if}
 	</div>
 
-	{#if doc.status === 'draft' && (page.state as { invoiceSaved?: boolean }).invoiceSaved}
+	{#if doc.status === 'draft' && !acted && (page.state as { invoiceSaved?: boolean }).invoiceSaved}
 		<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-saved">{tx('invoice.detail.saved')}</p>
 	{/if}
 	{#if final && doc.kind === 'invoice' && balance}
@@ -329,6 +361,7 @@
 	{#if isCredit && !final}
 		<p class="mt-6 max-w-2xl text-sm" data-testid="invoice-credit-hint">{tx('invoice.credit.hint')}</p>
 	{/if}
+	<div class="mt-6 max-w-3xl" bind:this={failureBox}><ErrorBanner message={failure} /></div>
 	<div class="mt-6 flex flex-wrap items-center gap-2">
 		{#if doc.status === 'draft' && workspace.can('invoice.document.update')}
 			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx(isCredit ? 'invoice.credit.edit' : 'invoice.detail.edit')}</Button>
@@ -336,13 +369,15 @@
 			{#if !previewing && !missingSender}<Button type="button" variant="outline" onclick={() => (previewing = true)} data-testid="draft-preview-make">{tx('invoice.detail.preview')}</Button>{/if}
 		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button working={busy} failed={!!error || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
+			<Button working={busy} failed={!!failure || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx(isCredit ? 'invoice.credit.finalizeHint' : doc.kind === 'invoice' ? 'invoice.detail.finalizeHintInvoice' : 'invoice.detail.finalizeHint')}</span>
+		{:else if doc.status === 'draft'}
+			<span class="text-muted-foreground text-sm" data-testid="invoice-finalize-who">{tx('invoice.finalizeWho')}</span>
 		{/if}
 		{#if targets.length > 0 && workspace.can('invoice.document.create')}
 			<span class="text-sm font-medium">{tx('invoice.detail.convert')}:</span>
 			{#each targets as target (target)}
-				<Button type="button" variant="outline" disabled={busy} onclick={() => void convert(target)} data-testid={`invoice-convert-${target}`}>
+				<Button type="button" variant={target === nextStep ? 'default' : 'outline'} disabled={busy} onclick={() => void convert(target)} data-testid={`invoice-convert-${target}`}>
 					{tx(`invoice.detail.convertTo.${target}`)}
 				</Button>
 			{/each}
@@ -361,7 +396,7 @@
 		</div>
 	{/if}
 	{#if final && !billing}
-		<PdfBlock {tenant} id={doc.id} />
+		<PdfBlock {tenant} id={doc.id} quiet={!!nextStep} />
 	{/if}
 	{#if doc.kind === 'order_confirmation' && doc.status === 'final'}
 		<ForeignOrdersBlock {tenant} documentId={doc.id} />
