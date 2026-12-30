@@ -7,8 +7,8 @@
 	import { gapKeys } from './documents';
 
 	/** PDF of a final document from the server renderer (WP-R6): wait for the render job, then view or download. With `eInvoice`
-	 * (invoice, credit note) also the XRechnung, which is made together with the PDF. */
-	let { tenant, id, eInvoice = false }: { tenant: string; id: string; eInvoice?: boolean } = $props();
+	 * (invoice, credit note) also the XRechnung, which is made together with the PDF. `quiet`: the main button of the page is another one. */
+	let { tenant, id, eInvoice = false, quiet = false }: { tenant: string; id: string; eInvoice?: boolean; quiet?: boolean } = $props();
 
 	const POLL_MS = 2000;
 	const MAX_POLLS = 60;
@@ -86,7 +86,7 @@
 	{:else if status === 'ready'}
 		{#if !eInvoice}<p class="text-muted-foreground text-sm">{tx('invoice.pdf.ready')}</p>{/if}
 		<div class="flex flex-wrap gap-2">
-			<Button href={invoiceApi.pdfUrl(tenant, id, 'inline')} target="_blank" rel="noopener" variant={eInvoice ? 'outline' : 'default'} data-testid="invoice-pdf-view">{tx('invoice.pdf.view')}</Button>
+			<Button href={invoiceApi.pdfUrl(tenant, id, 'inline')} target="_blank" rel="noopener" variant={eInvoice || quiet ? 'outline' : 'default'} data-testid="invoice-pdf-view">{tx('invoice.pdf.view')}</Button>
 			<Button href={invoiceApi.pdfUrl(tenant, id, 'attachment')} download="" variant="outline" data-testid="invoice-pdf-download">{tx('invoice.pdf.download')}</Button>
 			{#if missing && missing.xrechnung === null}
 				<Button href={invoiceApi.eInvoiceUrl(tenant, id, 'xrechnung')} download="" variant="outline" data-testid="invoice-xrechnung">{tx('invoice.files.xrechnung')}</Button>

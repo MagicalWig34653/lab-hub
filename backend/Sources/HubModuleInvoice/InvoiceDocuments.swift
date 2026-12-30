@@ -337,7 +337,7 @@ enum InvoiceDocuments {
         let caller = try InvoiceCaller(req)
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await insert(body, kids, caller, on: s) }
+        return try await IdempotencyService.create(req, tenant: caller.tenant) { s in try await insert(body, kids, caller, on: s) }
     }
 
     /// Due date of a new invoice when none was given: the term of the company (`payment_term_days`) from the invoice date.
@@ -552,7 +552,7 @@ enum InvoiceDocuments {
         } else {
             allowWithoutEInvoice = true
         }
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant, status: .ok) { s in
+        return try await IdempotencyService.create(req, tenant: caller.tenant, status: .ok) { s in
             try await finalize(id, caller, allowWithoutEInvoice: allowWithoutEInvoice, on: s)
         }
     }

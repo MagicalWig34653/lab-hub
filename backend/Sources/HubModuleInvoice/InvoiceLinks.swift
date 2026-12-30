@@ -23,7 +23,7 @@ enum InvoiceLinks {
     private static func derive(_ req: Request, creditNote: Bool) async throws -> Response {
         let caller = try InvoiceCaller(req), source = try InvoiceValidation.id(req)
         let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await derive(source, body, creditNote: creditNote, caller, on: s) }
+        return try await IdempotencyService.create(req, tenant: caller.tenant) { s in try await derive(source, body, creditNote: creditNote, caller, on: s) }
     }
 
     /// Creates the draft that follows from a final document; the caller provides the transaction.

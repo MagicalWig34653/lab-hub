@@ -8,17 +8,20 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import Sheet from '#lib/components/app/Sheet.svelte';
-	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentType } from '#lib/api/client';
+	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentInput, type InvoiceDocumentType } from '#lib/api/client';
+	import { CreateOnce, isUnclear } from '#lib/api/create-once';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Textarea } from '#lib/components/ui/textarea';
 	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { addDays, draftProblems, emptyForm, emptyHeading, emptyLine, formFromDocument, itemNumber, mergeForm, previewLines, serviceText, termOf, termOptions, toInput, toPatch, todayIso, typeForKind, UNITS, type Carry, type DraftForm, type DraftProblem, type EntryKind, type LineDraft } from './documents';
+	import { addDays, draftProblems, emptyForm, emptyHeading, emptyLine, formFromDocument, isFilled, isItem, itemNumber, mergeForm, previewLines, serviceText, termOf, termOptions, toInput, toPatch, todayIso, typeForKind, UNITS, type Carry, type DraftForm, type DraftProblem, type EntryKind, type LineDraft } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
+	import DocumentSkeleton from './DocumentSkeleton.svelte';
 	import CustomerPicker from './CustomerPicker.svelte';
 	import { sameVat } from './customers';
+	import { notSaved } from './form-errors';
 	import SameVatHint from './SameVatHint.svelte';
 	import ServiceDate from './ServiceDate.svelte';
 	import Totals from './Totals.svelte';
@@ -60,6 +63,7 @@
 	/** The draft changed elsewhere (412) or was finalized meanwhile: saving again cannot work, the input stays. */
 	let conflict = $state<'changed' | 'final' | null>(null);
 	let problemBox = $state<HTMLDivElement | null>(null);
+	let errorBox = $state<HTMLDivElement | null>(null);
 	const reapply = () => onreload?.({ base: JSON.parse(initial), mine: $state.snapshot(form) });
 
 	/** Contacts this form names: the stored customer, the chosen one. `null`: deleted or merged meanwhile. */
@@ -151,6 +155,16 @@
 	const pending = $derived(previewLines(form.lines, isCredit));
 	/** A new document says nothing about totals before its first line is there. */
 	const showTotals = $derived(!!draft || pending === null || pending.length > 0);
+	let totalsSeen = $state(false);
+	/** On a phone the bar with the totals gives way as soon as the totals themselves are on screen. */
+	function watchTotals(section: HTMLElement) {
+		const observer = new IntersectionObserver(([entry]) => (totalsSeen = entry.isIntersecting), { threshold: 0.5 });
+		observer.observe(section);
+		return () => {
+			observer.disconnect();
+			totalsSeen = false;
+		};
+	}
 	const pendingKey = $derived(JSON.stringify(pending));
 	let attempt = $state(0);
 	let sequence = 0;
@@ -187,7 +201,15 @@
 	const fieldLabel = (field: string) => tx(`invoice.form.line.${field === 'unitPrice' ? 'unitPrice' : field}`);
 	const describe = (p: DraftProblem): string =>
 		typeof p === 'string' ? tx(`invoice.form.problem.${p}`) : tx('invoice.form.problem.line', { n: itemNumber(form.lines, p.line), field: fieldLabel(p.field) });
-	const lineInvalid = (index: number, field: string) => problems.some((p) => typeof p !== 'string' && p.line === index && p.field === field);
+	/** Without any line the first one to fill in is marked. */
+	const firstItem = $derived(form.lines.findIndex((l) => l.kind !== 'heading'));
+	const lineProblem = (index: number, field: string) =>
+		problems.some((p) => typeof p !== 'string' && p.line === index && p.field === field)
+			? tx('invoice.form.problem.field')
+			: field === 'description' && index === firstItem && problems.includes('noLines')
+				? tx('invoice.form.problem.noLines')
+				: null;
+	const problemOf = (field: Extract<DraftProblem, string>) => (problems.includes(field) ? describe(field) : null);
 
 	// ---- lines: add, move, remove; the focus stays with what was changed ----
 	let lineList = $state<HTMLFieldSetElement | null>(null);
@@ -196,9 +218,14 @@
 		const row = lineList?.querySelectorAll('[data-line]')[index];
 		selectors.map((s) => row?.querySelector<HTMLElement>(s)).find((e) => e)?.focus();
 	}
-	function addLine(line: LineDraft) {
-		form.lines = [...form.lines, line];
-		void focusLine(form.lines.length - 1, '[data-first]');
+	function addLine(line: LineDraft, at = form.lines.length) {
+		form.lines = form.lines.toSpliced(at, 0, line);
+		void focusLine(at, '[data-first]');
+	}
+	/** A heading belongs in front of the item that is still to be filled in. */
+	function addHeading() {
+		const last = form.lines.at(-1);
+		addLine(emptyHeading(), last && isItem(last) && !isFilled(last) ? form.lines.length - 1 : undefined);
 	}
 	function moveLine(index: number, by: 1 | -1) {
 		const lines = [...form.lines];
@@ -206,13 +233,56 @@
 		form.lines = lines;
 		void focusLine(index + by, `[data-move="${by}"]:enabled`, '[data-move]:enabled');
 	}
-	function removeLine(index: number) {
+	/** Lines taken out by hand, the last one on top: each comes back to its place until the document is saved. */
+	let removed = $state<{ line: LineDraft; index: number; name: string }[]>([]);
+	const lastRemoved = $derived(removed.at(-1));
+	const undoAt = $derived(lastRemoved ? Math.min(lastRemoved.index, form.lines.length) : -1);
+	let undoButton = $state<HTMLElement | null>(null);
+	async function removeLine(index: number) {
+		const line = form.lines[index];
+		const name = lineName(line, index);
 		form.lines = form.lines.filter((_, i) => i !== index);
-		void focusLine(Math.min(index, form.lines.length - 1), '[data-first]');
+		if (!isFilled(line)) return focusLine(Math.min(index, form.lines.length - 1), '[data-first]');
+		removed = [...removed, { line, index, name }];
+		await tick();
+		undoButton?.focus();
+	}
+	function undoRemove() {
+		const { line } = lastRemoved!;
+		const at = undoAt;
+		removed = removed.slice(0, -1);
+		addLine(line, at);
 	}
 	const lineName = (line: LineDraft, index: number) =>
 		line.kind === 'heading' ? tx('invoice.form.line.heading') : line.kind === 'text' ? tx('invoice.form.line.text') : tx('invoice.form.line.item', { n: itemNumber(form.lines, index) });
 
+	const creation = new CreateOnce<InvoiceDocumentInput, InvoiceDocument>(
+		(input, key) => invoiceApi.create(tenant, input, key),
+		// only this form knows the draft that was stored without an answer, so its input wins without a revision
+		(created, input) => invoiceApi.update(tenant, created.id, input)
+	);
+	/** Changes of a stored draft that were sent without an answer, and the revision they belong to. */
+	let unanswered: string | null = null;
+	// svelte-ignore state_referenced_locally
+	let rev = draft?.rev;
+	/** To compare what was sent with what is stored: "140.50" and "140.5" are the same amount. */
+	const comparable = (f: DraftForm) => JSON.stringify(toPatch(f, documentKind)).replace(/\.0*"|(\.\d*?)0+"/g, '$1"');
+	/** The server took the unanswered changes over: that revision is our own, not somebody else's change. */
+	async function adoptOwnRevision(id: string) {
+		const now = await invoiceApi.get(tenant, id);
+		if (comparable(formFromDocument(now)) === unanswered) rev = now.rev;
+		unanswered = null;
+	}
+	async function update(id: string) {
+		if (unanswered) await adoptOwnRevision(id);
+		const sent = comparable(form);
+		try {
+			return await invoiceApi.update(tenant, id, toPatch(form, documentKind), rev);
+		} catch (e) {
+			if (isUnclear(e)) unanswered = sent;
+			throw e;
+		}
+	}
 	/** `finalize`: the new invoice is stored and the document page goes on with what finalizing asks. */
 	async function save(finalize = false) {
 		if (conflict || busy) return;
@@ -232,13 +302,8 @@
 			// a contact from elsewhere (e.g. from a document) becomes a customer with the first document
 			if (chosen && !chosen.is_customer && workspace.can('contact.contact.update')) known[chosen.id] = await contactApi.update(tenant, chosen.id, { is_customer: true });
 			const saved = draft
-				? await invoiceApi.update(
-						tenant,
-						draft.id,
-						toPatch(form, draft.kind),
-						draft.rev
-					)
-				: await invoiceApi.create(tenant, toInput(form, documentType!.id, documentKind, isInvoice && !companyTexts));
+				? await update(draft.id)
+				: await creation.run(toInput(form, documentType!.id, documentKind, isInvoice && !companyTexts));
 			leave.free = true;
 			await goto(`/invoice/${saved.id}`, draft ? { state: { invoiceSaved: true } } : finalize ? { state: { finalize: true }, replaceState: true } : undefined);
 		} catch (e) {
@@ -246,8 +311,12 @@
 			if (draft && e instanceof ApiError && (e.status === 412 || e.code === 'document_final_immutable'))
 				conflict = e.code === 'document_final_immutable' ? 'final' : 'changed';
 			else if (e instanceof ApiError && (e.code === 'contact_merged' || e.fieldErrors.some((f) => f.field === 'contact_id') || (e.status === 404 && !draft))) known[form.contactId] = null;
-			else error = errorMessage(e);
+			else error = notSaved(e);
 			busy = false;
+			if (error) {
+				await tick();
+				errorBox?.scrollIntoView({ block: 'center' });
+			}
 		}
 	}
 </script>
@@ -258,10 +327,15 @@
 	testid="invoice-form-title"
 />
 
-<ErrorBanner message={error} />
+<div bind:this={errorBox}><ErrorBanner message={error} /></div>
+
+<!-- what is wrong with a field stands right below it, the field refers to it -->
+{#snippet problem(id: string, text: string | null)}
+	{#if text}<span {id} class="text-destructive mt-1 block text-xs">{text}</span>{/if}
+{/snippet}
 
 {#if !ready}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<DocumentSkeleton shape="form" term={isInvoice} testid="invoice-form-loading" />
 {:else if !draft && !documentType}
 	<div class="panel max-w-2xl space-y-3" data-testid="invoice-no-type">
 		<p>{tx('invoice.form.noType')}</p>
@@ -310,20 +384,19 @@
 				</label>
 			{/if}
 			<div class="space-y-2 sm:col-span-3">
-				{#if contactGone}
-					<p role="alert" class="text-destructive text-sm" data-testid="invoice-contact-gone">{tx('invoice.picker.gone')}</p>
-				{/if}
+				{#if contactGone}<p role="alert" class="sr-only" data-testid="invoice-contact-gone">{tx('invoice.picker.gone')}</p>{/if}
 				{#if isCredit}
 					<!-- a credit note goes to the customer of its invoice -->
 					<p class="text-sm"><span class="mb-1 block">{tx('invoice.form.contact')}</span><span class="font-medium" data-testid="invoice-credit-customer">{chosen?.display_name ?? '–'}</span></p>
 				{:else}
-					<CustomerPicker {tenant} {chosen} invalid={contactGone || problems.includes('contact')} onchoose={choose} onnew={workspace.can('contact.contact.create') ? () => (creating = true) : undefined} />
+					<CustomerPicker {tenant} {chosen} problem={contactGone ? tx('invoice.picker.gone') : problemOf('contact')} onchoose={choose} onnew={workspace.can('contact.contact.create') ? () => (creating = true) : undefined} />
 					<SameVatHint others={twins} />
 				{/if}
 			</div>
 			<label class="block text-sm">
 				<span class="mb-1 block">{tx(isInvoice ? 'invoice.form.invoiceDate' : 'invoice.form.issueDate')}</span>
-				<Input type="date" bind:value={() => form.issueDate, setIssueDate} data-testid="invoice-issue-date" aria-invalid={problems.includes('issueDate')} />
+				<Input type="date" bind:value={() => form.issueDate, setIssueDate} data-testid="invoice-issue-date" aria-invalid={!!problemOf('issueDate')} aria-describedby={problemOf('issueDate') && 'invoice-issue-date-problem'} />
+				{@render problem('invoice-issue-date-problem', problemOf('issueDate'))}
 			</label>
 			<div class="sm:col-span-2">
 				<ServiceDate
@@ -331,7 +404,7 @@
 					label={tx(isInvoice || isCredit ? 'invoice.form.serviceDate' : 'invoice.form.deliveryDate')}
 					hint={isInvoice ? tx('invoice.form.serviceHint') : undefined}
 					year={Number(form.issueDate.slice(0, 4)) || new Date().getFullYear()}
-					invalid={problems.includes('serviceDate')}
+					problem={problemOf('serviceDate')}
 				/>
 			</div>
 		</div>
@@ -352,7 +425,8 @@
 				{#if term === 'date'}
 					<label class="block sm:max-w-56">
 						<span class="mb-1 block">{tx('invoice.form.dueDate')}</span>
-						<Input type="date" bind:value={form.dueDate} min={form.issueDate} data-testid="invoice-due-date" aria-invalid={problems.includes('dueDate')} />
+						<Input type="date" bind:value={form.dueDate} min={form.issueDate} data-testid="invoice-due-date" aria-invalid={!!problemOf('dueDate')} aria-describedby={problemOf('dueDate') && 'invoice-due-date-problem'} />
+						{@render problem('invoice-due-date-problem', problemOf('dueDate'))}
 					</label>
 				{:else if form.dueDate}
 					<p class="text-muted-foreground" aria-live="polite" data-testid="invoice-due">{tx('invoice.form.term.due', { date: formatDate(form.dueDate, i18n.locale) })}</p>
@@ -376,7 +450,14 @@
 		<fieldset bind:this={lineList} class="space-y-3">
 			<legend class="mb-1 text-sm font-medium">{tx('invoice.form.lines')}</legend>
 			<p class="text-muted-foreground text-xs">{tx('invoice.form.linesHint')}</p>
+			{#snippet undo()}
+				<div class="bg-muted flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm" data-testid="invoice-line-removed">
+					<span id="invoice-line-removed-text">{tx('invoice.form.line.removed', { name: lastRemoved!.name })}</span>
+					<Button bind:ref={undoButton} type="button" variant="outline" aria-describedby="invoice-line-removed-text" onclick={undoRemove} data-testid="invoice-line-undo">{tx('invoice.form.line.undo')}</Button>
+				</div>
+			{/snippet}
 			{#each form.lines as line, index (index)}
+				{#if undoAt === index}{@render undo()}{/if}
 				{@const name = lineName(line, index)}
 				<div class={['space-y-3 rounded-lg border p-3', line.kind === 'heading' && 'bg-muted/50']} role="group" aria-label={name} data-line data-testid="invoice-line">
 					<div class="flex items-center justify-between gap-2">
@@ -392,14 +473,16 @@
 					{:else}
 						<label class="block text-sm">
 							<span class={line.kind === 'text' ? 'sr-only' : 'mb-1 block'}>{line.kind === 'text' ? name : tx('invoice.form.line.description')}</span>
-							<Textarea bind:value={line.description} maxlength={5000} aria-invalid={lineInvalid(index, 'description')} data-first data-testid="invoice-line-description" />
+							<Textarea bind:value={line.description} maxlength={5000} aria-invalid={!!lineProblem(index, 'description')} aria-describedby={lineProblem(index, 'description') && `invoice-line-${index}-description`} data-first data-testid="invoice-line-description" />
+							{@render problem(`invoice-line-${index}-description`, lineProblem(index, 'description'))}
 						</label>
 					{/if}
 					{#if line.kind !== 'text' && line.kind !== 'heading'}
 						<div class="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1.4fr_5rem]">
 							<label class="block text-sm">
 								<span class="mb-1 block">{tx('invoice.form.line.quantity')}</span>
-								<Input inputmode="decimal" bind:value={line.quantity} data-testid="invoice-line-quantity" aria-invalid={lineInvalid(index, 'quantity')} />
+								<Input inputmode="decimal" bind:value={line.quantity} data-testid="invoice-line-quantity" aria-invalid={!!lineProblem(index, 'quantity')} aria-describedby={lineProblem(index, 'quantity') && `invoice-line-${index}-quantity`} />
+								{@render problem(`invoice-line-${index}-quantity`, lineProblem(index, 'quantity'))}
 							</label>
 							<label class="block text-sm">
 								<span class="mb-1 block">{tx('invoice.form.line.unit')}</span>
@@ -411,19 +494,22 @@
 							</label>
 							<label class="block text-sm">
 								<span class="mb-1 block">{tx('invoice.form.line.unitPrice')}</span>
-								<Input inputmode="decimal" bind:value={line.unitPrice} data-testid="invoice-line-price" aria-invalid={lineInvalid(index, 'unitPrice')} />
+								<Input inputmode="decimal" bind:value={line.unitPrice} data-testid="invoice-line-price" aria-invalid={!!lineProblem(index, 'unitPrice')} aria-describedby={lineProblem(index, 'unitPrice') && `invoice-line-${index}-unitPrice`} />
+								{@render problem(`invoice-line-${index}-unitPrice`, lineProblem(index, 'unitPrice'))}
 							</label>
 							<label class="block text-sm">
 								<span class="mb-1 block">{tx('invoice.form.line.taxRate')}</span>
-								<Input inputmode="decimal" bind:value={line.taxRate} data-testid="invoice-line-tax" aria-invalid={lineInvalid(index, 'taxRate')} />
+								<Input inputmode="decimal" bind:value={line.taxRate} data-testid="invoice-line-tax" aria-invalid={!!lineProblem(index, 'taxRate')} aria-describedby={lineProblem(index, 'taxRate') && `invoice-line-${index}-taxRate`} />
+								{@render problem(`invoice-line-${index}-taxRate`, lineProblem(index, 'taxRate'))}
 							</label>
 						</div>
 					{/if}
 				</div>
 			{/each}
+			{#if undoAt === form.lines.length}{@render undo()}{/if}
 			<div class="flex flex-wrap gap-2">
 				<Button type="button" variant="outline" onclick={() => addLine(emptyLine())} data-testid="invoice-line-add">{tx('invoice.form.line.add')}</Button>
-				<Button type="button" variant="outline" onclick={() => addLine(emptyHeading())} data-testid="invoice-heading-add">{tx('invoice.form.line.addHeading')}</Button>
+				<Button type="button" variant="outline" onclick={addHeading} data-testid="invoice-heading-add">{tx('invoice.form.line.addHeading')}</Button>
 			</div>
 		</fieldset>
 
@@ -447,7 +533,7 @@
 		{/if}
 
 		{#if showTotals}
-			<section class="panel space-y-3" aria-labelledby="invoice-preview-title" aria-busy={calculating}>
+			<section {@attach watchTotals} class="panel space-y-3" aria-labelledby="invoice-preview-title" aria-busy={calculating}>
 				<h2 id="invoice-preview-title" class="panel-title">{tx('invoice.preview.title')}</h2>
 				<p class="text-muted-foreground text-sm" role="status" data-testid="invoice-preview-state">
 					{#if pending === null}
@@ -486,8 +572,8 @@
 			</div>
 		{/if}
 
-		{#if showTotals}
-			<!-- phone: the totals sit below all lines, this bar keeps the effect of typing on screen (the section above announces it) -->
+		{#if showTotals && !totalsSeen}
+			<!-- phone: the totals sit below all lines, until they are on screen this bar shows the effect of typing (the section above announces it) -->
 			<p class="bg-background sticky bottom-0 z-10 border-t pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm tabular-nums sm:hidden" aria-hidden="true" data-testid="invoice-mobile-totals">
 				{#if pending === null}
 					{tx('invoice.preview.barIncomplete')}
@@ -501,7 +587,6 @@
 				{/if}
 			</p>
 		{/if}
-
 		<div class="flex flex-wrap gap-2">
 			{#if !conflict}
 				{#if finalizes}
@@ -513,7 +598,8 @@
 			{/if}
 			<Button href={draft ? `/invoice/${draft.id}` : '/invoice'} variant="outline">{tx('invoice.form.cancel')}</Button>
 		</div>
-		{#if finalizes && !conflict}<p class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHintInvoice')}</p>{/if}
+		{#if finalizes && !conflict}<p class="text-muted-foreground text-sm">{tx('invoice.detail.finalizeHintInvoice')}</p>
+		{:else if !draft && isInvoice}<p class="text-muted-foreground text-sm" data-testid="invoice-finalize-who">{tx('invoice.finalizeWho')}</p>{/if}
 	</form>
 	<LeaveGuard {dirty} {leave} testid="invoice-leave" />
 	<Sheet open={creating} title={tx('invoice.customers.new')} dirty={sheetDirty} busy={sheetBusy} testid="customer-sheet" onclose={() => (creating = false)}>

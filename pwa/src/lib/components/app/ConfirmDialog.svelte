@@ -77,7 +77,7 @@
 			<p role="alert" class="text-destructive" data-testid={`${testid}-error`}>{error}</p>
 		{/if}
 	</div>
-	<div class="mt-5 flex justify-end gap-2">
+	<div class="mt-5 flex flex-wrap justify-end gap-2">
 		<Button bind:ref={cancelButton} type="button" variant={emphasis === 'cancel' ? 'default' : 'outline'} disabled={busy} onclick={oncancel} data-testid={`${testid}-cancel`}>
 			{cancelLabel ?? tx('common.cancel')}
 		</Button>

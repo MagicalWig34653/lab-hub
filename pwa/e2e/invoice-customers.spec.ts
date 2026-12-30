@@ -34,6 +34,19 @@ async function shots(page: Page, name: string, overlay = false) {
 	await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+/** Saves while the first answer gets lost: the server stores, the page says it is unclear, saving again goes on without a second entry. */
+async function losingFirstAnswer(page: Page, glob: string, button: string) {
+	await page.route(glob, async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		expect((await route.fetch()).status()).toBe(201);
+		await route.abort('connectionreset');
+	});
+	await page.getByTestId(button).click();
+	await expect(page.getByTestId('error-banner').last()).toContainText('Ob gespeichert wurde, ist unklar.');
+	await page.unroute(glob);
+	await page.getByTestId(button).click();
+}
+
 test('real backend: sender data and customer through the interface, then an invoice with number and PDF', async ({ browser }) => {
 	test.setTimeout(240_000);
 	const year = new Date().getUTCFullYear();
@@ -79,9 +92,15 @@ test('real backend: sender data and customer through the interface, then an invo
 	await page.getByTestId('customer-postal-code').fill('54321');
 	await page.getByTestId('customer-city').fill('Beispielort');
 	await page.getByTestId('customer-email').fill('einkauf@example.org');
-	await page.getByTestId('customer-save').click();
+	await losingFirstAnswer(page, '**/contacts', 'customer-save');
 	await expect(page.getByTestId('invoice-contact')).toContainText('Beispiel Verlag GmbH');
-	await page.getByTestId('invoice-save').click();
+	await losingFirstAnswer(page, '**/invoice/documents', 'invoice-save');
+	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
+	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { memberships: { tenant_id: string }[] };
+	for (const list of ['contacts', 'invoice/documents']) {
+		const { items } = (await (await context.request.get(`/api/v1/tenants/${session.memberships[0].tenant_id}/${list}`)).json()) as { items: unknown[] };
+		expect(items, `one entry in ${list}`).toHaveLength(1);
+	}
 	await page.getByTestId('invoice-finalize').click();
 	await expect(page.getByTestId('invoice-detail-title')).toContainText(`-${year}-0001`);
 

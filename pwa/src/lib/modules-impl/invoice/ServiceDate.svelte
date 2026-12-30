@@ -3,7 +3,7 @@
 	import { i18n, tx } from '#lib/i18n/index.svelte';
 
 	/** Date of supply as a day (`yyyy-MM-dd`) or a whole month (`yyyy-MM`). `year`: where the choice of years starts. */
-	let { value = $bindable(''), label, hint, year, invalid = false }: { value?: string; label: string; hint?: string; year: number; invalid?: boolean } = $props();
+	let { value = $bindable(''), label, hint, year, problem = null }: { value?: string; label: string; hint?: string; year: number; problem?: string | null } = $props();
 
 	const selectClass = 'border-input bg-background aria-invalid:border-destructive h-10 w-full rounded-lg border px-2.5 text-sm';
 	const uid = $props.id();
@@ -30,7 +30,7 @@
 		chosenYear = y;
 		value = m ? `${y}-${String(m).padStart(2, '0')}` : '';
 	};
-	const describedby = $derived(hint ? `${uid}-hint` : undefined);
+	const describedby = $derived([hint && `${uid}-hint`, problem && `${uid}-problem`].filter(Boolean).join(' ') || undefined);
 </script>
 
 <fieldset class="space-y-2 text-sm" data-testid="invoice-service">
@@ -46,11 +46,11 @@
 		{/each}
 		{#if period === 'day'}
 			<div class="min-w-44 flex-1 sm:max-w-56">
-				<Input type="date" bind:value aria-label={label} aria-invalid={invalid} aria-describedby={describedby} data-testid="invoice-delivery-date" />
+				<Input type="date" bind:value aria-label={label} aria-invalid={!!problem} aria-describedby={describedby} data-testid="invoice-delivery-date" />
 			</div>
 		{:else}
 			<div class="flex min-w-60 flex-1 gap-2 sm:max-w-80">
-				<select class={selectClass} value={String(month || '')} onchange={(e) => setMonth(chosenYear, Number(e.currentTarget.value))} aria-label={tx('invoice.form.service.month')} aria-invalid={invalid} aria-describedby={describedby} data-testid="invoice-service-month">
+				<select class={selectClass} value={String(month || '')} onchange={(e) => setMonth(chosenYear, Number(e.currentTarget.value))} aria-label={tx('invoice.form.service.month')} aria-invalid={!!problem} aria-describedby={describedby} data-testid="invoice-service-month">
 					<option value="">{tx('invoice.form.service.choose')}</option>
 					{#each monthNames as name, i (i)}<option value={String(i + 1)}>{name}</option>{/each}
 				</select>
@@ -60,5 +60,6 @@
 			</div>
 		{/if}
 	</div>
+	{#if problem}<p id={`${uid}-problem`} class="text-destructive text-xs">{problem}</p>{/if}
 	{#if hint}<p id={`${uid}-hint`} class="text-muted-foreground text-xs">{hint}</p>{/if}
 </fieldset>

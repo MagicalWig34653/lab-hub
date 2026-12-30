@@ -159,7 +159,7 @@ enum InvoiceImportRoutes {
               case .string(let reportSHA) = input["report_sha256"], ObjectKey.isValidHash(reportSHA) else {
             throw InvoiceError.invalid("body")
         }
-        return try await InvoiceIdempotency.run(req, tenant: access.tenant, status: .ok) { db in
+        return try await IdempotencyService.create(req, tenant: access.tenant, status: .ok) { db in
             try await access.recheck(on: db)
             let run = try await requireRun(access.tenant, id: id, lock: true, on: db)
             guard run.sha == sha else { throw HubError(.conflict, "sync_snapshot_changed") }

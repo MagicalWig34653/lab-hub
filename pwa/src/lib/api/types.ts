@@ -957,7 +957,10 @@ export interface paths {
         /** Kontakte des Mandanten (Berechtigung contact.contact.read); ohne geloeschte und zusammengefuehrte; Liste ohne Unterlisten */
         get: operations["listContacts"];
         put?: never;
-        /** Kontakt anlegen (Berechtigung contact.contact.create); die Antwort nennt moegliche Dubletten (gleiche USt-ID oder IBAN), legt aber immer an */
+        /**
+         * Kontakt anlegen (Berechtigung contact.contact.create); die Antwort nennt moegliche Dubletten (gleiche USt-ID oder IBAN), legt aber immer an
+         * @description Optional Idempotency-Key: Geht die Antwort verloren, liefert dieselbe Anfrage unter demselben Key den schon angelegten Kontakt und legt keinen zweiten an; anderer Inhalt unter demselben Key 422 idempotency_key_reused.
+         */
         post: operations["createContact"];
         delete?: never;
         options?: never;
@@ -8549,7 +8552,9 @@ export interface operations {
     createContact: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];

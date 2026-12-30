@@ -105,14 +105,13 @@ test('real backend: texts, headings, units and service month in preview, PDF and
 			await page.getByTestId('customer-save').click();
 			await expect(page.getByTestId('invoice-contact')).toContainText('Beispiel Verlag GmbH');
 		} else await chooseCustomer(page, 'Beispiel Verlag GmbH');
-		// the empty first line goes once the first heading is there
+		// the first heading goes in front of the empty first line
 		let item = 0;
 		for (const [g, [heading, rows]] of GROUPS.entries()) {
 			await page.getByTestId('invoice-heading-add').click();
 			await page.getByTestId('invoice-line-heading').nth(g).fill(heading);
-			if (g === 0) await page.getByTestId('invoice-line-remove').first().click();
 			for (const [description, quantity, unit, price] of rows) {
-				await page.getByTestId('invoice-line-add').click();
+				if (item > 0) await page.getByTestId('invoice-line-add').click();
 				await page.getByTestId('invoice-line-description').nth(item).fill(description);
 				await page.getByTestId('invoice-line-quantity').nth(item).fill(quantity);
 				await page.getByTestId('invoice-line-unit').nth(item).selectOption(unit);

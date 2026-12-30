@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import DocumentForm from './DocumentForm.svelte';
+	import DocumentSkeleton from './DocumentSkeleton.svelte';
 	import type { Carry } from './documents';
 
 	/** Loads a draft and opens it in the document form; a finalized document cannot be edited. */
@@ -54,5 +55,6 @@
 		<Button href={`/invoice/${doc.id}`}>{tx('invoice.form.toDocument')}</Button>
 	</div>
 {:else if !error}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<PageHeader title={tx('invoice.form.loadTitle')} testid="invoice-form-title" />
+	<DocumentSkeleton shape="form" testid="invoice-form-loading" />
 {/if}
