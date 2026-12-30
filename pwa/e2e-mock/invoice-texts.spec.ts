@@ -285,6 +285,25 @@ test('new invoice: the answer gets lost, the page says it is unclear and saving 
 	await page.getByTestId('invoice-save').click();
 	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Flyer A6, 500 Stück');
 	await expect(await drafts()).toHaveCount(2);
+
+	// changing a stored draft: what the server took over without an answer is no change by somebody else
+	await page.getByTestId('invoice-row').first().getByRole('link').first().click();
+	await page.getByTestId('invoice-edit').click();
+	await page.getByTestId('invoice-line-description').fill('Flyer A6, 700 Stück');
+	await page.getByTestId('invoice-line-price').fill('140,50');
+	await page.route('**/invoice/documents/*', async (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		expect((await route.fetch()).status()).toBe(200);
+		await route.abort('connectionreset');
+	});
+	await page.getByTestId('invoice-save').click();
+	await expect(unclear).toBeVisible();
+	await page.unroute('**/invoice/documents/*');
+	await page.getByTestId('invoice-line-description').fill('Flyer A6, 800 Stück');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-saved')).toBeVisible();
+	await expect(page.getByTestId('invoice-conflict')).toHaveCount(0);
+	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Flyer A6, 800 Stück');
 });
 
 test('form, document and draft show their shape with a title while they load', async ({ page, context }) => {

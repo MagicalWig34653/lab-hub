@@ -41,6 +41,8 @@ interface Line {
 }
 
 interface Doc {
+	/** Counts the changes of a draft; missing: 1. */
+	rev?: number;
 	id: string;
 	document_type_id: string;
 	kind: Kind;
@@ -348,7 +350,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			content_hash: null,
 			finalized_at: doc.status === 'final' ? doc.created_at : null,
 			finalized_by: null,
-			rev: 1,
+			rev: doc.rev ?? 1,
 			created_at: doc.created_at,
 			updated_at: doc.created_at,
 			...totals(doc),
@@ -552,7 +554,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				ctx.send(200, calculated(doc, lines));
 				return true;
 			}
-			Object.assign(doc, ctx.json, { lines }, supplied(ctx.json, doc));
+			const read = ctx.headers['if-match'];
+			if (typeof read === 'string' && Number(read.replaceAll('"', '')) !== (doc.rev ?? 1)) ctx.fail(412, 'precondition_failed', 'Veraltet');
+			Object.assign(doc, ctx.json, { lines }, supplied(ctx.json, doc), { rev: (doc.rev ?? 1) + 1 });
 			ctx.send(200, view(s, doc, true));
 			return true;
 		}
