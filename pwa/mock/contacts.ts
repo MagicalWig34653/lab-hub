@@ -29,6 +29,27 @@ export function mockContact(name: string, extra: Partial<MockContact> = {}): Moc
 	};
 }
 
+/** Answers stored per `Idempotency-Key`, by the list they belong to (as the backend: the same request once, another one under the same key 422). */
+const answers = new WeakMap<object, Map<string, { body: string; status: number; answer: unknown }>>();
+/** `null`: this key was answered before, the stored answer went out. Otherwise the context to go on with; it remembers a success. */
+export function once(ctx: DmsContext, owner: object): DmsContext | null {
+	const key = ctx.headers['idempotency-key'];
+	if (typeof key !== 'string') return ctx;
+	const stored = answers.get(owner) ?? new Map();
+	answers.set(owner, stored);
+	const body = JSON.stringify(ctx.json);
+	const before = stored.get(key);
+	if (before && before.body !== body) ctx.fail(422, 'idempotency_key_reused', 'Schluessel wiederverwendet');
+	if (before) return (ctx.send(before.status, before.answer), null);
+	return {
+		...ctx,
+		send: (status, answer, headers) => {
+			if (status < 400) stored.set(key, { body, status, answer: structuredClone(answer) });
+			ctx.send(status, answer, headers);
+		}
+	};
+}
+
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const wire = ({ name, ...c }: MockContact) => ({ ...c, display_name: name, updated_at: c.created_at });
 
@@ -72,6 +93,11 @@ export function handleContacts(ctx: DmsContext, contacts: MockContact[]) {
 		return ctx.send(204);
 	}
 	need(ctx.method === 'POST' ? 'contact.contact.create' : 'contact.contact.update');
+	if (ctx.method === 'POST') {
+		const first = once(ctx, contacts);
+		if (!first) return;
+		ctx = first;
+	}
 	const target = ctx.method === 'POST' ? mockContact('', { is_customer: false }) : found();
 	if (target.merged_into) ctx.fail(409, 'contact_merged', 'Zusammengefuehrt');
 	const b = ctx.json;

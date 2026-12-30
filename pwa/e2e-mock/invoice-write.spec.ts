@@ -86,7 +86,7 @@ for (const [device, viewport] of [
 		await page.goto('/invoice');
 		await page.getByTestId('invoice-new-invoice').click();
 		await expect(page.getByTestId('invoice-form-title')).toHaveText('Neue Rechnung');
-		await expect(page.getByTestId('page-lead')).toHaveText('Direkt anlegen, ohne Auftrag vorher.');
+		await expect(page.getByTestId('page-lead')).toHaveText('Ein Angebot oder ein Auftrag ist dafür nicht nötig.');
 		await expect(page.getByTestId('invoice-due')).toHaveText(`Fällig am ${shown(iso(14))}`);
 		await expect(page.getByTestId('invoice-preview-totals')).toHaveCount(0);
 		await fillInvoice(page);

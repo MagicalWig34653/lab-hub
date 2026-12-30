@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { formatProblem, formatScope, previewNumber } from '../src/lib/modules-impl/invoice/masters.ts';
-import { defaultSender, patchSender, senderView } from './contacts.ts';
+import { defaultSender, once, patchSender, senderView } from './contacts.ts';
 import { createLayoutsMock } from './layouts.ts';
 import type { DmsContext } from './dms.ts';
 
@@ -509,6 +509,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		}
 		if (ctx.method === 'POST' && !id) {
 			can('invoice.document.create');
+			const first = once(ctx, s);
+			if (!first) return true;
+			ctx = first;
 			const type = s.types.find((t) => t.id === ctx.json.document_type_id);
 			if (!type) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 			const lines = Array.isArray(ctx.json.lines) ? (ctx.json.lines as Record<string, string>[]) : [];
