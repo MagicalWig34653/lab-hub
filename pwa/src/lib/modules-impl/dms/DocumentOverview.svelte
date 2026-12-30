@@ -383,7 +383,7 @@
 	<UploadPanel tenant={tenantId} onSettled={refreshAfterUpload} />
 {/if}
 
-<section aria-labelledby="dms-list-title" class="panel space-y-4">
+<section aria-labelledby="dms-list-title" aria-busy={loading} class="panel space-y-4">
 	<h2 id="dms-list-title" class="sr-only">{tx('dms.list.title')}</h2>
 
 	<form
