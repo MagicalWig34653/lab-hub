@@ -56,7 +56,7 @@ E2E_INVOICE=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR
   npx playwright test -c playwright.stack.config.ts e2e/invoice-masters.spec.ts
 
 start_stack
-E2E_INVOICE_PAYMENT_STATE=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
+E2E_INVOICE_PAYMENT_STATE=1 E2E_INVOICE_DB_CONTAINER="$TAG-db" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
   npx playwright test -c playwright.stack.config.ts e2e/invoice-payment-state.spec.ts
 
 # with_worker <switch> <spec>: fresh stack with worker, then one spec

@@ -210,6 +210,8 @@ Basis `/api/v1/tenants/{tenant}/dms` (Stil: `ARCHITEKTUR.md` Abschnitt 5). Entwu
 | `POST /exports` + `GET /exports/{id}` | Export-Job (ZIP + Index) | `export.run` |
 | `GET /stats` | Zähler (Eingang, Fehler, Backlog) | `document.read` |
 
+Die fünf Stammdatenlisten liefern jeweils bis zu 1000 Einträge. `has_more` ist `true`, wenn weitere Einträge zu derselben Anfrage passen (Karte 32A6A6AE).
+
 Events (veröffentlicht): `dms.document.received`, `dms.document.classified`, `dms.document.archived`, `dms.document.trashed`, `dms.document.purged`, `dms.ingest.failed`. Abonniert: `invoice.document.finalized` (Ausgangsrechnung archivieren, wenn eingeschaltet), `invoice.document.cancelled` (Verweis aktualisieren).
 
 ## 10. Import aus Paperless-ngx (Migrationsweg)

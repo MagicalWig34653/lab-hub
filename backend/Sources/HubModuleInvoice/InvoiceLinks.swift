@@ -143,7 +143,7 @@ enum InvoiceLinks {
     // MARK: Verknüpfungen
 
     /// Verknüpfungen eines Belegs aus seiner Sicht (`direction`, Gegenbeleg).
-    private static func rows(_ document: UUID, tenant: UUID, link: UUID? = nil, on s: any SQLDatabase) async throws -> [String] {
+    private static func query(_ document: UUID, tenant: UUID, link: UUID? = nil) -> SQLQueryString {
         var q: SQLQueryString = """
             SELECT jsonb_build_object('id', upper(l.id::text), 'kind', l.kind, 'direction', CASE WHEN l.from_document_id = \(bind: document) THEN 'outgoing' ELSE 'incoming' END,
               'created_at', l.created_at, 'document', jsonb_build_object('id', upper(d.id::text), 'kind', d.kind, 'status', d.status, 'number', d.number,
@@ -152,8 +152,8 @@ enum InvoiceLinks {
             WHERE l.tenant_id = \(bind: tenant) AND (l.from_document_id = \(bind: document) OR l.to_document_id = \(bind: document))
             """
         if let link { q += " AND l.id = \(bind: link)" }
-        q += " ORDER BY l.created_at, l.id LIMIT 1000"
-        return try await s.raw(q).all().map { try $0.decode(column: "j", as: String.self) }
+        q += " ORDER BY l.created_at, l.id"
+        return q
     }
 
     private static func requireDocument(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
@@ -163,7 +163,7 @@ enum InvoiceLinks {
     static func list(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req), s = try sql(req.db)
         try await requireDocument(id, tenant: tenant, on: s)
-        return invoiceJSONResponse("{\"items\":[" + (try await rows(id, tenant: tenant, on: s)).joined(separator: ",") + "]}", status: .ok)
+        return try await LimitedList.jsonResponse(query(id, tenant: tenant), on: s)
     }
 
     static func create(_ req: Request) async throws -> Response {
@@ -183,7 +183,8 @@ enum InvoiceLinks {
                 """).first() else { throw InvoiceError.duplicate }
             let link = try row.decode(column: "id", as: UUID.self)
             try await AuditLog.record(AuditEvent(action: "invoice.link.created", actor: actor, tenant: tenant, subjectType: "invoice.link", subjectID: link.uuidString, requestID: requestID), on: s)
-            guard let created = try await rows(id, tenant: tenant, link: link, on: s).first else { throw Abort(.internalServerError) }
+            guard let created = try await s.raw(query(id, tenant: tenant, link: link)).first(decodingColumn: "j", as: String.self)
+            else { throw Abort(.internalServerError) }
             return created
         }
         return invoiceJSONResponse(out, status: .created)

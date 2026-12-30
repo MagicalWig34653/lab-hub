@@ -3996,6 +3996,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege. */
+        LimitedListHasMore: boolean;
         Webhook: {
             /** Format: uuid */
             id: string;
@@ -9615,6 +9617,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9734,6 +9737,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9853,6 +9857,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9972,6 +9977,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -10091,6 +10097,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -12115,6 +12122,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceTaxPeriod"][];
                     };
                 };
@@ -12261,6 +12269,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocumentType"][];
                     };
                 };
@@ -12407,6 +12416,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceSeries"][];
                     };
                 };
@@ -12584,6 +12594,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceItem"][];
                     };
                 };
@@ -13003,6 +13014,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocument"][];
                     };
                 };
@@ -14113,6 +14125,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocumentLink"][];
                     };
                 };
@@ -14203,6 +14216,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocument"][];
                     };
                 };
@@ -14863,6 +14877,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceForeignOrder"][];
                     };
                 };

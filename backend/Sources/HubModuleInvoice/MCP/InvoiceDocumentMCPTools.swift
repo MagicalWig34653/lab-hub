@@ -9,7 +9,6 @@ import HubCore
 private struct DocumentRow: Encodable {
     let id: UUID, kind: String, status: String, number: String?, customer: String?, issue_date: String, due_date: String?, gross_total: String, open_amount: String?, currency: String
 }
-private struct DocumentList: Encodable { let items: [DocumentRow] }
 private struct XRechnungFile: Encodable { let file_name: String, xml: String }
 
 extension InvoiceMCP {
@@ -58,7 +57,7 @@ extension InvoiceMCP {
         return try row.decode(column: "id", as: UUID.self)
     }
 
-    private static func rows(_ condition: SQLQueryString, limit: Int, tenant: UUID, on s: any SQLDatabase) async throws -> DocumentList {
+    private static func rows(_ condition: SQLQueryString, limit: Int, tenant: UUID, on s: any SQLDatabase) async throws -> LimitedList<DocumentRow> {
         var q: SQLQueryString = """
             SELECT r.id, r.kind, r.status, r.number, r.issue_date::text AS issue, r.due_date::text AS due, round(r.gross_total, 2)::text AS gross, r.currency,
               coalesce(r.recipient->>'display_name', (SELECT c.display_name FROM contacts c WHERE c.tenant_id = r.tenant_id AND c.id = r.contact_id AND c.deleted_at IS NULL)) AS customer,
@@ -66,18 +65,20 @@ extension InvoiceMCP {
             FROM invoice_documents r LEFT JOIN (\(unsafeRaw: InvoicePayments.balances)) b ON b.id = r.id AND b.kind = 'invoice' AND b.status = 'final'
             WHERE r.tenant_id = \(bind: tenant)
             """
-        q += condition; q += " LIMIT \(bind: limit)"
-        return DocumentList(items: try await s.raw(q).all().map { r in
-            DocumentRow(id: try r.decode(column: "id", as: UUID.self), kind: try r.decode(column: "kind", as: String.self), status: try r.decode(column: "status", as: String.self),
-                        number: try r.decode(column: "number", as: String?.self), customer: try r.decode(column: "customer", as: String?.self),
-                        issue_date: try r.decode(column: "issue", as: String.self), due_date: try r.decode(column: "due", as: String?.self),
-                        gross_total: try r.decode(column: "gross", as: String.self), open_amount: try r.decode(column: "remaining", as: String?.self),
-                        currency: try r.decode(column: "currency", as: String.self))
-        })
+        q += condition
+        return try await LimitedList(q, on: s, limit: limit) { rows in
+            try rows.map { r in
+                DocumentRow(id: try r.decode(column: "id", as: UUID.self), kind: try r.decode(column: "kind", as: String.self), status: try r.decode(column: "status", as: String.self),
+                            number: try r.decode(column: "number", as: String?.self), customer: try r.decode(column: "customer", as: String?.self),
+                            issue_date: try r.decode(column: "issue", as: String.self), due_date: try r.decode(column: "due", as: String?.self),
+                            gross_total: try r.decode(column: "gross", as: String.self), open_amount: try r.decode(column: "remaining", as: String?.self),
+                            currency: try r.decode(column: "currency", as: String.self))
+            }
+        }
     }
 
     static func documentTools(store: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> [MCPTool] { [
-        MCPTool(name: "invoice_list_documents", title: "List documents", description: "Quotes, orders, delivery notes, invoices and credit notes, newest first.",
+        MCPTool(name: "invoice_list_documents", title: "List documents", description: "Quotes, orders, delivery notes, invoices and credit notes, newest first. has_more is true if more documents match.",
                 scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["quote","order_confirmation","delivery_note","invoice","credit_note"]},
                 "status":{"type":"string","enum":["draft","final"]},"customer_id":{"type":"string","format":"uuid"},"number":{"type":"string","maxLength":100,"description":"Exact document number."},
@@ -164,7 +165,7 @@ extension InvoiceMCP {
             for try await chunk in try await store(s).get(try ObjectKey(tenantID: ctx.tenant, sha256: file.sha)) { data.append(contentsOf: chunk.readableBytesView) }
             return try mcpResult(XRechnungFile(file_name: file.name, xml: String(decoding: data, as: UTF8.self)))
         },
-        MCPTool(name: "invoice_list_open_invoices", title: "List unpaid invoices", description: "Finished invoices that are not fully paid, with the open amount, the earliest due date first.",
+        MCPTool(name: "invoice_list_open_invoices", title: "List unpaid invoices", description: "Finished invoices that are not fully paid, with the open amount, the earliest due date first. has_more is true if more invoices match.",
                 scope: readPayments, permission: "invoice.payment.read", readOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"properties":{"overdue":{"type":"boolean","default":false,"description":"Only invoices past their due date."},
                 "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}}}

@@ -198,9 +198,8 @@ enum InvoiceForeignOrders {
             guard raw == "true" || raw == "false" else { throw InvoiceError.invalid("overdue") }
             q += raw == "true" ? " AND \(unsafeRaw: activeSQL) AND f.promised_on < current_date" : " AND NOT (\(unsafeRaw: activeSQL) AND f.promised_on < current_date)"
         }
-        q += " ORDER BY f.promised_on NULLS LAST, f.created_at, f.id LIMIT 1000"
-        let rows = try await sql(req.db).raw(q).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        q += " ORDER BY f.promised_on NULLS LAST, f.created_at, f.id"
+        return try await LimitedList.jsonResponse(q, on: sql(req.db))
     }
 
     static func get(_ req: Request) async throws -> Response {
