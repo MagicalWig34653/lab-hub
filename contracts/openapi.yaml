@@ -7479,6 +7479,7 @@ components:
         kind: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] }
         contact_id: { type: [string, "null"], format: uuid }
         contact_name: { type: [string, "null"], description: "Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt" }
+        payment_state: { type: [string, "null"], enum: [open, partial, settled, credited, overpaid, overdue, null], description: "Nur in Listen, fuer finale Rechnungen mit invoice.payment.read. overdue gilt bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum)." }
         series_id: { type: [string, "null"], format: uuid }
         status: { type: string, enum: [draft, final, cancelled] }
         number: { type: [string, "null"], description: "Erst nach dem Finalisieren" }

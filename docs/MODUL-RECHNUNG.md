@@ -206,6 +206,8 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 
 **Offene Posten (Karte 3388EE4C, 19.12.2026):** `GET invoice/open-items/summary` zählt finale Rechnungen mit Restbetrag (offen, überfällig, bald fällig = 7 Tage), `GET invoice/open-items?filter=open|overdue|due_soon` listet sie; beide mit `invoice.payment.read`, gleicher Saldo wie oben. Die PWA kann noch kein Fälligkeitsdatum erfassen (es kommt aus Import, App oder API).
 
+**Zahlungsstand in Listen (Karte FF6C6457, 30.12.2026).** `GET invoice/documents` und `GET invoice/open-items` liefern für finale Rechnungen mit `invoice.payment.read` den `payment_state` aus derselben Saldoabfrage. Ein positiver Restbetrag nach Ablauf des Fälligkeitsdatums gilt auch nach einer Teilzahlung als überfällig. Die PWA zeigt daneben „Offen“, „Teilweise bezahlt“, „Bezahlt“, „Überzahlt“ und bei vollständigem Ausgleich durch Gutschriften „Gutgeschrieben“ an. Bei einem Ladefehler zeigt die Belegliste die Fehlermeldung. Der Leerzustand setzt eine erfolgreiche Abfrage voraus.
+
 ## 16. R6c – PDF-Erzeugung als Job, Speicherung, Download (WP-R6c, 27.11.2026)
 
 Migration `invoice_030_render` (Expand-only, Revert vorhanden), Code `Render/InvoiceRenderJob`, `Render/InvoiceRenderRoutes`, `Render/InvoiceRenderMigrations`, `InvoiceModuleHooks`. Übergabe `docs/handoff/WP-R6c.md`. Basis `/api/v1/tenants/{tenant}/invoice/`:

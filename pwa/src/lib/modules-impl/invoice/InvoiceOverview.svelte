@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
-	import { invoiceApi, type InvoiceDocument, type InvoiceDocumentType, type OpenItemFilter } from '#lib/api/client';
+	import { ApiError, invoiceApi, type InvoiceDocument, type InvoiceDocumentType, type OpenItemFilter } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -13,14 +13,15 @@
 
 	let items = $state<InvoiceDocument[]>([]);
 	let loading = $state(true);
-	let error = $state<string | null>(null);
+	let error = $state<{ message: string; canRetry: boolean } | null>(null);
 
 	async function load() {
+		loading = true;
+		error = null;
 		try {
 			items = (await (filter ? invoiceApi.openItems(tenant, filter) : invoiceApi.list(tenant))).items;
-			error = null;
 		} catch (e) {
-			error = errorMessage(e);
+			error = { message: errorMessage(e), canRetry: !(e instanceof ApiError && e.status === 403) };
 		} finally {
 			loading = false;
 		}
@@ -60,9 +61,7 @@
 	{/snippet}
 </PageHeader>
 
-<ErrorBanner message={error} />
-
-{#if needsSetup}
+{#if needsSetup && !error}
 	<div class="panel mb-5 flex flex-wrap items-center justify-between gap-3" data-testid="invoice-setup-callout">
 		{#if workspace.can('invoice.master.manage')}
 			<p class="max-w-2xl text-sm">{tx('invoice.setup.callout')}</p>
@@ -74,9 +73,24 @@
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
-{:else if items.length === 0 && !error}
-	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(filter ? `invoice.open.${filter}.empty` : needsSetup ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
+	<div role="status" data-testid="invoice-loading">
+		<span class="sr-only">{tx('common.loading')}</span>
+		<div class="divide-y rounded-lg border" aria-hidden="true">
+			{#each [1, 2, 3] as row (row)}
+				<div class="flex items-center justify-between gap-4 px-3 py-4 motion-safe:animate-pulse">
+					<div class="bg-muted h-4 w-2/5 rounded"></div>
+					<div class="bg-muted h-4 w-1/5 rounded"></div>
+				</div>
+			{/each}
+		</div>
+	</div>
+{:else if error}
+	<ErrorBanner message={error.message} />
+	{#if error.canRetry}
+		<Button type="button" variant="outline" onclick={load}>{tx('common.retry')}</Button>
+	{/if}
+{:else if items.length === 0}
+	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(filter ? `invoice.open.${filter}.empty` : needsSetup || !canCreate ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
 {:else}
 	<p class="text-muted-foreground mb-2 text-sm" data-testid="invoice-count">{tx(items.length === 1 ? 'invoice.list.countOne' : 'invoice.list.count', { count: items.length })}</p>
 	<div class="overflow-x-auto rounded-lg border">
@@ -94,7 +108,7 @@
 			</thead>
 			<tbody>
 				{#each items as doc (doc.id)}
-					{@const stateKey = orderStateKey(doc)}
+					{@const stateKey = doc.payment_state ? `invoice.pay.status.${doc.payment_state}` : orderStateKey(doc) ?? `invoice.status.${doc.status}`}
 					<tr class="border-t" data-testid="invoice-row" data-kind={doc.kind}>
 						<td class="px-3 py-2 font-medium">{tx(`invoice.kind.${doc.kind}`)}</td>
 						<td data-label={tx('invoice.col.number')} class="px-3 py-2">
@@ -107,8 +121,8 @@
 						{#if filter}<td data-label={tx('invoice.col.due')} class="px-3 py-2">{doc.due_date ? formatDate(doc.due_date, i18n.locale) : '–'}</td>{/if}
 						<td data-label={tx('invoice.col.total')} class="px-3 py-2 text-right tabular-nums">{formatMoney(doc.gross_total, doc.currency, i18n.locale)}</td>
 						<td data-label={tx('invoice.col.state')} class="px-3 py-2">
-							<span class="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-medium" data-testid="invoice-state">
-								{stateKey ? tx(stateKey) : tx(`invoice.status.${doc.status}`)}
+							<span class="rounded-md px-1.5 py-0.5 text-xs font-medium {doc.payment_state === 'overdue' ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground'}" data-testid="invoice-state">
+								{tx(stateKey)}
 							</span>
 						</td>
 					</tr>
