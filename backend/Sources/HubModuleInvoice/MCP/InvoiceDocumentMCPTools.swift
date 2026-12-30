@@ -141,7 +141,7 @@ extension InvoiceMCP {
         },
         MCPTool(name: "invoice_finalize_document", title: "Finalize a document",
                 description: "Gives the draft its number and makes the PDF. Afterwards nobody can change or delete it; an invoice can only be corrected with a credit note. Ask the person first. "
-                    + "If no e-invoice would be embedded in the PDF, einvoice_confirmation_required names the reasons and leaves the draft unchanged. "
+                    + "If no e-invoice would be embedded in the PDF, finalization_confirmation_required names the reasons and leaves the draft unchanged. "
                     + "For example, sender.vat_id required means the sender VAT ID is missing in Absenderdaten (invoice_update_sender). Explain the reasons and ask the person before retrying with allow_without_einvoice: true.",
                 scope: finalizeDocuments, permission: "invoice.document.finalize", readOnly: false, destructive: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{\(documentID),

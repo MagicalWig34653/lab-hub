@@ -175,7 +175,7 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         let stale = try await tool(t, "invoice_update_document", ["document_id": id, "rev": rev, "due_date": "2026-12-30"])
         XCTAssertEqual((stale["error"] as? [String: Any])?["code"] as? String, "precondition_failed", "\(stale)")
         let warning = try await tool(t, "invoice_finalize_document", ["document_id": id])["error"] as? [String: Any]
-        XCTAssertEqual(warning?["code"] as? String, "einvoice_confirmation_required")
+        XCTAssertEqual(warning?["code"] as? String, "finalization_confirmation_required")
         XCTAssertTrue((warning?["errors"] as? [[String: String]] ?? []).contains(["field": "sender.vat_id", "code": "required"]))
         try await aEq(try await document(s, id)["status"] as? String, "draft")
         let final = try await tool(t, "invoice_finalize_document", ["document_id": id, "allow_without_einvoice": true])

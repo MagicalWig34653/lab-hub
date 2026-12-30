@@ -314,7 +314,7 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         let path = s.docs + "/\(id)/finalize?allow_without_einvoice="
         let check = try await call(app1, .POST, path + "false", token: s.w.alice.token)
         XCTAssertEqual(check.status, .conflict)
-        XCTAssertEqual(check.json["code"] as? String, "einvoice_confirmation_required")
+        XCTAssertEqual(check.json["code"] as? String, "finalization_confirmation_required")
         XCTAssertEqual(check.json["errors"] as? [[String: String]], [["field": "sender.vat_id", "code": "required"]])
         let draft = try await call(app2, .GET, s.docs + "/\(id)", token: s.w.alice.token)
         XCTAssertEqual(draft.json["status"] as? String, "draft")

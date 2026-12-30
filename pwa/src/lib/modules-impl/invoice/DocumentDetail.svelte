@@ -172,10 +172,10 @@
 		missingSender = false;
 		let showEInvoiceProblem = false;
 		try {
-			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'einvoice_confirmation_required');
+			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'finalization_confirmation_required');
 			if (doc.kind === 'invoice') void loadBalance();
 		} catch (e) {
-			if (e instanceof ApiError && (e.code === 'einvoice_confirmation_required' || e.code === 'xml_unavailable')) {
+			if (e instanceof ApiError && (e.code === 'finalization_confirmation_required' || e.code === 'xml_unavailable')) {
 				eInvoiceProblem = e;
 				showEInvoiceProblem = true;
 			} else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;

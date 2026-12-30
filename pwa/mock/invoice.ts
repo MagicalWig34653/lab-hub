@@ -666,7 +666,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			if (!series) ctx.fail(422, 'validation_failed', 'Keine aktive Nummernserie');
 			const facturx = sender?.vat_id ? [] : ['sender.vat_id'];
 			if (doc.kind === 'invoice' && facturx.length && (sender?.require_einvoice || ctx.query.get('allow_without_einvoice') === 'false')) {
-				ctx.send(409, { code: sender?.require_einvoice ? 'xml_unavailable' : 'einvoice_confirmation_required', status: 409,
+				ctx.send(409, { code: sender?.require_einvoice ? 'xml_unavailable' : 'finalization_confirmation_required', status: 409,
 					errors: facturx.map((field) => ({ field, code: 'required' })) });
 				return true;
 			}

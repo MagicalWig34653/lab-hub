@@ -107,8 +107,10 @@ final class InvoiceDocumentTextTests: InvoicePaymentTestBase, @unchecked Sendabl
             let text = ((result["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
             return (result["isError"] as? Bool ?? false, text, (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:])
         }
-        let sender = try await tool("invoice_update_sender", ["header_text": "Guten Tag,\nwir berechnen:", "footer_text": "Danke"])
+        let sender = try await tool("invoice_update_sender", ["header_text": "Guten Tag,\nwir berechnen:", "footer_text": "Danke", "vat_id": "DE123456789", "country": "DE"])
         XCTAssertEqual(sender.value["header_text"] as? String, "Guten Tag,\nwir berechnen:", sender.text)
+        let customer = try await tool("invoice_update_customer", ["customer_id": s.contact, "street": "Musterweg 1", "postal_code": "12345", "city": "Musterstadt", "country": "DE"])
+        XCTAssertFalse(customer.error, customer.text)
         let lines: [[String: Any]] = [["kind": "heading", "description": "Montage"], ["kind": "item", "description": "Aufbau\nmit Anfahrt", "quantity": "3", "unit": "Std.", "unit_price": "50", "tax_rate": "19"]]
         let created = try await tool("invoice_create_document", ["kind": "invoice", "customer_id": s.contact, "lines": lines])
         XCTAssertEqual(created.value["header_text"] as? String, "Guten Tag,\nwir berechnen:", created.text)
@@ -118,6 +120,7 @@ final class InvoiceDocumentTextTests: InvoicePaymentTestBase, @unchecked Sendabl
         XCTAssertTrue(refused.text.contains("delivery_date"), refused.text)
         let changed = try await tool("invoice_update_document", ["document_id": id, "delivery_date": "2026-12-01", "delivery_period": "month"])
         XCTAssertEqual(changed.value["delivery_date"] as? String, "2026-12-31", changed.text)
-        try await aEq(try await tool("invoice_finalize_document", ["document_id": id]).value["status"] as? String, "final")
+        let final = try await tool("invoice_finalize_document", ["document_id": id])
+        XCTAssertEqual(final.value["status"] as? String, "final", final.text)
     }
 }

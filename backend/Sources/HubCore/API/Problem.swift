@@ -83,7 +83,7 @@ public enum ProblemCatalog {
         "render_failed": "Das PDF konnte nicht erzeugt werden. Die Erzeugung lässt sich erneut anstoßen.",
         "render_not_started": "Für diesen Beleg wurde noch kein PDF angefordert. Die Erzeugung lässt sich anstoßen.",
         "xml_unavailable": "Für diesen Beleg gibt es keine E-Rechnung. Die Gründe stehen in den Fehlerangaben.",
-        "einvoice_confirmation_required": "Beim Abschließen würde keine E-Rechnung entstehen. Die Gründe stehen in den Fehlerangaben.",
+        "finalization_confirmation_required": "Bitte bestätige das Abschließen. Die Gründe stehen in den Fehlerangaben.",
         "render_file_missing": "Die Datei des PDF fehlt im Speicher. Bitte den Administrator informieren.",
         "document_link_locked": "Verknüpfungen aus Umwandlung und Gutschrift können nicht entfernt werden.",
         "payment_voided": "Die Zahlung ist storniert.",

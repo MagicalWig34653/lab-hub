@@ -612,7 +612,7 @@ enum InvoiceDocuments {
             } else if kind == "invoice", !allowWithoutEInvoice {
                 let issues = InvoiceEInvoice.build(documentJSON, profile: .en16931).issues
                 if !issues.isEmpty {
-                    throw HubError(.conflict, "einvoice_confirmation_required", errors: issues.map { FieldError(field: $0.field, code: $0.code) })
+                    throw HubError(.conflict, "finalization_confirmation_required", errors: issues.map { FieldError(field: $0.field, code: $0.code) })
                 }
             }
         }
