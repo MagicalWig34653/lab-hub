@@ -18,6 +18,14 @@ import type { DmsContext } from './dms.ts';
  */
 
 type Kind = 'quote' | 'order_confirmation' | 'delivery_note' | 'invoice' | 'credit_note';
+/** Names as a company sets them up. */
+const NAMES: Record<Kind, [type: string, series: string]> = {
+	quote: ['Angebot', 'Angebote'],
+	order_confirmation: ['Auftrag', 'Aufträge'],
+	delivery_note: ['Lieferschein', 'Lieferscheine'],
+	invoice: ['Rechnung', 'Rechnungen'],
+	credit_note: ['Gutschrift', 'Gutschriften']
+};
 const PREFIX: Record<Kind, string> = { quote: 'AN', order_confirmation: 'AB', delivery_note: 'LS', invoice: 'RE', credit_note: 'GS' };
 const CONVERSIONS: Partial<Record<Kind, Kind[]>> = {
 	quote: ['order_confirmation', 'delivery_note', 'invoice'],
@@ -161,12 +169,12 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (!s) {
 			const now = new Date().toISOString();
 			const kinds = seedMasters ? (Object.keys(PREFIX) as Kind[]) : [];
-			const series: Series[] = kinds.map((kind) => ({ id: randomUUID(), code: kind, name: kind, number_format: `${PREFIX[kind]}-{N:4}`, start_number: 1, active: true, created_at: now, updated_at: now }));
+			const series: Series[] = kinds.map((kind) => ({ id: randomUUID(), code: kind, name: NAMES[kind][1], number_format: `${PREFIX[kind]}-{N:4}`, start_number: 1, active: true, created_at: now, updated_at: now }));
 			s = {
 				types: kinds.map((kind, i) => ({
 					id: randomUUID(),
 					code: kind,
-					name: kind,
+					name: NAMES[kind][0],
 					kind,
 					default_series_id: series[i].id,
 					active: true,
@@ -624,6 +632,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		}
 		if (doc && ctx.method === 'POST' && action === 'credit-note') {
 			can('invoice.document.create');
+			const first = once(ctx, doc);
+			if (!first) return true;
+			ctx = first;
 			if (doc.kind !== 'invoice') return wrong('id', 'not_an_invoice');
 			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
 			const type = s.types.find((t) => t.id === ctx.json.document_type_id);
@@ -701,6 +712,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (ctx.method === 'POST' && id && action === 'convert') {
 			can('invoice.document.create');
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			const first = once(ctx, doc);
+			if (!first) return true;
+			ctx = first;
 			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
 			const type = s.types.find((t) => t.id === ctx.json.document_type_id);
 			if (!type) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');

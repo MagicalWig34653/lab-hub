@@ -114,7 +114,7 @@ for (const [device, viewport] of [
 		// part payment: the effect is said before saving, too much cannot be saved
 		await expect(page.getByTestId('invoice-open-amount')).toHaveText(euro('1.190,00 €'));
 		await page.getByTestId('invoice-pay-add').click();
-		await expect(page.getByTestId('payment-amount')).toHaveValue('1190');
+		await expect(page.getByTestId('payment-amount')).toHaveValue('1190,00');
 		await expect(page.getByTestId('payment-effect')).toHaveText('Danach ist die Rechnung bezahlt.');
 		await page.getByTestId('payment-amount').fill('1.200,00');
 		await expect(page.getByTestId('payment-effect')).toHaveText(/10,00\s€ mehr als offen\. Bitte prüfen\./);
@@ -300,6 +300,210 @@ test('payments that do not load or save: said plainly, nothing typed is lost', a
 	await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(1);
 });
 
+test('phone: a credit note that is too high says so where the button is', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await finalInvoice(page);
+	await page.setViewportSize({ width: 375, height: 667 });
+	await page.getByTestId('invoice-credit').click();
+	await page.getByTestId('invoice-edit').click();
+	await page.getByTestId('invoice-line-quantity').fill('20');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-saved')).toBeVisible();
+	await page.getByTestId('invoice-finalize').click();
+	const said = page.getByTestId('error-banner');
+	await expect(said).toContainText('mehr, als auf der Rechnung noch übrig ist');
+	await expect(said).toBeInViewport({ ratio: 1 });
+	await expect(page.getByTestId('invoice-edit')).toBeInViewport({ ratio: 1 });
+	await expect(page.getByTestId('invoice-saved')).toHaveCount(0);
+	await expectNoSeriousA11y(page);
+});
+
+test('narrow phones: method and amount of a payment never overlap', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await finalInvoice(page);
+	await pay(page, '1190');
+	const row = page.getByTestId('invoice-pay-entry');
+	for (const width of [320, 344, 360, 375, 390, 412, 640, 820]) {
+		await page.setViewportSize({ width, height: 800 });
+		await noSidewaysScroll(page);
+		// the boxes of the texts themselves, not of the elements around them
+		const [what, amount] = await row.locator('span').evaluateAll((spans) =>
+			spans.slice(0, 2).map((span) => {
+				const range = document.createRange();
+				range.selectNodeContents(span);
+				const { left, right, top, bottom } = range.getBoundingClientRect();
+				return { left, right, top, bottom };
+			})
+		);
+		expect(what.right <= amount.left || what.bottom <= amount.top, `${width} px: ${JSON.stringify([what, amount])}`).toBe(true);
+	}
+});
+
+/** The server does its work, the answer never arrives. */
+const loseAnswer = (page: Page, url: string, method = 'POST') =>
+	page.route(url, async (route) => {
+		if (route.request().method() !== method) return route.fallback();
+		await route.fetch();
+		await route.abort('connectionreset');
+	});
+
+test('payment: the answer gets lost, the window says it is unclear and saving again books once', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await finalInvoice(page);
+	await page.getByTestId('invoice-pay-add').click();
+	await page.getByTestId('payment-amount').fill('100');
+	await loseAnswer(page, '**/payments');
+	await page.getByTestId('payment-save').click();
+	const said = page.getByTestId('payment-form').getByTestId('error-banner');
+	await expect(said).toContainText('Ob die Zahlung gebucht wurde, ist unklar.');
+	await expect(said).toContainText('nicht doppelt gebucht');
+	// only the very same payment may be repeated: another amount would be a second one
+	await expect(page.getByTestId('payment-amount')).toBeDisabled();
+	await page.unroute('**/payments');
+	await page.getByTestId('payment-save').click();
+	await expect(page.getByTestId('invoice-pay-said')).toHaveText('Zahlung gespeichert.');
+	await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(1);
+	await expect(page.getByTestId('invoice-open-amount')).toHaveText(euro('1.090,00 €'));
+
+	// closing instead of repeating: the list shows what the server has
+	await page.getByTestId('invoice-pay-add').click();
+	await page.getByTestId('payment-amount').fill('90');
+	await loseAnswer(page, '**/payments');
+	await page.getByTestId('payment-save').click();
+	await expect(said).toContainText('unklar');
+	await page.getByTestId('payment-sheet-cancel').click();
+	await expect(page.getByTestId('payment-sheet-leave')).toBeHidden();
+	await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(2);
+	await expect(page.getByTestId('invoice-open-amount')).toHaveText(euro('1.000,00 €'));
+	await page.unroute('**/payments');
+
+	// without any connection the window opens again with the open question, not with a new payment
+	await page.getByTestId('invoice-pay-add').click();
+	await page.getByTestId('payment-amount').fill('10');
+	await page.route('**/payments', (route) => route.abort('connectionreset'));
+	await page.route('**/balance', (route) => route.abort('connectionreset'));
+	await page.getByTestId('payment-save').click();
+	await expect(said).toContainText('unklar');
+	await page.getByTestId('payment-sheet-cancel').click();
+	await expect(page.getByTestId('payment-sheet')).toBeHidden();
+	await page.getByTestId('invoice-pay-add').click();
+	await expect(said).toContainText('unklar');
+	await expect(page.getByTestId('payment-amount')).toHaveValue('10');
+	await page.unroute('**/payments');
+	await page.unroute('**/balance');
+	await page.getByTestId('payment-save').click();
+	await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(3);
+	await expect(page.getByTestId('invoice-open-amount')).toHaveText(euro('990,00 €'));
+});
+
+test('taking a payment back, finalizing and crediting: a lost answer is said plainly and trying again does nothing twice', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await finalInvoice(page);
+	await pay(page, '100');
+	await loseAnswer(page, '**/payments/*', 'DELETE');
+	await page.getByTestId('invoice-pay-take-back').click();
+	await page.getByTestId('payment-take-back-confirm').click();
+	await expect(page.getByTestId('payment-take-back-error')).toContainText('unklar');
+	await page.unroute('**/payments/*');
+	await page.getByTestId('payment-take-back-confirm').click();
+	await expect(page.getByTestId('invoice-pay-said')).toHaveText('Zahlung zurückgenommen.');
+	await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(0);
+
+	await loseAnswer(page, '**/credit-note');
+	await page.getByTestId('invoice-credit').click();
+	await expect(page.getByTestId('error-banner')).toContainText('unklar');
+	await page.unroute('**/credit-note');
+	await page.getByTestId('invoice-credit').click();
+	await expect(page.getByTestId('invoice-credit-hint')).toBeVisible();
+
+	await page.route('**/finalize?*', (route) => route.abort('connectionreset'));
+	await page.getByTestId('invoice-finalize').click();
+	await expect(page.getByTestId('error-banner')).toContainText('unklar');
+	await page.unroute('**/finalize?*');
+	// this time the server finalizes it: the page looks itself and goes on
+	await loseAnswer(page, '**/finalize?*');
+	await page.getByTestId('invoice-finalize').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText(/Gutschrift GS-/);
+	await expect(page.getByTestId('error-banner')).toHaveCount(0);
+	await page.goto('/invoice');
+	await expect(page.getByTestId('invoice-row').filter({ hasText: 'Gutschrift' })).toHaveCount(1);
+});
+
+test('missing input is said at every field it belongs to', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=invoice');
+	await page.getByTestId('invoice-issue-date').fill('');
+	await page.getByTestId('invoice-save-finalize').click();
+	/** The field is marked and names its own message. */
+	const says = async (testid: string, text: string) => {
+		const field = page.getByTestId(testid).first();
+		await expect(field).toHaveAttribute('aria-invalid', 'true');
+		await expect(field).toHaveAccessibleDescription(new RegExp(text));
+		await expect(page.locator(`[id="${(await field.getAttribute('aria-describedby'))!.split(' ').at(-1)}"]`)).toBeVisible();
+	};
+	await says('invoice-contact', 'Bitte wähle einen Kunden.');
+	await says('invoice-issue-date', 'Bitte gib ein gültiges Belegdatum an.');
+	await says('invoice-delivery-date', 'Bitte gib an, wann du geliefert oder geleistet hast');
+	await says('invoice-line-description', 'Bitte gib mindestens eine Position an.');
+	await page.getByTestId('invoice-line-quantity').first().fill('x');
+	await says('invoice-line-description', 'Bitte prüfe diese Angabe.');
+	await says('invoice-line-quantity', 'Bitte prüfe diese Angabe.');
+	await says('invoice-line-price', 'Bitte prüfe diese Angabe.');
+	await page.getByTestId('invoice-line-tax').first().fill('');
+	await says('invoice-line-tax', 'Bitte prüfe diese Angabe.');
+	await expectNoSeriousA11y(page);
+	await fillInvoice(page);
+	await page.getByTestId('invoice-line-tax').first().fill('19');
+	await page.getByTestId('invoice-issue-date').fill(iso());
+	await term(page, 'Anderes Datum');
+	await page.getByTestId('invoice-due-date').fill(iso(-3));
+	await says('invoice-due-date', 'Die Fälligkeit darf nicht vor dem Rechnungsdatum liegen.');
+	await page.getByTestId('invoice-due-date').fill(iso(3));
+	await expect(page.locator('[data-testid="invoice-form"] [aria-invalid="true"]')).toHaveCount(0);
+});
+
+test('a member reads who finalizes and who enters payments', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await finalInvoice(page);
+	const invoice = page.url();
+	await expect(page.getByTestId('invoice-pay-who')).toHaveCount(0);
+	await helper(page, 'role', { role: 'member' });
+	await page.goto(invoice);
+	await expect(page.getByTestId('invoice-pay-who')).toHaveText('Zahlungen tragen der Inhaber und die Buchhaltung ein.');
+	await page.goto('/invoice/new?kind=invoice');
+	await expect(page.getByTestId('invoice-finalize-who')).toContainText('Abschließen können der Inhaber und die Buchhaltung.');
+	await fillInvoice(page);
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
+	await expect(page.getByTestId('invoice-finalize')).toHaveCount(0);
+	await expect(page.getByTestId('invoice-finalize-who')).toContainText('Abschließen können der Inhaber und die Buchhaltung.');
+	await expectNoSeriousA11y(page);
+});
+
+test('small things: full cents in the suggestion, the next step stands out, totals once on the phone', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=order_confirmation');
+	await fillInvoice(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.getByTestId('invoice-save').scrollIntoViewIfNeeded();
+	await expect(page.getByTestId('invoice-preview-totals')).toBeInViewport();
+	await expect(page.getByTestId('invoice-mobile-totals')).not.toBeInViewport();
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.getByTestId('invoice-save').click();
+	await page.getByTestId('invoice-finalize').click();
+	await expect(page.getByTestId('invoice-pdf-view')).toBeVisible();
+	const colour = (testid: string) => page.getByTestId(testid).evaluate((e) => getComputedStyle(e).backgroundColor);
+	expect(await colour('invoice-pdf-view')).toBe(await colour('invoice-pdf-download'));
+	expect(await colour('invoice-convert-invoice')).not.toBe(await colour('invoice-pdf-view'));
+	expect(await colour('invoice-convert-delivery_note')).not.toBe(await colour('invoice-convert-invoice'));
+	await page.goto('/invoice/new?kind=invoice');
+	await fillInvoice(page, '126');
+	await page.getByTestId('invoice-line-price').fill('12,59664');
+	await page.getByTestId('invoice-save-finalize').click();
+	await page.getByTestId('invoice-pay-add').click();
+	await expect(page.getByTestId('payment-amount')).toHaveValue('149,90');
+});
+
 test('first number per year: 100 in every year, the running one goes on', async ({ page, context }) => {
 	await bootstrap(page, context);
 	const year = new Date().getFullYear();
@@ -320,7 +524,7 @@ test('first number per year: 100 in every year, the running one goes on', async 
 	await expect(page.getByTestId('series-start')).toHaveValue('100');
 	await expect(page.getByTestId('series-next')).toHaveCount(0);
 	await page.getByTestId('series-cancel').click();
-	const type = page.getByTestId('type-row').filter({ hasText: 'invoice' });
+	const type = page.getByTestId('type-row').filter({ hasText: 'Rechnungen' });
 	await type.getByTestId('type-edit').click();
 	await page.getByTestId('type-series').selectOption({ label: 'Rechnungen je Jahr' });
 	await page.getByTestId('type-save').click();
