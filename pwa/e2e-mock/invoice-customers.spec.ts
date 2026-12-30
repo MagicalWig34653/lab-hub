@@ -33,6 +33,8 @@ const contacts = (page: Page, list: Seed[], clear = true) => helper(page, 'conta
 const many = (count: number, extra: Record<string, unknown> = {}): Seed[] => Array.from({ length: count }, (_, i) => ({ name: `Kunde ${String(i + 1).padStart(3, '0')}`, addresses: [address], ...extra }));
 
 async function expectNoSeriousA11y(page: Page) {
+	// A button that just changed its look fades from dark words to white ones (card 805C373A): measure the end of it.
+	await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity));
 	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 	const bad = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
