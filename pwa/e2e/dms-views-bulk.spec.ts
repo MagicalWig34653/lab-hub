@@ -170,7 +170,24 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	// 6. phone (390 px): the same view and the bulk bar, no horizontal scroll
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/dms');
+	// After the bulk trash the unfiltered list has three rows too, so the row count cannot tell it from the view's result. A row ticked on
+	// the old list can end up being the very row ticked again once the result has replaced it in another order. Hold the search back to
+	// prove the old list stays marked as loading, then tick only after it has been replaced.
+	const list = page.locator('section[aria-labelledby="dms-list-title"]');
+	const viewSearch = /\/dms\/search\?.*q=Stromrechnung/;
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(viewSearch, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const requested = page.waitForRequest(viewSearch);
 	await page.getByTestId('dms-view').filter({ hasText: 'Stromrechnungen' }).click();
+	await requested;
+	await expect(list).toHaveAttribute('aria-busy', 'true');
+	release();
+	await expect(list).toHaveAttribute('aria-busy', 'false');
+	await page.unroute(viewSearch);
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 	await shots(page, 'ansicht-offen');
