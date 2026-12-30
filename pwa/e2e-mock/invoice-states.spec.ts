@@ -41,10 +41,9 @@ async function expectNoSeriousA11y(page: Page) {
 
 /** Colours fade after a scheme or width change; axe and the picture must see the final ones. */
 async function settled(page: Page) {
-	await page.evaluate(async () => {
-		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-		await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})));
-	});
+	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+	// Asked anew each time: waiting for `finished` of each transition once hung in CI until the test ran out of time.
+	await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).length)).toBe(0);
 }
 
 /** State check: axe in light and dark at 1280 and 390 px, plus a picture of each. */
