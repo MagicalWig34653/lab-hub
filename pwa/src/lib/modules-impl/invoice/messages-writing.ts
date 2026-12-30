@@ -1,7 +1,7 @@
 /** Messages of "write an invoice" (card 87A186A3): new invoice, payment term, payments, credit note, e-invoice. */
 export const writingDe: Record<string, string> = {
 	'invoice.new.invoice': 'Neue Rechnung',
-	'invoice.new.hintInvoice': 'Direkt anlegen, ohne Auftrag vorher.',
+	'invoice.new.hintInvoice': 'Ein Angebot oder ein Auftrag ist dafür nicht nötig.',
 	'invoice.form.titleInvoice': 'Neue Rechnung',
 	'invoice.form.invoiceDate': 'Rechnungsdatum',
 	'invoice.form.serviceDate': 'Leistungsdatum',
@@ -146,6 +146,8 @@ export const writingDe: Record<string, string> = {
 	'invoice.form.line.up': '{name} nach oben',
 	'invoice.form.line.down': '{name} nach unten',
 	'invoice.form.line.remove': '{name} entfernen',
+	'invoice.form.line.removed': '{name} ist entfernt.',
+	'invoice.form.line.undo': 'Rückgängig',
 	'invoice.detail.missingService': 'Zum Abschließen fehlt noch das Leistungsdatum: der Tag oder Monat, in dem du geliefert oder geleistet hast.',
 	'invoice.detail.enterService': 'Leistungsdatum eintragen',
 	'invoice.detail.preview': 'Vorschau ansehen',
@@ -157,7 +159,7 @@ export const writingDe: Record<string, string> = {
 
 export const writingEn: Record<string, string> = {
 	'invoice.new.invoice': 'New invoice',
-	'invoice.new.hintInvoice': 'Write it directly, without an order first.',
+	'invoice.new.hintInvoice': 'No quote or order is needed for this.',
 	'invoice.form.titleInvoice': 'New invoice',
 	'invoice.form.invoiceDate': 'Invoice date',
 	'invoice.form.serviceDate': 'Date of service',
@@ -302,6 +304,8 @@ export const writingEn: Record<string, string> = {
 	'invoice.form.line.up': 'Move {name} up',
 	'invoice.form.line.down': 'Move {name} down',
 	'invoice.form.line.remove': 'Remove {name}',
+	'invoice.form.line.removed': '{name} was removed.',
+	'invoice.form.line.undo': 'Undo',
 	'invoice.detail.missingService': 'The date of supply is still missing: the day or month in which you delivered or did the work. Finalizing needs it.',
 	'invoice.detail.enterService': 'Enter date of supply',
 	'invoice.detail.preview': 'Show preview',

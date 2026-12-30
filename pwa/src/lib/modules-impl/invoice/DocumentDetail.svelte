@@ -13,6 +13,7 @@
 	import { workspace } from '#lib/workspace.svelte';
 	import { CONVERSIONS, gapKeys, orderStateKey, paymentState, serviceText, toCents, typeForKind, xrechnungSenderGaps } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
+	import DocumentSkeleton from './DocumentSkeleton.svelte';
 	import { lacksAddress, senderGaps, type SenderField } from './customers';
 	import ForeignOrdersBlock from './ForeignOrdersBlock.svelte';
 	import PaymentBlock from './PaymentBlock.svelte';
@@ -365,8 +366,13 @@
 	{#if doc.kind === 'order_confirmation' && doc.status === 'final'}
 		<ForeignOrdersBlock {tenant} documentId={doc.id} />
 	{/if}
-{:else if !error}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+{:else}
+	<PageHeader title={tx('invoice.detail.loadTitle')} testid="invoice-detail-title">
+		{#snippet actions()}
+			<Button href="/invoice" variant="outline">{tx('invoice.detail.back')}</Button>
+		{/snippet}
+	</PageHeader>
+	{#if !error}<DocumentSkeleton shape="page" testid="invoice-detail-loading" />{/if}
 {/if}
 
 <ConfirmDialog

@@ -162,6 +162,26 @@ public struct IdempotencyService: Sendable {
         }
     }
 
+    /// Creates something for a request with an optional `Idempotency-Key`. Without the header `work` just runs in one transaction. With it the answer is stored
+    /// together with the change: the same request under the same key gets that answer again, on any instance, and a failure takes the key back too.
+    public static func create(_ req: Request, tenant: UUID, status: HTTPStatus = .created, work: @escaping @Sendable (any SQLDatabase) async throws -> String) async throws -> Response {
+        let stored: StoredResponse
+        if let key = req.headers.first(name: header) {
+            guard !key.isEmpty, key.count <= 255 else { throw HubError(.badRequest, "idempotency_key_required") }
+            var hash = SHA256()
+            hash.update(data: Data("\(req.method.rawValue) \(req.url.path)?\(req.url.query ?? "")\n".utf8))
+            if let body = req.body.data { hash.update(data: Data(buffer: body)) }
+            stored = try await IdempotencyService(try sql(req.db)).executeAtomic(tenant: tenant, key: key, requestHash: hash.finalize().hexString) { s in
+                StoredResponse(status: Int(status.code), body: try await work(s))
+            }
+        } else {
+            stored = StoredResponse(status: Int(status.code), body: try await inTransaction(req.db, work))
+        }
+        var headers = HTTPHeaders()
+        headers.contentType = .json
+        return Response(status: HTTPStatus(statusCode: stored.status), headers: headers, body: .init(string: stored.body))
+    }
+
     /// Löscht Keys, die älter als `retentionSeconds` sind (erledigte und dauerhaft hängende), höchstens `limit` je Aufruf. Rückgabe: Anzahl.
     @discardableResult
     public func purgeExpired(retentionSeconds: Int = IdempotencyService.defaultRetentionSeconds, limit: Int = 500) async throws -> Int {

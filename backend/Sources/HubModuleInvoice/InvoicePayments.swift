@@ -118,7 +118,7 @@ enum InvoicePayments {
 
     static func create(_ req: Request) async throws -> Response {
         let caller = try InvoiceCaller(req), body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await fetch(try await insert(body, caller, on: s), tenant: caller.tenant, on: s) }
+        return try await IdempotencyService.create(req, tenant: caller.tenant) { s in try await fetch(try await insert(body, caller, on: s), tenant: caller.tenant, on: s) }
     }
 
     private static func insert(_ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> UUID {
@@ -223,7 +223,7 @@ enum InvoicePayments {
 
     static func allocate(_ req: Request) async throws -> Response {
         let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await allocate(id, body, caller, on: s) }
+        return try await IdempotencyService.create(req, tenant: caller.tenant) { s in try await allocate(id, body, caller, on: s) }
     }
 
     private static func allocate(_ id: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
@@ -383,7 +383,7 @@ enum InvoicePayments {
     /// Records a payment and allocates it to the invoice in one transaction, so no payment is left without its invoice. Answers with the balance.
     static func record(_ req: Request) async throws -> Response {
         let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant) { s in try await record(id, body, caller, on: s) }
+        return try await IdempotencyService.create(req, tenant: caller.tenant) { s in try await record(id, body, caller, on: s) }
     }
 
     static func record(_ document: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {

@@ -219,7 +219,7 @@ struct InvoiceMasterSpec: Sendable {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let body = try InvoiceValidation.body(req)
         let spec = self
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
+        return try await IdempotencyService.create(req, tenant: tenant) { s in
             let values = try await spec.checked(body, extra: spec.segment == "series" ? ["next_number"] : [], requireAll: true, tenant: tenant, on: s)
             // `next_number` continues the running period of another program; without it the period begins with the first number of the series.
             var start = 1

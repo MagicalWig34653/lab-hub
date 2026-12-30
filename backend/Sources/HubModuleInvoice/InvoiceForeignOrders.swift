@@ -226,7 +226,7 @@ enum InvoiceForeignOrders {
     static func create(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
+        return try await IdempotencyService.create(req, tenant: tenant) { s in
             try onlyKeys(body, ["document_id", "supplier_id", "what", "ordered_on", "promised_on", "cost", "currency", "note"])
             guard case .string(let rawDocument)? = body["document_id"] else { throw InvoiceError.invalid("document_id", "required") }
             guard let document = UUID(uuidString: rawDocument) else { throw InvoiceError.invalid("document_id") }

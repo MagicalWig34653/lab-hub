@@ -87,7 +87,7 @@ export const emptyHeading = (): LineDraft => ({ kind: 'heading', description: ''
 
 /** Number of the item at `index` as the PDF counts it: headings and text lines have none. */
 export const itemNumber = (lines: readonly LineDraft[], index: number): number => lines.slice(0, index + 1).filter(isItem).length;
-const isItem = (line: LineDraft) => line.kind === undefined || line.kind === 'item';
+export const isItem = (line: LineDraft) => line.kind === undefined || line.kind === 'item';
 
 export type DraftProblem = 'contact' | 'issueDate' | 'dueDate' | 'serviceDate' | 'noLines' | { line: number; field: 'description' | 'quantity' | 'unitPrice' | 'taxRate' };
 
@@ -140,7 +140,8 @@ export function toPatch(form: DraftForm, kind: DocumentKind) {
 
 const negate = (value: string) => (/^-?[0.,]*$/.test(value) ? value : value.startsWith('-') ? value.slice(1) : `-${value}`);
 
-const isFilled = (l: LineDraft) => !!(l.description.trim() || l.unitPrice.trim());
+/** Something was typed into this line. */
+export const isFilled = (l: LineDraft) => !!(l.description.trim() || l.unitPrice.trim());
 const filled = (lines: readonly LineDraft[]) => lines.filter(isFilled);
 
 /** The lines as the API takes them; still empty rows are left out. A credit note is typed with positive quantities and stored

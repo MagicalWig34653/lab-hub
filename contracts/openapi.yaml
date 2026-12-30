@@ -1210,9 +1210,11 @@ paths:
     post:
       operationId: createContact
       summary: Kontakt anlegen (Berechtigung contact.contact.create); die Antwort nennt moegliche Dubletten (gleiche USt-ID oder IBAN), legt aber immer an
+      description: "Optional Idempotency-Key: Geht die Antwort verloren, liefert dieselbe Anfrage unter demselben Key den schon angelegten Kontakt und legt keinen zweiten an; anderer Inhalt unter demselben Key 422 idempotency_key_reused."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 255 } }
       requestBody:
         required: true
         content:

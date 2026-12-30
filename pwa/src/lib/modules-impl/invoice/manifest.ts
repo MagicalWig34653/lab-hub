@@ -108,6 +108,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.noType': 'Für diese Belegart gibt es noch keinen aktiven Belegtyp mit Nummernserie.',
 
 			'invoice.detail.back': 'Zurück zu den Belegen',
+			'invoice.detail.loadTitle': 'Beleg',
 			'invoice.detail.customer': 'Kunde',
 			'invoice.detail.lines': 'Positionen',
 			'invoice.detail.net': 'Netto',
@@ -119,7 +120,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.titleEdit': 'Entwurf bearbeiten: {kind}',
 			'invoice.form.notDraft': 'Dieser Beleg ist abgeschlossen und kann nicht mehr bearbeitet werden.',
 			'invoice.form.toDocument': 'Zum Beleg',
-			'invoice.form.leadEdit': 'Die Summen rechnet der Server mit. Gespeichert wird erst mit „Änderungen speichern“.',
+			'invoice.form.leadEdit': 'Die Summen aktualisieren sich beim Tippen. Gespeichert wird erst mit „Änderungen speichern“.',
 			'invoice.form.saveEdit': 'Änderungen speichern',
 			'invoice.form.line.text': 'Textzeile',
 			'invoice.preview.title': 'Summen',
@@ -323,6 +324,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.noType': 'There is no active document type with a number series for this kind yet.',
 
 			'invoice.detail.back': 'Back to the documents',
+			'invoice.detail.loadTitle': 'Document',
 			'invoice.detail.customer': 'Customer',
 			'invoice.detail.lines': 'Lines',
 			'invoice.detail.net': 'Net',
@@ -334,7 +336,7 @@ export const invoiceManifest: ModuleManifest = {
 			'invoice.form.titleEdit': 'Edit draft: {kind}',
 			'invoice.form.notDraft': 'This document is finalized and can no longer be edited.',
 			'invoice.form.toDocument': 'Open the document',
-			'invoice.form.leadEdit': 'The server calculates the totals as you type. Nothing is stored until you save the changes.',
+			'invoice.form.leadEdit': 'The totals follow as you type. Nothing is stored until you save the changes.',
 			'invoice.form.saveEdit': 'Save changes',
 			'invoice.form.line.text': 'Text line',
 			'invoice.preview.title': 'Totals',

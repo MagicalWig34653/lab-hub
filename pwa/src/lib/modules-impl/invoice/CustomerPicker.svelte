@@ -98,7 +98,7 @@
 		<button
 			bind:this={trigger}
 			type="button"
-			class="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3 {invalid ? 'border-destructive' : ''}"
+			class="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3 {invalid ? 'border-destructive dark:border-destructive ring-destructive/20 ring-3' : ''}"
 			aria-expanded={open}
 			aria-controls={`${uid}-list`}
 			aria-labelledby={`${uid}-label ${uid}-value`}

@@ -551,7 +551,8 @@ export const contactApi = {
 		return items;
 	},
 	get: (tenant: string, id: string) => request<Contact>('GET', `/tenants/${tenant}/contacts/${id}`),
-	create: (tenant: string, input: ContactInput) => request<Contact>('POST', `/tenants/${tenant}/contacts`, input),
+	/** `key`: the same request under the same key creates nothing twice, see `CreateOnce`. */
+	create: (tenant: string, input: ContactInput, key: string) => request<Contact>('POST', `/tenants/${tenant}/contacts`, input, { 'Idempotency-Key': key }),
 	update: (tenant: string, id: string, input: ContactInput) => request<Contact>('PATCH', `/tenants/${tenant}/contacts/${id}`, input),
 	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/contacts/${id}`)
 };
@@ -645,7 +646,8 @@ export const invoiceApi = {
 	list: (tenant: string, query: { kind?: string; status?: string } = {}) =>
 		request<operations['listInvoiceDocuments']['responses'][200]['content']['application/json']>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
-	create: (tenant: string, input: InvoiceDocumentInput) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input),
+	/** `key`: the same request under the same key creates nothing twice, see `CreateOnce`. */
+	create: (tenant: string, input: InvoiceDocumentInput, key: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input, { 'Idempotency-Key': key }),
 	finalize: (tenant: string, id: string, allowWithoutEInvoice: boolean) =>
 		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize?allow_without_einvoice=${allowWithoutEInvoice}`, {}),
 	/** Replaces the given fields of a draft; `rev` goes into If-Match, a concurrent change answers 412. */
