@@ -22,7 +22,13 @@ async function checkView(page: Page, name: string) {
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 			const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 			expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
-			if (shotDir) await page.screenshot({ path: `${shotDir}/belegliste-${name}-${width}-${colorScheme}.png`, fullPage: true, animations: 'disabled' });
+			if (shotDir) {
+				// With a full-page screenshot the fixed phone navigation covers the middle of the list.
+				const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+				if (pageHeight > height) await page.setViewportSize({ width, height: pageHeight });
+				await page.screenshot({ path: `${shotDir}/belegliste-${name}-${width}-${colorScheme}.png`, animations: 'disabled' });
+				if (pageHeight > height) await page.setViewportSize({ width, height });
+			}
 		}
 	}
 	await page.setViewportSize({ width: 1280, height: 900 });
