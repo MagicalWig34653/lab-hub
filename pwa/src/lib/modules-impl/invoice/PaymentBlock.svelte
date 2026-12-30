@@ -9,7 +9,7 @@
 	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { fromCents, paymentEffect, paymentState, plainDecimal, toCents, todayIso } from './documents';
+	import { fromCents, paymentEffect, plainDecimal, toCents, todayIso } from './documents';
 
 	/** What is still open on a final invoice, its payments and credit notes; enter a payment and take one back (card 87A186A3). */
 	let { tenant, balance = $bindable() }: { tenant: string; balance: InvoiceBalance } = $props();
@@ -20,7 +20,7 @@
 	const entryText = (entry: InvoiceBalance['allocations'][number]) => tx('invoice.pay.entry', { date: day(entry.paid_on), method: tx(`invoice.pay.method.${entry.method}`) });
 	const uid = $props.id();
 
-	const payState = $derived(paymentState(balance));
+	const payState = $derived(balance.payment_state);
 	const mayWrite = $derived(workspace.can('invoice.payment.write'));
 	/** What is left after payments and credit notes. */
 	const open = $derived(balance.total_balance);

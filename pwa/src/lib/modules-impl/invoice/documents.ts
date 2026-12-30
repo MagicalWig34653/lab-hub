@@ -241,12 +241,8 @@ export function termOf(issueDate: string, dueDate: string, options: readonly num
 	return options.find((days) => addDays(issueDate, days) === dueDate) ?? 'date';
 }
 
-export type PaymentState = 'open' | 'partial' | 'settled' | 'credited' | 'overpaid';
-
-/** What the invoice says about its payments; one that only credit notes settled was credited, not paid. */
-export function paymentState(b: Pick<InvoiceBalance, 'payment_status' | 'paid' | 'skonto'>): PaymentState {
-	return b.payment_status === 'settled' && Number(b.paid) + Number(b.skonto) === 0 ? 'credited' : b.payment_status;
-}
+/** Colours of the state badge in the list and on the opened document; only "overdue" stands out. */
+export const stateBadge = (state: string | null | undefined): string => (state === 'overdue' ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground');
 
 export const toCents = (amount: string): number => Math.round(Number(amount) * 100);
 export const fromCents = (cents: number): string => (cents / 100).toFixed(2);

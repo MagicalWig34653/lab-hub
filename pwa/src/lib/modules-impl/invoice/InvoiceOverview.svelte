@@ -6,7 +6,7 @@
 	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { ENTRY_KINDS, orderStateKey, typeForKind } from './documents';
+	import { ENTRY_KINDS, orderStateKey, stateBadge, typeForKind } from './documents';
 
 	/** `filter` (card 3388EE4C): only unpaid invoices, as linked from the start page. */
 	let { tenant, filter = null }: { tenant: string; filter?: OpenItemFilter | null } = $props();
@@ -24,7 +24,9 @@
 			items = result.items;
 			hasMore = result.has_more === true;
 		} catch (e) {
-			error = { message: errorMessage(e), canRetry: !(e instanceof ApiError && e.status === 403) };
+			const forbidden = e instanceof ApiError && e.status === 403;
+			const reference = e instanceof ApiError && e.status >= 500 && e.requestId ? ` ${tx('error.reference', { id: e.requestId })}` : '';
+			error = { message: forbidden ? errorMessage(e) : `${tx('invoice.list.loadError')}${reference}`, canRetry: !forbidden };
 		} finally {
 			loading = false;
 		}
@@ -130,7 +132,7 @@
 						{#if filter}<td data-label={tx('invoice.col.due')} class="px-3 py-2">{doc.due_date ? formatDate(doc.due_date, i18n.locale) : '–'}</td>{/if}
 						<td data-label={tx('invoice.col.total')} class="px-3 py-2 text-right tabular-nums">{formatMoney(doc.gross_total, doc.currency, i18n.locale)}</td>
 						<td data-label={tx('invoice.col.state')} class="px-3 py-2">
-							<span class="rounded-md px-1.5 py-0.5 text-xs font-medium {doc.payment_state === 'overdue' ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground'}" data-testid="invoice-state">
+							<span class="rounded-md px-1.5 py-0.5 text-xs font-medium {stateBadge(doc.payment_state)}" data-testid="invoice-state">
 								{tx(stateKey)}
 							</span>
 						</td>
