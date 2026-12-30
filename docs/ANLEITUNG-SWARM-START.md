@@ -110,3 +110,27 @@ um. Geht vorher etwas schief, läuft der alte Stand weiter. Alles, was nach der 
 2. Einrichten wie in Schritt 1, mit demselben Bucket und derselben Domain, aber mit dem alten Schlüssel:
    `SETUP_SECRET_KEY_FILE=/pfad/zum/labhub_secret_key deploy/swarm/setup.sh`
 3. `deploy/swarm/restore.sh 2026-12-31_020000`. Danach mit den bisherigen Passkeys anmelden.
+
+## 5. Kopie außer Haus (SFTP) und „Jetzt sichern“
+
+Die Sicherungen aus Schritt 4 liegen zuerst nur auf dem Datenbank-Knoten. Geht er verloren, sind auch sie weg. Die Kopie an
+ein zweites Ziel stellt der Betreiber im Browser ein, unter **Einstellungen → Sicherung**:
+
+1. Am SFTP-Server einen eigenen Benutzer nur für diese Sicherungen anlegen.
+2. Unter „Zusätzlich kopieren nach“ **SFTP-Server** wählen, Server, Port, Benutzer und auf Wunsch den Ordner eintragen.
+3. Bei „Anmeldung“ das Passwort oder einen privaten Schlüssel ohne Kennwort eingeben und speichern.
+4. **Jetzt sichern** drücken. Die Sicherung beginnt nach wenigen Sekunden. Unter „Stand“ stehen danach „Letzte geprüfte
+   Sicherung“ und „Kopie auf dem SFTP-Server angekommen“.
+
+Am Ziel wird nichts gelöscht: dort selbst aufräumen. Schlägt die Kopie fehl, erscheint ein roter Hinweis mit dem Grund.
+Zum Zurückspielen den Ordner vom SFTP-Server herunterladen und wie unter „Auf einem neuen Server“ verwenden.
+
+## 6. Der Schlüssel `SECRET_KEY`
+
+`SECRET_KEY` verschlüsselt gespeicherte Zugangsdaten, auch die des SFTP-Ziels. Er ist **in keiner Sicherung enthalten**.
+Er gehört in den Passwortmanager (Datei `labhub_secret_key` aus Schritt 1). Er wird nie ersetzt. Nicht mehr zur Hand?
+Auf einem Knoten, auf dem das Backend läuft, zeigt ihn:
+
+```
+docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) sh -c 'cat "$SECRET_KEY_FILE"'; echo
+```
