@@ -163,7 +163,127 @@ test('customers: loading, failed, more than 200, deleted meanwhile', async ({ pa
 	await contacts(page, []);
 	await page.getByTestId('customer-save').click();
 	await expect(page.getByTestId('customer-gone')).toContainText('gelöscht oder zusammengelegt');
+	await expect(page.getByTestId('customer-gone')).toContainText('Deine Eingaben stehen noch da');
 	await expect(page.getByTestId('customer-city')).toHaveValue('Neustadt');
+	// saving cannot work any more
+	await expect(page.getByTestId('customer-save')).toHaveCount(0);
+});
+
+/** The server does the work, the answer never arrives: exactly what a dropped connection does. Counts how often it was asked. */
+async function loseAnswer(page: Page, glob: string, method: string) {
+	const lost = { count: 0 };
+	await page.route(glob, async (route) => {
+		if (route.request().method() !== method) return route.fallback();
+		lost.count++;
+		await route.fetch();
+		await route.abort('connectionreset');
+	});
+	return lost;
+}
+
+test('customer and sender data: saving that fails says so and keeps the input, trying again saves', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await contacts(page, []);
+	const refuse = (glob: string) => page.route(glob, (route) => (route.request().method() === 'GET' ? route.fallback() : route.fulfill({ status: 500, body: '{}' })));
+
+	await page.goto('/invoice/customers/new');
+	await page.getByTestId('customer-name').fill('Beispiel Verlag GmbH');
+	await page.getByTestId('customer-city').fill('Beispielort');
+	await refuse('**/contacts');
+	await page.getByTestId('customer-save').click();
+	const customer = page.getByTestId('customer-form');
+	await expect(customer.getByTestId('error-banner')).toContainText('Nicht gespeichert.');
+	await expect(customer.getByTestId('error-banner')).toContainText('Deine Eingaben stehen noch da.');
+	await expect(page.getByTestId('customer-name')).toHaveValue('Beispiel Verlag GmbH');
+	await expect(page.getByTestId('customer-city')).toHaveValue('Beispielort');
+	await expect(page.getByTestId('customer-save')).toBeEnabled();
+	await page.unroute('**/contacts');
+	await page.getByTestId('customer-save').click();
+	await expect(page.getByTestId('customer-row')).toHaveCount(1);
+
+	// changing a stored customer
+	await page.getByTestId('customer-edit').click();
+	await page.getByTestId('customer-city').fill('Neustadt');
+	await refuse('**/contacts/*');
+	await page.getByTestId('customer-save').click();
+	await expect(customer.getByTestId('error-banner')).toContainText('Nicht gespeichert.');
+	await expect(page.getByTestId('customer-city')).toHaveValue('Neustadt');
+	await page.unroute('**/contacts/*');
+	await page.getByTestId('customer-save').click();
+	await expect(page.getByTestId('customer-row')).toContainText('Neustadt');
+
+	await page.goto('/invoice/sender');
+	await page.getByTestId('sender-phone').fill('0123 456');
+	await refuse('**/invoice/settings');
+	await page.getByTestId('sender-save').click();
+	const sender = page.getByTestId('sender-form');
+	await expect(sender.getByTestId('error-banner')).toContainText('Nicht gespeichert.');
+	await expect(page.getByTestId('sender-phone')).toHaveValue('0123 456');
+	await expect(page.getByTestId('sender-status')).toHaveCount(0);
+	await page.unroute('**/invoice/settings');
+	await page.getByTestId('sender-save').click();
+	await expect(page.getByTestId('sender-status')).toContainText('Gespeichert.');
+	await page.reload();
+	await expect(page.getByTestId('sender-phone')).toHaveValue('0123 456');
+});
+
+test('new customer: the answer gets lost, the page says it is unclear and saving again creates nothing twice', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await contacts(page, []);
+	const fill = async (name: string) => {
+		await page.getByTestId('customer-name').fill(name);
+		await page.getByTestId('customer-city').fill('Beispielort');
+	};
+	const alert = page.getByTestId('customer-form').getByTestId('error-banner');
+
+	// the same input again
+	await page.goto('/invoice/customers/new');
+	await fill('Beispiel Verlag GmbH');
+	const lost = await loseAnswer(page, '**/contacts', 'POST');
+	await page.getByTestId('customer-save').click();
+	await expect(alert).toContainText('Ob gespeichert wurde, ist unklar.');
+	await expect(alert).toContainText('nichts doppelt');
+	await expect(alert).not.toContainText('Nicht gespeichert');
+	await expect(page.getByTestId('customer-name')).toHaveValue('Beispiel Verlag GmbH');
+	expect(lost.count).toBe(1);
+	await page.unroute('**/contacts');
+	await page.getByTestId('customer-save').click();
+	await expect(page.getByTestId('customer-row')).toHaveCount(1);
+
+	// changed before saving again: still one entry, with the last input
+	await page.getByTestId('customer-new').click();
+	await fill('Beispiel Druk GmbH');
+	await loseAnswer(page, '**/contacts', 'POST');
+	await page.getByTestId('customer-save').click();
+	await expect(alert).toContainText('Ob gespeichert wurde, ist unklar.');
+	await page.unroute('**/contacts');
+	await page.getByTestId('customer-name').fill('Beispiel Druck GmbH');
+	await page.getByTestId('customer-save').click();
+	await expect(page.getByTestId('customer-row')).toHaveCount(2);
+	await expect(page.getByTestId('customer-row').filter({ hasText: 'Beispiel Druck GmbH' })).toHaveCount(1);
+
+	// the first request never arrived: the changed input is created, not the old one
+	await page.getByTestId('customer-new').click();
+	await fill('Muster eins');
+	await page.route('**/contacts', (route) => (route.request().method() === 'POST' ? route.abort('connectionrefused') : route.fallback()));
+	await page.getByTestId('customer-save').click();
+	await expect(alert).toContainText('Ob gespeichert wurde, ist unklar.');
+	await page.unroute('**/contacts');
+	await page.getByTestId('customer-name').fill('Muster zwei');
+	await page.getByTestId('customer-save').click();
+	await expect(page.getByTestId('customer-row')).toHaveCount(3);
+	await expect(page.getByTestId('customer-row').filter({ hasText: 'Muster zwei' })).toHaveCount(1);
+});
+
+test('missing sender data: who may not enter them reads whom to ask, without a button that cannot work', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await contacts(page, [{ name: 'Beispiel Verlag GmbH', addresses: [address] }]);
+	await invoiceDraft(page, 'Beispiel Verlag GmbH');
+	await helper(page, 'invoice/no-sender');
+	await helper(page, 'role', { role: 'member' });
+	await page.reload();
+	await expect(page.getByTestId('invoice-missing-sender')).toHaveText('Zum Abschließen fehlen die Absenderdaten. Bitte den Inhaber oder die Buchhaltung, sie einzutragen.');
+	await expect(page.getByTestId('invoice-enter-sender')).toHaveCount(0);
 });
 
 test('sender data: first entry, checks, gaps, hidden settings stay, the e-invoice duty can be switched off', async ({ page, context }) => {
@@ -382,27 +502,40 @@ test('rights: members write customers but do not delete, the tax advisor only lo
 	}
 });
 
+/** One state as pictures on desktop and phone, each checked for accessibility and sideways scrolling. */
+const pictures = (page: Page, mode: string) => {
+	/** `overlay`: the window over the page is the subject, so the picture stays at screen size. */
+	return async (name: string, { overlay = false, settle = true } = {}) => {
+		for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
+			await page.setViewportSize({ width, height });
+			expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+			// no button of a dialog is cut off at its edge
+			const cutOff = await page.evaluate(() =>
+				[...document.querySelectorAll('dialog[open]')].flatMap((dialog) => {
+					const edge = dialog.getBoundingClientRect();
+					return [...dialog.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().left < edge.left || b.getBoundingClientRect().right > edge.right).map((b) => b.textContent?.trim());
+				})
+			);
+			expect(cutOff).toEqual([]);
+			if (settle) await page.waitForLoadState('networkidle');
+			await expectNoSeriousA11y(page);
+			if (!shotDir) continue;
+			await page.mouse.move(0, 0);
+			if (!overlay) await page.evaluate(() => window.scrollTo(0, 0));
+			const full = await page.evaluate(() => document.documentElement.scrollHeight);
+			if (!overlay && full > height) await page.setViewportSize({ width, height: full });
+			await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
+		}
+		await page.setViewportSize({ width: 1280, height: 900 });
+	};
+};
+
 for (const mode of ['light', 'dark'] as const) {
 	test(`pictures and accessibility in ${mode}: every state on desktop and phone`, async ({ page, context }) => {
 		test.setTimeout(180_000);
 		await page.emulateMedia({ colorScheme: mode });
 		await bootstrap(page, context);
-		/** `overlay`: the window over the page is the subject, so the picture stays at screen size. */
-		const both = async (name: string, { overlay = false, settle = true } = {}) => {
-			for (const [suffix, width, height] of [['', 1280, 900], ['-handy', 390, 844]] as const) {
-				await page.setViewportSize({ width, height });
-				expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-				if (settle) await page.waitForLoadState('networkidle');
-				await expectNoSeriousA11y(page);
-				if (!shotDir) continue;
-				await page.mouse.move(0, 0);
-				if (!overlay) await page.evaluate(() => window.scrollTo(0, 0));
-				const full = await page.evaluate(() => document.documentElement.scrollHeight);
-				if (!overlay && full > height) await page.setViewportSize({ width, height: full });
-				await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
-			}
-			await page.setViewportSize({ width: 1280, height: 900 });
-		};
+		const both = pictures(page, mode);
 		const failing = async (glob: string, path: string, name: string, loading: string, failed: string) => {
 			let release!: () => void;
 			const held = new Promise<void>((resolve) => (release = resolve));
@@ -534,5 +667,75 @@ for (const mode of ['light', 'dark'] as const) {
 		await page.reload();
 		await expect(page.getByTestId('invoice-no-access')).toBeVisible();
 		await both('absender-ohne-recht');
+	});
+
+	test(`pictures and accessibility in ${mode}: saving fails, no answer, customer gone, same VAT ID, person, sender data of others, all filled in`, async ({ page, context }) => {
+		test.setTimeout(180_000);
+		await page.emulateMedia({ colorScheme: mode });
+		await bootstrap(page, context);
+		const both = pictures(page, mode);
+		const answer = (glob: string, how: 'refuse' | 'lose') =>
+			page.route(glob, (route) => (route.request().method() === 'GET' ? route.fallback() : how === 'refuse' ? route.fulfill({ status: 500, body: '{}' }) : route.abort('connectionreset')));
+		const alert = page.getByTestId('error-banner');
+		const verlag = { name: 'Beispiel Verlag GmbH', vat_id: 'DE123456789', addresses: [address], emails: [{ email: 'einkauf@verlag.example' }] };
+
+		// saving fails, or nobody knows whether it did
+		await contacts(page, [verlag]);
+		await page.goto('/invoice/customers/new');
+		for (const [field, value] of Object.entries({ name: 'Café Musterstück', street: 'Marktplatz 3', 'postal-code': '12345', city: 'Musterstadt', email: 'hallo@cafe.example' })) await page.getByTestId(`customer-${field}`).fill(value);
+		await answer('**/contacts', 'refuse');
+		await page.getByTestId('customer-save').click();
+		await expect(alert).toContainText('Nicht gespeichert.');
+		await both('kunde-nicht-gespeichert');
+		await page.unroute('**/contacts');
+		await answer('**/contacts', 'lose');
+		await page.getByTestId('customer-save').click();
+		await expect(alert).toContainText('unklar');
+		await both('kunde-speichern-unklar');
+		await page.unroute('**/contacts');
+		await page.getByTestId('customer-save').click();
+		await expect(page.getByTestId('customers-notice')).toBeVisible();
+		await page.goto('/invoice/sender');
+		await page.getByTestId('sender-phone').fill('0123 456');
+		await answer('**/invoice/settings', 'refuse');
+		await page.getByTestId('sender-save').click();
+		await expect(alert).toContainText('Nicht gespeichert.');
+		await both('absender-nicht-gespeichert');
+		await page.unroute('**/invoice/settings');
+		await page.getByTestId('sender-save').click();
+		await expect(page.getByTestId('sender-status')).toBeVisible();
+
+		// a person, and the VAT ID of somebody else
+		await page.goto('/invoice/customers/new');
+		await page.getByTestId('customer-kind-person').click();
+		for (const [field, value] of Object.entries({ 'first-name': 'Kim', 'last-name': 'Muster', street: 'Hauptstraße 2', 'postal-code': '54321', city: 'Beispielort', 'vat-id': 'DE123456789' })) await page.getByTestId(`customer-${field}`).fill(value);
+		await both('kunde-person');
+		await page.getByTestId('customer-save').click();
+		await expect(page.getByTestId('customer-same-vat')).toBeVisible();
+		await both('kunde-gleiche-ustid');
+
+		// somebody else deleted the customer while the form was open
+		await page.getByTestId('customer-row').filter({ hasText: 'Café' }).getByTestId('customer-edit').click();
+		await page.getByTestId('customer-city').fill('Neustadt');
+		await contacts(page, [verlag]);
+		await page.getByTestId('customer-save').click();
+		await expect(page.getByTestId('customer-gone')).toBeVisible();
+		await both('kunde-inzwischen-weg');
+		await page.getByTestId('customer-gone').getByRole('link').click();
+
+		// at the invoice: every gap is filled in; sender data missing for somebody who may not enter them
+		await helper(page, 'invoice/sender', { tax_number: null, vat_id: null });
+		await invoiceDraft(page, 'Beispiel Verlag GmbH');
+		await page.getByTestId('invoice-finalize').click();
+		await page.getByTestId('invoice-gap-tax').getByRole('button').click();
+		await page.getByTestId('sender-tax-number').fill('12/345/67890');
+		await page.getByTestId('sender-save').click();
+		await expect(page.getByTestId('invoice-gaps')).toContainText('Jetzt ist alles da');
+		await both('beleg-alles-ergaenzt', { overlay: true });
+		await helper(page, 'invoice/no-sender');
+		await helper(page, 'role', { role: 'member' });
+		await page.reload();
+		await expect(page.getByTestId('invoice-missing-sender')).toBeVisible();
+		await both('beleg-ohne-absender-ohne-recht');
 	});
 }

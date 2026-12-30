@@ -15,10 +15,10 @@
 	let {
 		tenant,
 		chosen,
-		invalid = false,
+		problem = null,
 		onchoose,
 		onnew
-	}: { tenant: string; chosen: Pick<Contact, 'id' | 'display_name' | 'is_customer'> | null; invalid?: boolean; onchoose: (contact: Contact) => void; onnew?: () => void } = $props();
+	}: { tenant: string; chosen: Pick<Contact, 'id' | 'display_name' | 'is_customer'> | null; problem?: string | null; onchoose: (contact: Contact) => void; onnew?: () => void } = $props();
 
 	const GROUPS = ['customer', 'non_customer'] as const;
 	type Group = { items: Contact[]; next: string | null };
@@ -98,18 +98,20 @@
 		<button
 			bind:this={trigger}
 			type="button"
-			class="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3 {invalid ? 'border-destructive' : ''}"
+			class="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3 {problem ? 'border-destructive dark:border-destructive ring-destructive/20 ring-3' : ''}"
 			aria-expanded={open}
 			aria-controls={`${uid}-list`}
 			aria-labelledby={`${uid}-label ${uid}-value`}
 			onclick={toggle}
 			data-testid="invoice-contact"
-			data-invalid={invalid || undefined}
+			data-invalid={!!problem || undefined}
+			aria-describedby={problem ? `${uid}-problem` : undefined}
 		>
 			<span id={`${uid}-value`} class="min-w-0 flex-1 break-words">{chosen?.display_name ?? tx('invoice.picker.choose')}</span>
 			<ChevronDown class="size-4 shrink-0 transition-transform {open ? 'rotate-180' : ''}" aria-hidden="true" />
 		</button>
 	{/if}
+	{#if problem}<p id={`${uid}-problem`} class="text-destructive text-xs">{problem}</p>{/if}
 	{#if open && !(none && !chosen)}
 		<div id={`${uid}-list`} class="bg-card space-y-3 rounded-lg border p-3" data-testid="customer-options">
 			<Input

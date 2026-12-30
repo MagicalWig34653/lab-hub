@@ -50,11 +50,12 @@ async function fillLine(page: Page, index: number, description: string, quantity
 	await page.getByTestId('invoice-line-price').nth(index).fill(price);
 }
 
-/** Two groups of lines; the second heading is put in front of its line afterwards. */
+/** Two groups of lines. */
 async function fillGroups(page: Page) {
 	await chooseCustomer(page, 'Beispiel Verlag GmbH');
+	// the first heading goes in front of the line that is still empty
 	await page.getByTestId('invoice-heading-add').click();
-	await page.getByTestId('invoice-line-up').nth(1).click();
+	await expect(page.getByTestId('invoice-line-heading')).toBeFocused();
 	await page.getByTestId('invoice-line-heading').fill('Gestaltung');
 	await fillLine(page, 0, 'Katalog, 48 Seiten\nSatz und Bildbearbeitung\nzwei Korrekturläufe', '12,5', 'Std.', '80');
 	await page.getByTestId('invoice-heading-add').click();
@@ -192,6 +193,155 @@ test('lines are moved and removed by keyboard, the focus stays with the line', a
 	await expect(page.getByTestId('invoice-line-description')).toHaveValue('Zweite');
 });
 
+test('a removed line comes back with everything that was in it, by keyboard as well', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=invoice');
+	await fillGroups(page);
+	const lines = page.getByTestId('invoice-line');
+	const undo = page.getByTestId('invoice-line-undo');
+	const total = page.getByTestId('preview-net');
+	await expect(total).toHaveText(/2\.200,00\s€/);
+
+	// the item with the long description, in the middle
+	await page.getByRole('button', { name: 'Position 1 entfernen' }).focus();
+	await page.keyboard.press('Enter');
+	await expect(lines).toHaveCount(3);
+	await expect(page.getByTestId('invoice-line-removed')).toContainText('Position 1 ist entfernt.');
+	await expect(total).toHaveText(/1\.200,00\s€/);
+	await expect(undo).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(lines).toHaveCount(4);
+	await expect(lines.nth(1).getByTestId('invoice-line-description')).toHaveValue('Katalog, 48 Seiten\nSatz und Bildbearbeitung\nzwei Korrekturläufe');
+	await expect(lines.nth(1).getByTestId('invoice-line-description')).toBeFocused();
+	await expect(lines.nth(1).getByTestId('invoice-line-quantity')).toHaveValue('12,5');
+	await expect(lines.nth(1).getByTestId('invoice-line-unit')).toHaveValue('Std.');
+	await expect(lines.nth(1).getByTestId('invoice-line-price')).toHaveValue('80');
+	await expect(total).toHaveText(/2\.200,00\s€/);
+	await expect(undo).toHaveCount(0);
+
+	// two in a row come back one after the other, each to its place
+	await page.getByTestId('invoice-line-remove').nth(3).click();
+	await page.getByTestId('invoice-line-remove').nth(0).click();
+	await expect(page.getByTestId('invoice-line-removed')).toHaveCount(1);
+	await expect(page.getByTestId('invoice-line-removed')).toContainText('Zwischenüberschrift ist entfernt.');
+	await undo.click();
+	await expect(lines.nth(0).getByTestId('invoice-line-heading')).toHaveValue('Gestaltung');
+	await undo.click();
+	await expect(lines.nth(3).getByTestId('invoice-line-description')).toHaveValue('Katalog drucken\nPapier 135 g/m²');
+	await expect(undo).toHaveCount(0);
+
+	// nothing was in it: nothing to bring back
+	await page.getByTestId('invoice-line-add').click();
+	await page.getByTestId('invoice-line-remove').last().click();
+	await expect(lines).toHaveCount(4);
+	await expect(undo).toHaveCount(0);
+
+	// saved without it: gone for good
+	await page.getByTestId('invoice-line-remove').nth(3).click();
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-detail-lines').locator('tbody tr')).toHaveCount(3);
+});
+
+test('new invoice: the answer gets lost, the page says it is unclear and saving again makes no second draft', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const drafts = async () => {
+		await page.goto('/invoice');
+		return page.getByTestId('invoice-row');
+	};
+	const write = async (description: string) => {
+		await page.goto('/invoice/new?kind=invoice');
+		await chooseCustomer(page, 'Beispiel Verlag GmbH');
+		await fillLine(page, 0, description, '1', '', '120');
+	};
+	/** The server stores the draft, the answer never arrives. */
+	const loseAnswer = () =>
+		page.route('**/invoice/documents', async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			await route.fetch();
+			await route.abort('connectionreset');
+		});
+	const unclear = page.getByTestId('error-banner').filter({ hasText: 'Ob gespeichert wurde, ist unklar.' });
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await write('Flyer A5');
+	await loseAnswer();
+	await page.getByTestId('invoice-save').click();
+	await expect(unclear).toContainText('nichts doppelt');
+	// the button is far below: the message comes into view
+	await expect(unclear).toBeInViewport();
+	await expect(page.getByTestId('invoice-line-description')).toHaveValue('Flyer A5');
+	await page.unroute('**/invoice/documents');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
+	await expect(await drafts()).toHaveCount(1);
+
+	// changed before saving again: still one draft, with the last input
+	await write('Flyer A6');
+	await loseAnswer();
+	await page.getByTestId('invoice-save').click();
+	await expect(unclear).toBeVisible();
+	await page.unroute('**/invoice/documents');
+	await page.getByTestId('invoice-line-description').fill('Flyer A6, 500 Stück');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Flyer A6, 500 Stück');
+	await expect(await drafts()).toHaveCount(2);
+
+	// changing a stored draft: what the server took over without an answer is no change by somebody else
+	await page.getByTestId('invoice-row').first().getByRole('link').first().click();
+	await page.getByTestId('invoice-edit').click();
+	await page.getByTestId('invoice-line-description').fill('Flyer A6, 700 Stück');
+	await page.getByTestId('invoice-line-price').fill('140,50');
+	await page.route('**/invoice/documents/*', async (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		expect((await route.fetch()).status()).toBe(200);
+		await route.abort('connectionreset');
+	});
+	await page.getByTestId('invoice-save').click();
+	await expect(unclear).toBeVisible();
+	await page.unroute('**/invoice/documents/*');
+	await page.getByTestId('invoice-line-description').fill('Flyer A6, 800 Stück');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-saved')).toBeVisible();
+	await expect(page.getByTestId('invoice-conflict')).toHaveCount(0);
+	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Flyer A6, 800 Stück');
+});
+
+test('form, document and draft show their shape with a title while they load', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=invoice');
+	await chooseCustomer(page, 'Beispiel Verlag GmbH');
+	await fillLine(page, 0, 'Flyer A5', '1', '', '120');
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-edit')).toBeVisible();
+	const detail = page.url();
+
+	for (const [glob, path, testid, title, done] of [
+		['**/invoice/document-types', '/invoice/new?kind=invoice', 'invoice-form-loading', 'Neue Rechnung', 'invoice-form'],
+		['**/invoice/documents/*', detail, 'invoice-detail-loading', 'Beleg', 'invoice-detail-lines'],
+		['**/invoice/documents/*', `${detail}/edit`, 'invoice-form-loading', 'Entwurf bearbeiten', 'invoice-editor']
+	] as const) {
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route(glob, async (route) => (await held, route.fallback()));
+		await page.goto(path);
+		const placeholder = page.getByTestId(testid);
+		await expect(placeholder).toBeVisible();
+		await expect(placeholder).toHaveAttribute('aria-busy', 'true');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+		for (const [width, height] of [[1280, 900], [820, 1180], [390, 844]]) {
+			await page.setViewportSize({ width, height });
+			// not a line of text: the placeholder takes the room of the content
+			expect((await placeholder.boundingBox())!.height).toBeGreaterThan(400);
+			await noSidewaysScroll(page);
+		}
+		await expectNoSeriousA11y(page);
+		release();
+		await expect(page.getByTestId(done)).toBeVisible();
+		await expect(placeholder).toHaveCount(0);
+		await page.unroute(glob);
+	}
+});
+
 test('texts of the company: without one the form leads to the sender data, there they are entered', async ({ page, context }) => {
 	await bootstrap(page, context, {});
 	await page.goto('/invoice/new?kind=invoice');
@@ -235,28 +385,35 @@ test('preview of a draft: working, failed, made again', async ({ page, context }
 	await expect(page.getByTestId('draft-preview-open')).toBeVisible();
 });
 
+/** One state as pictures on desktop, tablet and phone, each checked for accessibility and sideways scrolling. */
+const pictures = (page: Page, mode: string) => {
+	/** `at`: only the screen around this element, for a detail of a long page. */
+	return async (name: string, at?: string) => {
+		for (const [suffix, width, height] of [['', 1280, 900], ['-tablet', 820, 1100], ['-handy', 390, 844]] as const) {
+			await page.setViewportSize({ width, height });
+			await noSidewaysScroll(page);
+			await page.waitForTimeout(250); // an embedded PDF viewer never lets the network go idle
+			await expectNoSeriousA11y(page);
+			if (!shotDir) continue;
+			await page.mouse.move(0, 0);
+			if (at) await page.getByTestId(at).first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+			else await page.evaluate(() => window.scrollTo(0, 0));
+			const full = await page.evaluate(() => document.documentElement.scrollHeight);
+			if (!at && full > height) await page.setViewportSize({ width, height: full });
+			await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+			await page.waitForTimeout(150); // the grown page is laid out before the picture
+			await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
+		}
+		await page.setViewportSize({ width: 1280, height: 900 });
+	};
+};
+
 for (const mode of ['light', 'dark'] as const) {
 	test(`pictures and accessibility in ${mode}: every state on desktop, tablet and phone`, async ({ page, context }) => {
 		test.setTimeout(180_000);
 		await page.emulateMedia({ colorScheme: mode });
 		await bootstrap(page, context);
-		const both = async (name: string) => {
-			for (const [suffix, width, height] of [['', 1280, 900], ['-tablet', 820, 1100], ['-handy', 390, 844]] as const) {
-				await page.setViewportSize({ width, height });
-				await noSidewaysScroll(page);
-				await page.waitForTimeout(250); // an embedded PDF viewer never lets the network go idle
-				await expectNoSeriousA11y(page);
-				if (!shotDir) continue;
-				await page.mouse.move(0, 0);
-				await page.evaluate(() => window.scrollTo(0, 0));
-				const full = await page.evaluate(() => document.documentElement.scrollHeight);
-				if (full > height) await page.setViewportSize({ width, height: full });
-				await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-				await page.waitForTimeout(150); // the grown page is laid out before the picture
-				await page.screenshot({ path: `${shotDir}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
-			}
-			await page.setViewportSize({ width: 1280, height: 900 });
-		};
+		const both = pictures(page, mode);
 		await page.goto('/invoice/new?kind=invoice');
 		await expect(page.getByTestId('invoice-header-text')).toHaveValue(INTRO);
 		await both('texte-leer');
@@ -285,5 +442,44 @@ for (const mode of ['light', 'dark'] as const) {
 		await page.goto('/invoice/sender');
 		await expect(page.getByTestId('sender-header-text')).toHaveValue(INTRO);
 		await both('texte-absender');
+	});
+
+	test(`pictures and accessibility in ${mode}: loading form, document and draft, a removed line, no answer`, async ({ page, context }) => {
+		test.setTimeout(180_000);
+		await page.emulateMedia({ colorScheme: mode });
+		await bootstrap(page, context);
+		const both = pictures(page, mode);
+		await page.goto('/invoice/new?kind=invoice');
+		await fillGroups(page);
+		await page.getByRole('button', { name: 'Position 1 entfernen' }).click();
+		await expect(page.getByTestId('invoice-line-removed')).toBeVisible();
+		await expect(page.getByTestId('preview-net')).toHaveText(/1\.200,00\s€/);
+		await both('position-entfernt', 'invoice-line-removed');
+		await page.getByTestId('invoice-line-undo').click();
+		await expect(page.getByTestId('preview-net')).toHaveText(/2\.200,00\s€/);
+		await both('position-wieder-da', 'invoice-line');
+		await page.route('**/invoice/documents', (route) => (route.request().method() === 'POST' ? route.abort('connectionreset') : route.fallback()));
+		await page.getByTestId('invoice-save').click();
+		await expect(page.getByTestId('error-banner')).toContainText('unklar');
+		await both('rechnung-speichern-unklar', 'error-banner');
+		await page.unroute('**/invoice/documents');
+		await page.getByTestId('invoice-save').click();
+		await expect(page.getByTestId('invoice-edit')).toBeVisible();
+		const detail = page.url();
+		for (const [glob, path, testid, name] of [
+			['**/invoice/document-types', '/invoice/new?kind=invoice', 'invoice-form-loading', 'formular-laden'],
+			['**/invoice/documents/*', detail, 'invoice-detail-loading', 'beleg-laden'],
+			['**/invoice/documents/*', `${detail}/edit`, 'invoice-form-loading', 'bearbeiten-laden']
+		] as const) {
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => (release = resolve));
+			await page.route(glob, async (route) => (await held, route.fallback()));
+			await page.goto(path);
+			await expect(page.getByTestId(testid)).toBeVisible();
+			await both(name);
+			release();
+			await expect(page.getByTestId(testid)).toHaveCount(0);
+			await page.unroute(glob);
+		}
 	});
 }

@@ -1,5 +1,6 @@
 import { tick } from 'svelte';
 import { ApiError } from '#lib/api/client';
+import { isUnclear } from '#lib/api/create-once';
 import { errorMessage, tx } from '#lib/i18n/index.svelte';
 import type { FieldErrors } from './customers';
 
@@ -18,7 +19,8 @@ export function serverFieldErrors(e: unknown, fields: Record<string, string>): F
 	return Object.fromEntries(known.map((f) => [fields[f.field], f.code === 'too_long' ? 'invoice.problem.tooLong' : 'invoice.problem.invalid']));
 }
 
-export const notSaved = (e: unknown): string => tx('invoice.notSaved', { reason: errorMessage(e) });
+/** Saving failed; without an answer nobody knows whether it did. Every form that says this may be saved again without doing anything twice. */
+export const notSaved = (e: unknown): string => (isUnclear(e) ? tx('invoice.saveUnclear') : tx('invoice.notSaved', { reason: errorMessage(e) }));
 
 /** Jump to the first field that needs a correction, in the order of the form. */
 export async function focusFirstInvalid(form: HTMLElement | null) {

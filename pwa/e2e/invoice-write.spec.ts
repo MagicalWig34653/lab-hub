@@ -126,8 +126,18 @@ test('real backend: invoice written directly, finalized, XRechnung, part payment
 
 		await page.getByTestId('invoice-pay-add').click();
 		await page.getByTestId('payment-amount').fill('500');
+		if (index === 1)
+			await page.route('**/payments', async (route) => {
+				await route.fetch();
+				await route.abort('connectionreset');
+			});
 		await expect(page.getByTestId('payment-effect')).toHaveText(/Danach noch offen: 690,00\s€/);
 		await page.getByTestId('payment-save').click();
+		if (index === 1) await expect(page.getByTestId('payment-form').getByTestId('error-banner')).toContainText('Ob die Zahlung gebucht wurde, ist unklar.');
+		await page.unrouteAll();
+		// the answer got lost on the phone: saving again books nothing twice
+		if (index === 1) await page.getByTestId('payment-save').click();
+		await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(1);
 		await expect(page.getByTestId('invoice-detail-status')).toHaveText('Teilweise bezahlt');
 		await shot(page, `3-teilweise-${device}`);
 		await page.getByTestId('invoice-pay-add').click();

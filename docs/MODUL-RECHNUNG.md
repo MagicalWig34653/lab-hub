@@ -162,7 +162,7 @@ Migration `invoice_028_documents` (Expand-only, Revert vorhanden), Code in `back
 | Route | Berechtigung | Verhalten |
 | --- | --- | --- |
 | `GET documents` | `invoice.document.read` | Liste (Filter `status`, `kind`, `contact_id`), ohne Positionen |
-| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key`; eine Rechnung beginnt ohne `header_text`/`footer_text` mit den Texten der Einstellungen, `null` lässt sie leer |
+| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key` (die Oberfläche sendet ihn immer, damit eine verlorene Antwort keinen zweiten Entwurf ergibt); eine Rechnung beginnt ohne `header_text`/`footer_text` mit den Texten der Einstellungen, `null` lässt sie leer |
 | `GET documents/{id}` | `invoice.document.read` | Beleg mit `lines`, `charges`, `tax_totals` |
 | `PATCH documents/{id}` | `invoice.document.update` | Kopf teilweise, `lines`/`charges` ersetzen komplett; nur Entwurf (sonst 409 `document_final_immutable`) |
 | `DELETE documents/{id}` | `invoice.document.update` | nur Entwurf |

@@ -1,11 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ApiError, contactApi, type Contact } from '#lib/api/client';
+	import { ApiError, contactApi, type Contact, type ContactInput } from '#lib/api/client';
+	import { CreateOnce } from '#lib/api/create-once';
 	import CountrySelect from '#lib/components/app/CountrySelect.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import FormField from '#lib/components/app/FormField.svelte';
 	import { Button } from '#lib/components/ui/button';
-	import { tx } from '#lib/i18n/index.svelte';
+	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { glide } from '#lib/motion/glide';
 	import { CUSTOMER_FIELDS, customerForm, customerInput, customerName, customerProblems, stillWrong, emptyCustomer, type FieldErrors } from './customers';
 	import { checkMessage, focusFirstInvalid, notSaved, serverFieldErrors } from './form-errors';
@@ -15,6 +16,7 @@
 		tenant,
 		contact = null,
 		readonly = false,
+		gone = false,
 		sheet = false,
 		saveLabel,
 		dirty = $bindable(false),
@@ -27,6 +29,8 @@
 		tenant: string;
 		contact?: Contact | null;
 		readonly?: boolean;
+		/** The customer is no longer there: the input stays to copy it, saving is not offered. */
+		gone?: boolean;
 		sheet?: boolean;
 		saveLabel?: string;
 		dirty?: boolean;
@@ -93,22 +97,26 @@
 			stored = found;
 			adopted = true;
 		} catch (e) {
-			failure = notSaved(e);
+			failure = errorMessage(e);
 		} finally {
 			adopting = false;
 		}
 	}
 
+	const creation = new CreateOnce<ContactInput, Contact>(
+		(input, key) => contactApi.create(tenant, input, key),
+		(created, input) => contactApi.update(tenant, created.id, input)
+	);
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (readonly || busy) return;
+		if (readonly || gone || busy) return;
 		failure = null;
 		errors = customerProblems(form);
 		if (Object.keys(errors).length > 0) return void focusFirstInvalid(element);
 		busy = true;
 		try {
 			const input = customerInput($state.snapshot(form), stored);
-			const saved = stored ? await contactApi.update(tenant, stored.id, input) : await contactApi.create(tenant, input);
+			const saved = stored ? await contactApi.update(tenant, stored.id, input) : await creation.run(input);
 			dirty = false;
 			onsaved(saved);
 		} catch (e) {
@@ -207,7 +215,7 @@
 		</div>
 	</div>
 
-	{#if !readonly}
+	{#if !readonly && !gone}
 		<div class="mt-6 flex gap-2 max-sm:flex-col">
 			<Button type="submit" working={busy} failed={!!message} disabled={busy} data-testid="customer-save">{saveLabel ?? tx(sheet ? 'invoice.customers.saveAndChoose' : 'invoice.customers.save')}</Button>
 			{#if cancelHref}<Button href={cancelHref} variant="outline" data-testid="customer-cancel">{tx('common.cancel')}</Button>{/if}

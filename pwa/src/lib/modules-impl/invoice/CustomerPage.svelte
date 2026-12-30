@@ -74,7 +74,7 @@
 
 {#if gone}
 	<div class="panel max-w-2xl space-y-3" role="alert" data-testid="customer-gone">
-		<p>{tx('invoice.customers.gone')}</p>
+		<p>{tx('invoice.customers.gone')}{#if dirty}{` ${tx('invoice.customers.goneInput')}`}{/if}</p>
 		<Button href="/invoice/customers" onclick={() => (leave.free = true)}>{tx('invoice.customers.toList')}</Button>
 	</div>
 {/if}
@@ -89,6 +89,7 @@
 			tenant={tenantId}
 			{contact}
 			readonly={!canEdit}
+			{gone}
 			bind:dirty
 			bind:busy
 			cancelHref="/invoice/customers"

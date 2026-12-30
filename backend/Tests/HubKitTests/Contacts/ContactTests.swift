@@ -167,6 +167,46 @@ final class ContactTests: AuthTestCase {
         }
     }
 
+    /// Card 0CED3CEF: the answer to creating a contact can get lost. The same request under the same `Idempotency-Key` creates nothing twice, on any instance.
+    func testCreateIsIdempotentWithKey() async throws {
+        let w = try await world()
+        let body = ["kind": "organization", "display_name": "Beispiel Verlag GmbH", "note": "synthetic"]
+        func create(_ body: [String: String], key: String?, via app: Application) async throws -> Resp {
+            try await call(app, .POST, base(w.tenantA) + "/contacts", json: body, token: w.alice.token, headers: key.map { ["Idempotency-Key": $0] } ?? [:])
+        }
+        func count() async throws -> Int64 { try await scalar("SELECT count(*)::bigint AS v FROM contacts WHERE tenant_id = '\(w.tenantA)'", as: Int64.self) }
+
+        let first = try await create(body, key: "new-1", via: app1)
+        XCTAssertEqual(first.status, .created, "\(first.json)")
+        let again = try await create(body, key: "new-1", via: app2)
+        XCTAssertEqual(again.status, .created, "\(again.json)")
+        XCTAssertEqual(again.json["id"] as? String, first.json["id"] as? String)
+        XCTAssertEqual(again.json["display_name"] as? String, "Beispiel Verlag GmbH")
+        var stored = try await count(); XCTAssertEqual(stored, 1)
+        let audits = try await auditCount("contact.created", tenant: w.tenantA); XCTAssertEqual(audits, 1)
+
+        // another content under the same key is a mistake, not a second contact
+        let other = try await create(["kind": "organization", "display_name": "Beispiel Druck GmbH"], key: "new-1", via: app1)
+        XCTAssertEqual(other.status, .unprocessableEntity); XCTAssertEqual(other.problemCode, "idempotency_key_reused")
+        // a refused request does not use up its key
+        let refused = try await create(["kind": "organization"], key: "new-2", via: app1)
+        XCTAssertEqual(refused.status, .unprocessableEntity)
+        let corrected = try await create(body, key: "new-2", via: app1)
+        XCTAssertEqual(corrected.status, .created)
+        // without a key every request creates, as before
+        let plain = try await create(body, key: nil, via: app1)
+        XCTAssertEqual(plain.status, .created)
+        stored = try await count(); XCTAssertEqual(stored, 3)
+        // both at once: one contact
+        async let r1 = create(body, key: "new-3", via: app1)
+        async let r2 = create(body, key: "new-3", via: app2)
+        async let r3 = create(body, key: "new-3", via: app1)
+        async let r4 = create(body, key: "new-3", via: app2)
+        let rs = try await [r1, r2, r3, r4]
+        XCTAssertEqual(Set(rs.compactMap { $0.json["id"] as? String }).count, 1, rs.map { "\($0.status.code) \($0.json)" }.joined(separator: "\n"))
+        stored = try await count(); XCTAssertEqual(stored, 4)
+    }
+
     /// Card 0CED3CEF: `sort=name` pages through all contacts by name, list rows carry the first city and e-mail, `role=non_customer` is the complement of `customer`.
     func testCustomersListIsSortedByNameWithCityAndEmail() async throws {
         let w = try await world()
