@@ -258,9 +258,16 @@ final class WebhookTests: WebhookTestBase {
                     "https://2130706433/x", "https://localhost/x", "https://printer.local/x"] {
             XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) { XCTAssertEqual($0 as? NetworkTargetError, .notAllowed, raw) }
         }
-        for raw in ["http://hooks.example.org/x", "ftp://hooks.example.org/x", "https://user:pw@hooks.example.org/x", "https://hooks.example.org/x#y",
+        let http = "http://hooks.example.org/x"
+        XCTAssertThrowsError(try WebhookTarget.validate(http, policy: strict)) {
+            XCTAssertEqual(($0 as? HubError)?.errors, [FieldError(field: "url", code: "https_required")])
+        }
+        XCTAssertEqual(try WebhookTarget.validate(http, policy: NetworkTargetPolicy(allowInternal: true)).url, http)
+        for raw in ["http://", "http://hooks.example.org/x#y", "ftp://hooks.example.org/x", "https://user:pw@hooks.example.org/x", "https://hooks.example.org/x#y",
                     "hooks.example.org", "https://", "https://exa%6dple.org/x", "https://hooks.example.org:0/x"] {
-            XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw)
+            XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) {
+                XCTAssertEqual(($0 as? HubError)?.errors, [FieldError(field: "url", code: "invalid")], raw)
+            }
         }
         XCTAssertEqual(try WebhookTarget.validate("https://Hooks.Example.ORG/x?a=1", policy: strict).host, "hooks.example.org")
     }
