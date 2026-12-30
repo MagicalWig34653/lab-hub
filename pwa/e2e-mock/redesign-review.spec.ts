@@ -78,11 +78,10 @@ test('review 5: on a phone every button, field and list link is at least 40 px h
 	}
 });
 
-test('review 6+10: the phone menu closes with a button, blocks the page behind it and keeps settings at the bottom; the header names the page', async ({ page, context, request }) => {
+test('review 6+10: the phone menu closes with a button, blocks the page behind it and keeps settings at the bottom; the header stays one row', async ({ page, context, request }) => {
 	await bootstrapWithDocs(page, context, request);
 	await page.setViewportSize(PHONE);
 	await page.goto('/dms/inbox');
-	await expect(page.getByTestId('header-title')).toHaveText('Eingang');
 	// one header row, also with a long page name
 	for (const path of ['/settings/appearance', '/settings/security', '/dms/scanner', '/dms/inbox']) {
 		await page.goto(path);
@@ -203,17 +202,16 @@ test('re-check 3-6: phone card lists have one line between rows and a title; inb
 	await expect(link).toHaveClass(/text-ui-accent-ink/);
 });
 
-test('own finding: on a phone the header shows short page names in full next to the tenant', async ({ page, context, request }) => {
+test('own finding: on a phone the header shows the company in full on every page', async ({ page, context, request }) => {
 	await bootstrapWithDocs(page, context, request);
 	await page.setViewportSize(PHONE);
 	for (const path of ['/dms', '/dms/inbox', '/dms/masters', '/dms/duplicates', '/settings/appearance']) {
 		await page.goto(path);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-		const title = page.getByTestId('header-title');
-		expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth), path).toBeLessThanOrEqual(0);
-		expect(await page.getByTestId('tenant-switch').evaluate((el) => el.getBoundingClientRect().width), path).toBeGreaterThanOrEqual(145);
+		const company = page.getByTestId('tenant-switch').or(page.getByTestId('tenant-name'));
+		expect(await company.evaluate((el) => el.scrollWidth - el.clientWidth), path).toBeLessThanOrEqual(0);
 	}
-	// the shortcut that makes room stays reachable through the menu
+	// appearance is reached through the menu
 	await page.getByTestId('menu-toggle').click();
 	await expect(page.getByTestId('settings-tab-appearance')).toBeInViewport();
 });
