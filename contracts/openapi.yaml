@@ -7797,7 +7797,7 @@ components:
         overpayment: { type: boolean, description: "Standard false: mehr als offen ist ein Fehler" }
     InvoiceBalance:
       type: object
-      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, skonto_terms, allocations, credit_notes]
+      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, credit_notes]
       properties:
         document_id: { type: string, format: uuid }
         currency: { type: string }
@@ -7809,6 +7809,7 @@ components:
         open_balance: { type: string }
         total_balance: { type: string, description: "negativ = ueberzahlt" }
         payment_status: { type: string, enum: [open, partial, settled, overpaid] }
+        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben." }
         skonto_terms:
           type: [object, "null"]
           required: [percent, days, deadline, amount]

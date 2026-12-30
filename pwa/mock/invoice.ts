@@ -360,10 +360,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	/** Both lists name the customer and include the payment state when permitted. */
 	function listed(ctx: DmsContext, s: TenantState, d: Doc) {
 		const bill = ctx.permissions.includes('invoice.payment.read') && d.kind === 'invoice' && d.status === 'final' ? balance(s, d) : null;
-		let state: string | null = bill?.payment_status ?? null;
-		if (bill && Number(bill.total_balance) > 0 && pastDue(d)) state = 'overdue';
-		if (state === 'settled' && bill?.paid === '0.00') state = 'credited';
-		return { ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null, payment_state: state };
+		return { ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null, payment_state: bill?.payment_state ?? null };
 	}
 
 	/** Payments and credit notes of a final invoice (`GET documents/{id}/balance`). */
@@ -373,6 +370,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		const paid = (doc.payments ?? []).reduce((sum, p) => sum + cents(p.amount), 0);
 		const credited = notes.reduce((sum, n) => sum - cents(totals(n).gross_total), 0);
 		const rest = gross - paid - credited;
+		const status = rest < 0 ? 'overpaid' : rest === 0 ? 'settled' : paid + credited > 0 ? 'partial' : 'open';
 		return {
 			document_id: doc.id,
 			currency: doc.currency,
@@ -383,7 +381,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			refunded: '0.00',
 			open_balance: money(gross - paid),
 			total_balance: money(rest),
-			payment_status: rest < 0 ? 'overpaid' : rest === 0 ? 'settled' : paid + credited > 0 ? 'partial' : 'open',
+			payment_status: status,
+			payment_state: rest > 0 && pastDue(doc) ? 'overdue' : status === 'settled' && paid === 0 ? 'credited' : status,
 			skonto_terms: null,
 			allocations: (doc.payments ?? []).map(({ key: _key, ...p }) => ({ ...p, skonto_amount: '0.00', overpayment: false, confirmed_at: doc.created_at, confirmed_by: MOCK_ACTOR })),
 			credit_notes: notes.map((n) => ({ id: n.id, number: n.number, gross_total: totals(n).gross_total }))

@@ -85,6 +85,35 @@ final class InvoiceOpenItemsTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual(forbidden.status, .forbidden)
     }
 
+    /// AK-F6-FF6C6457: the balance of an opened invoice names the same state as the list; `payment_status` keeps its values.
+    func testAKF6FF6C6457_BalanceNamesTheSameStateAsTheList() async throws {
+        let s = try await setup()
+        let unpaid = try await invoice(s, extra: ["due_date": day(-10)])
+        let partlyPaid = try await invoice(s, extra: ["due_date": day(-10)])
+        let paid = try await invoice(s, extra: ["due_date": day(-10)])
+        let credited = try await invoice(s, extra: ["due_date": day(-10)])
+        let notDue = try await invoice(s, extra: ["due_date": day(30)])
+        for (id, amount) in [(partlyPaid, "20"), (paid, "119")] {
+            let receipt = try await call(app1, .POST, s.docs + "/\(id)/payments", json: ["amount": amount, "paid_on": day(0)], token: s.token)
+            XCTAssertEqual(receipt.status, .created, "\(receipt.json)")
+            XCTAssertEqual(receipt.json["payment_state"] as? String, id == paid ? "settled" : "overdue")
+        }
+        let note = try await creditNote(s, credited)
+        XCTAssertEqual(note.status, .created, "\(note.json)")
+        let finalNote = try await finalize(s, try XCTUnwrap(note.json["id"] as? String))
+        XCTAssertEqual(finalNote.status, .ok, "\(finalNote.json)")
+
+        let list = try await call(app2, .GET, s.docs + "?kind=invoice", token: s.token)
+        XCTAssertEqual(list.status, .ok, "\(list.json)")
+        for (id, state, status) in [(unpaid, "overdue", "open"), (partlyPaid, "overdue", "partial"), (paid, "settled", "settled"),
+                                    (credited, "credited", "settled"), (notDue, "open", "open")] {
+            let balance = try await balance(s, id)
+            XCTAssertEqual(balance["payment_state"] as? String, state)
+            XCTAssertEqual(balance["payment_status"] as? String, status)
+            XCTAssertEqual(items(list).first { $0["id"] as? String == id }?["payment_state"] as? String, state)
+        }
+    }
+
     func testTenantsStayApartAndAnonymousIsRejected() async throws {
         let s = try await setup()
         _ = try await invoice(s, extra: ["due_date": day(-1)])

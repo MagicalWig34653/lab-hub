@@ -6072,6 +6072,11 @@ export interface components {
             total_balance: string;
             /** @enum {string} */
             payment_status: "open" | "partial" | "settled" | "overpaid";
+            /**
+             * @description Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben.
+             * @enum {string}
+             */
+            payment_state: "open" | "partial" | "settled" | "credited" | "overpaid" | "overdue";
             skonto_terms: {
                 percent: string;
                 days: number;
