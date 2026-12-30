@@ -14,19 +14,20 @@ package enum WebhookTarget {
     /// Internal targets and plain `http` need the operator switch `WEBHOOK_ALLOW_INTERNAL_TARGETS`.
     package static func validate(_ raw: String, policy: NetworkTargetPolicy) throws -> Target {
         guard raw.utf8.count <= 2000, var parts = URLComponents(string: raw), let scheme = parts.scheme?.lowercased(),
-              scheme == "https" || (scheme == "http" && policy.allowInternal),
+              scheme == "https" || scheme == "http",
               parts.user == nil, parts.password == nil, parts.fragment == nil, parts.port.map({ (1...65535).contains($0) }) ?? true,
               let host = parts.percentEncodedHost?.lowercased(), !host.isEmpty,
               host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-_:[]".contains($0)) }) else { throw HubError.invalid("url") }
+        // The connection pin is looked up by the exact host string of the URL.
+        parts.scheme = scheme
+        parts.percentEncodedHost = host
+        guard let url = parts.string else { throw HubError.invalid("url") }
         if !policy.allowInternal {
+            guard scheme == "https" else { throw HubError.invalid("url", "https_required") }
             if let ip = NetworkTarget.parseLiteral(host) {
                 if NetworkTarget.isInternal(ip) { throw NetworkTargetError.notAllowed }
             } else if NetworkTarget.isInternalName(host) { throw NetworkTargetError.notAllowed }
         }
-        // the connection pin is looked up by the exact host string of the URL
-        parts.scheme = scheme
-        parts.percentEncodedHost = host
-        guard let url = parts.string else { throw HubError.invalid("url") }
         return Target(url: url, host: host)
     }
 }

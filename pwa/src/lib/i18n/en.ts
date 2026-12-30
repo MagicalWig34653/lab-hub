@@ -154,6 +154,7 @@ export const en: Record<MessageKey, string> = {
 	'webhooks.address': 'Destination URL',
 	'webhooks.addressInvalid': 'Enter a complete destination URL, such as https://service.example.org/hub.',
 	'webhooks.addressBlocked': 'This hub blocks the destination. Check the URL or ask the hub operator.',
+	'webhooks.httpsRequired': 'This hub only allows HTTPS for connected services. Use an address starting with https:// or ask the hub operator whether they can allow HTTP.',
 	'webhooks.keyMissing': 'The hub is missing the key for signing secrets. The hub operator can set it up.',
 	'webhooks.events': 'Events',
 	'webhooks.eventsRequired': 'Select at least one event.',
