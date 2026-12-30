@@ -686,7 +686,7 @@ paths:
         X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)).
         Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s,
         1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der
-        Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[]: url invalid, target_not_allowed, secret_key_missing.
+        Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[] für url: invalid, https_required (gültige HTTP-Adresse bei HTTPS-Vorgabe), target_not_allowed, secret_key_missing.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -7797,7 +7797,7 @@ components:
         overpayment: { type: boolean, description: "Standard false: mehr als offen ist ein Fehler" }
     InvoiceBalance:
       type: object
-      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, skonto_terms, allocations, credit_notes]
+      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, credit_notes]
       properties:
         document_id: { type: string, format: uuid }
         currency: { type: string }
@@ -7809,6 +7809,7 @@ components:
         open_balance: { type: string }
         total_balance: { type: string, description: "negativ = ueberzahlt" }
         payment_status: { type: string, enum: [open, partial, settled, overpaid] }
+        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben." }
         skonto_terms:
           type: [object, "null"]
           required: [percent, days, deadline, amount]

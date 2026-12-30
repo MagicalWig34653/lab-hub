@@ -401,7 +401,7 @@ textarea:focus,
 select:focus {
 	--line-size: 100%;
 }
-input:required:user-valid:not([type='checkbox'], [type='radio'], [type='number'], [type='date'], [type='file']) {
+input:required:user-valid:not([aria-invalid='true'], [type='checkbox'], [type='radio'], [type='number'], [type='date'], [type='file']) {
 	--tick-size: 14px;
 	padding-right: 2rem;
 }

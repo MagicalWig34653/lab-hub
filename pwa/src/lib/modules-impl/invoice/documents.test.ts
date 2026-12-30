@@ -1,7 +1,7 @@
 import { invoiceManifest } from './manifest';
 import type { InvoiceDocument } from '#lib/api/client';
 import { describe, expect, it } from 'vitest';
-import { addDays, CONVERSIONS, emptyHeading, itemNumber, serviceText, gapKeys, paymentEffect, paymentState, termOf, termOptions, toPatch, draftProblems, emptyLine, isEntryKind, normalizeDecimal, orderStateKey, toInput, typeForKind, todayIso, type DraftForm, formFromDocument, lineInputs, previewLines } from './documents';
+import { addDays, CONVERSIONS, emptyHeading, itemNumber, serviceText, gapKeys, paymentEffect, termOf, termOptions, toPatch, draftProblems, emptyLine, isEntryKind, normalizeDecimal, orderStateKey, toInput, typeForKind, todayIso, type DraftForm, formFromDocument, lineInputs, previewLines } from './documents';
 
 const form = (over: Partial<DraftForm> = {}): DraftForm => ({
 	contactId: 'c1',
@@ -159,12 +159,6 @@ describe('write an invoice (card 87A186A3)', () => {
 		expect(paymentEffect('500', '1190.00')).toEqual({ amount: '500.00', rest: 69000 });
 		expect(paymentEffect('1190,01', '1190.00')?.rest).toBe(-1);
 		for (const wrong of ['', '0', '0,00', '-5', '1,234', 'abc', '1.19.0']) expect(paymentEffect(wrong, '1190.00'), wrong).toBeNull();
-	});
-
-	it('names the state of an invoice in plain terms', () => {
-		expect(paymentState({ payment_status: 'settled', paid: '0.00', skonto: '0.00' })).toBe('credited');
-		expect(paymentState({ payment_status: 'settled', paid: '10.00', skonto: '0.00' })).toBe('settled');
-		expect(paymentState({ payment_status: 'partial', paid: '0.00', skonto: '0.00' })).toBe('partial');
 	});
 
 	it('names what the e-invoice lacked once each, in both languages', () => {
