@@ -96,15 +96,19 @@
 		} catch (error) {
 			const field = error instanceof ApiError ? error.fieldErrors.find((entry) => entry.field === 'url') : undefined;
 			if (field?.code === 'secret_key_missing') createError = t('webhooks.keyMissing');
-			else if (field) {
-				addressError = t(field.code === 'target_not_allowed' ? 'webhooks.addressBlocked' : 'webhooks.addressInvalid');
-				addressInput?.focus();
-			} else if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+			else if (field?.code === 'https_required') addressError = t('webhooks.httpsRequired');
+			else if (field?.code === 'target_not_allowed') addressError = t('webhooks.addressBlocked');
+			else if (field) addressError = t('webhooks.addressInvalid');
+			else if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
 				createError = t('webhooks.createUncertain');
 				void load();
 			} else createError = t('webhooks.createFailed');
 		} finally {
 			creating = false;
+			if (addressError) {
+				await tick();
+				addressInput?.focus();
+			}
 		}
 	}
 
@@ -259,7 +263,7 @@
 				<ErrorBanner message={createError} />
 				<div class="flex flex-wrap justify-end gap-2">
 					<Button type="button" variant="outline" class="min-h-11" disabled={creating} onclick={closeCreate}>{t('common.cancel')}</Button>
-					<Button type="submit" class="min-h-11" disabled={creating} working={creating}>{t('webhooks.connect')}</Button>
+					<Button type="submit" class="min-h-11" disabled={creating} working={creating} failed={!!addressError || !!createError}>{t('webhooks.connect')}</Button>
 				</div>
 			</form>
 		{/if}

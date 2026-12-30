@@ -613,7 +613,7 @@ export interface paths {
         put?: never;
         /**
          * Dienst anbinden (Berechtigung tenant.webhook.manage); die Antwort enthaelt das Signatur-Secret genau einmal
-         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[]: url invalid, target_not_allowed, secret_key_missing.
+         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[] für url: invalid, https_required (gültige HTTP-Adresse bei HTTPS-Vorgabe), target_not_allowed, secret_key_missing.
          */
         post: operations["createWebhook"];
         delete?: never;
@@ -6075,6 +6075,11 @@ export interface components {
             total_balance: string;
             /** @enum {string} */
             payment_status: "open" | "partial" | "settled" | "overpaid";
+            /**
+             * @description Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben.
+             * @enum {string}
+             */
+            payment_state: "open" | "partial" | "settled" | "credited" | "overpaid" | "overdue";
             skonto_terms: {
                 percent: string;
                 days: number;

@@ -35,7 +35,7 @@ enum InvoicePayments {
                             WHERE l.from_document_id = d.id AND l.kind = 'credit_note') r
         """
 
-    /// The lists also mark overdue balances and invoices settled entirely by credit notes.
+    /// The lists and `payment_state` of a balance also mark overdue balances and invoices settled entirely by credit notes.
     static func paymentStatus(alias: String, includesListStates: Bool = false) -> String {
         let overdue = includesListStates ? "WHEN \(alias).remaining > 0 AND \(pastDue(alias)) THEN 'overdue'" : ""
         let settled = includesListStates ? "CASE WHEN \(alias).paid = 0 AND \(alias).skonto = 0 THEN 'credited' ELSE 'settled' END" : "'settled'"
@@ -447,6 +447,7 @@ enum InvoicePayments {
               'skonto', round(b.skonto, 2)::text, 'credited', round(b.credited, 2)::text, 'refunded', round(b.refunded, 2)::text, 'open_balance', round(b.gross_total - b.paid - b.skonto, 2)::text,
               'total_balance', round(b.remaining, 2)::text,
               'payment_status', \(unsafeRaw: paymentStatus(alias: "b")),
+              'payment_state', \(unsafeRaw: paymentStatus(alias: "b", includesListStates: true)),
               'skonto_terms', CASE WHEN b.skonto_percent IS NULL THEN NULL ELSE jsonb_build_object('percent', b.skonto_percent::text, 'days', b.skonto_days,
                   'deadline', b.skonto_deadline::text, 'amount', b.skonto_max::numeric(18,2)::text) END,
               'allocations', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'payment_id', upper(a.payment_id::text), 'paid_on', p.paid_on::text, 'method', p.method,

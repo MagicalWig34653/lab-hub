@@ -77,6 +77,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 	};
 
 	const expected = new Map<string, string>();
+	const ids = new Map<string, string>();
 	let unpaidInvoiceId = '';
 	for (const [label, customer, due, amount] of [
 		['Überfällig', 'Atelier Beispiel', day(-2), '20.00'],
@@ -98,6 +99,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 		if (amount) await create(`${invoice}/documents/${doc.id}/payments`, { amount, paid_on: day(0), ...(label === 'Überzahlt' ? { overpayment: true } : {}) });
 		else unpaidInvoiceId = doc.id;
 		expected.set(doc.number, label);
+		ids.set(label, doc.id);
 	}
 
 	await page.reload();
@@ -111,6 +113,25 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 	await page.goto('/invoice?open=overdue');
 	await expect(page.getByTestId('invoice-row')).toHaveCount(1);
 	await expect.soft(page.getByTestId('invoice-state')).toHaveText('Überfällig', { timeout: 1000 });
+
+	await test.step('AK-F6-FF6C6457: the opened invoice names the same state as the list', async () => {
+		for (const label of expected.values()) {
+			await page.goto(`/invoice/${ids.get(label)}`);
+			await expect(page.getByTestId('invoice-payments')).toBeVisible();
+			await expect.soft(page.getByTestId('invoice-detail-status'), label).toHaveText(label, { timeout: 1000 });
+		}
+		// The overdue sample is partly paid; taking the payment back leaves it overdue and unpaid.
+		await page.goto(`/invoice/${ids.get('Überfällig')}`);
+		await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(1);
+		await checkView(page, 'ueberfaellig-geoeffnet-teilzahlung');
+		await page.getByTestId('invoice-pay-take-back').click();
+		await page.getByTestId('payment-take-back-confirm').click();
+		await expect(page.getByTestId('invoice-pay-entry')).toHaveCount(0);
+		await expect.soft(page.getByTestId('invoice-detail-status')).toHaveText('Überfällig', { timeout: 1000 });
+		await page.reload();
+		await expect(page.getByTestId('invoice-payments')).toBeVisible();
+		await checkView(page, 'ueberfaellig-geoeffnet-unbezahlt');
+	});
 
 	let release!: () => void;
 	const held = new Promise<void>((resolve) => { release = resolve; });
@@ -127,13 +148,14 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 	await expect(page.getByTestId('invoice-row')).toHaveCount(5);
 
 	for (const [status, code, message, name] of [
-		[500, 'internal_error', 'Interner Serverfehler.', 'ladefehler'],
+		[500, 'internal_error', 'Die Belege konnten nicht geladen werden.', 'ladefehler'],
 		[403, 'forbidden', 'Dafür fehlt die Berechtigung.', 'ohne-recht']
 	] as const) {
 		// Simulate failure or permission loss after the workspace itself has loaded.
 		await page.route(documents, (route) => route.fulfill({ status, contentType: 'application/problem+json', json: { status, code, title: code } }));
 		await page.reload();
-		await expect(page.getByTestId('error-banner')).toContainText(message);
+		await expect.soft(page.getByTestId('error-banner')).toContainText(message, { timeout: 2000 });
+		await expect.soft(page.getByTestId('error-banner')).not.toContainText('Serverfehler', { timeout: 1000 });
 		await expect.soft(page.getByTestId('invoice-count')).toHaveCount(0, { timeout: 1000 });
 		await expect.soft(page.getByTestId('invoice-list')).toHaveCount(0, { timeout: 1000 });
 		await expect(page.getByTestId('invoice-empty')).toHaveCount(0);

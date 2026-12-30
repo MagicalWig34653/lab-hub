@@ -13,7 +13,7 @@
 	import { formatDate, formatDecimal, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
-	import { CONVERSIONS, gapKeys, orderStateKey, paymentState, serviceText, toCents, typeForKind, xrechnungSenderGaps } from './documents';
+	import { CONVERSIONS, gapKeys, orderStateKey, serviceText, stateBadge, toCents, typeForKind, xrechnungSenderGaps } from './documents';
 	import CustomerForm from './CustomerForm.svelte';
 	import DocumentSkeleton from './DocumentSkeleton.svelte';
 	import { lacksAddress, senderGaps, type SenderField } from './customers';
@@ -329,8 +329,8 @@
 	</PageHeader>
 
 	<div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-testid="invoice-detail-meta">
-		<span class="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-medium" data-testid="invoice-detail-status">
-			{stateKey ? tx(stateKey) : final && balance ? tx(`invoice.pay.status.${paymentState(balance)}`) : tx(`invoice.status.${doc.status}`)}
+		<span class="rounded-md px-1.5 py-0.5 text-xs font-medium {stateBadge(final ? balance?.payment_state : null)}" data-testid="invoice-detail-status">
+			{stateKey ? tx(stateKey) : final && balance ? tx(`invoice.pay.status.${balance.payment_state}`) : tx(`invoice.status.${doc.status}`)}
 		</span>
 		{#if doc.order_origin}<span class="text-muted-foreground" data-testid="invoice-origin">{tx(`invoice.order.origin.${doc.order_origin}`)}</span>{/if}
 		{#if doc.kind === 'invoice' && doc.due_date}<span class="text-muted-foreground" data-testid="invoice-detail-due">{tx('invoice.detail.dueDate', { date: formatDate(doc.due_date, i18n.locale) })}</span>{/if}
