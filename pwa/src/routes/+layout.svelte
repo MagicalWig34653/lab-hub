@@ -13,7 +13,10 @@
 	// must not throw away what somebody is typing.
 	const startedOffline = !!document.querySelector(OFFLINE_MARKER);
 
-	onMount(() => theme.init());
+	onMount(() => {
+		document.getElementById('boot')?.remove();
+		return theme.init();
+	});
 
 	$effect(() => {
 		document.documentElement.lang = i18n.locale;

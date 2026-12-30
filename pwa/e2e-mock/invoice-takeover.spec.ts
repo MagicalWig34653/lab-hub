@@ -43,6 +43,8 @@ async function shots(page: Page, name: string) {
 			await page.setViewportSize({ width, height });
 			// the side bar slides in after the change of width
 			await page.waitForTimeout(400);
+			// as high as the page: a full-page picture would put the bar of the phone across the content
+			await page.setViewportSize({ width, height: Math.max(height, await page.evaluate(() => document.documentElement.scrollHeight)) });
 			await page.screenshot({ path: `${shotDir}/${name}-${device}-${colorScheme}.png`, fullPage: true, animations: 'disabled' });
 		}
 	}
@@ -84,7 +86,7 @@ test('take over: preview first, tax rate for articles without one, then only new
 
 	await page.getByTestId('takeover-take').click();
 	await expect(page.getByTestId('takeover-done')).toContainText('Übernahme fertig');
-	await expect(page.getByTestId('takeover-done')).toContainText('Die Artikel sind gespeichert.');
+	await expect(page.getByTestId('takeover-items-hint')).toContainText('Für Artikel gibt es hier noch keine Seite.');
 	await expect(page.getByRole('heading', { name: 'Übernahme fertig' })).toBeFocused();
 	await shots(page, 'uebernahme-fertig');
 	await page.getByTestId('takeover-to-customers').click();
@@ -118,6 +120,7 @@ test('take over: foreign, empty and failing files are explained, nothing is writ
 		await choose(page, foreign);
 		await expect(error).toContainText('In dieser Datei ist keine Totals-Datenbank.');
 	}
+	await shots(page, 'uebernahme-falsche-datei');
 	await choose(page, {});
 	await expect(error).toContainText('keine Kunden und keine Artikel');
 	await choose(page, { Client: Array.from({ length: 10_001 }, (_, n) => customer(n, `Kunde ${n}`)) });

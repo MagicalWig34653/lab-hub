@@ -12,6 +12,8 @@
 	}
 	var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 	root.classList.toggle('dark', !!dark);
+	// the placeholder in app.html has the shape of the page that follows: sign-in card or app
+	root.classList.toggle('boot-public', /^\/(login|setup|recover|invite)(\/|$)/.test(location.pathname));
 	// browser chrome and phone status bar, same colours as ThemeStore.apply()
 	var meta = document.querySelector('meta[name="theme-color"]');
 	if (meta) meta.setAttribute('content', dark ? '#0b1113' : '#e6ecec');

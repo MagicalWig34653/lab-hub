@@ -58,7 +58,7 @@ export const takeoverDe = {
 	'invoice.takeover.nothingNew': 'Aus dieser Datei gibt es nichts Neues zu übernehmen.',
 	'invoice.takeover.done.title': 'Übernahme fertig',
 	'invoice.takeover.done.text': 'Kommen in Totals noch Kunden dazu, wiederhole die Übernahme mit einer neuen Datei. Es kommt nur Neues dazu, nichts doppelt.',
-	'invoice.takeover.done.items': 'Die Artikel sind gespeichert.'
+	'invoice.takeover.items.hint': 'Für Artikel gibt es hier noch keine Seite. Sie werden gespeichert, aber du kannst sie noch nicht ansehen oder in Belege einfügen.'
 } as const;
 
 export const takeoverEn: Record<keyof typeof takeoverDe, string> = {
@@ -120,5 +120,5 @@ export const takeoverEn: Record<keyof typeof takeoverDe, string> = {
 	'invoice.takeover.nothingNew': 'There is nothing new to take over from this file.',
 	'invoice.takeover.done.title': 'Taken over',
 	'invoice.takeover.done.text': 'If customers are added in Totals, repeat this with a new file. Only new ones are added, nothing twice.',
-	'invoice.takeover.done.items': 'The articles are saved.'
+	'invoice.takeover.items.hint': 'There is no page for articles here yet. They are saved, but you cannot look at them or put them into documents yet.'
 };

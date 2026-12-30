@@ -20,7 +20,7 @@ test('start page: warning at zero codes, quick actions, open invoices and both c
 	// A new account has no recovery codes: red strip with its own text.
 	const hint = page.getByTestId('recovery-hint');
 	await expect(hint).toHaveAttribute('data-level', 'none');
-	await expect(hint).toContainText('Keine Recovery-Codes mehr übrig');
+	await expect(hint).toContainText('Keine Recovery-Codes vorhanden');
 
 	await page.goto('/settings/modules');
 	await page.getByTestId('module-toggle-dms').click();
@@ -82,6 +82,6 @@ test('start page: warning at zero codes, quick actions, open invoices and both c
 	await page.getByTestId('fo-card-link').click();
 	await expect(page).toHaveURL(/\/invoice\/foreign-orders$/);
 	await page.goto('/dashboard');
-	await hint.getByRole('link', { name: 'Neue Codes erzeugen' }).click();
+	await hint.getByRole('link', { name: 'Codes erzeugen', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings\/security$/);
 });
