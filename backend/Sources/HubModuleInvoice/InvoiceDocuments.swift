@@ -538,10 +538,19 @@ enum InvoiceDocuments {
     /// (mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel). Jeder Fehler rollt auch den Zähler zurück.
     static func finalize(_ req: Request) async throws -> Response {
         let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req)
-        return try await InvoiceIdempotency.run(req, tenant: caller.tenant, status: .ok) { s in try await finalize(id, caller, on: s) }
+        let allowWithoutEInvoice: Bool
+        if let value: String = req.query["allow_without_einvoice"] {
+            guard let allowed = Bool(value) else { throw InvoiceError.invalid("allow_without_einvoice") }
+            allowWithoutEInvoice = allowed
+        } else {
+            allowWithoutEInvoice = true
+        }
+        return try await InvoiceIdempotency.run(req, tenant: caller.tenant, status: .ok) { s in
+            try await finalize(id, caller, allowWithoutEInvoice: allowWithoutEInvoice, on: s)
+        }
     }
 
-    static func finalize(_ id: UUID, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
+    static func finalize(_ id: UUID, _ caller: InvoiceCaller, allowWithoutEInvoice: Bool, on s: any SQLDatabase) async throws -> String {
         let tenant = caller.tenant
         try await InvoiceNumbering.lockTenant(tenant, on: s)
         guard let doc = try await s.raw("""
@@ -558,8 +567,9 @@ enum InvoiceDocuments {
         guard let series = try await s.raw("SELECT number_format, active, start_number FROM invoice_series WHERE tenant_id = \(bind: tenant) AND id = \(bind: seriesID)").first() else { throw InvoiceError.invalid("series_id", "not_found") }
         guard try series.decode(column: "active", as: Bool.self) else { throw InvoiceError.invalid("series_id", "inactive") }
         guard let settings = try await senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
+        let kind = try doc.decode(column: "kind", as: String.self)
         // WP-R3: verknüpfte Gutschrift gegen die Rechnung prüfen, bevor eine Nummer vergeben wird. Follows contact merges, so this runs before the recipient is read.
-        if try doc.decode(column: "kind", as: String.self) == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
+        if kind == "credit_note" { contact = try await InvoiceLinks.checkCreditNote(id, tenant: tenant, on: s) ?? contact }
         guard let recipientJSON = try await recipientJSON(contact: contact, tenant: tenant, on: s) else { throw InvoiceError.invalid("contact_id", "not_found") }
         let senderJSON = settings.json
 
@@ -579,7 +589,7 @@ enum InvoiceDocuments {
             .flatMap { [Data($0.utf8), Data([10])] })
 
         // WP-R6d: Layoutversion nach Zuordnung (Belegart, Serie) einfrieren; ohne Zuordnung bleibt das Standardlayout (NULL)
-        let layoutVersion = try await InvoiceLayouts.resolve(kind: try doc.decode(column: "kind", as: String.self), series: seriesID, tenant: tenant, on: s)
+        let layoutVersion = try await InvoiceLayouts.resolve(kind: kind, series: seriesID, tenant: tenant, on: s)
         do {
             try await s.raw("""
                 UPDATE invoice_documents SET status = 'final', series_id = \(bind: seriesID), number = \(bind: number), counter_value = \(bind: counter), tax_regime = \(bind: regime),
@@ -588,18 +598,28 @@ enum InvoiceDocuments {
                 WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
                 """).run()
         } catch let e as any DatabaseError where e.isConstraintFailure { throw HubError(.conflict, "number_conflict") }
-        // F-40 (d): Ist die Einstellung des Mandanten an, entsteht ohne mögliche E-Rechnung kein finaler Beleg (Nummer, Beleg und Job rollen zurück)
-        if try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "require_einvoice", as: Bool.self) == true {
-            let frozen = try await fetch(id, tenant: tenant, on: s)
-            let built = try await InvoiceEInvoiceBuilt.all(documentJSON: Data(frozen.utf8), kind: try doc.decode(column: "kind", as: String.self), document: id, tenant: tenant, on: s)
-            var seen = Set<String>(), issues: [InvoiceEInvoiceIssue] = []
-            for issue in built.flatMap({ $0.outcome.issues }) where seen.insert("\(issue.field) \(issue.code)").inserted { issues.append(issue) }
-            if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
+        let frozen = try await fetch(id, tenant: tenant, on: s)
+        if kind == "invoice" || kind == "credit_note" {
+            let required = try await s.raw("SELECT require_einvoice FROM invoice_settings WHERE tenant_id = \(bind: tenant)")
+                .first()?.decode(column: "require_einvoice", as: Bool.self) == true
+            let documentJSON = Data(frozen.utf8)
+            // Both the requirement and the warning roll back the document and its number before a render job is queued.
+            if required {
+                let built = try await InvoiceEInvoiceBuilt.all(documentJSON: documentJSON, kind: kind, document: id, tenant: tenant, on: s)
+                var seen = Set<InvoiceEInvoiceIssue>()
+                let issues = built.flatMap { $0.outcome.issues }.filter { seen.insert($0).inserted }
+                if !issues.isEmpty { throw InvoiceEInvoiceRoutes.unavailable(issues) }
+            } else if kind == "invoice", !allowWithoutEInvoice {
+                let issues = InvoiceEInvoice.build(documentJSON, profile: .en16931).issues
+                if !issues.isEmpty {
+                    throw HubError(.conflict, "finalization_confirmation_required", errors: issues.map { FieldError(field: $0.field, code: $0.code) })
+                }
+            }
         }
         // WP-R6c: PDF-Erzeugung in derselben Transaktion einreihen: scheitert irgendein späterer Schritt, verschwindet der Job mit (kein Job ohne finalen Beleg)
         try await InvoiceRenderJob.enqueue(document: id, tenant: tenant, on: s)
         try await EventOutbox.publish("invoice.document.finalized", tenant: tenant, source: "invoice", data: ["document_id": id.uuidString.lowercased()], on: s)
         try await caller.audit("invoice.document.finalized", "invoice.document", id, on: s)
-        return try await fetch(id, tenant: tenant, on: s)
+        return frozen
     }
 }

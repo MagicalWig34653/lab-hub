@@ -140,13 +140,21 @@ extension InvoiceMCP {
             })
         },
         MCPTool(name: "invoice_finalize_document", title: "Finalize a document",
-                description: "Gives the draft its number and makes the PDF. Afterwards nobody can change or delete it; an invoice can only be corrected with a credit note. Ask the person first.",
-                scope: finalizeDocuments, permission: "invoice.document.finalize", readOnly: false, destructive: true, inputSchema: documentIDSchema) { ctx, a in
-            try a.only(["document_id"])
+                description: "Gives the draft its number and makes the PDF. Afterwards nobody can change or delete it; an invoice can only be corrected with a credit note. Ask the person first. "
+                    + "If no e-invoice would be embedded in the PDF, finalization_confirmation_required names the reasons and leaves the draft unchanged. "
+                    + "For example, sender.vat_id required means the sender VAT ID is missing in Absenderdaten (invoice_update_sender). Explain the reasons and ask the person before retrying with allow_without_einvoice: true.",
+                scope: finalizeDocuments, permission: "invoice.document.finalize", readOnly: false, destructive: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{\(documentID),
+                "allow_without_einvoice":{"type":"boolean","default":false,"description":"Allow finalizing even when the PDF would have no e-invoice. Only after the person confirms the reasons given for this draft. The company e-invoice requirement still applies."}}}
+                """) { ctx, a in
+            try a.only(["document_id", "allow_without_einvoice"])
             let id = try a.requiredUUID("document_id")
-            return text(try await invoiceTransaction(ctx.db) { s in try await InvoiceDocuments.finalize(id, InvoiceCaller(ctx), on: s) })
+            let allowed = try a.bool("allow_without_einvoice") ?? false
+            return text(try await invoiceTransaction(ctx.db) { s in
+                try await InvoiceDocuments.finalize(id, InvoiceCaller(ctx), allowWithoutEInvoice: allowed, on: s)
+            })
         },
-        MCPTool(name: "invoice_get_xrechnung", title: "Get the XRechnung", description: "The XRechnung (XML) of a finished invoice or credit note. The PDF already contains the ZUGFeRD data; the XRechnung is for "
+        MCPTool(name: "invoice_get_xrechnung", title: "Get the XRechnung", description: "The XRechnung (XML) of a finished invoice or credit note. When available, the embedded e-invoice is already in the PDF; the XRechnung is for "
                     + "customers who ask for it, such as public authorities.",
                 scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
             try a.only(["document_id"])

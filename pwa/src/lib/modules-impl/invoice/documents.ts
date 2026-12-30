@@ -263,11 +263,12 @@ export function paymentEffect(text: string, open: string): { amount: string; res
 
 /** Message keys of what an e-invoice lacked, each once; the server names single fields, people think in addresses. */
 export function gapKeys(fields: readonly string[]): string[] {
-	const known = ['buyer_reference', 'sender.vat_id', 'sender.phone', 'sender.email', 'sender.iban', 'recipient.email', 'recipient.vat_id', 'due_date'];
+	const known = ['buyer_reference', 'sender.sender_name', 'sender.vat_id', 'sender.country', 'sender.phone', 'sender.email', 'sender.iban',
+		'recipient.display_name', 'recipient.email', 'recipient.vat_id', 'recipient.address.country', 'due_date', 'issue_date', 'lines', 'totals', 'skonto_percent', 'tax_rate'];
 	const name = (field: string) =>
 		known.includes(field)
 			? field
-			: ['sender.street', 'sender.postal_code', 'sender.city', 'sender.country'].includes(field)
+			: ['sender.street', 'sender.postal_code', 'sender.city'].includes(field)
 				? 'sender.address'
 				: field.startsWith('recipient.address.')
 					? 'recipient.address'
@@ -276,4 +277,4 @@ export function gapKeys(fields: readonly string[]): string[] {
 }
 
 /** What an XRechnung still needs from the sender data; asked for only when the invoice carries a reference of the customer. */
-export const xrechnungSenderGaps = (s: Partial<Record<'vat_id' | 'phone' | 'email' | 'iban', string | null>>) => (['vat_id', 'phone', 'email', 'iban'] as const).filter((k) => !s[k]?.trim());
+export const xrechnungSenderGaps = (s: Partial<Record<'phone' | 'email' | 'iban', string | null>>) => (['phone', 'email', 'iban'] as const).filter((k) => !s[k]?.trim());

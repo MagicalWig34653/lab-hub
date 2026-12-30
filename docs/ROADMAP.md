@@ -262,6 +262,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-F6 Rechnungs-UI (L).** Kontakte, Artikel, Belegliste/-editor mit Live-Summenvorschau, Finalisieren, PDF-Vorschau/-Download, E-Rechnung, Zahlungen, Berichte (EÜR/USt). Akzeptanz: E2E ohne App: Beleg anlegen → finalisieren → Nummer → PDF → Zahlung → Bericht. Abh.: F2, R2, R6; Berichte nach R7b.
 
+Karte EE2A0E7B: Der Abschließen-Dialog warnt vor einem PDF ohne E-Rechnung. Die Übergabe und die Regressionstests stehen in [WP-F6-E-Rechnungswarnung](handoff/WP-F6-E-RECHNUNGSWARNUNG.md).
+
 **WP-F7 Layout-Verwaltung und Designer (L).** `FRONTEND.md` Abschnitt 13: Layoutliste, Import, Parameter, Vorschau; grafischer Designer nach Teilung in F7a (Verwaltung) und F7b (Designer) planen. Abh.: F6, R6.
 
 ## Phase 5 – Verknüpfung

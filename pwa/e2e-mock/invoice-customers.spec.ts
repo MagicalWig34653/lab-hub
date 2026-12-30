@@ -262,6 +262,7 @@ test('at the document: the first customer and the sender data are entered withou
 	await page.getByTestId('invoice-gap-tax').getByRole('button').click();
 	await expect(page.getByTestId('sender-tax-number')).toBeFocused();
 	await page.getByTestId('sender-tax-number').fill('12/345/67890');
+	await page.getByTestId('sender-vat-id').fill('DE123456789');
 	await page.getByTestId('sender-save').click();
 	await expect(page.getByTestId('invoice-gap-tax')).toContainText('erledigt');
 	await page.getByTestId('invoice-gap-address').getByRole('button').click();
@@ -280,6 +281,39 @@ test('at the document: the first customer and the sender data are entered withou
 	await page.getByTestId('invoice-gaps-confirm').click();
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText(/^Rechnung RE-\S+$/);
 	await expect(gaps).toBeHidden();
+});
+
+test('EE2A0E7B: warn about the missing sender VAT ID before finalizing without a buyer reference', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await contacts(page, [{ name: 'Beispiel Verlag GmbH', addresses: [address] }]);
+	await helper(page, 'invoice/sender', { vat_id: null });
+	await draft(page, 'invoice', 'Beispiel Verlag GmbH');
+	const dialog = page.getByTestId('invoice-gaps');
+	const finalize = page.getByTestId('invoice-finalize');
+	await finalize.click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText('Ohne E-Rechnung abschließen?');
+	await expect(dialog).toContainText('In deinen Absenderdaten fehlt die USt-IdNr.');
+	await expect(dialog.getByTestId('invoice-gaps-cancel')).toBeFocused();
+	await dialog.getByTestId('invoice-gaps-cancel').click();
+	await expect(finalize).toBeVisible();
+
+	await finalize.click();
+	await dialog.getByRole('button', { name: 'USt-IdNr. eintragen' }).click();
+	await expect(page.getByTestId('sender-vat-id')).toBeFocused();
+	await page.getByTestId('sender-vat-id').fill('DE123456789');
+	await page.getByTestId('sender-save').click();
+	await expect(dialog).toBeHidden();
+	await finalize.click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText(/^Rechnung RE-\S+$/);
+	await expect(dialog).toBeHidden();
+
+	await helper(page, 'invoice/sender', { vat_id: null });
+	await draft(page, 'invoice', 'Beispiel Verlag GmbH');
+	await finalize.click();
+	await dialog.getByTestId('invoice-gaps-confirm').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText(/^Rechnung RE-\S+$/);
+	await expect(page.getByTestId('invoice-einvoice-info')).toContainText('Dieses PDF enthält keine E-Rechnung');
 });
 
 test('at the document: any contact can be chosen, also the last of 260; a further contact becomes a customer when saved', async ({ page, context }) => {

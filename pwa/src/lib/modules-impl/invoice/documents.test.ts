@@ -168,8 +168,8 @@ describe('write an invoice (card 87A186A3)', () => {
 	});
 
 	it('names what the e-invoice lacked once each, in both languages', () => {
-		const keys = gapKeys(['buyer_reference', 'sender.postal_code', 'sender.city', 'recipient.address.city', 'tax_rate', 'lines']);
-		expect(keys).toEqual(['buyer_reference', 'sender.address', 'recipient.address', 'other'].map((k) => `invoice.files.field.${k}`));
+		const keys = gapKeys(['buyer_reference', 'sender.postal_code', 'sender.city', 'recipient.address.city', 'recipient.address.country', 'tax_rate', 'lines', 'unknown']);
+		expect(keys).toEqual(['buyer_reference', 'sender.address', 'recipient.address', 'recipient.address.country', 'tax_rate', 'lines', 'other'].map((k) => `invoice.files.field.${k}`));
 		for (const texts of [invoiceManifest.messages.de, invoiceManifest.messages.en]) for (const key of keys) expect(texts[key], key).toBeTruthy();
 	});
 });
