@@ -212,7 +212,7 @@ for (const [device, viewport] of [['narrow', { width: 360, height: 780 }], ['pho
 
 		// The company stands right of the button, in full.
 		const button = (await toggle.boundingBox())!;
-		const company = page.locator('header').getByTestId('tenant-name');
+		const company = page.locator('header').getByTestId('tenant-name').or(page.locator('header').getByTestId('tenant-switch'));
 		await expect(company).toBeVisible();
 		const name = (await company.boundingBox())!;
 		expect(button.x).toBeLessThanOrEqual(20);
@@ -233,6 +233,12 @@ for (const [device, viewport] of [['narrow', { width: 360, height: 780 }], ['pho
 		await expect(close).toBeFocused();
 		await expect(close).toHaveText('Schließen');
 		const sidebar = page.getByTestId('sidebar');
+		// the name of the hub keeps one line next to "Schließen"
+		expect((await sidebar.getByRole('link', { name: 'LAB hub' }).evaluate((el) => {
+			const range = document.createRange();
+			range.selectNodeContents(el.lastChild!);
+			return range.getClientRects().length;
+		}))).toBe(1);
 		for (const id of ['settings-tab-profile', 'settings-tab-appearance', 'drawer-settings', 'drawer-logout']) {
 			await expect(sidebar.getByTestId(id)).toBeAttached();
 		}

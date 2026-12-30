@@ -195,8 +195,16 @@ test('re-check 3-6: phone card lists have one line between rows and a title; inb
 	expect(await page.getByTestId('dms-list').locator('thead th').first().evaluate((el) => getComputedStyle(el.closest('tr')!).borderBottomWidth)).toBe('0px');
 	await page.goto('/dms/rules');
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-	const cut = await page.getByTestId('tenant-switch').evaluate((el: HTMLSelectElement) => el.getBoundingClientRect().width);
-	expect(cut).toBeGreaterThanOrEqual(145);
+	// as wide as the list would be on its own: the name is not squeezed
+	const cut = await page.getByTestId('tenant-switch').evaluate((el: HTMLSelectElement) => {
+		const copy = el.cloneNode(true) as HTMLSelectElement;
+		copy.style.cssText = 'position:absolute;width:max-content;max-width:none';
+		el.parentElement!.append(copy);
+		const missing = copy.getBoundingClientRect().width - el.getBoundingClientRect().width;
+		copy.remove();
+		return missing;
+	});
+	expect(cut).toBeLessThanOrEqual(1);
 	await page.goto('/dms/inbox');
 	const link = page.getByRole('link', { name: 'Alle Dokumente' });
 	await expect(link).toHaveClass(/text-ui-accent-ink/);
