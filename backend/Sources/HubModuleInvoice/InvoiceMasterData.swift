@@ -201,9 +201,10 @@ struct InvoiceMasterSpec: Sendable {
         let s = try sql(req.db)
         var q: SQLQueryString = "SELECT (\(unsafeRaw: json)) AS j FROM \(unsafeRaw: table) r WHERE "
         q += filters
-        q += " ORDER BY \(unsafeRaw: order) LIMIT 1000"
-        let rows = try await s.raw(q).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + (try await decorate(rows, tenant: tenant, on: s)).joined(separator: ",") + "]}", status: .ok)
+        q += " ORDER BY \(unsafeRaw: order)"
+        return try await LimitedList.jsonResponse(q, on: s) { rows in
+            try await decorate(rows, tenant: tenant, on: s)
+        }
     }
 
     func get(_ req: Request) async throws -> Response {

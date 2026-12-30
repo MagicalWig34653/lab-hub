@@ -371,12 +371,11 @@ enum InvoicePayments {
         let tenant = try req.requireTenant().tenantID
         let name: String = req.query["filter"] ?? "open"
         guard let condition = openItemFilters[name] else { throw InvoiceError.invalid("filter") }
-        let rows = try await sql(req.db).raw("""
+        return try await LimitedList.jsonResponse("""
             SELECT \(unsafeRaw: InvoiceDocuments.listJSON(paymentState: paymentStatus(alias: "r", includesListStates: true))) AS j FROM (\(unsafeRaw: balances)) r
             WHERE r.tenant_id = \(bind: tenant) AND \(unsafeRaw: openItemBase) AND \(unsafeRaw: condition)
-            ORDER BY r.due_date NULLS LAST, r.created_at, r.id LIMIT 1000
-            """).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+            ORDER BY r.due_date NULLS LAST, r.created_at, r.id
+            """, on: sql(req.db))
     }
 
     // MARK: Payment on an invoice in one step (card 87A186A3)

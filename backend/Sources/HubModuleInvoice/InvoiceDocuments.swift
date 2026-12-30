@@ -324,9 +324,8 @@ enum InvoiceDocuments {
             guard let id = UUID(uuidString: contact) else { throw InvoiceError.invalid("contact_id") }
             q += " AND r.contact_id = \(bind: id)"
         }
-        q += " ORDER BY r.created_at DESC, r.id LIMIT 1000"
-        let rows = try await sql(req.db).raw(q).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        q += " ORDER BY r.created_at DESC, r.id"
+        return try await LimitedList.jsonResponse(q, on: sql(req.db))
     }
 
     static func get(_ req: Request) async throws -> Response {

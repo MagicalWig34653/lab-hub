@@ -1,17 +1,19 @@
 import AxeBuilder from '@axe-core/playwright';
+import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
 import { expect, test } from './systemprotokolle';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 const setupToken = process.env.E2E_SETUP_TOKEN;
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
+const database = process.env.E2E_INVOICE_DB_CONTAINER;
 const documents = /\/api\/v1\/tenants\/[^/]+\/invoice\/documents$/;
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 test.skip(!setupToken || !process.env.E2E_INVOICE_PAYMENT_STATE, 'Needs a fresh invoice stack');
 test.use({ serviceWorkers: 'block' });
 
-async function checkView(page: Page, name: string) {
+async function checkView(page: Page, name: string, viewportOnly = false) {
 	for (const [width, height] of [[1280, 900], [820, 1024], [390, 844]]) {
 		await page.setViewportSize({ width, height });
 		for (const colorScheme of ['light', 'dark'] as const) {
@@ -20,11 +22,13 @@ async function checkView(page: Page, name: string) {
 			else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 			await page.evaluate(() => document.fonts.ready);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-			const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+			const audit = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+			if (viewportOnly) audit.include('[data-testid="invoice-list-limit"]');
+			const { violations } = await audit.analyze();
 			expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
 			if (shotDir) {
 				// With a full-page screenshot the fixed phone navigation covers the middle of the list.
-				const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+				const pageHeight = viewportOnly ? height : await page.evaluate(() => document.documentElement.scrollHeight);
 				if (pageHeight > height) await page.setViewportSize({ width, height: pageHeight });
 				await page.screenshot({ path: `${shotDir}/belegliste-${name}-${width}-${colorScheme}.png`, animations: 'disabled' });
 				if (pageHeight > height) await page.setViewportSize({ width, height });
@@ -73,6 +77,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 	};
 
 	const expected = new Map<string, string>();
+	let unpaidInvoiceId = '';
 	for (const [label, customer, due, amount] of [
 		['Überfällig', 'Atelier Beispiel', day(-2), '20.00'],
 		['Überzahlt', 'Buchhandlung Muster', day(12), '125.00'],
@@ -91,6 +96,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 		});
 		const doc = await create(`${invoice}/documents/${draft.id}/finalize`, {}, 200);
 		if (amount) await create(`${invoice}/documents/${doc.id}/payments`, { amount, paid_on: day(0), ...(label === 'Überzahlt' ? { overpayment: true } : {}) });
+		else unpaidInvoiceId = doc.id;
 		expected.set(doc.number, label);
 	}
 
@@ -138,4 +144,38 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 			await expect(page.getByTestId('invoice-row')).toHaveCount(5);
 		}
 	}
+
+	await test.step('AK-32A6A6AE: both lists show when matching invoices exceed 1,000', async () => {
+		expect(database, 'Set E2E_INVOICE_DB_CONTAINER to the disposable PostgreSQL container').toBeTruthy();
+		// Copy a finalized synthetic invoice into the disposable database, keeping real list queries and permissions.
+		const seed = (first: number, last: number) => execFileSync('docker', [
+			'exec', '-i', database!, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-v', `sample=${unpaidInvoiceId}`,
+			'-U', 'labhub', '-d', 'labhub'
+		], { input: `
+			INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, status, number, counter_value,
+				series_id, issue_date, delivery_date, due_date, currency, net_total, tax_total, gross_total,
+				sender, recipient, content_hash, finalized_at, finalized_by, created_at)
+			SELECT tenant_id, document_type_id, kind, contact_id, status, 'TEST-' || n, 100000 + n,
+				series_id, issue_date, delivery_date, due_date, currency, net_total, tax_total, gross_total,
+				sender, recipient, content_hash, finalized_at, finalized_by, created_at - interval '1 day' - n * interval '1 second'
+			FROM invoice_documents CROSS JOIN generate_series(${first}, ${last}) AS n
+			WHERE id = :'sample'::uuid;
+		` });
+		seed(1, 997);
+		await page.goto('/invoice?open=open');
+		await expect(page.getByTestId('invoice-row')).toHaveCount(1000);
+		await expect(page.getByTestId('invoice-count')).toHaveText('1000 Belege');
+		await expect(page.getByTestId('invoice-list-limit')).toHaveCount(0);
+		seed(998, 998);
+
+		for (const [path, name, text] of [
+			['/invoice', 'listenlimit', 'Es gibt weitere Belege. Die Liste zeigt die ersten 1000.'],
+			['/invoice?open=open', 'offene-posten-listenlimit', 'Es gibt weitere offene Rechnungen. Die Liste zeigt die ersten 1000.']
+		]) {
+			await page.goto(path);
+			await expect(page.getByTestId('invoice-row')).toHaveCount(1000);
+			await expect(page.getByTestId('invoice-list-limit')).toHaveText(text);
+			await checkView(page, name, true);
+		}
+	});
 });

@@ -208,6 +208,8 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 
 **Zahlungsstand in Listen (Karte FF6C6457, 30.12.2026).** `GET invoice/documents` und `GET invoice/open-items` liefern für finale Rechnungen mit `invoice.payment.read` den `payment_state` aus derselben Saldoabfrage. Ein positiver Restbetrag nach Ablauf des Fälligkeitsdatums gilt auch nach einer Teilzahlung als überfällig. Die PWA zeigt daneben „Offen“, „Teilweise bezahlt“, „Bezahlt“, „Überzahlt“ und bei vollständigem Ausgleich durch Gutschriften „Gutgeschrieben“ an. Bei einem Ladefehler zeigt die Belegliste die Fehlermeldung. Der Leerzustand setzt eine erfolgreiche Abfrage voraus.
 
+**Begrenzte Listen (Karte 32A6A6AE).** Die HTTP-Listen für Belege, offene Posten, Belegverknüpfungen, Fremdaufträge und Rechnungsstammdaten enthalten bis zu 1000 passende Einträge und `has_more`. Genau 1000 Treffer ergeben `false`. Bei `true` erklärt die PWA in der Belegliste und unter den offenen Posten, dass es weitere Einträge gibt. `invoice_list_documents` und `invoice_list_open_invoices` melden im MCP ebenfalls `has_more`, bezogen auf das aufgerufene Limit (1 bis 200, Standard 50).
+
 ## 16. R6c – PDF-Erzeugung als Job, Speicherung, Download (WP-R6c, 27.11.2026)
 
 Migration `invoice_030_render` (Expand-only, Revert vorhanden), Code `Render/InvoiceRenderJob`, `Render/InvoiceRenderRoutes`, `Render/InvoiceRenderMigrations`, `InvoiceModuleHooks`. Übergabe `docs/handoff/WP-R6c.md`. Basis `/api/v1/tenants/{tenant}/invoice/`:

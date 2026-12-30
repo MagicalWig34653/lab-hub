@@ -54,6 +54,29 @@ final class InvoiceDocumentTests: InvoiceTestBase {
 
     func num(_ any: Any?) -> Decimal? { (any as? String).flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) } }
 
+    func testAK32A6A6AE_DocumentListReportsMoreOnlyBeyondLimit() async throws {
+        let s = try await setup()
+        let tenant = try XCTUnwrap(UUID(uuidString: s.w.tenantA))
+        let documentType = try XCTUnwrap(UUID(uuidString: s.typeID))
+        try await db.raw("""
+            INSERT INTO invoice_documents (tenant_id, document_type_id, kind, issue_date, currency)
+            SELECT \(bind: tenant), \(bind: documentType), 'invoice', CURRENT_DATE, 'EUR'
+            FROM generate_series(1, 1000)
+            """).run()
+
+        let exactly = try await call(app2, .GET, s.docs, token: s.w.alice.token)
+        XCTAssertEqual(exactly.status, .ok)
+        XCTAssertEqual(items(exactly).count, 1000)
+
+        let newest = try await create(s)
+        XCTAssertEqual(newest.status, .created)
+        let overflow = try await call(app2, .GET, s.docs, token: s.w.alice.token)
+        XCTAssertEqual(overflow.status, .ok)
+        XCTAssertEqual(items(overflow).count, 1000)
+        XCTAssertEqual([exactly.json["has_more"] as? Bool, overflow.json["has_more"] as? Bool], [false, true])
+        XCTAssertEqual(items(overflow).first?["id"] as? String, newest.json["id"] as? String)
+    }
+
     // MARK: AK-R2-4 Entwurf und Summen
 
     /// AK-R2-4: Ein Entwurf entsteht ohne Nummer, der Server rechnet die Summen (Vektor `net-mixed-rates`), Steuersummen je Satz, Beträge als Strings.

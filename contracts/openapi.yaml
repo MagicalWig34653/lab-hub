@@ -1994,8 +1994,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2073,8 +2074,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2152,8 +2154,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2231,8 +2234,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2310,8 +2314,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3726,8 +3731,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceTaxPeriod" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3824,8 +3830,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocumentType" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3922,8 +3929,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceSeries" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4046,8 +4054,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceItem" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4331,8 +4340,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocument" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5125,8 +5135,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocumentLink" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5187,8 +5198,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocument" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5654,8 +5666,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceForeignOrder" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5898,6 +5911,9 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    LimitedListHasMore:
+      type: boolean
+      description: "True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege."
     Webhook:
       type: object
       required: [id, url, event_types, active, created_at]

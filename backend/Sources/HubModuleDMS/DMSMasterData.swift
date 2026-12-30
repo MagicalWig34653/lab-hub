@@ -162,10 +162,9 @@ struct DMSMasterSpec: Sendable {
     }
 
     func list(tenant: UUID, on s: any SQLDatabase) async throws -> Response {
-        let rows = try await s.raw("""
-            SELECT (\(unsafeRaw: Self.json))::text AS j FROM \(unsafeRaw: table) r WHERE r.tenant_id = \(bind: tenant) ORDER BY lower(r.name), r.id LIMIT 1000
-            """).all().map { Self.canonical(try $0.decode(column: "j", as: String.self)) }
-        return Self.jsonResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        try await LimitedList.jsonResponse("""
+            SELECT (\(unsafeRaw: Self.json))::text AS j FROM \(unsafeRaw: table) r WHERE r.tenant_id = \(bind: tenant) ORDER BY lower(r.name), r.id
+            """, on: s) { $0.map(Self.canonical) }
     }
 
     /// IDs wie überall in der API in der Schreibweise von `UUID.uuidString` (Großbuchstaben); die Datenbank liefert Kleinbuchstaben.

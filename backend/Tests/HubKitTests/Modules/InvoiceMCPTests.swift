@@ -38,6 +38,35 @@ final class InvoiceMCPTests: InvoiceTestBase {
 
     func contacts(_ tenant: String) -> String { "api/v1/tenants/\(tenant)/contacts" }
 
+    func testAK32A6A6AE_DocumentToolsReportMoreAtRequestedLimit() async throws {
+        let w = try await world()
+        let type = try await call(app1, .POST, base(w.tenantA) + "/document-types",
+                                  json: ["code": "invoice", "name": "Invoice", "kind": "invoice"], token: w.alice.token)
+        XCTAssertEqual(type.status, .created)
+        let documentType = try XCTUnwrap(type.json["id"] as? String)
+        let tenant = try XCTUnwrap(UUID(uuidString: w.tenantA))
+        try await db.raw("""
+            INSERT INTO invoice_documents (tenant_id, document_type_id, kind, issue_date, currency)
+            SELECT \(bind: tenant), \(bind: documentType)::uuid, 'invoice', CURRENT_DATE, 'EUR'
+            FROM generate_series(1, 2)
+            """).run()
+
+        let access = try await token(w.alice, w.tenantA)
+        let truncated = try await tool(access, "invoice_list_documents", ["limit": 1])
+        XCTAssertNil(truncated.code)
+        XCTAssertEqual((truncated.value["items"] as? [[String: Any]])?.count, 1)
+        XCTAssertEqual(truncated.value["has_more"] as? Bool, true)
+        let complete = try await tool(access, "invoice_list_documents", ["limit": 2])
+        XCTAssertNil(complete.code)
+        XCTAssertEqual((complete.value["items"] as? [[String: Any]])?.count, 2)
+        XCTAssertEqual(complete.value["has_more"] as? Bool, false)
+
+        let unpaid = try await tool(access, "invoice_list_open_invoices", ["limit": 1])
+        XCTAssertNil(unpaid.code)
+        XCTAssertEqual((unpaid.value["items"] as? [[String: Any]])?.count, 0)
+        XCTAssertEqual(unpaid.value["has_more"] as? Bool, false)
+    }
+
     /// Every role sees and may call exactly what it may do on the pages.
     func testToolsFollowRoleAndScope() async throws {
         let w = try await world()

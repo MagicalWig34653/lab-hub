@@ -1,5 +1,5 @@
 import { ApiError, problemFromResponse } from './errors';
-import type { components, paths } from './types';
+import type { components, operations, paths } from './types';
 
 export { ApiError } from './errors';
 
@@ -639,10 +639,11 @@ export interface InvoiceDocumentInput {
 
 export const invoiceApi = {
 	openItemsSummary: (tenant: string) => request<InvoiceOpenItemsSummary>('GET', `/tenants/${tenant}/invoice/open-items/summary`),
-	openItems: (tenant: string, filter: OpenItemFilter) => request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/open-items`, { filter })),
+	openItems: (tenant: string, filter: OpenItemFilter) =>
+		request<operations['listInvoiceOpenItems']['responses'][200]['content']['application/json']>('GET', withQuery(`/tenants/${tenant}/invoice/open-items`, { filter })),
 	types: (tenant: string) => request<{ items: InvoiceDocumentType[] }>('GET', `/tenants/${tenant}/invoice/document-types`),
 	list: (tenant: string, query: { kind?: string; status?: string } = {}) =>
-		request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
+		request<operations['listInvoiceDocuments']['responses'][200]['content']['application/json']>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
 	create: (tenant: string, input: InvoiceDocumentInput) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input),
 	finalize: (tenant: string, id: string, allowWithoutEInvoice: boolean) =>

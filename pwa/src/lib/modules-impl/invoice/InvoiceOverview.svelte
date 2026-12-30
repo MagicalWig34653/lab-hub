@@ -12,6 +12,7 @@
 	let { tenant, filter = null }: { tenant: string; filter?: OpenItemFilter | null } = $props();
 
 	let items = $state<InvoiceDocument[]>([]);
+	let hasMore = $state(false);
 	let loading = $state(true);
 	let error = $state<{ message: string; canRetry: boolean } | null>(null);
 
@@ -19,7 +20,9 @@
 		loading = true;
 		error = null;
 		try {
-			items = (await (filter ? invoiceApi.openItems(tenant, filter) : invoiceApi.list(tenant))).items;
+			const result = await (filter ? invoiceApi.openItems(tenant, filter) : invoiceApi.list(tenant));
+			items = result.items;
+			hasMore = result.has_more === true;
 		} catch (e) {
 			error = { message: errorMessage(e), canRetry: !(e instanceof ApiError && e.status === 403) };
 		} finally {
@@ -92,7 +95,13 @@
 {:else if items.length === 0}
 	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(filter ? `invoice.open.${filter}.empty` : needsSetup || !canCreate ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
 {:else}
-	<p class="text-muted-foreground mb-2 text-sm" data-testid="invoice-count">{tx(items.length === 1 ? 'invoice.list.countOne' : 'invoice.list.count', { count: items.length })}</p>
+	{#if hasMore}
+		<p class="mb-2 text-sm font-medium" role="status" data-testid="invoice-list-limit">
+			{tx(filter ? 'invoice.open.listLimit' : 'invoice.list.limit', { count: items.length })}
+		</p>
+	{:else}
+		<p class="text-muted-foreground mb-2 text-sm" data-testid="invoice-count">{tx(items.length === 1 ? 'invoice.list.countOne' : 'invoice.list.count', { count: items.length })}</p>
+	{/if}
 	<div class="overflow-x-auto rounded-lg border">
 		<table class="table-cards w-full text-sm" data-testid="invoice-list">
 			<thead class="bg-muted/50 text-left">
