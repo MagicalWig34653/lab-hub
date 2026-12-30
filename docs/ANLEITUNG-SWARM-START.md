@@ -55,6 +55,18 @@ Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md),
    ZIP-Datei wählen. Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu. Alte Belege bleiben in Totals.
    Artikel werden mit gespeichert, eine eigene Seite dafür gibt es noch nicht.
 
+### Vom Angebot zur Rechnung
+
+1. Einmal vorab: **Absenderdaten** ausfüllen und speichern, dann unter **Belegtypen und Serien** „Standardsatz anlegen“.
+2. **Belege → Neues Angebot:** Kunden und Positionen eintragen, speichern, „Abschließen und Nummer vergeben“. Danach ist der Beleg
+   unveränderlich; nach kurzer Zeit stehen „PDF ansehen“ und „PDF herunterladen“ da.
+3. Im Angebot **Auftrag erzeugen**, im Auftrag **Lieferschein erzeugen**, im Lieferschein **Rechnung erzeugen**. Jeder neue Beleg ist
+   zuerst ein Entwurf und wird ebenso abgeschlossen.
+4. Der Auftrag zeigt seinen Stand: „Offen“, nach abgeschlossenem Lieferschein „Geliefert“, nach abgeschlossener Rechnung „Abgerechnet“.
+
+Ohne Angebot beginnt man mit **Neuer Auftrag**. Ohne Lieferschein erzeugt man die Rechnung direkt im Auftrag. Die Knöpfe unter
+„Daraus erzeugen“ bleiben auch bei „Abgerechnet“ stehen: ein zweiter Klick legt einen weiteren Entwurf über den vollen Betrag an.
+
 ## 2. Prüfen
 
 ```
