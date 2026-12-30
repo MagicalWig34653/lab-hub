@@ -269,7 +269,7 @@
 	</li>
 {/snippet}
 
-<div class={session.isRecovery ? '' : 'lg:pl-64'} inert={mobile && drawer} data-testid="shell-content">
+<div class="pb-[env(safe-area-inset-bottom)] {session.isRecovery ? '' : 'lg:pl-64'}" inert={mobile && drawer} data-testid="shell-content">
 	<header class="glass-header sticky top-0 z-20">
 		<div class="flex min-h-[60px] items-center justify-between gap-2 px-4 py-2 sm:gap-3 min-[1101px]:px-10">
 			<div class="flex min-w-0 flex-1 items-center gap-2">
