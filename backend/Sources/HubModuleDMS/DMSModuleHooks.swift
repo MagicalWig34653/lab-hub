@@ -41,7 +41,10 @@ extension DMSModule {
     public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
         let verifyHours = DMSVerifySchedule.intervalHours(environment), exportDays = DMSExportExpiry.retentionDays(environment)
         let changeDays = DMSChangeFeed.retentionDays(environment)
-        return [DMSImport.kind: { s in try await DMSImport.sweepOrphans(s) },
+        return [DMSImport.kind: { s in
+                    try await DMSImport.sweepOrphans(s)
+                    try await DMSImportFollowUp.run(on: s)
+                },
                 DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
                 DMSExport.advisorKind: { s in try await DMSExport.discardFailedAdvisorReports(on: s) },
                 DMSExport.kind: { s in

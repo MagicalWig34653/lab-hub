@@ -915,6 +915,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSDocumentOrigin().revert(on: app1.db(.psql)) // card E48E431C
         try await CreateDMSSettings().revert(on: app1.db(.psql)) // Karte 22D52A15: Einstellungen (Betreiber, Mandant)
         try await CreateDMSAISuggestionKinds().revert(on: app1.db(.psql)) // Abnahme f-d23b8dbb: Betrag und Notiz zuerst
         try await CreateDMSAISuggestions().revert(on: app1.db(.psql)) // Karte 7D0C2DE4: Quelle `ai`
@@ -955,6 +956,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSAISuggestions().prepare(on: app1.db(.psql))
         try await CreateDMSAISuggestionKinds().prepare(on: app1.db(.psql))
         try await CreateDMSSettings().prepare(on: app1.db(.psql))
+        try await CreateDMSDocumentOrigin().prepare(on: app1.db(.psql))
     }
 }
 
