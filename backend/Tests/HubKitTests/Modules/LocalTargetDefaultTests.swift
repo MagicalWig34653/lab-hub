@@ -107,7 +107,7 @@ final class LocalTargetDefaultTests: XCTestCase {
             XCTAssertNil(webhookRefusal(hook, url("https", Self.publicIP)))
         }
         // The import never sends its token in clear text, local or not.
-        XCTAssertEqual({ do { _ = try PaperlessEndpoint.parse("http://192.168.1.20", policy: .fromEnvironment([:])); return nil } catch { return (error as? ImportError)?.code } }(), "scheme_not_allowed")
+        XCTAssertThrowsError(try PaperlessEndpoint.parse("http://192.168.1.20", policy: .fromEnvironment([:]))) { XCTAssertEqual(($0 as? ImportError)?.code, "scheme_not_allowed") }
     }
 
     func testRefusalNamesTheListWhenTheListRefuses() {
