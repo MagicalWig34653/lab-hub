@@ -111,7 +111,7 @@ jobs:
         with:
           name: review-pictures-items
           path: ${{ runner.temp }}/shots-items/*.png
-          retention-days: 7
+          retention-days: 3
       - name: E2E backup target and "back up now" (SFTP, S3)
         if: success() || failure()
         timeout-minutes: 10
@@ -148,4 +148,4 @@ jobs:
         with:
           name: review-pictures-webhook-https
           path: ${{ runner.temp }}/shots-webhook-https/*.png
-          retention-days: 7
+          retention-days: 3
