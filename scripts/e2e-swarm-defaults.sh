@@ -35,6 +35,8 @@ healthy() { # WHAT
   for _ in $(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:8080/ready > /dev/null 2>&1 && { ok "$1: /ready 200, image $(image_tag backend), worker $(image_tag worker)"; return; }; sleep 2; done
   fail "$1: /ready"; diag
 }
+# Card 244456DD: /tmp is writable in every read-only service and the backup copy arrives on an SFTP server.
+backup_copy() { run "$REPO/scripts/swarm-backup-copy-check.sh"; sed -n '/^\[backup-copy\]/s/^/     /p' /tmp/last.log; }
 marker() { [ "$(sql 'select v from smoke_marker')" = kept ] && ok "data is there ($1)" || fail "data lost ($1)"; }
 
 # The branch `deploy` as it will be after the merge: the published branch plus the content of this commit.
@@ -47,6 +49,7 @@ git clone -q --branch deploy --single-branch "file://$REPO" "$D"
 run deploy/swarm/setup.sh --non-interactive
 healthy "installed"
 [ "$(docker node ls --filter node.label=labhub-db=true -q | wc -l | tr -d ' ')" = 1 ] && ok "one node carries the database label" || fail "label"
+backup_copy
 
 say "== 2. Change a setting"
 run deploy/swarm/settings.sh --set DMS_OCR_ENABLED=false
@@ -72,16 +75,20 @@ healthy "after the update to the published version"
 [ "$(image_tag backend)" != "$OLD_TAG" ] && ok "newer image than $OLD_TAG" || fail "still $OLD_TAG"
 marker "after the update"
 published="$(image_tag backend)"
+# The workaround an operator used for the missing /tmp must not get in the way of the next update.
+run docker service update --detach=false --quiet --mount-add type=tmpfs,target=/tmp labhub_backup-upload
 run deploy/swarm/update.sh --tag "$TAG" --yes
 healthy "after the update to the image under test"
 [ "$(image_tag backend)" = "$TAG" ] && ok "image under test is running" || fail "image $(image_tag backend)"
 marker "after the second update"
+backup_copy
 
 say "== 4. Rollback"
 run deploy/swarm/update.sh --rollback --yes
 healthy "after the rollback"
 [ "$(image_tag backend)$(image_tag worker)" = "$published$published-worker" ] && ok "back on $published" || fail "image $(image_tag backend)"
 marker "after the rollback"
+backup_copy
 run deploy/swarm/settings.sh --check
 
 [ "$fails" = 0 ] || { say "$fails failures"; exit 1; }

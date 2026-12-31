@@ -51,7 +51,7 @@ struct BackupStatusResponse: Content {
 struct BackupUploadState: Content {
     /// `none` (no target or nothing to copy), `pending`, `running`, `done`, `failed`.
     var state = "none"
-    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `error`.
+    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `local_file`, `error`.
     var failure: String?
     /// When the latest backup arrived (`done`) or the copy failed.
     var at: String?

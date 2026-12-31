@@ -4,6 +4,7 @@ Die ausführlichen Architektur-ADRs stehen in `docs/decisions/`. Hier nur kurze 
 
 | Datum | Entscheidung | Grund |
 |---|---|---|
+| 2026-12-31 | Karte 244456DD: In Swarm-Dateien steht `/tmp` nur in der Langform (`- { type: tmpfs, target: /tmp }` unter `volumes` je Dienst); `test-swarm-deploy.sh` lehnt die Kurzform `tmpfs:` ab. Ohne Größenangabe, wie bisher bei Compose. Compose bleibt. | `docker stack deploy` übergeht die Kurzform; bei `read_only` war `/tmp` nicht beschreibbar und die Kopie zu SFTP scheiterte. |
 | 2026-12-30 | Karte 3FC0EF22: Übernommene Artikel, die hier gelöscht wurden, bleiben bei erneuter Übernahme gelöscht. | Wie bei Kunden (Empfehlung aus dem Review, Auftrag). Die Herkunftszeile reicht dafür, keine Migration. |
 | 2026-12-31 | Karte 3FC0EF22: „Artikel einfügen“ kopiert die Werte in die Position und setzt `item_id` (ersetzt die Entscheidung vom 30.12., keinen Verweis zu setzen). | So zeigt es der angenommene Entwurf: Ein Artikel, der in einem Beleg steht, lässt sich nicht löschen, sondern nur nicht mehr anbieten. Die kopierten Werte halten alte Belege unverändert. |
 | 2026-12-30 | Karte 3FC0EF22: Der Server liefert je Artikel `net_unit_price` und `gross_unit_price`; die Seite rechnet nicht. | Ein Bruttopreis aus der Übernahme darf im Nettobeleg nicht als Nettopreis landen; keine Rechnung im Browser (WP-F6b). |

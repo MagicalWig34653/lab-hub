@@ -25,6 +25,20 @@ for o in --env-file --answers-file --non-interactive --reconfigure --stack --tag
   if grep -qF -- "$o)" "$ROOT/deploy/swarm/setup.sh" 2>/dev/null; then ok "setup.sh kennt $o"; else bad "setup.sh ohne $o"; fi
 done
 
+# `docker stack deploy` silently drops the short form `tmpfs:`: with read_only the service then has no writable /tmp.
+# Swarm files must mount it in the long form: `- { type: tmpfs, target: /tmp }` under `volumes:`.
+short_tmpfs() { # FILE... : prints every short-form `tmpfs:` key (a value on the line, or a list below it)
+  awk '
+    FNR == 1 { at = "" }
+    /^[[:space:]]*(#|$)/ { next }
+    at != "" { if ($0 ~ /^[[:space:]]*- /) print at; at = "" }
+    /^[[:space:]]*tmpfs:[[:space:]]*(#.*)?$/ { at = FILENAME ":" FNR; next }
+    /^[[:space:]]*tmpfs:[[:space:]]*[^[:space:]{#]/ { print FILENAME ":" FNR }
+  ' "$@"
+}
+found="$(cd "$ROOT" && short_tmpfs deploy/swarm/*.yaml)"
+if [ -z "$found" ]; then ok "swarm files: no short-form tmpfs:"; else bad "swarm files: short-form tmpfs: (docker stack deploy drops it)"; sed 's/^/     /' <<< "$found"; fi
+
 # stack.pinned.yaml wiederholt drei Blöcke aus stack.yaml (Anker reichen nicht über Dateigrenzen).
 block() { awk -v k="$2:" '$1==k && /^x-/ {on=1; print; next} on && /^[^ ]/ {on=0} on && !/^[[:space:]]*#/' "$1"; }
 for b in x-database x-backend x-backend-deploy; do
