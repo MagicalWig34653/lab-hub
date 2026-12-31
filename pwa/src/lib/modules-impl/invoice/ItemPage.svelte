@@ -97,6 +97,7 @@
 	async function remove() {
 		deleteBusy = true;
 		deleteError = null;
+		failure = null;
 		try {
 			await invoiceItemApi.remove(tenantId, itemId!);
 			await toList({ deleted: item!.name });

@@ -215,11 +215,11 @@ test('insert an article while writing a document', async ({ page, context }) => 
 	await expect(page.getByTestId('invoice-line')).toHaveCount(4);
 	await expect(page.getByTestId('invoice-line-description').nth(3)).toHaveValue('Anfahrt');
 
-	await helper(page, 'contacts', { contacts: [{ name: 'Beispiel Verlag GmbH', addresses: [] }], clear: true });
 	await page.getByTestId('invoice-contact').click();
 	await page.getByTestId('customer-option').first().click();
 	await page.getByTestId('invoice-save').click();
 	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Anfahrt');
+	await expect(page.getByText('Dieser Kunde wurde gelöscht')).toHaveCount(0);
 	await shots(page, 'angebot-gespeichert');
 });
 
@@ -299,6 +299,8 @@ test('the other states: full list, failures at the page and in the window', asyn
 	// the dialog closes, the page says why and offers the way out
 	await expect(page.getByTestId('item-delete-dialog')).toBeHidden();
 	await expect(page.getByTestId('item-inuse')).toContainText('Der Artikel steht in Belegen und bleibt deshalb erhalten.');
+	// the failed save from before is not what this is about any more
+	await expect(page.getByTestId('item-form')).not.toContainText('Nicht gespeichert.');
 	await shots(page, 'artikel-loeschen-geht-nicht');
 	await page.unroute(one);
 	await page.getByTestId('item-inuse').getByRole('button', { name: 'Nicht mehr anbieten' }).click();
