@@ -39,7 +39,7 @@ scripts/test-third-party-notices.sh   # WP-H1/F-03: Tests der Lizenzdatei-Prüfu
 scripts/check-third-party-notices.sh "$LH_SCRATCH/checkouts/swift-nio-ssl"
 # WP-H1: Lizenzprüfung (Test, dann SBOM/SPDX-Inventar reproduzierbar und vollständig; Quelle: Package.resolved, package-lock.json, Checkouts des Builds)
 if command -v node >/dev/null 2>&1; then
-    node --test scripts/generate-sbom.test.mjs
+    node --test scripts/generate-sbom.test.mjs scripts/collect-licenses.test.mjs
     LH_SCRATCH="$LH_SCRATCH" node scripts/generate-sbom.mjs --check
 else
     echo "ci: node fehlt, SBOM-Prüfung übersprungen" >&2
