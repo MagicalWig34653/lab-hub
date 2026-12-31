@@ -99,6 +99,9 @@ q "update backup_status set requested_at = now(), failure = null, last_success_a
 if HOURS=24 once >/dev/null 2>&1; then bad "request was not refused"; else ok "a backup asked for in the app is refused as well"; fi
 [ "$(status)" = "space target true false" ] && [ "$(q 'select requested_at is null from backup_status')" = t ] && ok "the request is answered with the reason" || bad "status: $(status)"
 in_db 'rm -f /backups/ballast'
+# None is due (the last good one is new), but the one asked for is still owed, also after a restart of the service.
+HOURS=24 once >/dev/null 2>&1 || true
+[ "$(status | cut -d ' ' -f 1)" = - ] && ok "with space again the refused request is made up for" || bad "refused request forgotten: $(status)"
 
 echo "== early warning"
 once >/dev/null 2>&1 && [ "$(status | awk '{ print $1, $4 }')" = "- false" ] && ok "enough space: no warning" || bad "status: $(status)"

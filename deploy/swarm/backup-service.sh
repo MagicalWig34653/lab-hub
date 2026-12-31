@@ -78,6 +78,8 @@ excluded() {
   lh_sql "$DB_NAME" "SELECT excluded FROM backup_settings" 2>/dev/null | tr -cd 'a-z,'
 }
 requested() { [ "$(lh_sql "$DB_NAME" "SELECT requested_at IS NOT NULL FROM backup_status" 2>/dev/null)" = t ]; }
+# The last run failed or was refused: it is made up for even if none is due yet. Success clears `failure`.
+owed() { [ "$(lh_sql "$DB_NAME" "SELECT failure IS NOT NULL FROM backup_status" 2>/dev/null)" = t ]; }
 # Sleeps up to $1 seconds, ending early when the app asks for a backup.
 pause() {
   local left="$1"
@@ -167,7 +169,7 @@ measured=""
 while :; do
   [ "$reported" = 1 ] || ! report_newest || reported=1
   [ "$cleaned" = 1 ] || ! clean || cleaned=1
-  if due || requested; then
+  if due || requested || owed; then
     if database_has_tables; then
       waiting=0
       ok=0; run_once || ok=1

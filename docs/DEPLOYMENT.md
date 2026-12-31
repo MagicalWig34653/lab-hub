@@ -142,7 +142,7 @@ angehalten. Der Hinweis in der App und die Meldung im Terminal nennen freien, n�
   Datenbank für den Test-Restore plus Journal (höchstens `max_wal_size`, 1 GB). Je Platte bleiben zusätzlich 1 GB frei. Liegt beides auf
   einer Platte, zählt die Summe. In der App abgewählte Inhalte zählen nicht mit.
 - Der Dienst misst außerdem stündlich und warnt in der App, bevor es zu eng wird.
-- Mit freiem Platz läuft es von selbst weiter, spätestens nach 15 Minuten. Ein kleineres `BACKUP_KEEP` räumt vor der Prüfung auf.
+- Mit freiem Platz läuft es von selbst weiter, spätestens nach 15 Minuten, auch wenn gerade keine Sicherung fällig ist. Ein kleineres `BACKUP_KEEP` räumt vor der Prüfung auf.
 - `restore.sh` und `backup.sh` enden bei zu wenig Platz mit Exit 28. `deploy/restore.sh VERZEICHNIS --space-only` prüft nur.
 - Bei einer externen Datenbank ohne Superuser ist deren Platte nicht messbar; dann steht ein Hinweis im Protokoll und nur das Ziel zählt.
 
