@@ -126,13 +126,13 @@
 				<FormField {...field('tax_number')} label={tx('invoice.sender.taxNumber')} bind:value={form.tax_number} error={text('tax_number')} autocomplete="off" />
 				<FormField {...field('vat_id')} label={tx('invoice.field.vatId')} hint={tx('invoice.sender.vatHint')} bind:value={form.vat_id} error={text('vat_id')} autocomplete="off" spellcheck={false} />
 				{#if !sheet}
-					<div class="space-y-1.5 border-t pt-4 text-sm" data-testid="sender-einvoice">
-						<label class="flex items-start gap-2 font-medium">
+					<div class="border-t pt-2 text-sm" data-testid="sender-einvoice">
+						<label class="flex items-start gap-2 py-2 font-medium">
 							<input type="checkbox" class="mt-1" bind:checked={requireEInvoice} disabled={readonly} aria-describedby={`${uid}-einvoice-hint`} />
 							{tx('invoice.sender.einvoice')}
 						</label>
 						<p id={`${uid}-einvoice-hint`} class="text-muted-foreground">{tx('invoice.sender.einvoiceHint')}</p>
-						{#if !requireEInvoice}<p data-testid="sender-einvoice-off">{tx('invoice.sender.einvoiceOff')}</p>{/if}
+						{#if !requireEInvoice}<p class="mt-1.5" data-testid="sender-einvoice-off">{tx('invoice.sender.einvoiceOff')}</p>{/if}
 					</div>
 				{/if}
 			</section>
