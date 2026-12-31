@@ -36,7 +36,7 @@
 		<FormField id={`${uid}-unit`} label={tx('invoice.items.unit')} error={text('unit')}>
 			{#snippet children({ id, invalid, describedby })}
 				<select {id} class={selectClass} bind:value={form.unit} disabled={readonly} aria-invalid={invalid} aria-describedby={describedby} data-testid="item-unit">
-					<option value="">{tx('invoice.form.line.noUnit')}</option>
+					<option value="">{tx('invoice.items.noUnit')}</option>
 					<!-- a unit stored from elsewhere stays on offer -->
 					{#each [...new Set([...UNITS, form.unit])].filter(Boolean) as unit (unit)}<option value={unit}>{unit}</option>{/each}
 				</select>

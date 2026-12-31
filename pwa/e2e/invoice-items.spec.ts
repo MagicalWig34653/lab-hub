@@ -63,6 +63,10 @@ test('real backend: articles in the interface and through MCP, one company only'
 	await page.goto('/settings/modules');
 	await page.getByTestId('module-toggle-invoice').click();
 	await expect(page.getByTestId('nav-invoice')).toBeVisible();
+	// a quote needs its document type: the standard set, the way a new company gets it
+	await page.goto('/invoice/masters');
+	await page.getByTestId('invoice-setup').click();
+	await expect(page.getByTestId('type-row')).toHaveCount(5, { timeout: 30_000 });
 
 	// taken-over articles stand in the list
 	await takeOver(page);

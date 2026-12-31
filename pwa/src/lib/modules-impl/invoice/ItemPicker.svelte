@@ -201,7 +201,7 @@
 					<li class="flex min-h-14 items-center gap-3 py-2" data-testid="item-option">
 						<span class="min-w-0 flex-1 break-words">
 							<strong class="block">{item.name}</strong>
-							<span class="text-muted-foreground block">{priceLine(item)}{item.sku ? ` · ${item.sku}` : ''}</span>
+							<span class="text-muted-foreground block">{priceLine(item)}</span>
 							{#if n > 0}<span class="text-ui-accent-ink flex items-center gap-1 font-semibold"><Check class="size-4" aria-hidden="true" />{tx('invoice.items.picker.count', { n })}</span>{/if}
 						</span>
 						<Button type="button" variant="outline" aria-label={tx('invoice.items.picker.insertLabel', { name: item.name })} onclick={() => insert(item)}>{tx('invoice.items.picker.insert')}</Button>

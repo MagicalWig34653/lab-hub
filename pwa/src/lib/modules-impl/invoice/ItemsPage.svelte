@@ -60,7 +60,8 @@
 	void invoiceMasterApi.settings(tenantId).then((s) => (currency = s.currency || 'EUR'), () => {});
 
 	const empty = $derived(items?.length === 0 && !shown && !query.trim());
-	const price = (item: InvoiceItem) => `${itemPrice(item.unit_price, currency, i18n.locale)} ${tx(item.price_includes_tax ? 'invoice.items.gross' : 'invoice.items.net')}`;
+	const kind = (item: InvoiceItem) => tx(item.price_includes_tax ? 'invoice.items.gross' : 'invoice.items.net');
+	const price = (item: InvoiceItem) => `${itemPrice(item.unit_price, currency, i18n.locale)} ${kind(item)}`;
 </script>
 
 <PageHeader title={tx('invoice.items.title')} lead={[tx('invoice.items.lead'), canManage ? '' : tx('invoice.items.leadReadonly')].filter(Boolean).join(' ')} testid="items-title">
@@ -117,7 +118,7 @@
 							<strong class="block break-words">{item.name}</strong>
 							{#if item.sku || item.unit || !item.active}<span class="text-muted-foreground block break-words">{[item.sku, item.unit, item.active ? '' : tx('invoice.items.inactive')].filter(Boolean).join(' · ')}</span>{/if}
 						</span>
-						<span class="text-right tabular-nums">{price(item)}</span>
+						<span class="text-right tabular-nums">{itemPrice(item.unit_price, currency, i18n.locale)}<span class="text-muted-foreground block">{kind(item)}</span></span>
 						<ChevronRight class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
 					</a>
 				</li>

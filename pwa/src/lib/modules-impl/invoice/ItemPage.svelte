@@ -88,6 +88,12 @@
 	let deleting = $state(false);
 	let deleteBusy = $state(false);
 	let deleteError = $state<string | null>(null);
+	/** The server refused to delete: documents point at the article. */
+	let inUse = $state(false);
+	function stopOffering() {
+		form.active = false;
+		element?.requestSubmit();
+	}
 	async function remove() {
 		deleteBusy = true;
 		deleteError = null;
@@ -98,7 +104,11 @@
 			if (e instanceof ApiError && e.status === 404) {
 				deleting = false;
 				gone = true;
-			} else deleteError = e instanceof ApiError && e.status === 409 ? tx('invoice.items.delete.inUse') : errorMessage(e);
+			} else if (e instanceof ApiError && e.status === 409) {
+				deleting = false;
+				inUse = true;
+				element?.scrollIntoView({ block: 'start' });
+			} else deleteError = errorMessage(e);
 		} finally {
 			deleteBusy = false;
 		}
@@ -128,6 +138,12 @@
 {:else}
 	<form bind:this={element} class="panel max-w-3xl scroll-mt-24" onsubmit={save} oninput={() => (errors = stillWrong(errors, itemProblems(form)))} novalidate data-testid="item-form">
 		<ErrorBanner {message} />
+		{#if inUse}
+			<div class="bg-muted mb-4 space-y-2 rounded-lg p-3 text-sm" role="alert" data-testid="item-inuse">
+				<p>{tx('invoice.items.delete.inUse')}</p>
+				<Button type="button" variant="outline" disabled={busy} onclick={stopOffering}>{tx('invoice.items.delete.stopOffering')}</Button>
+			</div>
+		{/if}
 		<ItemFields bind:form {errors} readonly={!canEdit} {currency} />
 
 		{#if canEdit}
@@ -159,5 +175,6 @@
 	onconfirm={remove}
 	oncancel={() => (deleting = false)}
 >
+	<p class="font-semibold">{tx('invoice.items.delete.permanent')}</p>
 	<p>{tx('invoice.items.delete.text')}</p>
 </ConfirmDialog>

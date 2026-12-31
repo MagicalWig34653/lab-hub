@@ -66,6 +66,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await expect(page.getByTestId('item-form')).toContainText('Bitte zwei Felder prüfen.');
 	await expect(page.getByTestId('item-name')).toBeFocused();
 	await shots(page, 'artikel-eingabe-fehlt');
+	await expect(page.getByTestId('item-unit').locator('option').first()).toHaveText('ohne Einheit');
 	await page.getByTestId('item-name').fill('Brett Eiche');
 	await page.getByTestId('item-sku').fill('B-1');
 	await page.getByTestId('item-price').fill('12,50');
@@ -176,6 +177,8 @@ test('insert an article while writing a document', async ({ page, context }) => 
 	await page.getByTestId('item-picker-search').fill('');
 	// a gross price goes in without the tax, because the document counts net; the window says so before the click
 	await expect(page.getByTestId('item-option').filter({ hasText: 'Beratung' })).toContainText('119,00 € brutto, im Beleg 100,00 € netto');
+	// the line under the name is price and unit, as drawn; the number is for searching
+	await expect(page.getByTestId('item-option').filter({ hasText: 'Brett Eiche' })).not.toContainText('B-1');
 	await page.getByRole('button', { name: 'Beratung einfügen' }).click();
 	await page.getByRole('button', { name: 'Beratung einfügen' }).click();
 	await expect(page.getByTestId('item-inserted')).toHaveText('„Beratung“ eingefügt, jetzt 2× im Beleg.');
@@ -293,8 +296,14 @@ test('the other states: full list, failures at the page and in the window', asyn
 	await shots(page, 'artikel-speichern-fehler');
 	await page.getByTestId('item-delete').click();
 	await page.getByTestId('item-delete-dialog-confirm').click();
-	await expect(page.getByTestId('item-delete-dialog')).toContainText('kann nicht gelöscht werden');
+	// the dialog closes, the page says why and offers the way out
+	await expect(page.getByTestId('item-delete-dialog')).toBeHidden();
+	await expect(page.getByTestId('item-inuse')).toContainText('Der Artikel steht in Belegen und bleibt deshalb erhalten.');
 	await shots(page, 'artikel-loeschen-geht-nicht');
+	await page.unroute(one);
+	await page.getByTestId('item-inuse').getByRole('button', { name: 'Nicht mehr anbieten' }).click();
+	await expect(page.getByTestId('items-notice')).toHaveText('Gespeichert.');
+	await expect(page.getByTestId('item-row').filter({ has: page.getByRole('rowheader', { name: /^Position 1 / }) })).toContainText('Wird nicht angeboten');
 
 	const list = '**/api/v1/tenants/*/invoice/items?*';
 	await page.goto('/invoice/new?kind=quote');
