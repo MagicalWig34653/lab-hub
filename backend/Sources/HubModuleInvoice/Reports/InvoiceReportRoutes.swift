@@ -133,8 +133,9 @@ enum InvoiceReportRoutes {
     }
 
     /// Annahmen plus Hinweis auf die Berichtswährung (Beträge in anderen Währungen zählen nicht mit).
-    static func notes(_ currency: String) -> [String] {
-        InvoiceReportCalculator.notes + ["Nur Beträge in \(currency) (Währung der Rechnungseinstellungen); Belege, Zahlungen und Ausgaben in anderen Währungen sind nicht enthalten."]
+    static func notes(_ currency: String, vatBasis: InvoiceVatReport.Basis? = nil) -> [String] {
+        // The credit note hint leads the VAT report; under cash taxation it would not apply.
+        (vatBasis == .accrual ? [InvoiceReportCalculator.accrualCreditNoteHint] : []) + InvoiceReportCalculator.notes + ["Nur Beträge in \(currency) (Währung der Rechnungseinstellungen); Belege, Zahlungen und Ausgaben in anderen Währungen sind nicht enthalten."]
     }
 
     private static func respond(_ object: [String: Any]) throws -> Response {
@@ -179,7 +180,7 @@ enum InvoiceReportRoutes {
             "output_tax": money(r.outputTax), "reverse_charge": ["net": money(r.reverseChargeNet), "tax": money(r.reverseChargeTax)],
             "input_tax": money(r.inputTax), "payable": money(r.payable),
             "small_business_revenue": money(r.smallBusinessRevenue), "zero_rate_undecided": money(r.zeroRateUndecided),
-            "sources": sources(r.sources), "calculation": calculation(r.calculation), "notes": notes(currency)])
+            "sources": sources(r.sources), "calculation": calculation(r.calculation), "notes": notes(currency, vatBasis: basis)])
     }
 
     static func vatReport(_ req: Request) async throws -> (InvoiceVatReport, String) {
