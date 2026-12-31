@@ -15,7 +15,8 @@ sql() { docker exec "$(container db)" psql -U labhub -d labhub -XAtq -v ON_ERROR
 bad=""
 for s in $(docker stack services "$STACK" --format '{{.Name}}'); do
   spec="$(docker service inspect "$s" --format '{{.Spec.TaskTemplate.ContainerSpec.ReadOnly}} {{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{.Type}}:{{.Target}} {{end}}')"
-  case "$spec " in "true "*" tmpfs:/tmp "*) say "ok   $s: read-only root, tmpfs on /tmp" ;; "true "*) bad="$bad $s" ;; esac
+  [ "${spec%% *}" = true ] || continue
+  case " $spec " in *" tmpfs:/tmp "*) say "ok   $s: read-only root, tmpfs on /tmp" ;; *) bad="$bad $s" ;; esac
 done
 [ -z "$bad" ] || say "FAIL read-only root without a tmpfs on /tmp:$bad" >&2
 
