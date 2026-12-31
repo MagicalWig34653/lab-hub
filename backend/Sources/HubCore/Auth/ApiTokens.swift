@@ -123,10 +123,10 @@ enum ApiTokens {
             days = d
         } else { days = defaultDays }
         let tenant = try await bindingTenant(user: user, body: body, on: db)
-        let webhookScopes = WebhookPermission.all.intersection(requested)
-        if !webhookScopes.isEmpty {
+        let tenantScopes = TenantScope.all.intersection(requested)
+        if !tenantScopes.isEmpty {
             guard let role = try await TenancyService.role(of: user, in: tenant, on: db),
-                  webhookScopes.isSubset(of: Permissions.of(role)) else { throw HubError.invalid("scopes", "unknown_scope") }
+                  tenantScopes.isSubset(of: TenantScope.granted(to: role)) else { throw HubError.invalid("scopes", "unknown_scope") }
         }
         let token = newToken()
         let scopeList = Array(Set(requested)).sorted()
@@ -177,8 +177,9 @@ enum ApiTokens {
 }
 
 /// Live check for the MCP tools that need the instance operator; `AuthUser.isOperator` stays false for every token.
-func isInstanceOperator(_ user: UUID, on db: any Database) async throws -> Bool {
-    try await sql(db).raw("SELECT 1 AS ok FROM users WHERE id = \(bind: user) AND is_operator AND disabled_at IS NULL").first() != nil
+func isInstanceOperator(_ user: UUID, on db: any Database) async throws -> Bool { try await isInstanceOperator(user, on: sql(db)) }
+func isInstanceOperator(_ user: UUID, on s: any SQLDatabase) async throws -> Bool {
+    try await s.raw("SELECT 1 AS ok FROM users WHERE id = \(bind: user) AND is_operator AND disabled_at IS NULL").first() != nil
 }
 
 /// Guard für Modulrouten, die ein API-Token mit Scope akzeptieren. Reihenfolge wie `ModuleGuard`: ungültiges Token 401; Token an anderen Mandanten gebunden, kein Mitglied oder
@@ -219,7 +220,7 @@ package func registerApiTokenRoutes(_ app: Application) {
         // The system scopes (backup over MCP) are for the instance operator only.
         let scopes = req.application.hubModules.tokenScopes
             .union(user.isOperator ? SystemScope.all : [])
-            .union(WebhookPermission.all)
+            .union(TenantScope.all)
         let created = try await ApiTokens.create(user: user.id, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
         return try jsonResponse(try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)), status: .created)
     }

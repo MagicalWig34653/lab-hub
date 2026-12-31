@@ -75,7 +75,7 @@ enum OAuth {
     /// MCP scopes declared by modules or by the core.
     static func mcpScopes(_ registry: ModuleRegistry) -> [String] {
         Set(registry.modules.flatMap { m in m.mcpTools.map(\.scope).filter { m.tokenScopes.contains($0) } })
-            .union(SystemScope.all).union(WebhookPermission.all).sorted()
+            .union(SystemScope.all).union(TenantScope.all).sorted()
     }
 
     static func parseScopes(_ raw: String?) -> [String] {
@@ -229,15 +229,15 @@ enum OAuth {
         let redirect = URLComponents(string: try row.decode(column: "redirect_uri", as: String.self))
         let preselected = Set(try row.decode(column: "scopes", as: [String].self)), requested = try row.decode(column: "requested_scopes", as: [String].self)
         var offered = (requested.isEmpty ? mcpScopes(registry) : requested).filter { isOperator || !SystemScope.all.contains($0) }
-        if !WebhookPermission.all.isDisjoint(with: offered) {
+        if !TenantScope.all.isDisjoint(with: offered) {
             let memberships = try await TenancyService.memberships(of: user, on: db)
-            let permissions = Set(memberships.flatMap { Permissions.of($0.role) })
-            offered.removeAll { WebhookPermission.all.contains($0) && !permissions.contains($0) }
+            let permissions = Set(memberships.flatMap { TenantScope.granted(to: $0.role) })
+            offered.removeAll { TenantScope.all.contains($0) && !permissions.contains($0) }
         }
-        // Instance access and webhook access require an explicit choice.
+        // Access to the instance, webhooks and members requires an explicit choice.
         let scopes: [[String: Any]] = offered.map { scope in
             let instance = SystemScope.all.contains(scope)
-            return ["name": scope, "selected": !instance && !WebhookPermission.all.contains(scope) && preselected.contains(scope), "instance": instance]
+            return ["name": scope, "selected": !instance && !TenantScope.all.contains(scope) && preselected.contains(scope), "instance": instance]
         }
         return ["id": id.uuidString, "client_name": try row.decode(column: "name", as: String.self),
                 "redirect_host": (redirect?.host ?? "") + (redirect?.port.map { ":\($0)" } ?? ""), "scopes": scopes,
@@ -259,11 +259,11 @@ enum OAuth {
                 guard !chosen.isEmpty, chosen.allSatisfy(allowed.contains) else { throw HubError.invalid("scopes") }
                 guard let tenant else { throw HubError.invalid("tenant_id") }
                 guard let role = try await TenancyService.role(of: user, in: tenant, on: s) else { throw HubError(.notFound, "not_found") }
-                guard WebhookPermission.all.intersection(chosen).isSubset(of: Permissions.of(role))
+                guard TenantScope.all.intersection(chosen).isSubset(of: TenantScope.granted(to: role))
                 else { throw HubError(.forbidden, "forbidden") }
                 // Jeder gewählte Scope braucht sein Modul im Mandanten.
                 let effective = try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key)
-                let coreScopes = WebhookPermission.all.union(SystemScope.all)
+                let coreScopes = TenantScope.all.union(SystemScope.all)
                 guard chosen.allSatisfy({ scope in coreScopes.contains(scope) || registry.modules.contains { $0.tokenScopes.contains(scope) && effective.contains($0.key) } }) else {
                     throw HubError(.notFound, "module_disabled")
                 }

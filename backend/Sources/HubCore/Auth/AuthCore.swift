@@ -14,6 +14,8 @@ public struct AuthSettings: Sendable {
     public var sessionTTL = 30 * 24 * 3600
     public var recoverySessionTTL = 1800
     public var invitationTTL = 7 * 24 * 3600
+    /// Company invitations one person may send per hour.
+    public var invitationLimit = 30
     public var rateLimitMax = 20
     public var rateLimitWindow = 60
     /// WP-H6: Proxys, denen `X-Forwarded-For` geglaubt wird (Standard: keine).
@@ -38,6 +40,8 @@ package struct AuthUser: Sendable {
     let handle: String
     let displayName: String
     let isOperator: Bool
+    /// May found an own company while belonging to none (card 093FA4B6); tokens never found one.
+    var mayCreateCompany = false
 }
 
 package struct AuthContext: Sendable {

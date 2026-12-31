@@ -1,6 +1,7 @@
 import Vapor
 import Fluent
 import SQLKit
+import FluentPostgresDriver
 
 /// Anmeldelogik (WP-K1). Alle Zustände (Challenges, Sitzungen, Einladungen, Rate-Limit) liegen in der Datenbank; Zeiten kommen aus DB-`now()`.
 /// Vorbild (nur gelesen, neu geschrieben): timetrack-backend `WebAuthnService.swift`, `SessionService.swift`, `RecoveryService.swift`.
@@ -10,6 +11,8 @@ struct AuthService: Sendable {
 
     static let handlePattern = "^[a-z0-9][a-z0-9._-]{2,31}$"
     static let challengeTTLSeconds = 300
+    /// Handles one invitation may try per hour: `handle_taken` must not become a way to list accounts.
+    static let handleAttempts = 20
     static let defaultTenantName = "Meine Firma"
     static let bootstrapLock: Int64 = 0x4C41_4248_5553  // Advisory-Lock: genau ein erster Nutzer
 
@@ -56,7 +59,7 @@ struct AuthService: Sendable {
     func authenticate(_ token: String, viaCookie: Bool, on db: any Database) async throws -> AuthContext? {
         let s = try sql(db)
         guard let row = try await s.raw("""
-            SELECT s.id, s.kind, s.expires_at, u.id AS user_id, u.handle, u.display_name, u.is_operator
+            SELECT s.id, s.kind, s.expires_at, u.id AS user_id, u.handle, u.display_name, u.is_operator, u.may_create_company
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = \(bind: AuthSecrets.hash(token)) AND s.revoked_at IS NULL AND s.expires_at > now() AND u.disabled_at IS NULL
             """).first() else { return nil }
@@ -65,8 +68,7 @@ struct AuthService: Sendable {
         try await s.raw("UPDATE sessions SET last_seen_at = now() WHERE id = \(bind: id) AND last_seen_at < now() - interval '60 seconds'").run()
         return AuthContext(
             sessionID: id,
-            user: AuthUser(id: try row.decode(column: "user_id", as: UUID.self), handle: try row.decode(column: "handle", as: String.self),
-                           displayName: try row.decode(column: "display_name", as: String.self), isOperator: try row.decode(column: "is_operator", as: Bool.self)),
+            user: try Self.user(try row.decode(column: "user_id", as: UUID.self), row),
             kind: SessionKind(rawValue: try row.decode(column: "kind", as: String.self)) ?? .normal,
             expiresAt: try row.decode(column: "expires_at", as: Date.self), token: token, viaCookie: viaCookie)
     }
@@ -175,21 +177,78 @@ struct AuthService: Sendable {
         else { throw HubError(.gone, "invitation_invalid") }
     }
 
-    /// Prüft eine Einladung ohne sie zu verbrauchen. Unbekannt, abgelaufen, verbraucht und entwertet sind nicht unterscheidbar.
-    private func openInvitation(_ token: String, on s: any SQLDatabase) async throws -> UUID {
-        guard let row = try await s.raw("""
-            SELECT id, created_by, tenant_id FROM invitations WHERE token_hash = \(bind: AuthSecrets.hash(token)) AND used_at IS NULL AND expires_at > now()
-            """).first(), let tenantID = try row.decode(column: "tenant_id", as: UUID?.self) else { throw HubError(.gone, "invitation_invalid") }
-        try await requireInviter(try row.decode(column: "created_by", as: UUID.self), of: tenantID, on: s)
-        return try row.decode(column: "id", as: UUID.self)
+    /// What a link leads to: into a company, or to one account (its first sign-in or a further passkey).
+    enum InvitationPurpose: Sendable {
+        case company(tenant: UUID, role: Role)
+        case account(UUID)
+    }
+    struct OpenInvitation: Sendable { let id: UUID; let createdBy: UUID; let purpose: InvitationPurpose; let expiresAt: Date }
+
+    private static func purpose(_ row: any SQLRow) throws -> InvitationPurpose? {
+        if let tenant = try row.decode(column: "tenant_id", as: UUID?.self) {
+            return (try row.decode(column: "role", as: String?.self)).flatMap(Role.init(rawValue:)).map { .company(tenant: tenant, role: $0) }
+        }
+        return try row.decode(column: "user_id", as: UUID?.self).map { .account($0) }
     }
 
-    func beginRegistration(inviteToken: String, handle: String, displayName: String, on db: any Database) async throws -> Options {
-        try Self.validate(handle: handle, displayName: displayName)
-        return try await inTransaction(db) { s in
-            let invitationID = try await openInvitation(inviteToken, on: s)
-            guard try await s.raw("SELECT 1 AS x FROM users WHERE handle = \(bind: handle)").first() == nil else { throw HubError(.conflict, "handle_taken") }
-            let userID = UUID()
+    /// Prüft eine Einladung ohne sie zu verbrauchen. Unbekannt, abgelaufen, verbraucht und entwertet sind nicht unterscheidbar.
+    func openInvitation(_ token: String, on s: any SQLDatabase) async throws -> OpenInvitation {
+        guard let row = try await s.raw("""
+            SELECT id, created_by, tenant_id, role, user_id, expires_at FROM invitations
+            WHERE token_hash = \(bind: AuthSecrets.hash(token)) AND used_at IS NULL AND expires_at > now()
+            """).first(), let purpose = try Self.purpose(row) else { throw HubError(.gone, "invitation_invalid") }
+        let creator = try row.decode(column: "created_by", as: UUID.self)
+        try await requireAuthority(of: creator, for: purpose, on: s)
+        return OpenInvitation(id: try row.decode(column: "id", as: UUID.self), createdBy: creator, purpose: purpose, expiresAt: try row.decode(column: "expires_at", as: Date.self))
+    }
+
+    private func requireAuthority(of creator: UUID, for purpose: InvitationPurpose, on s: any SQLDatabase) async throws {
+        switch purpose {
+        case .company(let tenant, _): try await requireInviter(creator, of: tenant, on: s)
+        case .account: guard try await isInstanceOperator(creator, on: s) else { throw HubError(.gone, "invitation_invalid") }
+        }
+    }
+
+    private struct LinkedAccount: Sendable { let handle: String?; let displayName: String }
+
+    /// The account of a link, as long as it is neither blocked nor deleted.
+    private func linkedAccount(_ id: UUID, forUpdate: Bool = false, on s: any SQLDatabase) async throws -> LinkedAccount {
+        guard let row = try await s.raw("SELECT handle, display_name FROM users WHERE id = \(bind: id) AND disabled_at IS NULL\(unsafeRaw: forUpdate ? " FOR UPDATE" : "")").first()
+        else { throw HubError(.gone, "invitation_invalid") }
+        return LinkedAccount(handle: try row.decode(column: "handle", as: String?.self), displayName: try row.decode(column: "display_name", as: String.self))
+    }
+
+    struct InvitationPreview: Content { let kind: String; let company, role, display_name: String?; let expires_at: String }
+
+    /// What the page behind a link shows before anybody decides. Only the holder of the token gets here.
+    func previewInvitation(_ token: String, on db: any Database) async throws -> InvitationPreview {
+        let s = try sql(db)
+        let open = try await openInvitation(token, on: s)
+        switch open.purpose {
+        case .company(let tenant, let role):
+            return InvitationPreview(kind: "company", company: try await TenancyService.tenantName(tenant, on: db), role: role.rawValue, display_name: nil, expires_at: iso(open.expiresAt))
+        case .account(let id):
+            let account = try await linkedAccount(id, on: s)
+            return InvitationPreview(kind: account.handle == nil ? "account" : "login", company: nil, role: nil, display_name: account.displayName, expires_at: iso(open.expiresAt))
+        }
+    }
+
+    /// Handle and name are ignored for an account that already has them (new sign-in link).
+    func beginRegistration(inviteToken: String, handle rawHandle: String, displayName rawName: String, on db: any Database) async throws -> Options {
+        let open = try? await openInvitation(inviteToken, on: sql(db))
+        var userID = UUID(), handle = rawHandle, displayName = rawName, known = false
+        if case .account(let id)? = open?.purpose {
+            let account = try await linkedAccount(id, on: sql(db))
+            userID = id
+            if let existing = account.handle { handle = existing; displayName = account.displayName; known = true }
+        }
+        if !known { try Self.validate(handle: handle, displayName: displayName) }
+        if let open, !known, try await !RateLimiter(max: Self.handleAttempts, windowSeconds: 3600).hit("register:" + open.id.uuidString, on: db) {
+            throw HubError(.tooManyRequests, "too_many_requests", headers: ["Retry-After": "3600"])
+        }
+        return try await inTransaction(db) { [userID, handle, displayName, known] s in
+            let invitationID = try await openInvitation(inviteToken, on: s).id
+            if !known, try await s.raw("SELECT 1 AS x FROM users WHERE handle = \(bind: handle)").first() != nil { throw HubError(.conflict, "handle_taken") }
             let options = try passkeys.beginRegistration(userID: userID, userName: handle, displayName: displayName, excludeCredentialIDs: [])
             let id = try await createChallenge("registration", options.challenge,
                                                payload: ["user_id": userID.uuidString, "handle": handle, "display_name": displayName],
@@ -204,11 +263,15 @@ struct AuthService: Sendable {
         else { throw HubError(.badRequest, "passkey_invalid") }
         return try await inTransaction(db) { s in
             guard let used = try await s.raw("""
-                UPDATE invitations SET used_at = now() WHERE id = \(bind: invitationID) AND used_at IS NULL AND expires_at > now() RETURNING created_by, tenant_id, role
-                """).first() else { throw HubError(.gone, "invitation_invalid") }
-            guard let tenantID = try used.decode(column: "tenant_id", as: UUID?.self),
-                  let role = (try used.decode(column: "role", as: String?.self)).flatMap(Role.init(rawValue:)),
-                  // FOR SHARE waits for a running membership change (it locks the tenant row FOR UPDATE) before the creator is checked.
+                UPDATE invitations SET used_at = now() WHERE id = \(bind: invitationID) AND used_at IS NULL AND expires_at > now()
+                RETURNING created_by, tenant_id, role, user_id
+                """).first(), let purpose = try Self.purpose(used) else { throw HubError(.gone, "invitation_invalid") }
+            guard case .company(let tenantID, let role) = purpose else {
+                guard case .account(let id) = purpose else { throw HubError(.gone, "invitation_invalid") }
+                try await requireAuthority(of: try used.decode(column: "created_by", as: UUID.self), for: purpose, on: s)
+                return try await finishAccountLink(id, invitation: invitationID, challenge: ch, credential: credential, requestID: requestID, on: s)
+            }
+            guard // FOR SHARE waits for a running membership change (it locks the tenant row FOR UPDATE) before the creator is checked.
                   try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: tenantID) AND disabled_at IS NULL FOR SHARE").first() != nil
             else { throw HubError(.gone, "invitation_invalid") }
             try await requireInviter(try used.decode(column: "created_by", as: UUID.self), of: tenantID, on: s)
@@ -221,6 +284,29 @@ struct AuthService: Sendable {
         }
     }
 
+    /// First sign-in of an account the operator added, or a further passkey for one that lost its own.
+    private func finishAccountLink(_ id: UUID, invitation: UUID, challenge ch: StoredChallenge, credential: Data, requestID: String, on s: any SQLDatabase) async throws -> AuthContext {
+        let account = try await linkedAccount(id, forUpdate: true, on: s)
+        guard ch.payload["user_id"] == id.uuidString, let handle = ch.payload["handle"], let name = ch.payload["display_name"] else { throw HubError(.badRequest, "passkey_invalid") }
+        let registration = try await verifyRegistration(challenge: ch.challenge, credential: credential, on: s)
+        if account.handle == nil {
+            do {
+                try await s.raw("UPDATE users SET handle = \(bind: handle), display_name = \(bind: name) WHERE id = \(bind: id)").run()
+            } catch let error as PSQLError where error.serverInfo?[.sqlState] == "23505" { throw HubError(.conflict, "handle_taken") }
+        }
+        try await insertPasskey(registration, userID: id, name: "Passkey", on: s)
+        try await s.raw("UPDATE invitations SET used_by = \(bind: id) WHERE id = \(bind: invitation)").run()
+        try await AuditLog.record(AuditEvent(action: account.handle == nil ? "auth.register" : "user.login_link_used", actor: id, subjectType: "user", subjectID: id.uuidString,
+                                             requestID: requestID), on: s)
+        guard let row = try await s.raw("SELECT handle, display_name, is_operator, may_create_company FROM users WHERE id = \(bind: id)").first() else { throw Abort(.internalServerError) }
+        return try await issueSession(for: try Self.user(id, row), on: s)
+    }
+
+    private static func user(_ id: UUID, _ row: any SQLRow) throws -> AuthUser {
+        AuthUser(id: id, handle: try row.decode(column: "handle", as: String.self), displayName: try row.decode(column: "display_name", as: String.self),
+                 isOperator: try row.decode(column: "is_operator", as: Bool.self), mayCreateCompany: try row.decode(column: "may_create_company", as: Bool.self))
+    }
+
     /// Legt Nutzer und ersten Passkey an (in der Transaktion des Aufrufers).
     private func createUser(from ch: StoredChallenge, isOperator: Bool, credential: Data, on s: any SQLDatabase) async throws -> AuthUser {
         guard let idString = ch.payload["user_id"], let id = UUID(uuidString: idString), let handle = ch.payload["handle"],
@@ -231,7 +317,7 @@ struct AuthService: Sendable {
             ON CONFLICT (handle) DO NOTHING RETURNING id
             """).first() != nil else { throw HubError(.conflict, "handle_taken") }
         try await insertPasskey(registration, userID: id, name: "Passkey", on: s)
-        return AuthUser(id: id, handle: handle, displayName: name, isOperator: isOperator)
+        return AuthUser(id: id, handle: handle, displayName: name, isOperator: isOperator, mayCreateCompany: true)
     }
 
     private func verifyRegistration(challenge: Data, credential: Data, on s: any SQLDatabase) async throws -> PasskeyRegistration {
@@ -265,11 +351,11 @@ struct AuthService: Sendable {
         return try await inTransaction(db) { s in
             guard let info = try? passkeys.assertionInfo(credentialJSON: credential),
                   let row = try await s.raw("""
-                    SELECT p.id, p.public_key, p.sign_count, u.id AS user_id, u.handle, u.display_name, u.is_operator
+                    SELECT p.id, p.public_key, p.sign_count, u.id AS user_id, u.handle, u.display_name, u.is_operator, u.may_create_company
                     FROM passkey_credentials p JOIN users u ON u.id = p.user_id
                     WHERE p.credential_id = \(bind: info.credentialID) AND p.revoked_at IS NULL AND u.disabled_at IS NULL
-                    FOR UPDATE OF p
-                    """).first() else { throw failed }  // row lock serializes parallel assertions; sign_count is read after the lock
+                    FOR UPDATE OF p FOR SHARE OF u
+                    """).first() else { throw failed }  // a block of the account at the same moment waits and then ends this session too; the passkey row lock serializes parallel assertions; sign_count is read after the lock
             let userID = try row.decode(column: "user_id", as: UUID.self)
             guard info.userHandle == Data(userID.uuidString.utf8) else { throw failed }
             let result: PasskeyAssertionResult
@@ -282,8 +368,7 @@ struct AuthService: Sendable {
                 UPDATE passkey_credentials SET sign_count = \(bind: Int64(result.newSignCount)), backed_up = \(bind: result.backedUp), last_used_at = now()
                 WHERE id = \(bind: try row.decode(column: "id", as: UUID.self))
                 """).run()
-            let user = AuthUser(id: userID, handle: try row.decode(column: "handle", as: String.self),
-                                displayName: try row.decode(column: "display_name", as: String.self), isOperator: try row.decode(column: "is_operator", as: Bool.self))
+            let user = try Self.user(userID, row)
             try await AuditLog.record(AuditEvent(action: "auth.login", actor: userID, subjectType: "user", subjectID: userID.uuidString, requestID: requestID), on: s)
             return try await issueSession(for: user, on: s)
         }
@@ -291,15 +376,24 @@ struct AuthService: Sendable {
 
     // MARK: Einladungen
 
-    struct CreatedInvitation: Sendable { let id: UUID; let token: String; let expiresAt: Date }
+    struct CreatedInvitation: Sendable { let id: UUID; let token: String; let expiresAt: Date; var handle: String? }
 
-    func createInvitation(by user: UUID, tenant: UUID, role: Role, ttlSeconds: Int?, requestID: String, on db: any Database) async throws -> CreatedInvitation {
-        try await inTransaction(db) { s in
-            try await createInvitation(by: user, tenant: tenant, role: role, ttlSeconds: ttlSeconds, requestID: requestID, on: s)
-        }
+    /// One-time link of an account; an older open one ends.
+    func createAccountLink(for account: UUID, by actor: UUID, on s: any SQLDatabase) async throws -> CreatedInvitation {
+        try await Self.voidAccountLinks(of: account, on: s)
+        let token = AuthSecrets.token(), ttl = settings.invitationTTL
+        guard let row = try await s.raw("""
+            INSERT INTO invitations (token_hash, created_by, user_id, expires_at)
+            VALUES (\(bind: AuthSecrets.hash(token)), \(bind: actor), \(bind: account), now() + (\(bind: ttl)::bigint * interval '1 second')) RETURNING id, expires_at
+            """).first() else { throw Abort(.internalServerError) }
+        return CreatedInvitation(id: try row.decode(column: "id", as: UUID.self), token: token, expiresAt: try row.decode(column: "expires_at", as: Date.self))
     }
 
-    /// Variant inside the caller's transaction (a company and the invitation of its owner are created together).
+    static func voidAccountLinks(of account: UUID, on s: any SQLDatabase) async throws {
+        try await s.raw("UPDATE invitations SET expires_at = now() WHERE user_id = \(bind: account) AND tenant_id IS NULL AND used_at IS NULL AND expires_at > now()").run()
+    }
+
+    /// Runs inside the caller's transaction (a company and the invitation of its owner are created together).
     func createInvitation(by user: UUID, tenant: UUID, role: Role, ttlSeconds: Int?, requestID: String, on s: any SQLDatabase) async throws -> CreatedInvitation {
         let token = AuthSecrets.token()
         let ttl = ttlSeconds ?? settings.invitationTTL
@@ -343,14 +437,13 @@ struct AuthService: Sendable {
     func recoveryLogin(handle: String, code: String, requestID: String, on db: any Database) async throws -> AuthContext {
         let failed = HubError(.unauthorized, "login_failed")
         return try await inTransaction(db) { s in
-            guard let row = try await s.raw("SELECT id, handle, display_name, is_operator FROM users WHERE handle = \(bind: handle) AND disabled_at IS NULL").first() else { throw failed }
+            guard let row = try await s.raw("SELECT id, handle, display_name, is_operator, may_create_company FROM users WHERE handle = \(bind: handle) AND disabled_at IS NULL FOR SHARE").first() else { throw failed }
             let userID = try row.decode(column: "id", as: UUID.self)
             guard try await s.raw("""
                 UPDATE recovery_codes SET used_at = now()
                 WHERE user_id = \(bind: userID) AND code_hash = \(bind: AuthSecrets.recoveryHash(user: userID, code: code)) AND used_at IS NULL RETURNING id
                 """).first() != nil else { throw failed }
-            let user = AuthUser(id: userID, handle: handle, displayName: try row.decode(column: "display_name", as: String.self),
-                                isOperator: try row.decode(column: "is_operator", as: Bool.self))
+            let user = try Self.user(userID, row)
             try await AuditLog.record(AuditEvent(action: "auth.recovery_login", actor: userID, subjectType: "user", subjectID: userID.uuidString, requestID: requestID), on: s)
             return try await issueSession(for: user, kind: .recovery, on: s)
         }

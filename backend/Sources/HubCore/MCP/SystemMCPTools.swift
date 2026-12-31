@@ -10,7 +10,9 @@ enum SystemScope {
     static let backupRead = "backup.read", backupRun = "backup.run"
     /// Card 2197CF55: create a company with an invitation for its owner, and leave one.
     static let companyManage = "company.manage"
-    static let all = [backupRead, backupRun, companyManage]
+    /// Card 093FA4B6: the accounts of the installation.
+    static let userRead = "user.read", userManage = "user.manage"
+    static let all = [backupRead, backupRun, companyManage, userRead, userManage]
 }
 
 /// What an AI client learns about the backup: its state, never where it is copied to (`BackupStatusResponse.target`).
@@ -82,7 +84,7 @@ func systemMCPTools(intervalHours: Int?, auth: AuthService? = nil) -> [MCPTool] 
             guard try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: context.tenant) AND name = \(bind: name)").first() != nil else {
                 throw HubError.invalid("company_name")
             }
-            try await TenancyService.removeMember(tenant: context.tenant, target: context.user, actor: context.user, requestID: context.requestID, on: context.db)
+            try await TenancyService.leave(tenant: context.tenant, user: context.user, requestID: context.requestID, on: context.db)
             return try mcpResult(["left": true])
         }
     ]
