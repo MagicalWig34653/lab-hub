@@ -2,6 +2,24 @@
 
 Stand: 04.12.2026 (WP-H1: F-03 als offene Rechtsfrage, Inventar, Lizenzprüfung mit Test in der CI). Das SPDX-Inventar aller Abhängigkeiten und die SBOM stehen im Abschnitt „SPDX-Inventar und SBOM“ am Ende; die übrigen Abschnitte sind die Prüfbefunde der einzelnen WPs. Keine Rechtsberatung; die Rechtsfrage ist **nicht abschließend geklärt**.
 
+## Images sind öffentlich (Stand 31.12.2026, keine Rechtsberatung)
+
+Die Images `ghcr.io/<owner>/lab-hub` (API mit PWA) und `…-worker` sind öffentlich. Jedes Image bringt unter `/usr/share/doc/lab-hub/` mit:
+
+| Datei | Inhalt | entsteht |
+| --- | --- | --- |
+| `LICENSE` | AGPL-3.0 (lab-hub) | Repo |
+| `legal/THIRD-PARTY-LICENSES.txt` | alle Lizenz- und NOTICE-Dateien der SwiftPM-Pakete, im API-Image auch der npm-Pakete | im Build (`scripts/collect-licenses.mjs`) |
+| `legal/third-party/swift/`, `legal/third-party/icu/` | statisch gelinkte Swift-Laufzeit und ICU | Build bzw. Repo |
+| `legal/packages.tsv` | alle installierten Ubuntu-Pakete mit Version, Quellpaket und Archiv-Adresse | im Build (`scripts/image-package-list.sh`) |
+| `legal/SOURCE.md` | Quellhinweis | Repo |
+
+- **Der Build bricht ab**, wenn einem SwiftPM- oder npm-Paket der Lizenztext fehlt, ein Ubuntu-Paket keine `copyright`-Datei hat oder sich die ICU-Hauptversion ändert. Optionale npm-Pakete (native Programme der Build-Werkzeuge) gelangen nicht ins Image und zählen nicht mit.
+- npm-Pakete ohne eigene Lizenzdatei: Text unter `legal/npm-texts/<name>.txt` (aus dem Upstream-Repository; `is-reference` und `locate-character` haben auch dort keine, dort steht der MIT-Standardtext mit Verweis auf `package.json`).
+- **Release:** `lab-hub-licenses-<tag>.tar.gz` enthält diese Dateien aus beiden Images je Architektur (`scripts/export-image-licenses.sh`).
+- Prüfung: `scripts/image-licenses-smoke.sh` in der CI (beide Architekturen), `scripts/collect-licenses.test.mjs`.
+- Ältere Sätze weiter unten, nach denen eine Weitergabe der Hub-Images noch nicht erfolgt ist, sind damit überholt. Die Scan-Bridge bleibt unveröffentlicht.
+
 ## F-03 BoringSSL: offene Rechtsfrage (WP-H1, Stand 04.12.2026)
 
 > **Offene Rechtsfrage, keine Rechtsberatung, keine rechtliche Freigabe.** Dieser Abschnitt hält nur technische Befunde und ihre Quellen fest. Ob die Lizenzlage für Betrieb und Weitergabe des Hubs (AGPL-3.0-only) ausreicht, ist **nicht abschließend bewertet**; das entscheidet der Nutzer, im Zweifel nach Rücksprache mit einer Fachperson (`OFFENE-FRAGEN.md` im Quell-Repository F-03).
@@ -107,7 +125,7 @@ Geprüft anhand der Paketangaben (`dpkg-query`, `/usr/share/doc/<paket>/copyrigh
 | `qpdf` 11.9 | Apache-2.0 | Abhängigkeit von ocrmypdf/pikepdf (Prozess/Bibliothek innerhalb von ocrmypdf) |
 | Python-Bibliotheken von ocrmypdf (u. a. `pikepdf` MPL-2.0, `img2pdf` LGPL-3.0-or-later, `Pillow` HPND, `pdfminer.six` MIT) | siehe links | Laufen im Python-Prozess von ocrmypdf; vom Hub nicht gelinkt |
 
-Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0), Poppler (GPL) und die übrigen Pakete werden als Binärpakete der Distribution ausgeliefert; die Quellen stammen aus den Ubuntu-Quellpaketen (`apt-get source <paket>`), der Lizenztext liegt im Image unter `/usr/share/doc/<paket>/copyright`. Bei eigenem Hosting ohne Weitergabe entsteht keine zusätzliche Pflicht über die AGPL-Netzwerkklausel des Hubs hinaus. **Offen:** Bestätigung durch den Nutzer/Juristen, SBOM mit WP-H1, Quellangebot-Text für ein veröffentlichtes Image.
+Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0), Poppler (GPL) und die übrigen Pakete werden als Binärpakete der Distribution ausgeliefert; die Quellen stammen aus den Ubuntu-Quellpaketen (`apt-get source <paket>`), der Lizenztext liegt im Image unter `/usr/share/doc/<paket>/copyright`. Bei eigenem Hosting ohne Weitergabe entsteht keine zusätzliche Pflicht über die AGPL-Netzwerkklausel des Hubs hinaus. Paketliste und Quellhinweis liegen im Image (Abschnitt „Images sind öffentlich“). **Offen:** Bestätigung durch den Nutzer/Juristen.
 
 ## `openssh-client` im API-Image (Karte 2EB68EE8, 18.12.2026, keine Rechtsberatung)
 
@@ -160,7 +178,7 @@ Nur das Worker-Image enthält sie (`Dockerfile.worker`, Stufen `worker-tools`, `
 | qpdf 11.9 | Ubuntu-24.04-Paket (WP-O2) | Apache-2.0 | Neu genutzt für den Factur-X-Metadatenschritt (`--update-from-json`), weiter als eigener Prozess. |
 | veraPDF 1.30.4 | Image `verapdf/cli:v1.30.4@sha256:3252b493…c28c0` | GPL-3.0+ / MPL-2.0 | Nur Prüfwerkzeug in Tests und CI (`scripts/verapdf-check.sh`), nicht im Produkt oder in einem Image des Hubs. |
 
-Pflichten bei **Weitergabe** des Worker-Images: die Lizenztexte reisen mit (`/usr/share/doc/lab-hub/legal/`); Typst steht unter Apache-2.0 (kein Quellangebot nötig), die OFL-Schriften dürfen mit dem Programm weitergegeben werden. Hochgeladene Schriften einer Firma liegen nur in deren Objektspeicher, nie im Repo oder Image; ob ihre Lizenz Server und PDF erlaubt, verantwortet die Firma (Adobe Fonts erlaubt es nicht). Offen wie bei WP-O2: Bestätigung durch den Nutzer/Juristen, SBOM-Erweiterung um Image-Pakete.
+Pflichten bei **Weitergabe** des Worker-Images: die Lizenztexte reisen mit (`/usr/share/doc/lab-hub/legal/`); Typst steht unter Apache-2.0 (kein Quellangebot nötig), die OFL-Schriften dürfen mit dem Programm weitergegeben werden. Hochgeladene Schriften einer Firma liegen nur in deren Objektspeicher, nie im Repo oder Image; ob ihre Lizenz Server und PDF erlaubt, verantwortet die Firma (Adobe Fonts erlaubt es nicht). Offen wie bei WP-O2: Bestätigung durch den Nutzer/Juristen.
 
 ## Scan-Bridge (WP-BR2, 04.12.2026, keine Rechtsberatung)
 
