@@ -144,7 +144,12 @@ final class CompanyInvitationTests: UserManagementTestBase, @unchecked Sendable 
         try await aEq(try await tool(token, "user_block", ["user_id": p.jonas.userID]).value["state"] as? String, "disabled")
         try await aEq(try await call(app2, .GET, "api/v1/auth/session", token: p.jonas.token).status, .unauthorized)
         try await aEq(try await tool(token, "user_unblock", ["user_id": p.jonas.userID]).value["state"] as? String, "active")
-        try await aEq(try await tool(token, "user_new_link", ["user_id": p.jonas.userID]).error, false)
+        let link = try await tool(token, "user_new_link", ["user_id": p.jonas.userID])
+        let linkToken = try XCTUnwrap(link.value["token"] as? String)
+        // A link signs in as its account: over MCP it must not lead to operator rights, neither now nor by a later grant.
+        try await aEq(try await patch(p.jonas.userID, ["is_operator": true], by: p.lino).status, .ok)
+        try await aEq(try await call(app2, .POST, "api/v1/auth/invitations/lookup", json: ["invite_token": linkToken]).status, .gone)
+        try await aEq(code(try await tool(token, "user_new_link", ["user_id": p.jonas.userID])), "forbidden")
         try await aEq(try await tool(token, "user_sign_out", ["user_id": p.paula.userID]).error, false)
         try await db.raw("UPDATE users SET is_operator = false WHERE id = \(bind: UUID(uuidString: p.lino.userID)!)").run()
         try await aEq(code(try await tool(token, "user_list")), "forbidden", "asked at every call")
