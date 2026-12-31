@@ -32,6 +32,8 @@ const board = { name: 'Brett Eiche', sku: 'B-1', unit: 'm', unit_price: '12.5000
 const advice = { name: 'Beratung', unit: 'Std.', unit_price: '119.0000', price_includes_tax: true, tax_rate: '19.0000' };
 
 async function shots(page: Page, name: string) {
+	// the pointer stays where the last click was; a hover colour is not the state in the picture
+	await page.mouse.move(0, 0);
 	await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity));
 	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 	expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`), name).toEqual([]);
@@ -39,7 +41,7 @@ async function shots(page: Page, name: string) {
 	expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}: no sideways scrolling`).toBeLessThanOrEqual(0);
 	for (const colorScheme of shotDir ? (['light', 'dark'] as const) : []) {
 		await page.emulateMedia({ colorScheme });
-		for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 800]] as const) {
+		for (const [device, width, height] of [['handy', 390, 844], ['tablet', 820, 1180], ['rechner', 1280, 800]] as const) {
 			await page.setViewportSize({ width, height });
 			await page.waitForTimeout(400);
 			await page.screenshot({ path: `${shotDir}/${name}-${device}-${colorScheme}.png`, animations: 'disabled' });
@@ -182,6 +184,10 @@ test('insert an article while writing a document', async ({ page, context }) => 
 	// a missing article is created in the window and goes straight into the document
 	await page.getByTestId('invoice-item-insert').click();
 	await page.getByTestId('item-picker-new').click();
+	await expect(page.getByTestId('item-name')).toBeFocused();
+	await page.getByTestId('item-picker-back').click();
+	await expect(page.getByTestId('item-picker-new')).toBeFocused();
+	await page.getByTestId('item-picker-new').click();
 	await page.getByTestId('item-name').fill('Anfahrt');
 	await page.getByTestId('item-picker-back').click();
 	await page.getByTestId('item-picker-back-dialog-cancel').click();
@@ -221,4 +227,61 @@ test('insert: no articles yet', async ({ page, context }) => {
 	await page.getByTestId('item-picker-write').click();
 	await expect(page.getByTestId('item-sheet')).toBeHidden();
 	await expect(page.getByTestId('invoice-line-description')).toBeFocused();
+});
+
+test('the other states: full list, failures at the page and in the window', async ({ page, context }) => {
+	test.setTimeout(120_000);
+	await bootstrap(page, context);
+	const many = Array.from({ length: 12 }, (_, i) => ({ name: `Position ${i + 1}`, sku: `P-${i + 1}`, unit: 'Stk.', unit_price: '1234.5000', tax_rate: '19.0000' }));
+	await seed(page, [{ name: 'Broschüre Sonderformat mit sehr langem Namen, Fadenheftung und geprägtem Umschlag', sku: 'BR-SONDERFORMAT-000000000001', unit: 'pauschal', unit_price: '4.7500', tax_rate: '7.0000' }, ...many]);
+	await page.goto('/invoice/items');
+	await expect(page.getByTestId('item-row')).toHaveCount(13);
+	await shots(page, 'artikel-voll');
+	await page.getByTestId('item-search').fill('xyz');
+	await expect(page.getByTestId('items-no-hit')).toContainText('Kein Artikel passt zu „xyz“.');
+	await shots(page, 'artikel-kein-treffer');
+
+	const one = '**/api/v1/tenants/*/invoice/items/*';
+	const problem = (status: number, code: string) => ({ status, contentType: 'application/problem+json', body: JSON.stringify({ code, status, title: 'Fehler' }) });
+	await page.getByTestId('item-search').fill('');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(one, async (route) => {
+		await held;
+		await route.fulfill(problem(500, 'internal_error'));
+	});
+	await page.getByRole('link', { name: 'Position 1 bearbeiten' }).click();
+	await expect(page.getByTestId('item-loading')).toBeAttached();
+	await shots(page, 'artikel-einzeln-laedt');
+	release();
+	await expect(page.getByTestId('item-error')).toContainText('Der Artikel konnte nicht geladen werden.');
+	await shots(page, 'artikel-einzeln-fehler');
+	await page.unroute(one);
+	await page.getByTestId('item-error').getByRole('button').click();
+	await expect(page.getByTestId('item-form')).toBeVisible();
+
+	await page.route(one, (route) => (route.request().method() === 'PATCH' ? route.fulfill(problem(500, 'internal_error')) : route.request().method() === 'DELETE' ? route.fulfill(problem(409, 'conflict')) : route.fallback()));
+	await page.getByTestId('item-price').fill('2');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-form')).toContainText('Nicht gespeichert.');
+	await shots(page, 'artikel-speichern-fehler');
+	await page.getByTestId('item-delete').click();
+	await page.getByTestId('item-delete-dialog-confirm').click();
+	await expect(page.getByTestId('item-delete-dialog')).toContainText('kann nicht gelöscht werden');
+	await shots(page, 'artikel-loeschen-geht-nicht');
+
+	const list = '**/api/v1/tenants/*/invoice/items?*';
+	await page.goto('/invoice/new?kind=quote');
+	let open = () => {};
+	const waiting = new Promise<void>((resolve) => (open = resolve));
+	await page.route(list, async (route) => {
+		await waiting;
+		await route.fulfill(problem(500, 'internal_error'));
+	});
+	await page.getByTestId('invoice-item-insert').click();
+	await expect(page.getByTestId('item-sheet')).toContainText('Artikel werden geladen');
+	await shots(page, 'einfuegen-laedt');
+	open();
+	await expect(page.getByTestId('item-picker-error')).toBeVisible();
+	await shots(page, 'einfuegen-fehler');
 });

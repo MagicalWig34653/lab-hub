@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { ApiError, invoiceItemApi, type InvoiceItem, type InvoiceItemInput } from '#lib/api/client';
@@ -111,17 +112,23 @@
 		);
 	let creation = creator();
 
-	function startNew() {
+	/** The control that was pressed goes away with the change of view: the keyboard moves on to what takes its place. */
+	let listView = $state<HTMLDivElement | null>(null);
+	async function startNew() {
 		form = emptyItem();
 		errors = {};
 		failure = null;
 		inserted = null;
 		creation = creator();
 		view = 'new';
+		await tick();
+		element?.querySelector<HTMLElement>('input')?.focus();
 	}
-	function back() {
+	async function back() {
 		discarding = false;
 		view = 'list';
+		await tick();
+		listView?.querySelector<HTMLElement>('[data-testid="item-picker-new"]')?.focus();
 	}
 
 	async function save(event: SubmitEvent) {
@@ -133,7 +140,7 @@
 		busy = true;
 		try {
 			const created = await creation.run(itemInput($state.snapshot(form)));
-			back();
+			void back();
 			insert(created);
 			query = '';
 			void load('');
@@ -158,7 +165,7 @@
 		</div>
 	</form>
 {:else}
-	<div class="space-y-3 text-sm">
+	<div bind:this={listView} class="space-y-3 text-sm">
 		{#if !none}
 			<Input
 				type="search"

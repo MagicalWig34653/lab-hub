@@ -122,7 +122,7 @@
 		<Button href="/invoice/items" onclick={() => (leave.free = true)}>{tx('invoice.items.toList')}</Button>
 	</div>
 {:else if failed}
-	<LoadError title={tx('invoice.items.loadError')} text={tx('invoice.retryText')} testid="item-error" onretry={load} />
+	<LoadError title={tx('invoice.items.loadOneError')} text={tx('invoice.retryText')} testid="item-error" onretry={load} />
 {:else if itemId && !item}
 	<FormSkeleton testid="item-loading" />
 {:else}
