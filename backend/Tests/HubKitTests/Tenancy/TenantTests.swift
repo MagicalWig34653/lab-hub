@@ -93,7 +93,8 @@ final class TenantTests: AuthTestCase {
         // Eine Route ohne Probe lässt den Test scheitern (Abdeckung wie in AuthPermissionTests).
         let expectedSuccess: [String: HTTPStatus] = [
             "GET /api/v1/tenants/{tenant}": .ok, "GET /api/v1/tenants/{tenant}/members": .ok,
-            "POST /api/v1/tenants/{tenant}/invitations": .created,
+            "POST /api/v1/tenants/{tenant}/invitations": .created, "GET /api/v1/tenants/{tenant}/invitations": .ok,
+            "DELETE /api/v1/tenants/{tenant}/invitations/{invitation}": .noContent, "DELETE /api/v1/tenants/{tenant}/membership": .noContent,
             "PATCH /api/v1/tenants/{tenant}/members/{user}": .ok, "DELETE /api/v1/tenants/{tenant}/members/{user}": .noContent,
             "GET /api/v1/tenants/{tenant}/webhooks": .ok, "POST /api/v1/tenants/{tenant}/webhooks": .created,
             "DELETE /api/v1/tenants/{tenant}/webhooks/{webhook}": .noContent, "GET /api/v1/tenants/{tenant}/webhooks/{webhook}/deliveries": .ok,
@@ -112,8 +113,17 @@ final class TenantTests: AuthTestCase {
                 if route.method == "POST", route.path.hasSuffix("/webhooks") { body = ["url": "https://hooks.example.org/x", "event_types": ["ping.item.created"]] }
                 var path = route.path
                 if path.contains("{webhook}") { path = path.replacingOccurrences(of: "{webhook}", with: try await webhookEndpoint(tenant, token: alice.token)) }
+                if path.contains("{invitation}") {
+                    let open = try await call(app1, .POST, "api/v1/tenants/\(tenant)/invitations", json: [:], token: alice.token)
+                    path = path.replacingOccurrences(of: "{invitation}", with: try XCTUnwrap(open.json["id"] as? String))
+                }
                 let app = cells % 2 == 0 ? app1! : app2!  // abwechselnd beide Instanzen
                 let r = try await send(app, route.method, path, tenant: tenant, user: user, body: body, token: sessions[role]!.token)
+                if path.hasSuffix("/membership") {
+                    // The only owner stays; everybody else is gone and gets the membership back for the next cells.
+                    if role == .owner { XCTAssertEqual(r.problemCode, "last_owner"); cells += 1; continue }
+                    try await db.raw("INSERT INTO memberships (tenant_id, user_id, role) VALUES (\(bind: UUID(uuidString: tenant)!), \(bind: UUID(uuidString: sessions[role]!.userID)!), \(bind: role.rawValue))").run()
+                }
                 cells += 1
                 if Permissions.of(role).contains(route.permission) {
                     XCTAssertEqual(r.status, expectedSuccess["\(route.method) \(route.path)"], "\(role.rawValue) \(route.method) \(route.path): \(r.json)")
@@ -356,6 +366,7 @@ final class TenantTests: AuthTestCase {
         let v = try await scalar("SELECT max(version)::bigint AS v FROM schema_version", as: Int64.self)
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let database = app1.db(.psql)
+        try await CreateUserManagement().revert(on: database)  // card 093FA4B6 (031): columns on users and invitations
         try await CreateEventsAndWebhooks().revert(on: database)  // WP-K7 (029): references tenants
         try await CreateOAuth().revert(on: database)  // Karte 7D0C2DE4 (026) zuerst: verweist auf users/tenants
         try await CreateMcpAudit().revert(on: database)  // Karte 7D0C2DE4 (025)

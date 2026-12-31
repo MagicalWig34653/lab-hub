@@ -36,6 +36,14 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/tenants/{tenant}", .tenant), ("GET", "/api/v1/tenants/{tenant}/members", .tenant),
         ("PATCH", "/api/v1/tenants/{tenant}/members/{user}", .tenant), ("DELETE", "/api/v1/tenants/{tenant}/members/{user}", .tenant),
         ("POST", "/api/v1/tenants/{tenant}/invitations", .tenant),
+        // Card 093FA4B6: accounts, own invitations, leaving a company
+        ("POST", "/api/v1/auth/invitations/lookup", .open),
+        ("GET", "/api/v1/operator/users", .operator), ("POST", "/api/v1/operator/users", .operator), ("PATCH", "/api/v1/operator/users/{user}", .operator),
+        ("DELETE", "/api/v1/operator/users/{user}", .operator), ("POST", "/api/v1/operator/users/{user}/link", .operator), ("POST", "/api/v1/operator/users/{user}/sign-out", .operator),
+        ("GET", "/api/v1/me/account-events", .normalSession), ("GET", "/api/v1/me/invitations", .normalSession), ("POST", "/api/v1/me/invitations/join", .normalSession),
+        ("POST", "/api/v1/me/invitations/{invitation}/accept", .normalSession), ("POST", "/api/v1/me/invitations/{invitation}/decline", .normalSession),
+        ("GET", "/api/v1/tenants/{tenant}/invitations", .tenant), ("DELETE", "/api/v1/tenants/{tenant}/invitations/{invitation}", .tenant),
+        ("DELETE", "/api/v1/tenants/{tenant}/membership", .tenant),
         // WP-K3: Modul-Katalog (jede normale Sitzung), Betreiberschalter, Mandantenschalter (Matrix in ModuleTests/TenantTests)
         ("GET", "/api/v1/modules", .normalSession), ("PUT", "/api/v1/modules/{module}", .operator),
         ("GET", "/api/v1/tenants/{tenant}/modules", .tenant), ("PUT", "/api/v1/tenants/{tenant}/modules/{module}", .tenant),
@@ -68,6 +76,7 @@ final class AuthPermissionTests: AuthTestCase {
             .replacingOccurrences(of: "{module}", with: "ping").replacingOccurrences(of: "{token}", with: UUID().uuidString)
             .replacingOccurrences(of: "{contact}", with: UUID().uuidString).replacingOccurrences(of: "{link}", with: UUID().uuidString)
             .replacingOccurrences(of: "{device}", with: UUID().uuidString).replacingOccurrences(of: "{webhook}", with: UUID().uuidString)
+            .replacingOccurrences(of: "{invitation}", with: UUID().uuidString)
     }
 
     private func method(_ m: String) -> HTTPMethod { HTTPMethod(rawValue: m) }

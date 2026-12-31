@@ -371,6 +371,39 @@ paths:
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/invitations/lookup:
+    post:
+      operationId: lookupInvitation
+      summary: What a one-time link leads to, without using it (public, rate-limited)
+      description: >-
+        company: joins a company, with a new account or (signed in) with the existing one. account: first sign-in of an account the
+        operator added. login: a further passkey for an existing account. Unknown, used, expired and withdrawn links answer 410 alike.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_token]
+              properties:
+                invite_token: { type: string }
+      responses:
+        "200":
+          description: Purpose of the link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, expires_at]
+                properties:
+                  kind: { type: string, enum: [company, account, login] }
+                  company: { type: string }
+                  role: { $ref: "#/components/schemas/Role" }
+                  display_name: { type: string }
+                  expires_at: { type: string, format: date-time }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/register/verify:
     post:
       operationId: registerVerify
@@ -507,10 +540,11 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createTenant
-      summary: Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner.
+      summary: Mandant anlegen; der Aufrufer wird Owner. Betreiber jederzeit, alle anderen nur ohne eigene Firma.
       description: >-
+        Wer kein Betreiber ist, braucht may_create_company und darf noch zu keinem Mandanten gehören (sonst 403).
         Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber
-        seine eigene Mitgliedschaft beenden (DELETE members/{user} mit der eigenen ID) und sieht den Mandanten nicht mehr.
+        seine eigene Mitgliedschaft beenden (DELETE membership) und sieht den Mandanten nicht mehr.
       security: [{ bearer: [] }, { cookie: [] }]
       requestBody:
         required: true
@@ -622,11 +656,57 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/membership:
+    delete:
+      operationId: leaveTenant
+      summary: End the own membership (every role); the last owner stays (409 last_owner)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "204": { description: Left }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invitations/{invitation}:
+    delete:
+      operationId: withdrawInvitation
+      summary: Withdraw an open invitation and its link (permission tenant.member.invite)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Withdrawn }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invitations:
+    get:
+      operationId: listInvitations
+      summary: Open invitations of the company (permission tenant.member.invite)
+      description: Never tells whether an account with the handle exists, or whether it declined.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Open invitations, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CompanyInvitation" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createInvitation
       summary: Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-      description: Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf.
+      description: Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf. Mit handle findet ein vorhandenes Konto die Einladung nach der Anmeldung; die Antwort ist dieselbe, ob es das Konto gibt oder nicht, und enthält immer auch den Link. Eine offene Einladung für dieselbe Kennung wird ersetzt. Je Person höchstens 30 Einladungen je Stunde (429).
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -637,6 +717,7 @@ paths:
             schema:
               type: object
               properties:
+                handle: { type: string, description: Handle of an existing account }
                 role: { $ref: "#/components/schemas/Role" }
                 expires_in_hours: { type: integer, minimum: 1, maximum: 720 }
       responses:
@@ -653,10 +734,13 @@ paths:
                   expires_at: { type: string, format: date-time }
                   role: { $ref: "#/components/schemas/Role" }
                   link: { type: string }
+                  handle: { type: string }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/webhooks:
     get:
       operationId: listWebhooks
@@ -1052,6 +1136,212 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users:
+    get:
+      operationId: listUsers
+      summary: Accounts of the installation (operator only); of companies only their number
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Accounts by name, without deleted ones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ManagedUser" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: addUser
+      summary: Add a person without a company (operator only); the one-time link appears only in this answer
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name]
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+                may_create_company: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Account with its link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}:
+    patch:
+      operationId: updateUser
+      summary: Change name, own-company permission, block or operator right (operator only)
+      description: >-
+        disabled true ends all sessions, apps, tokens and AI connections at once. 409 last_operator, own_account, user_last_owner
+        (detail names the companies, but only those the caller belongs to), account_pending, account_disabled.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+                may_create_company: { type: boolean }
+                disabled: { type: boolean }
+                is_operator: { type: boolean }
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedUser" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteUser
+      summary: Delete an account (operator only); name and handle stay on record for documents and logs
+      description: Ends every access and all memberships. 409 like PATCH. The handle is not given out again.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}/link:
+    post:
+      operationId: createUserLink
+      summary: New one-time sign-in link (operator only); ends the sessions and apps of the person and an older link
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}/sign-out:
+    post:
+      operationId: signOutUser
+      summary: End all sessions, apps, tokens and AI connections of a person (operator only)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/account-events:
+    get:
+      operationId: listAccountEvents
+      summary: What the operator changed on the own account, newest first (at most 20)
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AccountEvent" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations:
+    get:
+      operationId: listMyInvitations
+      summary: Companies that invite the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Open invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MyInvitation" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/join:
+    post:
+      operationId: joinByInvitationLink
+      summary: Join the company of a one-time link with the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_token]
+              properties:
+                invite_token: { type: string }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantJoined" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/{invitation}/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation for the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantJoined" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/{invitation}/decline:
+    post:
+      operationId: declineInvitation
+      summary: Decline an invitation; the company is not told
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Declined }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/me/recovery-codes:
     get:
       operationId: getRecoveryCodeStatus
@@ -2960,7 +3250,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -6181,9 +6471,63 @@ components:
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
         display_name: { type: string, minLength: 1, maxLength: 80 }
         tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner" }
+    ManagedUser:
+      type: object
+      required: [id, display_name, state, is_operator, may_create_company, company_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        handle: { type: string, description: Missing until the person has set up the sign-in }
+        state: { type: string, enum: [active, disabled, pending] }
+        is_operator: { type: boolean }
+        may_create_company: { type: boolean }
+        company_count: { type: integer }
+        last_seen_at: { type: string, format: date-time }
+        link_expires_at: { type: string, format: date-time, description: Set while a one-time link is open }
+        created_at: { type: string, format: date-time }
+    AccountLink:
+      type: object
+      required: [id, token, expires_at]
+      properties:
+        id: { type: string, format: uuid, description: The account }
+        token: { type: string }
+        link: { type: string }
+        expires_at: { type: string, format: date-time }
+    AccountEvent:
+      type: object
+      required: [action, at]
+      properties:
+        action: { type: string, enum: [user.renamed, user.company_allowed, user.company_denied, user.operator_granted, user.operator_revoked, user.blocked, user.unblocked, user.login_link_created, user.login_link_used, user.signed_out] }
+        at: { type: string, format: date-time }
+    CompanyInvitation:
+      type: object
+      required: [id, role, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        handle: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    MyInvitation:
+      type: object
+      required: [id, company, role, invited_by, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        invited_by: { type: string }
+        expires_at: { type: string, format: date-time }
+    TenantJoined:
+      type: object
+      required: [tenant_id, name, role]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
     RegisterOptionsRequest:
       type: object
-      required: [invite_token, handle, display_name]
+      required: [invite_token]
+      description: handle and display_name are required for a new account and ignored for a link that adds a passkey to an existing one.
       properties:
         invite_token: { type: string }
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
@@ -6200,12 +6544,13 @@ components:
       properties:
         user:
           type: object
-          required: [id, handle, display_name, is_operator]
+          required: [id, handle, display_name, is_operator, may_create_company]
           properties:
             id: { type: string, format: uuid }
             handle: { type: string }
             display_name: { type: string }
             is_operator: { type: boolean, description: "Betreiber duerfen Mandanten anlegen (ersetzt is_admin aus WP-K1)" }
+            may_create_company: { type: boolean, description: "May found an own company (POST tenants) while belonging to none" }
         memberships:
           type: array
           items:
@@ -6311,6 +6656,12 @@ components:
             - invitation_invalid
             - last_owner
             - last_passkey
+            - last_operator
+            - own_account
+            - user_last_owner
+            - account_pending
+            - account_disabled
+            - already_member
             - legal_hold
             - login_failed
             - method_not_allowed
@@ -7027,7 +7378,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }

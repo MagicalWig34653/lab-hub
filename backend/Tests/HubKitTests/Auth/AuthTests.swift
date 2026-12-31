@@ -520,6 +520,7 @@ final class AuthTests: AuthTestCase {
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let authMigrations: [any Migration] = [CreateUsers(), CreatePasskeyCredentials(), CreateSessions(), CreateInvitations(), CreateRecoveryCodes(), CreateAuditLog(), CreateAuthSupport()]
         let database = app1.db(.psql)
+        try await CreateUserManagement().revert(on: database)  // card 093FA4B6 (031): columns on users and invitations
         try await CreateEventsAndWebhooks().revert(on: database)  // WP-K7 (029): references tenants
         try await CreateOAuth().revert(on: database)  // Karte 7D0C2DE4 (026) zuerst: verweist auf users/tenants
         try await CreateMcpAudit().revert(on: database)  // Karte 7D0C2DE4 (025)
