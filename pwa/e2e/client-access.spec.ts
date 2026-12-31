@@ -70,7 +70,7 @@ test('T3 Code connects to a company without invoices and later loses the right t
 		await company.selectOption(docsCompany);
 		await expect(page.getByTestId('oauth-scope-dms.read')).toBeChecked();
 		await expect(invoiceScopes).toHaveCount(0);
-		await clientAccessPicture(page, '1-firma-nur-docs', 'KI-Client verbinden: Firma nur mit docs', 'Unter „Für eine Firma“ stehen keine Rechnungs- und Kundenrechte.');
+		await clientAccessPicture(page, '1-firma-nur-docs', 'KI-Client verbinden: Firma nur mit docs', 'Unter „Für eine Firma“ stehen keine Rechnungs- und Kundenrechte.', page.getByTestId('oauth-reach-tenant'));
 
 		await company.selectOption(invoiceCompany);
 		await expect(page.getByTestId('oauth-scope-invoice.customers.read')).toBeChecked();
@@ -78,21 +78,21 @@ test('T3 Code connects to a company without invoices and later loses the right t
 			await expect(page.getByTestId(`oauth-scope-invoice.${change}`)).not.toBeChecked();
 		}
 		await expect(page.getByTestId('oauth-scope-dms.read')).toHaveCount(0);
-		await clientAccessPicture(page, '2-firma-mit-rechnungen', 'KI-Client verbinden: Firma mit Rechnungen', 'Lesen ist angehakt, alles was sofort etwas ändert nicht.');
+		await clientAccessPicture(page, '2-firma-mit-rechnungen', 'KI-Client verbinden: Firma mit Rechnungen', 'Lesen ist angehakt, alles was sofort etwas ändert nicht.', page.getByTestId('oauth-reach-tenant'));
 
 		// the module goes off while the page is open: the hub refuses and the page says what and why
 		for (const box of await page.getByTestId('oauth-reach-tenant').getByRole('checkbox').all()) await box.uncheck();
 		await page.getByTestId('oauth-scope-invoice.customers.read').check();
 		await setModule(invoiceCompany, 'invoice', false);
 		await page.getByTestId('oauth-allow').click();
-		await expect(page.getByTestId('oauth-consent').getByRole('alert')).toContainText('Kunden lesen');
-		await expect(page.getByTestId('oauth-consent').getByRole('alert')).toContainText('„invoice“');
-		await clientAccessPicture(page, '3-modul-inzwischen-aus', 'Modul wurde währenddessen ausgeschaltet', 'Die rote Meldung nennt Firma, Modul und Recht.');
+		await expect(page.getByTestId('oauth-consent').getByTestId('error-banner')).toContainText('Kunden lesen');
+		await expect(page.getByTestId('oauth-consent').getByTestId('error-banner')).toContainText('„invoice“');
+		await clientAccessPicture(page, '3-modul-inzwischen-aus', 'Modul wurde währenddessen ausgeschaltet', 'Die rote Meldung nennt Firma, Modul und Recht.', page.getByTestId('error-banner'));
 
 		await page.goto(authorize);
 		await company.selectOption(emptyCompany);
 		await expect(page.getByTestId('oauth-no-module')).toContainText('Leerstand GmbH');
-		await clientAccessPicture(page, '4-firma-ohne-modul', 'Firma ohne passendes Modul', 'Statt eines Fehlers steht dort, was zu tun ist.');
+		await clientAccessPicture(page, '4-firma-ohne-modul', 'Firma ohne passendes Modul', 'Statt eines Fehlers steht dort, was zu tun ist.', page.getByTestId('oauth-no-module'));
 
 		await company.selectOption(docsCompany);
 		await page.getByTestId('oauth-allow').click();
@@ -106,14 +106,14 @@ test('T3 Code connects to a company without invoices and later loses the right t
 		// 2. Taking the right to read documents away: the same token loses it at once, a renewed one does not get it back.
 		await page.goto('/dms/tokens');
 		await expect(page.getByTestId('grant-row')).toContainText('Dokumente lesen');
-		await clientAccessPicture(page, '5-liste-vorher', 'Verbundene KI-Clients: vorher', 'Unten beim Client „T3 Code“ gibt es jetzt „Rechte ändern“ neben „Widerrufen“.');
-		await page.getByRole('button', { name: 'Rechte von T3 Code ändern' }).click();
+		await clientAccessPicture(page, '5-liste-vorher', 'Verbundene KI-Clients: vorher', 'Unten beim Client „T3 Code“ gibt es jetzt „Rechte ändern“ neben „Widerrufen“.', page.getByTestId('grant-row'));
+		await page.getByRole('button', { name: 'Rechte ändern: T3 Code' }).click();
 		const dialog = page.getByTestId('grant-edit-dialog');
 		await dialog.getByLabel('Dokumente lesen').uncheck();
-		await clientAccessPicture(page, '6-recht-entziehen', 'Einzelnes Recht entziehen', 'Haken bei „Dokumente lesen“ ist weg, „Rechte entziehen“ bestätigt.');
+		await clientAccessPicture(page, '6-recht-entziehen', 'Einzelnes Recht entziehen', 'Haken bei „Dokumente lesen“ ist weg, „Rechte entziehen“ bestätigt.', dialog.getByTestId('grant-scope-dms.read').locator('..'));
 		await dialog.getByRole('button', { name: 'Rechte entziehen' }).click();
 		await expect(page.getByTestId('grant-row')).not.toContainText('Dokumente lesen');
-		await clientAccessPicture(page, '7-liste-nachher', 'Verbundene KI-Clients: nachher', 'Bei „T3 Code“ steht „Dokumente lesen“ nicht mehr, das andere Recht bleibt.');
+		await clientAccessPicture(page, '7-liste-nachher', 'Verbundene KI-Clients: nachher', 'Bei „T3 Code“ steht „Dokumente lesen“ nicht mehr, das andere Recht bleibt.', page.getByTestId('grant-row'));
 
 		const refused = await rpc(access, 'tools/call', { name: 'dms_search', arguments: {} });
 		expect(refused.result.structuredContent.error.code).toBe('insufficient_scope');
@@ -126,7 +126,8 @@ test('T3 Code connects to a company without invoices and later loses the right t
 		await page.getByTestId('grant-edit').click();
 		await dialog.getByLabel('Änderungen an Dokumenten vorschlagen').uncheck();
 		await expect(dialog.getByTestId('grant-edit-last')).toBeVisible();
-		await clientAccessPicture(page, '8-letztes-recht', 'Letztes Recht abwählen', 'Der Dialog sagt, dass die Verbindung endet; der Knopf heißt „Widerrufen“.');
+		await page.waitForTimeout(1000); // the button still shows the tick of the change before
+		await clientAccessPicture(page, '8-letztes-recht', 'Letztes Recht abwählen', 'Der Dialog sagt, dass die Verbindung endet; der Knopf heißt „Widerrufen“.', dialog.getByTestId('grant-edit-last'));
 		await dialog.getByRole('button', { name: 'Widerrufen' }).click();
 		await expect(page.getByTestId('grants-empty')).toBeVisible();
 		expect((await rpc(renewed.body.access_token, 'ping')).status).toBe(401);

@@ -127,7 +127,7 @@
 
 <ConfirmDialog
 	open={editing !== null}
-	title={t('clients.editNamed', { name: editing?.client_name ?? '' })}
+	title={t('clients.editTitle', { name: editing?.client_name ?? '' })}
 	confirmLabel={t(endsConnection ? 'clients.revoke' : 'clients.withdraw')}
 	destructive={endsConnection}
 	busy={grantBusy}

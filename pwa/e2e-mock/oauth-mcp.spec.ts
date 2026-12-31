@@ -339,7 +339,7 @@ test('a module switched off while the page is open: the message names module and
 	await page.getByTestId('oauth-scope-invoice.customers.read').uncheck();
 	await setInvoice(false);
 	await page.getByTestId('oauth-allow').click();
-	const alert = page.getByTestId('oauth-consent').getByRole('alert');
+	const alert = page.getByTestId('oauth-consent').getByTestId('error-banner');
 	await expect(alert).toContainText('„invoice“');
 	await expect(alert).toContainText('Artikel lesen');
 	await expect(alert).toContainText('Birkenhof GmbH');
@@ -359,8 +359,9 @@ test('single rights are withdrawn in the list; withdrawing the last one ends the
 	await page.goto('/dms/tokens');
 	const row = page.getByTestId('grant-row');
 	const dialog = page.getByTestId('grant-edit-dialog');
-	await page.getByRole('button', { name: 'Rechte von Claude Code ändern' }).click();
-	await expect(dialog).toContainText('neu verbinden');
+	await page.getByRole('button', { name: 'Rechte ändern: Claude Code' }).click();
+	await expect(dialog).toContainText('neu verbindest');
+	await expect(dialog.getByRole('heading')).toHaveText('Rechte von Claude Code ändern');
 	await expect(dialog.getByTestId('grant-edit-dialog-confirm')).toBeDisabled();
 	await dialog.getByLabel('Dokumente lesen').uncheck();
 	for (const mode of ['light', 'dark'] as const) {

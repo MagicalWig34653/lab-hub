@@ -1,18 +1,20 @@
 import { mkdirSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 const dir = process.env.E2E_SCREENSHOT_DIR;
 
-/** One picture per colour mode: the same state on a computer and on a phone, with a title and what to check. Only when E2E_SCREENSHOT_DIR is set. */
-export async function clientAccessPicture(page: Page, name: string, title: string, check: string) {
+/** One picture per colour mode: the same state on a computer and on a phone, with a title, what to check and a frame around it. Only when E2E_SCREENSHOT_DIR is set. */
+export async function clientAccessPicture(page: Page, name: string, title: string, check: string, mark: Locator) {
 	if (!dir) return;
 	mkdirSync(dir, { recursive: true });
 	const before = page.viewportSize()!;
+	await mark.evaluate((node) => (node.style.outline = '3px solid #e0002b'));
 	for (const mode of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
 		const shots: string[] = [];
 		for (const size of [{ width: 1180, height: 900 }, { width: 390, height: 844 }]) {
 			await page.setViewportSize(size);
+			await page.evaluate(() => window.scrollTo(0, 0));
 			await page.evaluate(() => document.fonts.ready.then(() => undefined));
 			// an open dialog sits in the middle of the window, a full-page picture would tear it apart
 			const dialog = await page.locator('dialog[open]').count();
@@ -30,6 +32,7 @@ export async function clientAccessPicture(page: Page, name: string, title: strin
 		await sheet.screenshot({ path: `${dir}/${name}-${mode === 'light' ? 'hell' : 'dunkel'}.png`, fullPage: true });
 		await sheet.close();
 	}
+	await mark.evaluate((node) => (node.style.outline = ''));
 	await page.setViewportSize(before);
 	await page.emulateMedia({ colorScheme: 'light' });
 }
