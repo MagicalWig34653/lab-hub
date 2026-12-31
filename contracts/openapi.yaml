@@ -786,7 +786,7 @@ paths:
                     required: [state]
                     properties:
                       state: { type: string, enum: ["none", "pending", "running", "done", "failed"] }
-                      failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, error], description: "Nur bei state failed." }
+                      failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, local_file, error], description: "Nur bei state failed." }
                       at: { type: string, format: date-time, description: "Zeit der Kopie (done) oder des Fehlschlags (failed)." }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }

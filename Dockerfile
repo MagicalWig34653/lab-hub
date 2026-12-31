@@ -14,6 +14,14 @@ FROM swift:6.2-jammy AS build
 WORKDIR /src
 COPY backend/ ./
 RUN swift build -c release --product App --static-swift-stdlib --force-resolved-versions --explicit-target-dependency-import-check=error
+# Fails the build when a shipped Swift or npm package has no licence text
+FROM pwa AS licenses
+COPY --from=build /src/Package.resolved /tmp/Package.resolved
+COPY --from=build /src/.build/checkouts /tmp/checkouts
+COPY scripts/collect-licenses.mjs /tmp/collect-licenses.mjs
+COPY legal/npm-texts /tmp/npm-texts
+RUN node /tmp/collect-licenses.mjs --resolved /tmp/Package.resolved --checkouts /tmp/checkouts --npm /src/pwa --texts /tmp/npm-texts --out /tmp/THIRD-PARTY-LICENSES.txt
+
 FROM ubuntu:22.04
 # openssh-client: `backup-upload` copies backups by SFTP. Its askpass script is in the image because /tmp is mounted noexec.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libcurl4 openssh-client tzdata && rm -rf /var/lib/apt/lists/* \
@@ -25,6 +33,12 @@ COPY --from=build /src/.build/release/App /usr/local/bin/lab-hub
 COPY legal/ /usr/share/doc/lab-hub/legal/
 COPY --from=pwa /src/pwa/build /usr/share/lab-hub/pwa
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# Licence and notice texts of the packages in the binary and the PWA, Swift runtime and ICU (statically linked), source notice
+COPY --from=licenses /tmp/THIRD-PARTY-LICENSES.txt /usr/share/doc/lab-hub/legal/THIRD-PARTY-LICENSES.txt
+COPY --from=build /usr/share/swift/LICENSE.txt /usr/share/doc/lab-hub/legal/third-party/swift/LICENSE.txt
+COPY LICENSE /usr/share/doc/lab-hub/LICENSE
+COPY scripts/image-package-list.sh /tmp/image-package-list.sh
+RUN sh /tmp/image-package-list.sh /usr/local/bin/lab-hub && rm /tmp/image-package-list.sh
 ENV PWA_DIR=/usr/share/lab-hub/pwa
 USER labhub
 EXPOSE 8080
