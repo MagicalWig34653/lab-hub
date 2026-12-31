@@ -243,7 +243,7 @@ paths:
       description: >-
         Model Context Protocol für KI-Clients, Adapter auf die Dienste des Kerns und der Module. Zugang mit OAuth-Zugriffstoken
         (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), an einen Mandanten gebunden.
-        Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.customers.read|write`, `invoice.sender.read|write`,
+        Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.items.read|write`, `invoice.customers.read|write`, `invoice.sender.read|write`,
         `invoice.documents.read|write|finalize` und `invoice.payments.read|write`.
         `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht.
         Das Signaturgeheimnis steht nur im Ergebnis von `webhook_create`.
@@ -2960,7 +2960,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -7027,7 +7027,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
@@ -7431,7 +7431,7 @@ components:
         next_number: { type: integer, format: int64, minimum: 1, maximum: 999999999999, description: "nur beim Anlegen: naechste Nummer im laufenden Zeitraum, Standard start_number" }
     InvoiceItem:
       type: object
-      required: [id, sku, name, description, unit, unit_price, price_includes_tax, tax_rate, track_stock, stock_quantity, active, created_at, updated_at]
+      required: [id, sku, name, description, unit, unit_price, price_includes_tax, tax_rate, net_unit_price, gross_unit_price, track_stock, stock_quantity, active, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         sku: { type: [string, "null"] }
@@ -7441,6 +7441,8 @@ components:
         unit_price: { type: string, description: "Dezimal-String mit 4 Nachkommastellen, z. B. 19.9900" }
         price_includes_tax: { type: boolean }
         tax_rate: { type: string, description: "Prozent als Dezimal-String, z. B. 19.0000" }
+        net_unit_price: { type: string, readOnly: true, description: "Nettopreis, aus unit_price berechnet (4 Nachkommastellen)" }
+        gross_unit_price: { type: string, readOnly: true, description: "Bruttopreis, aus unit_price berechnet (4 Nachkommastellen)" }
         track_stock: { type: boolean }
         stock_quantity: { type: [string, "null"], description: "Dezimal-String; nur mit track_stock (wird nur gespeichert)" }
         active: { type: boolean }

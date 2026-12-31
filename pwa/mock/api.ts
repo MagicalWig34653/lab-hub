@@ -817,6 +817,12 @@ export function createMockApi(): MockApi {
 				send(res, 204);
 				return true;
 			}
+			if (path === '/api/__mock/invoice/items' && req.method === 'POST') {
+				const { items } = JSON.parse((await readRaw(req)).toString('utf8')) as { items: Record<string, unknown>[] };
+				invoice.seedItems(tenants[0].id, items);
+				send(res, 204);
+				return true;
+			}
 			if (path === '/api/__mock/role' && req.method === 'POST') {
 				// Test helper: everyone in the main tenant gets this role (also the last owner).
 				const { role } = JSON.parse((await readRaw(req)).toString('utf8')) as { role: string };

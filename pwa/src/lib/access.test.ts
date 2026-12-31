@@ -6,7 +6,7 @@ import { en } from './i18n/en';
 // Card CFEFB4A7 (acceptance): consent page and client list word every access of an AI client and say how far it reaches.
 const scopes = [
 	'backup.read', 'backup.run', 'dms.read', 'dms.suggest',
-	'invoice.customers.read', 'invoice.customers.write', 'invoice.layouts.read', 'invoice.layouts.write',
+	'invoice.items.read', 'invoice.items.write', 'invoice.customers.read', 'invoice.customers.write', 'invoice.layouts.read', 'invoice.layouts.write',
 	'invoice.sender.read', 'invoice.sender.write',
 	'invoice.documents.read', 'invoice.documents.write', 'invoice.documents.finalize',
 	'invoice.payments.read', 'invoice.payments.write',

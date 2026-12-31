@@ -1,0 +1,180 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '../e2e/systemprotokolle';
+import type { BrowserContext, Page } from '@playwright/test';
+import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
+import { MOCK_SETUP_TOKEN } from '../mock/api';
+
+// Page "Artikel" and "Artikel einfügen" at a document (card 3FC0EF22) against the mock backend. Synthetic data only.
+// E2E_SCREENSHOT_DIR=<dir> writes the states light and dark, desktop (1280) and phone (390).
+const shotDir = process.env.E2E_SCREENSHOT_DIR;
+
+test.use({ actionTimeout: 10_000 });
+test.beforeEach(async ({ request }) => {
+	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
+});
+
+async function bootstrap(page: Page, context: BrowserContext) {
+	await addVirtualAuthenticator(context, page);
+	await page.goto('/setup');
+	await page.getByLabel('Setup-Token').fill(MOCK_SETUP_TOKEN);
+	await page.getByLabel('Kennung').fill('root');
+	await page.getByLabel('Anzeigename').fill('Robin Beispiel');
+	await page.getByRole('button', { name: 'Passkey anlegen und starten' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-invoice').click();
+	await expect(page.getByTestId('nav-invoice')).toBeVisible();
+}
+const helper = async (page: Page, path: string, data: unknown = {}) => expect((await page.request.post(`/api/__mock/${path}`, { data })).status()).toBe(204);
+type Seed = Record<string, unknown>;
+const seed = (page: Page, items: Seed[]) => helper(page, 'invoice/items', { items });
+const board = { name: 'Brett Eiche', sku: 'B-1', unit: 'm', unit_price: '12.5000', tax_rate: '19.0000', description: 'Gehobelt, 24 mm' };
+const advice = { name: 'Beratung', unit: 'Std.', unit_price: '119.0000', price_includes_tax: true, tax_rate: '19.0000' };
+
+async function shots(page: Page, name: string) {
+	await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity));
+	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+	expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`), name).toEqual([]);
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}: no sideways scrolling`).toBeLessThanOrEqual(0);
+	for (const colorScheme of shotDir ? (['light', 'dark'] as const) : []) {
+		await page.emulateMedia({ colorScheme });
+		for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 800]] as const) {
+			await page.setViewportSize({ width, height });
+			await page.waitForTimeout(400);
+			await page.screenshot({ path: `${shotDir}/${name}-${device}-${colorScheme}.png`, animations: 'disabled' });
+		}
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.emulateMedia({ colorScheme: 'light' });
+}
+
+test('articles: empty, create with checks, search, change, delete', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.getByTestId('nav-invoice').click();
+	await page.getByTestId('invoice-nav-items').click();
+	await expect(page.getByTestId('items-empty')).toContainText('Noch keine Artikel');
+	await shots(page, 'artikel-leer');
+	await page.getByTestId('item-new').click();
+
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-form')).toContainText('Bitte zwei Felder prüfen.');
+	await expect(page.getByTestId('item-name')).toBeFocused();
+	await page.getByTestId('item-name').fill('Brett Eiche');
+	await page.getByTestId('item-sku').fill('B-1');
+	await page.getByTestId('item-price').fill('12,50');
+	await page.getByTestId('item-unit').selectOption('m');
+	// what is filled in by now is not named as wrong any more
+	await expect(page.getByTestId('item-name-error')).toHaveCount(0);
+	await expect(page.getByTestId('item-price-error')).toHaveCount(0);
+	await shots(page, 'artikel-neu');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('items-notice')).toHaveText('Gespeichert.');
+	await expect(page.getByTestId('item-row')).toHaveCount(1);
+	await expect(page.getByTestId('item-row')).toContainText('12,50 €');
+
+	// a second article with the same number is refused at the field
+	await page.getByTestId('item-new').click();
+	await page.getByTestId('item-name').fill('Latte');
+	await page.getByTestId('item-sku').fill('b-1');
+	await page.getByTestId('item-price').fill('2');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-sku-error')).toHaveText('Diese Artikelnummer ist schon vergeben.');
+	await page.getByTestId('item-sku').fill('L-1');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-row')).toHaveCount(2);
+	await shots(page, 'artikel-liste');
+
+	await page.getByTestId('item-search').fill('b-1');
+	await expect(page.getByTestId('item-row')).toHaveCount(1);
+	await page.getByTestId('item-search').fill('nichts davon');
+	await expect(page.getByTestId('items-no-hit')).toBeVisible();
+	await page.getByTestId('item-search').fill('');
+	await expect(page.getByTestId('item-row')).toHaveCount(2);
+
+	await page.getByRole('link', { name: 'Brett Eiche bearbeiten' }).click();
+	await expect(page.getByTestId('item-price')).toHaveValue('12,5');
+	await page.getByTestId('item-price').fill('14');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-row').filter({ hasText: 'Brett Eiche' })).toContainText('14,00 €');
+
+	await page.getByRole('link', { name: 'Latte bearbeiten' }).click();
+	await page.getByTestId('item-delete').click();
+	await shots(page, 'artikel-loeschen');
+	await page.getByTestId('item-delete-dialog-confirm').click();
+	await expect(page.getByTestId('items-notice')).toHaveText('„Latte“ ist gelöscht.');
+	await expect(page.getByTestId('item-row')).toHaveCount(1);
+});
+
+test('articles: loading, error and view-only', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await seed(page, [board]);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/api/v1/tenants/*/invoice/items*', async (route) => {
+		await held;
+		await route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal","status":500,"title":"Fehler"}' });
+	});
+	await page.goto('/invoice/items');
+	await expect(page.getByTestId('items-loading')).toBeAttached();
+	await shots(page, 'artikel-laedt');
+	release();
+	await expect(page.getByTestId('items-error')).toContainText('Die Artikel konnten nicht geladen werden.');
+	await shots(page, 'artikel-fehler');
+	await page.unroute('**/api/v1/tenants/*/invoice/items*');
+	await page.getByTestId('items-error').getByRole('button').click();
+	await expect(page.getByTestId('item-row')).toHaveCount(1);
+
+	await helper(page, 'role', { role: 'member' });
+	await page.goto('/invoice/items');
+	await expect(page.getByTestId('item-row')).toHaveCount(1);
+	await expect(page.getByTestId('item-new')).toHaveCount(0);
+	await page.getByRole('link', { name: 'Brett Eiche ansehen' }).click();
+	await expect(page.getByTestId('item-readonly')).toBeVisible();
+	await expect(page.getByTestId('item-save')).toHaveCount(0);
+	await expect(page.getByTestId('item-delete')).toHaveCount(0);
+	await shots(page, 'artikel-nur-ansicht');
+	await page.goto('/invoice/items/new');
+	await expect(page.getByTestId('invoice-no-access')).toBeVisible();
+
+	await helper(page, 'role', { role: 'owner' });
+	await helper(page, 'invoice/deny-masters', { deny: true });
+	await page.goto('/invoice/items');
+	await expect(page.getByTestId('invoice-no-access')).toBeVisible();
+	await shots(page, 'artikel-ohne-recht');
+});
+
+test('insert an article while writing a document', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await helper(page, 'contacts', { contacts: [{ name: 'Beispiel Verlag GmbH', addresses: [] }], clear: true });
+	await seed(page, [board, advice, { name: 'Altbestand', unit_price: '1.0000', tax_rate: '19.0000', active: false }]);
+	await page.goto('/invoice/new?kind=quote');
+	await page.getByTestId('invoice-item-insert').click();
+	await expect(page.getByTestId('item-option')).toHaveCount(2);
+	await shots(page, 'einfuegen-auswahl');
+	await page.getByTestId('item-picker-search').fill('brett');
+	await expect(page.getByTestId('item-option')).toHaveCount(1);
+	await page.getByTestId('item-option').click();
+
+	// the empty first line takes the article
+	await expect(page.getByTestId('invoice-line')).toHaveCount(1);
+	await expect(page.getByTestId('invoice-line-description')).toHaveValue('Brett Eiche\nGehobelt, 24 mm');
+	await expect(page.getByTestId('invoice-line-price')).toHaveValue('12,5');
+	await expect(page.getByTestId('invoice-line-unit')).toHaveValue('m');
+	await expect(page.getByTestId('invoice-line-quantity')).toBeFocused();
+
+	// a second one is added below; a gross price goes in without the tax, because the document counts net
+	await page.getByTestId('invoice-item-insert').click();
+	await page.getByRole('button', { name: /Beratung/ }).click();
+	await expect(page.getByTestId('invoice-line')).toHaveCount(2);
+	await expect(page.getByTestId('invoice-line-price').nth(1)).toHaveValue('100');
+	await shots(page, 'einfuegen-positionen');
+});
+
+test('insert: no articles yet', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=quote');
+	await page.getByTestId('invoice-item-insert').click();
+	await expect(page.getByTestId('item-picker-empty')).toContainText('Noch keine Artikel');
+	await shots(page, 'einfuegen-leer');
+});

@@ -84,11 +84,17 @@ struct InvoiceMasterSpec: Sendable {
 
     var json: String {
         let pairs = (["'id', upper(r.id::text)"] + fields.map { "'\($0.name)', \(Self.output($0))" } + extraColumns.map { "'\($0)', r.\($0)" }
-                     + ["'created_at', r.created_at", "'updated_at', r.updated_at"]).joined(separator: ", ")
+                     + derivedPairs + ["'created_at', r.created_at", "'updated_at', r.updated_at"]).joined(separator: ", ")
         return "jsonb_build_object(\(pairs))::text"
     }
     /// Von der API berechnete Spalten, die nicht eingegeben werden (Serie: Gültigkeitsbereich des Zählers).
     var extraColumns: [String] { segment == "series" ? ["counter_scope"] : [] }
+    /// Card 3FC0EF22: both prices of an article, so that a document takes the one it counts in without arithmetic in the client.
+    private var derivedPairs: [String] {
+        guard segment == "items" else { return [] }
+        return ["'net_unit_price', (CASE WHEN r.price_includes_tax THEN round(r.unit_price * 100 / (100 + r.tax_rate), 4) ELSE r.unit_price END)::text",
+                "'gross_unit_price', (CASE WHEN r.price_includes_tax THEN r.unit_price ELSE round(r.unit_price * (100 + r.tax_rate) / 100, 4) END)::text"]
+    }
 
     // MARK: Prüfung
 
@@ -187,24 +193,31 @@ struct InvoiceMasterSpec: Sendable {
 
     func list(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
-        var filters: SQLQueryString = "r.tenant_id = \(bind: tenant)"
+        var active: Bool?
         if fields.contains(where: { $0.name == "active" }), let raw: String = req.query["active"] {
             guard raw == "true" || raw == "false" else { throw InvoiceError.invalid("active") }
-            filters += " AND r.active = \(bind: raw == "true")"
+            active = raw == "true"
         }
-        if fields.contains(where: { $0.name == "name" }), let q: String = req.query["q"], !q.isEmpty {
+        let s = try sql(req.db)
+        return try await LimitedList.jsonResponse(listQuery(q: req.query["q"], active: active, tenant: tenant), on: s) { rows in
+            try await decorate(rows, tenant: tenant, on: s)
+        }
+    }
+
+    /// Rows as JSON in the column `j`, filtered and ordered, without a limit.
+    func listQuery(q: String?, active: Bool?, tenant: UUID) -> SQLQueryString {
+        var filters: SQLQueryString = "r.tenant_id = \(bind: tenant)"
+        if let active { filters += " AND r.active = \(bind: active)" }
+        if fields.contains(where: { $0.name == "name" }), let q, !q.isEmpty {
             let pattern = "%" + q.lowercased().replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
             filters += " AND (lower(r.name) LIKE \(bind: pattern)"
             if fields.contains(where: { $0.name == "sku" }) { filters += " OR lower(coalesce(r.sku, '')) LIKE \(bind: pattern)" }
             filters += ")"
         }
-        let s = try sql(req.db)
-        var q: SQLQueryString = "SELECT (\(unsafeRaw: json)) AS j FROM \(unsafeRaw: table) r WHERE "
-        q += filters
-        q += " ORDER BY \(unsafeRaw: order)"
-        return try await LimitedList.jsonResponse(q, on: s) { rows in
-            try await decorate(rows, tenant: tenant, on: s)
-        }
+        var query: SQLQueryString = "SELECT (\(unsafeRaw: json)) AS j FROM \(unsafeRaw: table) r WHERE "
+        query += filters
+        query += " ORDER BY \(unsafeRaw: order)"
+        return query
     }
 
     func get(_ req: Request) async throws -> Response {
@@ -220,31 +233,37 @@ struct InvoiceMasterSpec: Sendable {
         let body = try InvoiceValidation.body(req)
         let spec = self
         return try await IdempotencyService.create(req, tenant: tenant) { s in
-            let values = try await spec.checked(body, extra: spec.segment == "series" ? ["next_number"] : [], requireAll: true, tenant: tenant, on: s)
-            // `next_number` continues the running period of another program; without it the period begins with the first number of the series.
-            var start = 1
-            if case .int(let n)? = values["start_number"] { start = n }
-            var next = start
-            if spec.segment == "series", let raw = body["next_number"] {
-                guard case .int(let n) = raw, (1...InvoiceSeries.maxNumber).contains(n) else { throw InvoiceError.invalid("next_number") }
-                next = n
-            }
-            try await spec.beforeCreate(values, tenant: tenant, on: s)
-            let id = try await spec.insert(values, tenant: tenant, actor: actor, requestID: requestID, on: s)
-            if next > 1 || next != start {
-                // Sets the core counter of the running period (audit `counter.raised`); the counters live in the core, never here
-                let period = try await InvoiceNumbering.currentPeriod(on: s)
-                guard case .text(let format)? = values["number_format"] else { throw Abort(.internalServerError) }
-                let key = InvoiceNumbering.counterKey(series: id, scope: try InvoiceNumberFormat.parse(format).scope, year: period.year, month: period.month)
-                try await CounterService(s, auditHook: AuditLogCounterHook()).ensureAtLeast(tenant: tenant, key: key, value: Int64(next) - 1, reason: next == start ? "series_start" : "series_next", on: s)
-            }
-            guard let out = try await Self.fetch(spec, tenant: tenant, id: id, on: s) else { throw Abort(.internalServerError) }
-            return try await spec.decorate([out], tenant: tenant, on: s)[0]
+            try await spec.create(body, tenant: tenant, actor: actor, requestID: requestID, on: s)
         }
     }
 
+    /// Checks, inserts and returns the new row as JSON; for the route and the article tools. Needs a transaction.
+    func create(_ body: [String: InvoiceJSON], tenant: UUID, actor: UUID, requestID: String?, on s: any SQLDatabase) async throws -> String {
+        let spec = self
+        let values = try await spec.checked(body, extra: spec.segment == "series" ? ["next_number"] : [], requireAll: true, tenant: tenant, on: s)
+        // `next_number` continues the running period of another program; without it the period begins with the first number of the series.
+        var start = 1
+        if case .int(let n)? = values["start_number"] { start = n }
+        var next = start
+        if spec.segment == "series", let raw = body["next_number"] {
+            guard case .int(let n) = raw, (1...InvoiceSeries.maxNumber).contains(n) else { throw InvoiceError.invalid("next_number") }
+            next = n
+        }
+        try await spec.beforeCreate(values, tenant: tenant, on: s)
+        let id = try await spec.insert(values, tenant: tenant, actor: actor, requestID: requestID, on: s)
+        if next > 1 || next != start {
+            // Sets the core counter of the running period (audit `counter.raised`); the counters live in the core, never here
+            let period = try await InvoiceNumbering.currentPeriod(on: s)
+            guard case .text(let format)? = values["number_format"] else { throw Abort(.internalServerError) }
+            let key = InvoiceNumbering.counterKey(series: id, scope: try InvoiceNumberFormat.parse(format).scope, year: period.year, month: period.month)
+            try await CounterService(s, auditHook: AuditLogCounterHook()).ensureAtLeast(tenant: tenant, key: key, value: Int64(next) - 1, reason: next == start ? "series_start" : "series_next", on: s)
+        }
+        guard let out = try await Self.fetch(spec, tenant: tenant, id: id, on: s) else { throw Abort(.internalServerError) }
+        return try await spec.decorate([out], tenant: tenant, on: s)[0]
+    }
+
     /// Inserts checked values and records it; also used by the takeover of customers and articles.
-    func insert(_ values: [String: InvoiceValue], tenant: UUID, actor: UUID, requestID: String, on s: any SQLDatabase) async throws -> UUID {
+    func insert(_ values: [String: InvoiceValue], tenant: UUID, actor: UUID, requestID: String?, on s: any SQLDatabase) async throws -> UUID {
         var columns: [String] = [], binds: [SQLQueryString] = []
         for f in fields { if let v = values[f.name], v != .null { columns.append(f.name); binds.append(v.sql) } }
         if segment == "series", case .text(let format)? = values["number_format"] {
@@ -282,57 +301,67 @@ struct InvoiceMasterSpec: Sendable {
         let body = try InvoiceValidation.body(req)
         let spec = self
         let out: String = try await invoiceTransaction(req.db) { s in
-            guard let current = try await s.raw("SELECT (\(unsafeRaw: spec.json)) AS j FROM \(unsafeRaw: spec.table) r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id) FOR UPDATE").first()
-            else { throw InvoiceError.notFound }
-            let currentJSON = (try? JSONSerialization.jsonObject(with: Data(try current.decode(column: "j", as: String.self).utf8))) as? [String: Any] ?? [:]
-            var values = try await spec.checked(body, requireAll: false, tenant: tenant, on: s)
-            var extraAssignments: [SQLQueryString] = []
-            switch spec.segment {
-            case "tax-periods":
-                let from = values["valid_from"]?.string ?? currentJSON["valid_from"] as? String
-                let to = values["valid_to"] != nil ? values["valid_to"]!.string : currentJSON["valid_to"] as? String
-                try await InvoiceTaxPeriods.check(from: from, to: to, excluding: id, tenant: tenant, on: s)
-            case "items":
-                let track: Bool = { if case .bool(let b)? = values["track_stock"] { return b } else { return currentJSON["track_stock"] as? Bool ?? false } }()
-                let quantity: InvoiceValue = values["stock_quantity"] ?? ((currentJSON["stock_quantity"] as? String).map { .decimal($0) } ?? .null)
-                try Self.checkStock(track: track, quantity: quantity)
-            case "series":
-                if case .text(let format)? = values["number_format"], format != currentJSON["number_format"] as? String {
-                    if try await InvoiceSeries.isUsed(id, tenant: tenant, on: s) { throw HubError(.conflict, "series_in_use") }
-                    extraAssignments.append("counter_scope = \(bind: try InvoiceNumberFormat.parse(format).scope.rawValue)")
-                } else { values["number_format"] = nil }
-            default: break
-            }
-            var assignments: [SQLQueryString] = extraAssignments
-            for f in spec.fields { if let v = values[f.name] { var a: SQLQueryString = "\(unsafeRaw: f.name) = "; a += v.sql; assignments.append(a) } }
-            if !assignments.isEmpty {
-                var q: SQLQueryString = "UPDATE \(unsafeRaw: spec.table) SET updated_at = now()"
-                for a in assignments { q += ", "; q += a }
-                q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
-                do { try await s.raw(q).run() } catch let e as any DatabaseError where e.isConstraintFailure { throw InvoiceError.duplicate }
-                try await AuditLog.record(AuditEvent(action: "invoice.\(spec.audit).updated", actor: actor, tenant: tenant, subjectType: "invoice.\(spec.audit)", subjectID: id.uuidString,
-                                                     requestID: requestID), on: s)
-            }
-            guard let row = try await Self.fetch(spec, tenant: tenant, id: id, on: s) else { throw InvoiceError.notFound }
-            return try await spec.decorate([row], tenant: tenant, on: s)[0]
+            try await spec.modify(id, body, tenant: tenant, actor: actor, requestID: requestID, on: s)
         }
         return invoiceJSONResponse(out, status: .ok)
+    }
+
+    /// Changes only the given fields. Needs a transaction.
+    func modify(_ id: UUID, _ body: [String: InvoiceJSON], tenant: UUID, actor: UUID, requestID: String?, on s: any SQLDatabase) async throws -> String {
+        let spec = self
+        guard let current = try await s.raw("SELECT (\(unsafeRaw: spec.json)) AS j FROM \(unsafeRaw: spec.table) r WHERE r.tenant_id = \(bind: tenant) AND r.id = \(bind: id) FOR UPDATE").first()
+        else { throw InvoiceError.notFound }
+        let currentJSON = (try? JSONSerialization.jsonObject(with: Data(try current.decode(column: "j", as: String.self).utf8))) as? [String: Any] ?? [:]
+        var values = try await spec.checked(body, requireAll: false, tenant: tenant, on: s)
+        var extraAssignments: [SQLQueryString] = []
+        switch spec.segment {
+        case "tax-periods":
+            let from = values["valid_from"]?.string ?? currentJSON["valid_from"] as? String
+            let to = values["valid_to"] != nil ? values["valid_to"]!.string : currentJSON["valid_to"] as? String
+            try await InvoiceTaxPeriods.check(from: from, to: to, excluding: id, tenant: tenant, on: s)
+        case "items":
+            let track: Bool = { if case .bool(let b)? = values["track_stock"] { return b } else { return currentJSON["track_stock"] as? Bool ?? false } }()
+            let quantity: InvoiceValue = values["stock_quantity"] ?? ((currentJSON["stock_quantity"] as? String).map { .decimal($0) } ?? .null)
+            try Self.checkStock(track: track, quantity: quantity)
+        case "series":
+            if case .text(let format)? = values["number_format"], format != currentJSON["number_format"] as? String {
+                if try await InvoiceSeries.isUsed(id, tenant: tenant, on: s) { throw HubError(.conflict, "series_in_use") }
+                extraAssignments.append("counter_scope = \(bind: try InvoiceNumberFormat.parse(format).scope.rawValue)")
+            } else { values["number_format"] = nil }
+        default: break
+        }
+        var assignments: [SQLQueryString] = extraAssignments
+        for f in spec.fields { if let v = values[f.name] { var a: SQLQueryString = "\(unsafeRaw: f.name) = "; a += v.sql; assignments.append(a) } }
+        if !assignments.isEmpty {
+            var q: SQLQueryString = "UPDATE \(unsafeRaw: spec.table) SET updated_at = now()"
+            for a in assignments { q += ", "; q += a }
+            q += " WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)"
+            do { try await s.raw(q).run() } catch let e as any DatabaseError where e.isConstraintFailure { throw InvoiceError.duplicate }
+            try await AuditLog.record(AuditEvent(action: "invoice.\(spec.audit).updated", actor: actor, tenant: tenant, subjectType: "invoice.\(spec.audit)", subjectID: id.uuidString,
+                                                 requestID: requestID), on: s)
+        }
+        guard let row = try await Self.fetch(spec, tenant: tenant, id: id, on: s) else { throw InvoiceError.notFound }
+        return try await spec.decorate([row], tenant: tenant, on: s)[0]
     }
 
     func delete(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
         let spec = self
-        try await invoiceTransaction(req.db) { s in
-            guard try await s.raw("SELECT 1 AS x FROM \(unsafeRaw: spec.table) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() != nil else { throw InvoiceError.notFound }
-            // Nummernserie mit vergebenen Nummern bleibt bestehen (lückenlose Nummernkreise); die Nummern selbst sind Sache der Belege (WP-R2)
-            if spec.segment == "series", try await InvoiceSeries.isUsed(id, tenant: tenant, on: s) { throw HubError(.conflict, "series_in_use") }
-            do { try await s.raw("DELETE FROM \(unsafeRaw: spec.table) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run() }
-            catch let e as any DatabaseError where e.isConstraintFailure { throw InvoiceError.inUse }
-            try await AuditLog.record(AuditEvent(action: "invoice.\(spec.audit).deleted", actor: actor, tenant: tenant, subjectType: "invoice.\(spec.audit)", subjectID: id.uuidString,
-                                                 requestID: requestID), on: s)
-        }
+        try await invoiceTransaction(req.db) { s in try await spec.remove(id, tenant: tenant, actor: actor, requestID: requestID, on: s) }
         return Response(status: .noContent)
+    }
+
+    /// Needs a transaction.
+    func remove(_ id: UUID, tenant: UUID, actor: UUID, requestID: String?, on s: any SQLDatabase) async throws {
+        let spec = self
+        guard try await s.raw("SELECT 1 AS x FROM \(unsafeRaw: spec.table) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() != nil else { throw InvoiceError.notFound }
+        // Nummernserie mit vergebenen Nummern bleibt bestehen (lückenlose Nummernkreise); die Nummern selbst sind Sache der Belege (WP-R2)
+        if spec.segment == "series", try await InvoiceSeries.isUsed(id, tenant: tenant, on: s) { throw HubError(.conflict, "series_in_use") }
+        do { try await s.raw("DELETE FROM \(unsafeRaw: spec.table) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run() }
+        catch let e as any DatabaseError where e.isConstraintFailure { throw InvoiceError.inUse }
+        try await AuditLog.record(AuditEvent(action: "invoice.\(spec.audit).deleted", actor: actor, tenant: tenant, subjectType: "invoice.\(spec.audit)", subjectID: id.uuidString,
+                                             requestID: requestID), on: s)
     }
 }
 

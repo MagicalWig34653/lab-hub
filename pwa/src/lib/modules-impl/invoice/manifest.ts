@@ -1,11 +1,13 @@
 import Building2 from '@lucide/svelte/icons/building-2';
 import FileType from '@lucide/svelte/icons/file-type';
 import Hash from '@lucide/svelte/icons/hash';
+import Package from '@lucide/svelte/icons/package';
 import ReceiptText from '@lucide/svelte/icons/receipt-text';
 import Truck from '@lucide/svelte/icons/truck';
 import Users from '@lucide/svelte/icons/users';
 import type { ModuleManifest } from '#lib/modules/manifest';
 import { customersDe, customersEn } from './messages-customers';
+import { itemsDe, itemsEn } from './messages-items';
 import { layoutsDe, layoutsEn } from './messages-layouts';
 import { mastersDe, mastersEn } from './messages-masters';
 import { takeoverDe, takeoverEn } from './messages-takeover';
@@ -25,6 +27,7 @@ export const invoiceManifest: ModuleManifest = {
 				{ id: 'documents', path: '/invoice', labelKey: 'invoice.nav.documents', icon: ReceiptText, permission: 'invoice.document.read', testId: 'nav-invoice', matches: /^\/invoice(\/new|\/[0-9A-Fa-f-]{36}(\/edit)?)?$/ },
 				{ id: 'foreign', path: '/invoice/foreign-orders', labelKey: 'invoice.nav.foreign', icon: Truck, permission: 'invoice.document.read', testId: 'invoice-nav-foreign' },
 				{ id: 'customers', path: '/invoice/customers', labelKey: 'invoice.nav.customers', icon: Users, permission: 'contact.contact.read', testId: 'invoice-nav-customers' },
+				{ id: 'items', path: '/invoice/items', labelKey: 'invoice.nav.items', icon: Package, permission: 'invoice.master.read', testId: 'invoice-nav-items' },
 				{ id: 'sender', path: '/invoice/sender', labelKey: 'invoice.nav.sender', icon: Building2, permission: 'invoice.master.read', testId: 'invoice-nav-sender' },
 				{ id: 'layouts', path: '/invoice/layouts', labelKey: 'invoice.nav.layouts', icon: FileType, permission: 'invoice.master.read', testId: 'invoice-nav-layouts' },
 				{ id: 'masters', path: '/invoice/masters', labelKey: 'invoice.nav.masters', icon: Hash, permission: 'invoice.master.read', testId: 'invoice-nav-masters' }
@@ -35,6 +38,7 @@ export const invoiceManifest: ModuleManifest = {
 		de: {
 			...mastersDe,
 			...customersDe,
+			...itemsDe,
 			...writingDe,
 			...layoutsDe,
 			...takeoverDe,
@@ -253,6 +257,7 @@ export const invoiceManifest: ModuleManifest = {
 		en: {
 			...mastersEn,
 			...customersEn,
+			...itemsEn,
 			...writingEn,
 			...layoutsEn,
 			...takeoverEn,

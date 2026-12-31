@@ -27,7 +27,7 @@ private struct CustomerRemoval: Encodable { let result: String }
 
 enum InvoiceMCP {
     static let readCustomers = "invoice.customers.read", writeCustomers = "invoice.customers.write", readSender = "invoice.sender.read", writeSender = "invoice.sender.write"
-    static let scopes = [readCustomers, writeCustomers, readSender, writeSender] + documentScopes
+    static let scopes = [readCustomers, writeCustomers, readSender, writeSender] + itemScopes + documentScopes
 
     private static let addressFields: Set<String> = ["street", "postal_code", "city", "country"]
     private static let customerFields: Set<String> = addressFields.union(["kind", "name", "first_name", "last_name", "email", "vat_id", "note"])
@@ -208,5 +208,5 @@ enum InvoiceMCP {
 
 extension InvoiceModule {
     public var tokenScopes: [String] { InvoiceMCP.scopes + InvoiceLayoutMCP.scopes }
-    public var mcpTools: [MCPTool] { InvoiceMCP.tools + InvoiceMCP.documentTools { s in try objectStore.get().makeStore(db: s) } + InvoiceLayoutMCP.tools(layoutService) }
+    public var mcpTools: [MCPTool] { InvoiceMCP.tools + InvoiceMCP.itemTools + InvoiceMCP.documentTools { s in try objectStore.get().makeStore(db: s) } + InvoiceLayoutMCP.tools(layoutService) }
 }

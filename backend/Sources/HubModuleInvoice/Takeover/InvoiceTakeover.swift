@@ -146,9 +146,9 @@ enum InvoiceTakeover {
     private static func take(_ i: TakeoverBody.Item, defaultTax: String?, _ x: Context, into report: inout TakeoverReport, on s: any SQLDatabase) async throws {
         let ref = i.origin_ref ?? "", name = (i.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         func note(_ code: TakeoverReport.Note.Code, _ field: String? = nil) { report.notes.append(.init(kind: "item", name: String(name.prefix(200)), code: code, field: field)) }
+        // Like a deleted customer, an article deleted here since then counts as present: it does not come back (card 3FC0EF22).
         if try await s.raw("""
-            SELECT 1 AS x FROM invoice_takeover_origins o JOIN invoice_items i ON i.id = o.record_id AND i.tenant_id = o.tenant_id
-            WHERE o.tenant_id = \(bind: x.tenant) AND o.kind = 'item' AND o.origin_ref = \(bind: ref)
+            SELECT 1 AS x FROM invoice_takeover_origins WHERE tenant_id = \(bind: x.tenant) AND kind = 'item' AND origin_ref = \(bind: ref)
             """).first() != nil { report.items.present += 1; return }
         guard let rate = i.tax_rate ?? defaultTax else { report.items.rejected += 1; note(.tax_rate_missing); return }
         var body: [String: InvoiceJSON] = ["name": .string(name), "tax_rate": .string(rate), "price_includes_tax": .bool(i.price_includes_tax ?? false)]

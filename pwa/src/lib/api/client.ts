@@ -50,6 +50,9 @@ export type InvoiceSeries = Schemas['InvoiceSeries'];
 export type InvoiceSeriesInput = Schemas['InvoiceSeriesInput'];
 export type InvoiceSettings = Schemas['InvoiceSettings'];
 export type InvoiceSettingsPatch = Schemas['InvoiceSettingsPatch'];
+export type InvoiceItem = Schemas['InvoiceItem'];
+/** Stock keeping comes later; the server keeps what is stored. */
+export type InvoiceItemInput = Omit<Schemas['InvoiceItemInput'], 'track_stock'>;
 export type InvoiceLayout = Schemas['InvoiceLayout'];
 export type InvoiceLayoutFont = Schemas['InvoiceLayoutFont'];
 export type InvoiceImportedLayoutParams = Schemas['InvoiceImportedLayoutParams'];
@@ -573,6 +576,17 @@ export const invoiceMasterApi = {
 	updateSettings: (tenant: string, input: InvoiceSettingsPatch) => request<InvoiceSettings>('PATCH', `/tenants/${tenant}/invoice/settings`, input),
 	/** Customers and articles of another program; `dry_run` only shows what would happen. */
 	takeOver: (tenant: string, input: InvoiceTakeover) => request<InvoiceTakeoverReport>('POST', `/tenants/${tenant}/invoice/takeover`, input)
+};
+
+/** Articles that documents take their lines from (card 3FC0EF22). */
+const itemBase = (tenant: string) => `/tenants/${tenant}/invoice/items`;
+export const invoiceItemApi = {
+	list: (tenant: string, query: { q?: string; active?: boolean } = {}) =>
+		request<{ items: InvoiceItem[]; has_more: boolean }>('GET', withQuery(itemBase(tenant), { ...query })),
+	get: (tenant: string, id: string) => request<InvoiceItem>('GET', `${itemBase(tenant)}/${id}`),
+	create: (tenant: string, input: InvoiceItemInput, key: string) => request<InvoiceItem>('POST', itemBase(tenant), input, { 'Idempotency-Key': key }),
+	update: (tenant: string, id: string, input: Partial<InvoiceItemInput>) => request<InvoiceItem>('PATCH', `${itemBase(tenant)}/${id}`, input),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `${itemBase(tenant)}/${id}`)
 };
 
 /** Invoice layouts: import, logo, fonts, preview with invented data, layout for new invoices. */

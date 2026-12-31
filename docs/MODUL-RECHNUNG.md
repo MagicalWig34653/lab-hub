@@ -100,10 +100,17 @@ Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1
 
 - **Datei:** JSON, `format: "lab-hub-master-data"`, `version: 1`, dazu `customers` und `items` (Schema `InvoiceTakeover` im Vertrag), höchstens 8 MB und 10.000 Einträge. Agenten und eigene Programme schicken sie direkt.
 - **Totals:** Die Seite nimmt die im Finder komprimierte Totals-Datenbank (`.totalsdb`, `.totalsdb3`) und macht daraus im Browser dieselbe Anfrage (`totals.ts`, `sqlite.ts`, `zip.ts` in `pwa/src/lib/modules-impl/invoice/`). An den Server gehen nur Kunden, Lieferanten und Artikel; Belege und der Rest der Datenbank verlassen das Gerät nicht. Angaben ohne eigenes Feld (Kundennummer, Telefon, Bankverbindung ohne gültige IBAN …) stehen in der Notiz.
-- **Wiederholbar:** Jeder Eintrag trägt eine feste `origin_ref`. Sie steht je Mandant in `invoice_takeover_origins`. Ein zweiter Lauf legt nur Neues an; was hier geändert wurde, bleibt. Ein hier gelöschter Kunde kommt nicht wieder, ein gelöschter Artikel schon (dessen Zeile ist dann weg).
+- **Wiederholbar:** Jeder Eintrag trägt eine feste `origin_ref`. Sie steht je Mandant in `invoice_takeover_origins`. Ein zweiter Lauf legt nur Neues an; was hier geändert wurde, bleibt. Ein hier gelöschter Kunde oder Artikel kommt nicht wieder (Karte 3FC0EF22).
 - **Vorhandene Einträge:** Gibt es genau einen Kontakt mit demselben Namen (und ohne abweichende PLZ) bzw. einen Artikel mit gleicher Nummer und gleichem Namen, wird er weiterbenutzt; nur fehlende Angaben kommen dazu. Ist nur die Artikelnummer vergeben, kommt der Artikel ohne Nummer.
 - **Vorschau:** `dry_run` (Vorgabe `true`) ist derselbe Lauf, am Ende zurückgerollt; ihre Zahlen sind deshalb die echten. Artikel ohne Steuersatz kommen nur mit `default_tax_rate`.
 - **Rechte:** `invoice.master.manage`, `contact.contact.create`, `contact.contact.update`. Zwei gleichzeitige Läufe eines Mandanten warten aufeinander.
+
+### 8.2 Artikelseite (Karte 3FC0EF22)
+
+- **Seite „Artikel“** (`/invoice/items`): Liste nach Name mit Suche über Name und Nummer, anlegen, ändern, löschen. Lesen mit `invoice.master.read`, schreiben mit `invoice.master.manage`; ohne Schreibrecht nur Ansicht. „Beim Schreiben von Belegen anbieten“ ist das Feld `active`. Lagerangaben zeigt die Seite noch nicht und ändert sie nicht.
+- **„Artikel einfügen“** im Beleg: Name und Beschreibung, Einheit, Steuersatz und Preis werden als Position **kopiert**, Menge 1. Die Position verweist nicht auf den Artikel (`item_id` bleibt leer): spätere Änderungen wirken nicht auf Belege, und der Artikel bleibt löschbar. Der Preis folgt dem Beleg (netto oder brutto); die Datenbank rechnet `net_unit_price` und `gross_unit_price` auf 4 Stellen. Ein Bruttopreis kann bei großen Mengen im Nettobeleg um Cent abweichen.
+- **Löschen:** Verweist eine gespeicherte Position (z. B. über die API angelegt) auf den Artikel, antwortet der Server mit 409; dann lässt er sich ausblenden.
+- **Agenten:** `invoice_list_items`, `invoice_get_item` (Scope `invoice.items.read`), `invoice_create_item`, `invoice_update_item`, `invoice_delete_item` (Scope `invoice.items.write`), mit denselben Rechten und Prüfungen wie die Seite.
 
 ## 9. Verknüpfung mit dem DMS
 

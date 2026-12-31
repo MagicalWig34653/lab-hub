@@ -3,8 +3,8 @@ import Vapor
 
 /// A bounded list. Callers supply the filtered, ordered query without a limit.
 package struct LimitedList<Item> {
-    let items: [Item]
-    let has_more: Bool
+    package let items: [Item]
+    package let has_more: Bool
 
     package init(_ query: SQLQueryString, on database: any SQLDatabase, limit: Int = 1_000,
                  map: ([any SQLRow]) async throws -> [Item]) async throws {
