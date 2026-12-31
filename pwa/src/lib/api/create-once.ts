@@ -3,8 +3,9 @@ import { ApiError } from './client';
 /** No answer from the server itself (connection lost, gateway gave up): the request may have been carried out all the same. */
 export const isUnclear = (e: unknown): boolean => !(e instanceof ApiError) || [0, 502, 503, 504].includes(e.status);
 
-/** The server looked at the request and refused it: nothing was stored and the same request would be refused again. */
-const isRefused = (e: unknown): boolean => e instanceof ApiError && [400, 404, 422].includes(e.status);
+/** The server looked at the request and refused it: nothing was stored and the same request would be refused again.
+ * `conflict`: it clashes with another entry (a number that is taken); a request still in work has a code of its own. */
+const isRefused = (e: unknown): boolean => e instanceof ApiError && ([400, 404, 422].includes(e.status) || e.code === 'conflict');
 
 /**
  * Creates one entry per form, also when an answer gets lost and the person saves again. The first request is repeated

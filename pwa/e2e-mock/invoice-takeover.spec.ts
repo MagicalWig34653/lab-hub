@@ -86,7 +86,7 @@ test('take over: preview first, tax rate for articles without one, then only new
 
 	await page.getByTestId('takeover-take').click();
 	await expect(page.getByTestId('takeover-done')).toContainText('Übernahme fertig');
-	await expect(page.getByTestId('takeover-items-hint')).toContainText('Für Artikel gibt es hier noch keine Seite.');
+	await expect(page.getByTestId('takeover-items-link')).toHaveAttribute('href', '/invoice/items');
 	await expect(page.getByRole('heading', { name: 'Übernahme fertig' })).toBeFocused();
 	await shots(page, 'uebernahme-fertig');
 	await page.getByTestId('takeover-to-customers').click();

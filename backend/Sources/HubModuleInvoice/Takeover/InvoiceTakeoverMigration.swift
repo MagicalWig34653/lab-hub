@@ -2,7 +2,7 @@ import Fluent
 import HubCore
 
 /// Card 2197CF55: where a customer or an article came from, so that taking over the same file again creates nothing twice.
-/// `record_id` points to `contacts` or `invoice_items`; a row whose record is gone is replaced by the next run.
+/// `record_id` points to `contacts` or `invoice_items`. A row stays when its record is deleted: what was deleted here is not taken over again.
 struct CreateInvoiceTakeover: AsyncMigration {
     let name = "invoice_053_takeover"
 

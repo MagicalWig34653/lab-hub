@@ -9,12 +9,15 @@ function setup() {
 	const stored: Entry[] = [];
 	const answers = new Map<string, { name: string; entry: Entry }>();
 	const fail: ('answer' | 'request' | 'refuse' | null)[] = [];
+	/** Names another entry carries already: the server refuses them every time. */
+	const taken = new Set<string>();
 	let changeFails: ApiError | null = null;
 	const entries = new CreateOnce<{ name: string }, Entry>(
 		async ({ name }, key) => {
 			const now = fail.shift();
 			if (now === 'request') throw new ApiError(0, 'network_error');
 			if (now === 'refuse') throw new ApiError(422, 'validation_failed');
+			if (taken.has(name)) throw new ApiError(409, 'conflict');
 			const before = answers.get(key);
 			if (before && before.name !== name) throw new ApiError(422, 'idempotency_key_reused');
 			const entry = before?.entry ?? { id: stored.length + 1, name };
@@ -31,7 +34,7 @@ function setup() {
 			return created;
 		}
 	);
-	return { stored, fail, entries, refuseChange: (e: ApiError | null) => (changeFails = e) };
+	return { stored, fail, taken, entries, refuseChange: (e: ApiError | null) => (changeFails = e) };
 }
 
 describe('CreateOnce', () => {
@@ -58,6 +61,14 @@ describe('CreateOnce', () => {
 		const { stored, fail, entries } = setup();
 		fail.push('refuse');
 		await expect(entries.run({ name: '' })).rejects.toThrow();
+		await entries.run({ name: 'b' });
+		expect(stored).toEqual([{ id: 1, name: 'b' }]);
+	});
+
+	it('starts afresh after a clash with another entry, such as a number that is taken', async () => {
+		const { stored, taken, entries } = setup();
+		taken.add('a');
+		await expect(entries.run({ name: 'a' })).rejects.toThrow();
 		await entries.run({ name: 'b' });
 		expect(stored).toEqual([{ id: 1, name: 'b' }]);
 	});

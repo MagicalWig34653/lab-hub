@@ -156,6 +156,22 @@ const dayNumber = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 8
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** `contactName` resolves a supplier contact of the tenant (contacts live in the DMS mock). */
+interface Item {
+	id: string;
+	sku: string | null;
+	name: string;
+	description: string | null;
+	unit: string | null;
+	unit_price: string;
+	price_includes_tax: boolean;
+	tax_rate: string;
+	track_stock: boolean;
+	stock_quantity: string | null;
+	active: boolean;
+	created_at: string;
+	updated_at: string;
+}
+
 export function createInvoiceMock(contactName: (tenantId: string, id: string) => string | undefined = () => undefined) {
 	const tenants = new Map<string, TenantState>();
 	const foreign = new Map<string, Foreign[]>();
@@ -312,6 +328,70 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			return true;
 		}
 		return false;
+	}
+
+	/** Articles (card 3FC0EF22): the number is unique, the net and gross price are derived like in the database. */
+	const articles = new Map<string, Item[]>();
+	const places = (value: number) => (Math.round(value * 10_000) / 10_000).toFixed(4);
+	function itemView(x: Item) {
+		const factor = 1 + Number(x.tax_rate) / 100;
+		const price = Number(x.unit_price);
+		return { ...x, net_unit_price: places(x.price_includes_tax ? price / factor : price), gross_unit_price: places(x.price_includes_tax ? price : price * factor) };
+	}
+	function newItem(input: Record<string, unknown>): Item {
+		const now = new Date().toISOString();
+		return {
+			id: randomUUID().toUpperCase(), sku: null, name: '', description: null, unit: null, unit_price: '0', price_includes_tax: false,
+			tax_rate: '19', track_stock: false, stock_quantity: null, active: true, ...input, created_at: now, updated_at: now
+		} as Item;
+	}
+	function seedItems(tenantId: string, list: Record<string, unknown>[]) {
+		articles.set(tenantId, list.map(newItem));
+	}
+	function handleItems(ctx: DmsContext, id: string | undefined): boolean {
+		const can = (permission: string) => {
+			if (!ctx.permissions.includes(permission)) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
+		};
+		const list = articles.get(ctx.tenantId) ?? [];
+		articles.set(ctx.tenantId, list);
+		const taken = (sku: unknown, except?: Item) => typeof sku === 'string' && list.some((x) => x !== except && x.sku?.toLowerCase() === sku.toLowerCase());
+		if (ctx.method === 'GET' && !id) {
+			can('invoice.master.read');
+			const q = (ctx.query.get('q') ?? '').toLowerCase();
+			const active = ctx.query.get('active');
+			const found = list
+				.filter((x) => (active === null || String(x.active) === active) && (x.name.toLowerCase().includes(q) || (x.sku ?? '').toLowerCase().includes(q)))
+				.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+			ctx.send(200, { items: found.map(itemView), has_more: false });
+			return true;
+		}
+		if (ctx.method === 'POST' && !id) {
+			can('invoice.master.manage');
+			const unique = once(ctx, list);
+			if (!unique) return true;
+			if (taken(ctx.json.sku)) ctx.fail(409, 'conflict', 'Konflikt');
+			const item = newItem(ctx.json);
+			item.unit_price = places(Number(item.unit_price));
+			item.tax_rate = places(Number(item.tax_rate));
+			list.push(item);
+			unique.send(201, itemView(item));
+			return true;
+		}
+		can(ctx.method === 'GET' ? 'invoice.master.read' : 'invoice.master.manage');
+		const item = list.find((x) => x.id === id);
+		if (!item) ctx.fail(404, 'not_found', 'Nicht gefunden');
+		if (ctx.method === 'GET') ctx.send(200, itemView(item));
+		else if (ctx.method === 'PATCH') {
+			if (taken(ctx.json.sku, item)) ctx.fail(409, 'conflict', 'Konflikt');
+			Object.assign(item, ctx.json, { updated_at: new Date().toISOString() });
+			item.unit_price = places(Number(item.unit_price));
+			item.tax_rate = places(Number(item.tax_rate));
+			ctx.send(200, itemView(item));
+		} else if (ctx.method === 'DELETE') {
+			list.splice(list.indexOf(item), 1);
+			ctx.send(204);
+		} else return false;
+		return true;
 	}
 
 	/** Derived like the backend: only final orders have a state, drafts and other kinds none. */
@@ -488,6 +568,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			return true;
 		}
 		if (handleMasters(ctx, s, resource, id)) return true;
+		if (resource === 'items') return handleItems(ctx, id);
 		if (layouts.handle(ctx)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource === 'open-items') return handleOpenItems(ctx, s, id);
@@ -892,6 +973,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	return {
 		handle,
 		reset: () => {
+			articles.clear();
 			tenants.clear();
 			foreign.clear();
 			seedMasters = true;
@@ -925,6 +1007,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				});
 			});
 		},
+		/** Test helper: these articles and no others. */
+		seedItems,
 		/** Test helper: the tenant has no sender data stored. */
 		noSender: () => {
 			sender = null;

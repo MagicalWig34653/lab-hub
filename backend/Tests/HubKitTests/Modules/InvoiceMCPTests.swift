@@ -11,7 +11,8 @@ final class InvoiceMCPTests: InvoiceTestBase {
                        "invoice_list_open_invoices"]
     static let write = ["invoice_create_document", "invoice_update_document", "invoice_convert_document"]
     static let accounting = ["invoice_finalize_document", "invoice_record_payment", "invoice_take_back_payment"]
-    static let allScopes = ["invoice.customers.read", "invoice.customers.write", "invoice.sender.read", "invoice.sender.write", "invoice.documents.read", "invoice.documents.write",
+    static let items = ["invoice_get_item", "invoice_list_items"], itemWrites = ["invoice_create_item", "invoice_update_item", "invoice_delete_item"]
+    static let allScopes = ["invoice.items.read", "invoice.items.write", "invoice.customers.read", "invoice.customers.write", "invoice.sender.read", "invoice.sender.write", "invoice.documents.read", "invoice.documents.write",
                             "invoice.documents.finalize", "invoice.payments.read", "invoice.payments.write"]
 
     func token(_ s: TestSession, _ tenant: String, _ scopes: [String] = allScopes) async throws -> String {
@@ -71,10 +72,14 @@ final class InvoiceMCPTests: InvoiceTestBase {
     func testToolsFollowRoleAndScope() async throws {
         let w = try await world()
         var expected: [Role: [String]] = [:]
-        expected[.owner] = Self.read + Self.write + Self.accounting + ["invoice_create_customer", "invoice_delete_customer", "invoice_take_over_master_data", "invoice_update_customer", "invoice_update_sender"]
+        let ownerOnly = ["invoice_create_customer", "invoice_delete_customer", "invoice_take_over_master_data", "invoice_update_customer", "invoice_update_sender"]
+        let everything: [[String]] = [Self.read, Self.write, Self.accounting, Self.items, Self.itemWrites, ownerOnly]
+        expected[.owner] = everything.flatMap { $0 }
         expected[.accountant] = expected[.owner]
-        expected[.member] = Self.read + Self.write + ["invoice_create_customer", "invoice_update_customer"]
-        expected[.taxAdvisor] = Self.read
+        let member: [[String]] = [Self.read, Self.write, Self.items, ["invoice_create_customer", "invoice_update_customer"]]
+        expected[.member] = member.flatMap { $0 }
+        let advisor: [[String]] = [Self.read, Self.items]
+        expected[.taxAdvisor] = advisor.flatMap { $0 }
         expected[.customerViewer] = []
         for role in Role.allCases {
             let session = role == .owner ? w.alice : try await addUser(role.rawValue, handle: "m_" + role.rawValue, tenant: w.tenantA, by: w.alice)
@@ -95,7 +100,7 @@ final class InvoiceMCPTests: InvoiceTestBase {
         // Deleting is announced as destructive, reading is not.
         let tools = try await rpc(try await token(w.alice, w.tenantA), "tools/list")["tools"] as? [[String: Any]] ?? []
         let destructive = tools.filter { ($0["annotations"] as? [String: Any])?["destructiveHint"] as? Bool == true }.compactMap { $0["name"] as? String }
-        XCTAssertEqual(destructive, ["invoice_delete_customer", "invoice_finalize_document"])
+        XCTAssertEqual(destructive, ["invoice_delete_customer", "invoice_delete_item", "invoice_finalize_document"])
     }
 
     func testCustomerFlow() async throws {

@@ -8,7 +8,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import Sheet from '#lib/components/app/Sheet.svelte';
-	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentInput, type InvoiceDocumentType } from '#lib/api/client';
+	import { ApiError, contactApi, invoiceApi, invoiceMasterApi, type Contact, type InvoiceCalculation, type InvoiceDocument, type InvoiceDocumentInput, type InvoiceDocumentType, type InvoiceItem } from '#lib/api/client';
 	import { CreateOnce, isUnclear } from '#lib/api/create-once';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -20,6 +20,8 @@
 	import CustomerForm from './CustomerForm.svelte';
 	import DocumentSkeleton from './DocumentSkeleton.svelte';
 	import CustomerPicker from './CustomerPicker.svelte';
+	import ItemPicker from './ItemPicker.svelte';
+	import { insertLine, lineFromItem } from './items';
 	import { sameVat } from './customers';
 	import { notSaved } from './form-errors';
 	import SameVatHint from './SameVatHint.svelte';
@@ -87,6 +89,14 @@
 	}
 	/** New customer in a sheet over the document: the document keeps everything typed so far. */
 	let creating = $state(false);
+	/** The sheet with the articles is open. */
+	let picking = $state(false);
+	let pickView = $state<'list' | 'new'>('list');
+	let pickDirty = $state(false);
+	let pickBusy = $state(false);
+	/** The line the last article went to; its quantity is what is left to type when the window closes. */
+	let pickedLine: number | null = null;
+	let companyCurrency = $state('EUR');
 	let sheetDirty = $state(false);
 	let sheetBusy = $state(false);
 
@@ -109,6 +119,7 @@
 			try {
 				const settings = await invoiceMasterApi.settings(tenant);
 				companyTerm = settings.payment_term_days;
+				companyCurrency = settings.currency || companyCurrency;
 				companyTexts = { headerText: settings.header_text ?? '', footerText: settings.footer_text ?? '' };
 			} catch {
 				// the usual term stays; it can be changed right here
@@ -221,6 +232,24 @@
 	function addLine(line: LineDraft, at = form.lines.length) {
 		form.lines = form.lines.toSpliced(at, 0, line);
 		void focusLine(at, '[data-first]');
+	}
+	/** The article goes in as a copy of its words and price; the window stays open for the next one. */
+	function insertItem(item: InvoiceItem) {
+		const { lines, index } = insertLine(form.lines, lineFromItem(item, draft?.price_mode === 'gross'));
+		form.lines = lines;
+		pickedLine = index;
+	}
+	function closePicker() {
+		picking = false;
+		if (pickedLine !== null) void focusLine(pickedLine, '[data-testid="invoice-line-quantity"]');
+		pickedLine = null;
+	}
+	/** Nothing to insert: on to an empty line. */
+	function writeLine() {
+		picking = false;
+		const last = form.lines.at(-1);
+		if (last && isItem(last) && !isFilled(last)) void focusLine(form.lines.length - 1, '[data-first]');
+		else addLine(emptyLine());
 	}
 	/** A heading belongs in front of the item that is still to be filled in. */
 	function addHeading() {
@@ -508,6 +537,9 @@
 			{/each}
 			{#if undoAt === form.lines.length}{@render undo()}{/if}
 			<div class="flex flex-wrap gap-2">
+				{#if workspace.can('invoice.master.read')}
+					<Button type="button" variant="outline" onclick={() => (picking = true)} data-testid="invoice-item-insert">{tx('invoice.items.insert')}</Button>
+				{/if}
 				<Button type="button" variant="outline" onclick={() => addLine(emptyLine())} data-testid="invoice-line-add">{tx('invoice.form.line.add')}</Button>
 				<Button type="button" variant="outline" onclick={addHeading} data-testid="invoice-heading-add">{tx('invoice.form.line.addHeading')}</Button>
 			</div>
@@ -602,6 +634,27 @@
 		{:else if !draft && isInvoice}<p class="text-muted-foreground text-sm" data-testid="invoice-finalize-who">{tx('invoice.finalizeWho')}</p>{/if}
 	</form>
 	<LeaveGuard {dirty} {leave} testid="invoice-leave" />
+	<Sheet
+		open={picking}
+		title={tx(pickView === 'new' ? 'invoice.items.new' : 'invoice.items.insert')}
+		closeLabel={pickView === 'new' ? undefined : tx('invoice.items.picker.done')}
+		dirty={pickDirty}
+		busy={pickBusy}
+		testid="item-sheet"
+		onclose={closePicker}
+	>
+		<ItemPicker
+			{tenant}
+			currency={draft?.currency ?? companyCurrency}
+			gross={draft?.price_mode === 'gross'}
+			lines={form.lines}
+			oninsert={insertItem}
+			onwrite={writeLine}
+			bind:view={pickView}
+			bind:dirty={pickDirty}
+			bind:busy={pickBusy}
+		/>
+	</Sheet>
 	<Sheet open={creating} title={tx('invoice.customers.new')} dirty={sheetDirty} busy={sheetBusy} testid="customer-sheet" onclose={() => (creating = false)}>
 		<CustomerForm
 			{tenant}

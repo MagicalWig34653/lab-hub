@@ -74,7 +74,8 @@ Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md),
    im Menü unter „Rechnungen“.
 3. **Kunden → Aus Totals übernehmen:** Totals beenden, die Totals-Datenbank im Finder mit der rechten Maustaste komprimieren und die
    ZIP-Datei wählen. Vorschau ansehen, übernehmen. Beim Wiederholen kommt nur Neues dazu. Alte Belege bleiben in Totals.
-   Artikel werden mit gespeichert, eine eigene Seite dafür gibt es noch nicht.
+   Die Artikel stehen danach unter **Artikel**; dort lassen sie sich suchen, ändern und löschen, und beim Schreiben eines Belegs
+   mit „Artikel einfügen“ übernehmen. Was du hier löschst, kommt beim Wiederholen nicht zurück.
 
 ### Vom Angebot zur Rechnung
 
