@@ -8,7 +8,7 @@ import Vapor
 /// the target, and the copy keeps the layout of the local backup, so deploy/restore.sh works on it.
 enum BackupUploadOutcome: Equatable, Sendable { case idle, uploaded(String), failed(String) }
 
-/// Code the operator sees (`upload.failure`): `auth`, `host_key`, `unreachable`, `not_found`, `secret_key`, `error`.
+/// Code the operator sees (`upload.failure`): `auth`, `host_key`, `unreachable`, `not_found`, `secret_key`, `local_file`, `error`.
 struct BackupUploadFailure: Error {
     let code: String
     let detail: String
@@ -22,8 +22,21 @@ struct BackupUploadFailure: Error {
                 else { "error" }
             return BackupUploadFailure(code: code, detail: text)
         }
-        // Errors of the HTTP client and the network below it; everything about local files is a CocoaError.
-        return BackupUploadFailure(code: error is CocoaError ? "error" : "unreachable", detail: "\(type(of: error))")
+        // Everything about local files is a CocoaError; the log names the reason and the path.
+        if let file = error as? CocoaError {
+            let posix = file.userInfo[NSUnderlyingErrorKey] as? POSIXError
+            let reason = posix.map { String(cString: strerror($0.code.rawValue)) } ?? file.localizedDescription
+            return local(reason, path: file.filePath ?? file.url?.path ?? "unknown")
+        }
+        if case ToolProcessError.launchFailed(let reason) = error {
+            return BackupUploadFailure(code: "error", detail: "sftp not started: \(reason)")
+        }
+        // Errors of the HTTP client and the network below it.
+        return BackupUploadFailure(code: "unreachable", detail: "\(type(of: error))")
+    }
+
+    static func local(_ reason: String, path: String) -> BackupUploadFailure {
+        BackupUploadFailure(code: "local_file", detail: "\(reason): \(path)")
     }
 }
 
@@ -81,7 +94,7 @@ struct BackupUploader: Sendable {
     static func files(in folder: URL) throws -> [String] {
         let root = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else {
-            throw BackupUploadFailure(code: "error", detail: "backup directory not readable")
+            throw BackupUploadFailure.local("backup directory not readable", path: root.path)
         }
         var out: [String] = []
         for case let url as URL in all where try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
@@ -148,7 +161,7 @@ struct BackupSFTP: Sendable {
         func write(_ name: String, _ content: String, mode: Int = 0o600) throws -> String {
             let path = work.appendingPathComponent(name).path
             guard FileManager.default.createFile(atPath: path, contents: Data(content.utf8), attributes: [.posixPermissions: mode]) else {
-                throw BackupUploadFailure(code: "error", detail: "work directory not writable")
+                throw BackupUploadFailure.local("work directory not writable", path: path)
             }
             return path
         }
@@ -181,7 +194,9 @@ struct BackupSFTP: Sendable {
     static func failure(_ stderr: String) -> BackupUploadFailure {
         let detail = String(stderr.split(separator: "\n").suffix(3).joined(separator: " | ").suffix(500))
         func has(_ needles: String...) -> Bool { needles.contains { stderr.localizedCaseInsensitiveContains($0) } }
-        let code = if has("Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED") { "host_key" }
+        // `open local` and `stat local`: sftp itself could not read a file of the backup.
+        let code = if has("open local", "stat local") { "local_file" }
+            else if has("Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED") { "host_key" }
             else if has("Permission denied (", "Authentication failed", "Too many authentication failures", "Load key") { "auth" }
             else if has("Connection refused", "Could not resolve", "timed out", "No route to host", "Network is unreachable", "Connection closed", "Connection reset") { "unreachable" }
             else if has("No such file or directory") { "not_found" }
