@@ -31,7 +31,12 @@
 			<Alert.Description>
 				{#if upload}
 					<p>{t('backup.failedUpload', { time: status.upload?.at ? formatDateTime(status.upload.at, i18n.locale) : '?' })}</p>
-					<p>{t(onBackupPage ? 'backup.failedUploadTodoHere' : 'backup.failedUploadTodo')}</p>
+					{#if status.upload?.failure === 'local_file'}
+						<!-- A file on the server itself, not target or login. The backup page names that cause in its status card. -->
+						<p>{t(onBackupPage ? 'backup.failedUploadTodoLocalHere' : 'backup.failedUploadTodoLocal')}</p>
+					{:else}
+						<p>{t(onBackupPage ? 'backup.failedUploadTodoHere' : 'backup.failedUploadTodo')}</p>
+					{/if}
 				{:else if failed}
 					<p>
 						{#if status.last_failure_at}{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}{/if}

@@ -47,8 +47,8 @@ x-backend: &backend
     DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
     DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
   secrets: [db_password, secret_key, setup_token]
+  # /tmp: each service mounts it under `volumes` in the long form. `docker stack deploy` drops the short form `tmpfs:`.
   read_only: true
-  tmpfs: [/tmp]
 # Shared deploy settings (backend-pinned in stack.pinned.yaml repeats them).
 x-backend-deploy: &backend-deploy
   resources:
@@ -75,7 +75,8 @@ services:
     environment: *database
     secrets: [db_password]
     read_only: true
-    tmpfs: [/tmp]
+    volumes:
+      - { type: tmpfs, target: /tmp }
     deploy:
       replicas: 0
       restart_policy:
@@ -96,6 +97,7 @@ services:
       start_period: 20s
     volumes:
       - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+      - { type: tmpfs, target: /tmp }
     # Routing-Mesh (ingress): jeder Knoten nimmt BACKEND_PORT an. Den Port per Firewall nur für den Reverse Proxy öffnen.
     ports:
       - target: 8080

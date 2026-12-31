@@ -7992,7 +7992,7 @@ export interface operations {
                              * @description Nur bei state failed.
                              * @enum {string}
                              */
-                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "error";
+                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "local_file" | "error";
                             /**
                              * Format: date-time
                              * @description Zeit der Kopie (done) oder des Fehlschlags (failed).
