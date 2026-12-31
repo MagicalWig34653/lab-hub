@@ -115,6 +115,13 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	await page.reload();
 	await expect(page.getByTestId('backup-warning')).toContainText('Am Ziel und an der Anmeldung liegt es nicht');
 	await capture(page, '3b-datei-nicht-lesbar', 'Bei „Nicht zum SFTP-Server kopiert“ steht jetzt, dass eine Datei auf dem Server nicht lesbar war');
+	// On every other page the hint itself names cause, next step and place.
+	await page.goto('/dashboard');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByTestId('backup-warning')).toContainText('nicht lesen oder schreiben');
+	await expect(page.getByTestId('backup-warning')).toContainText('Einstellungen → Sicherung');
+	await capture(page, '3c-hinweis-start', 'Auf der Startseite nennt der Hinweis jetzt Ursache, nächsten Schritt und Ort');
+	await page.goto('/settings/backup');
 	chmodSync(`${backupDir}/${name}/db.dump`, 0o644);
 	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
 	await page.getByTestId('backup-save').click();
