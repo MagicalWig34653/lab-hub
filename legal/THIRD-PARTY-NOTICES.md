@@ -79,8 +79,10 @@ processes and are never linked.
 
 ## Other dependencies
 
-The complete inventory with SPDX identifiers and an SBOM is tracked in WP-H1 (`docs/LIZENZEN.md`);
-this directory covers the BoringSSL finding F-03 (swift-nio-ssl and swift-crypto) and the render tools above.
+The licence and notice texts of all Swift and npm packages built into an image are collected during the image build into
+`THIRD-PARTY-LICENSES.txt` next to this file, with the Swift runtime and ICU licences under `third-party/`, the list of
+Ubuntu packages in `packages.tsv` and the source notice in `SOURCE.md`. The inventory with SPDX identifiers is in the
+SBOM (`sbom/`). The sections above cover what needs more explanation (BoringSSL, render tools).
 
 ## Verification
 

@@ -33,6 +33,13 @@ WORKDIR /src
 COPY backend/ ./
 RUN swift build -c release --product App --static-swift-stdlib --force-resolved-versions --explicit-target-dependency-import-check=error
 
+# Fails the build when a Swift package has no licence text
+FROM node:24-bookworm-slim AS licenses
+COPY --from=build /src/Package.resolved /tmp/Package.resolved
+COPY --from=build /src/.build/checkouts /tmp/checkouts
+COPY scripts/collect-licenses.mjs /tmp/collect-licenses.mjs
+RUN node /tmp/collect-licenses.mjs --resolved /tmp/Package.resolved --checkouts /tmp/checkouts --out /tmp/THIRD-PARTY-LICENSES.txt
+
 # Basis mit den OCR-Werkzeugen (Ubuntu 24.04: ocrmypdf 15.x, Tesseract 5.3.x, Ghostscript 10.x)
 FROM ubuntu:24.04 AS ocr-tools
 ARG OCR_PACKAGES
@@ -50,6 +57,12 @@ COPY --from=build /src/.build/release/App /usr/local/bin/lab-hub
 # F-03: Lizenz-/Copyright-Texte der statisch eingebundenen Drittanbieter (BoringSSL), siehe legal/THIRD-PARTY-NOTICES.md
 COPY legal/ /usr/share/doc/lab-hub/legal/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# Licence and notice texts of the packages in the binary, Swift runtime and ICU (statically linked), source notice
+COPY --from=licenses /tmp/THIRD-PARTY-LICENSES.txt /usr/share/doc/lab-hub/legal/THIRD-PARTY-LICENSES.txt
+COPY --from=build /usr/share/swift/LICENSE.txt /usr/share/doc/lab-hub/legal/third-party/swift/LICENSE.txt
+COPY LICENSE /usr/share/doc/lab-hub/LICENSE
+COPY scripts/image-package-list.sh /tmp/image-package-list.sh
+RUN sh /tmp/image-package-list.sh /usr/local/bin/lab-hub && rm /tmp/image-package-list.sh
 USER labhub
 ENV OCR_TMPDIR=/tmp HOME=/tmp
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
