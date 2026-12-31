@@ -180,7 +180,7 @@ export interface paths {
         put?: never;
         /**
          * Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
-         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled; errors nennt je betroffenem Scope das Modul: field = Scope, code = Modul). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
          */
         post: operations["decideOauthRequest"];
         delete?: never;
@@ -220,7 +220,11 @@ export interface paths {
         delete: operations["revokeOauthGrant"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Einzelne Rechte eines verbundenen KI-Clients entziehen; wirkt sofort, auch auf ausgestellte Token
+         * @description Nur mit Sitzung und nur zum Entziehen; weitere Rechte gibt es nur ueber neues Verbinden. Scopes, die der Client nicht hat, werden uebergangen. Bleibt kein Recht uebrig, ist die Freigabe widerrufen (scopes ist dann leer).
+         */
+        patch: operations["narrowOauthGrant"];
         trace?: never;
     };
     "/mcp": {
@@ -4111,7 +4115,10 @@ export interface components {
             expires_at: string;
             scopes: {
                 name: string;
+                /** @description Ticked in advance: only access that reads or proposes; anything that changes data is chosen by the person. */
                 selected: boolean;
+                /** @description Companies of the person that can grant this access (module effective there); empty for instance-wide access. */
+                tenants: string[];
                 /** @description Instance-wide access of the operator (backup), not limited to the tenant; never preselected. */
                 instance: boolean;
             }[];
@@ -7219,6 +7226,39 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    narrowOauthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    withdraw_scopes: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Verbleibende Rechte */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scopes: string[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     getMcp: {

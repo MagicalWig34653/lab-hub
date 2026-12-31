@@ -396,3 +396,19 @@ test('a failed withdrawal keeps the dialog and the rights', async ({ page, conte
 	await dialog.getByTestId('grant-edit-dialog-cancel').click();
 	await expect(page.getByTestId('grant-row')).toContainText('Dokumente lesen');
 });
+
+test('the token form starts over in the new company: no access of the old one stays chosen', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const { id } = await invoiceCompany(page);
+	await page.goto('/dms/tokens');
+	await page.getByTestId('token-scope').selectOption('bridge');
+	const headers = { 'X-CSRF-Token': (await (await page.request.get('/api/v1/auth/session')).json()).csrf_token as string };
+	await page.getByTestId('tenant-switch').selectOption(id);
+	// the page belongs to the document module: without it there is no form at all
+	await expect(page.getByTestId('module-disabled')).toBeVisible();
+	await expect(page.getByTestId('token-form')).toHaveCount(0);
+	expect((await page.request.put(`/api/v1/tenants/${id}/modules/dms`, { headers, data: { enabled: true } })).status()).toBe(200);
+	await page.reload();
+	await expect(page.getByTestId('token-scope')).toHaveValue('upload');
+	await expect(page.getByTestId('token-hint')).toContainText('Birkenhof GmbH');
+});
