@@ -7969,10 +7969,10 @@ export interface operations {
                         /** @enum {string} */
                         state: "off" | "ok" | "failed" | "overdue";
                         /**
-                         * @description Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel.
+                         * @description Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel.
                          * @enum {string}
                          */
-                        failure?: "backup" | "verify" | "upload";
+                        failure?: "backup" | "verify" | "space" | "upload";
                         interval_hours?: number;
                         /** Format: date-time */
                         last_success_at?: string;
@@ -7998,6 +7998,23 @@ export interface operations {
                              * @description Zeit der Kopie (done) oder des Fehlschlags (failed).
                              */
                             at?: string;
+                        };
+                        /** @description Nur wenn der Platz auf dem Server nicht reicht (short: die letzte Sicherung wurde nicht begonnen) oder knapp wird (low). Gemeint ist die Platte, auf der am meisten fehlt. */
+                        space?: {
+                            /** @enum {string} */
+                            state: "short" | "low";
+                            /**
+                             * @description Ordner der Sicherungen, Platte der Datenbank oder beides auf einer Platte.
+                             * @enum {string}
+                             */
+                            place: "target" | "database" | "shared";
+                            /** Format: int64 */
+                            free_bytes: number;
+                            /**
+                             * Format: int64
+                             * @description Für eine Sicherung nötig, bei low so viel, wie frei sein sollte.
+                             */
+                            needed_bytes: number;
                         };
                     };
                 };
