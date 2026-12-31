@@ -131,6 +131,18 @@ test('real backend: articles in the interface and through MCP, one company only'
 	await expect(page.locator('main')).toContainText('156,49 €');
 	await shot(page, 'beleg');
 
+	// an article in a document is not deleted by the real database either; it can be taken out of the offer
+	await page.goto('/invoice/items');
+	await page.getByRole('link', { name: 'Lektorat bearbeiten' }).click();
+	await expect(page.getByTestId('item-price')).toHaveValue('6,50');
+	await shot(page, 'aendern');
+	await page.getByTestId('item-delete').click();
+	await page.getByTestId('item-delete-dialog-confirm').click();
+	await expect(page.getByTestId('item-inuse')).toContainText('Der Artikel steht in Belegen und bleibt deshalb erhalten.');
+	await shot(page, 'loeschen-geht-nicht');
+	await page.getByTestId('item-inuse').getByRole('button', { name: 'Nicht mehr anbieten' }).click();
+	await expect(page.getByTestId('item-row').filter({ hasText: 'Lektorat' })).toContainText('Wird nicht angeboten');
+
 	// the same through MCP, with a token of this company
 	const session = (await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
 	const tenant = session.memberships[0].tenant_id;

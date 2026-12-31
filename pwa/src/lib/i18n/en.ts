@@ -610,7 +610,7 @@ export const en: Record<MessageKey, string> = {
 	'error.scan_bridge_offline': 'The scan bridge of this device is currently not reachable.',
 	'error.scan_command_invalid': 'That is not possible in the current state of the scan.',
 	'error.scan_transition_invalid': 'This state change is not allowed for the scan.',
-	'error.internal_error': 'Internal server error.',
+	'error.internal_error': 'Server error. Please try again in a moment.',
 	'error.invalid_cursor': 'Invalid page cursor.',
 	'error.invalid_limit': 'Invalid page size.',
 	'error.invitation_invalid': 'The invitation is invalid, expired or already used.',

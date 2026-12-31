@@ -47,7 +47,10 @@
 		void load(query.trim());
 	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	/** A notice about the last save is over once somebody searches. */
+	let searched = $state(false);
 	function search() {
+		searched = true;
 		clearTimeout(timer);
 		timer = setTimeout(() => void load(query.trim()), 250);
 	}
@@ -70,7 +73,7 @@
 	{/snippet}
 </PageHeader>
 
-{#if notice}
+{#if notice && !searched}
 	<p class="mb-4 text-sm font-medium" role="status" data-testid="items-notice">
 		{notice.deleted ? tx('invoice.items.deleted', { name: notice.deleted }) : tx('invoice.saved')}
 	</p>
@@ -104,7 +107,7 @@
 			{#each [1, 2, 3, 4] as row (row)}<div class="bg-muted h-10 animate-pulse rounded" aria-hidden="true"></div>{/each}
 		</div>
 	{:else if items.length === 0}
-		<div class="panel max-w-2xl space-y-3" data-testid="items-no-hit">
+		<div class="panel space-y-3" data-testid="items-no-hit">
 			<p class="text-sm" role="status">{tx('invoice.items.noHit', { q: shown })}</p>
 			<Button type="button" variant="outline" onclick={clear}>{tx('invoice.items.clear')}</Button>
 		</div>

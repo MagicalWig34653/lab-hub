@@ -8,7 +8,7 @@ import { MOCK_SETUP_TOKEN } from '../mock/api';
 // E2E_SCREENSHOT_DIR=<dir> writes the states light and dark, desktop (1280) and phone (390).
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 
-test.use({ actionTimeout: 10_000 });
+test.use({ actionTimeout: 10_000, locale: 'de-DE' });
 test.beforeEach(async ({ request }) => {
 	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
 });
@@ -101,11 +101,13 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await shots(page, 'artikel-suche');
 	await page.getByTestId('item-search').fill('nichts davon');
 	await expect(page.getByTestId('items-no-hit')).toBeVisible();
+	// what was saved a while ago is not what a search is about
+	await expect(page.getByTestId('items-notice')).toHaveCount(0);
 	await page.getByTestId('item-search').fill('');
 	await expect(page.getByTestId('item-row')).toHaveCount(2);
 
 	await page.getByRole('link', { name: 'Brett Eiche bearbeiten' }).click();
-	await expect(page.getByTestId('item-price')).toHaveValue('12,5');
+	await expect(page.getByTestId('item-price')).toHaveValue('12,50');
 	await shots(page, 'artikel-aendern');
 	await page.getByTestId('item-price').fill('14');
 	await page.getByTestId('item-save').click();
@@ -221,6 +223,13 @@ test('insert an article while writing a document', async ({ page, context }) => 
 	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Anfahrt');
 	await expect(page.getByText('Dieser Kunde wurde gelöscht')).toHaveCount(0);
 	await shots(page, 'angebot-gespeichert');
+
+	// an article that stands in a document stays: the page says why and offers to stop offering it
+	await page.goto('/invoice/items');
+	await page.getByRole('link', { name: 'Brett Eiche bearbeiten' }).click();
+	await page.getByTestId('item-delete').click();
+	await page.getByTestId('item-delete-dialog-confirm').click();
+	await expect(page.getByTestId('item-inuse')).toContainText('Der Artikel steht in Belegen und bleibt deshalb erhalten.');
 });
 
 test('insert: no articles yet', async ({ page, context }) => {
@@ -292,7 +301,7 @@ test('the other states: full list, failures at the page and in the window', asyn
 	await page.route(one, (route) => (route.request().method() === 'PATCH' ? route.fulfill(problem(500, 'internal_error')) : route.request().method() === 'DELETE' ? route.fulfill(problem(409, 'conflict')) : route.fallback()));
 	await page.getByTestId('item-price').fill('2');
 	await page.getByTestId('item-save').click();
-	await expect(page.getByTestId('item-form')).toContainText('Nicht gespeichert.');
+	await expect(page.getByTestId('item-form')).toContainText('Nicht gespeichert. Serverfehler. Bitte versuche es gleich noch einmal.');
 	await shots(page, 'artikel-speichern-fehler');
 	await page.getByTestId('item-delete').click();
 	await page.getByTestId('item-delete-dialog-confirm').click();

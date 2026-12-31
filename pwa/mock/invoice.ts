@@ -37,7 +37,7 @@ interface Line {
 	id: string;
 	position: number;
 	kind: 'item' | 'text' | 'heading';
-	item_id: null;
+	item_id: string | null;
 	description: string;
 	unit: string | null;
 	quantity: string | null;
@@ -388,6 +388,8 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			item.tax_rate = places(Number(item.tax_rate));
 			ctx.send(200, itemView(item));
 		} else if (ctx.method === 'DELETE') {
+			// like the foreign key of the database: a stored line keeps the article
+			if (state(ctx.tenantId).docs.some((d) => d.lines.some((l) => l.item_id === item.id))) ctx.fail(409, 'conflict', 'Konflikt');
 			list.splice(list.indexOf(item), 1);
 			ctx.send(204);
 		} else return false;
@@ -486,7 +488,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			id: randomUUID(),
 			position: i + 1,
 			kind: l.kind ?? 'item',
-			item_id: null,
+			item_id: l.item_id ?? null,
 			description: l.description ?? '',
 			unit: l.unit ?? null,
 			quantity: l.quantity ?? null,

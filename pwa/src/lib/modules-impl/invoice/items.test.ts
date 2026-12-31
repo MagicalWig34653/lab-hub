@@ -10,7 +10,9 @@ const item = (extra: Partial<InvoiceItem> = {}): InvoiceItem => ({
 
 describe('article form', () => {
 	it('reads an article into the form and writes empty fields as null', () => {
-		expect(itemForm(item())).toEqual({ name: 'Brett', sku: 'B-1', description: 'Eiche', unit: 'm', price: '119', priceIncludesTax: true, taxRate: '19', active: true });
+		expect(itemForm(item())).toEqual({ name: 'Brett', sku: 'B-1', description: 'Eiche', unit: 'm', price: '119,00', priceIncludesTax: true, taxRate: '19', active: true });
+		expect(itemForm(item({ unit_price: '6.5000' })).price).toBe('6,50');
+		expect(itemForm(item({ unit_price: '0.0350' })).price).toBe('0,035');
 		expect(itemInput({ ...emptyItem(), name: ' Brett ', price: '12,50' })).toEqual({
 			name: 'Brett', sku: null, description: null, unit: null, unit_price: '12.50', price_includes_tax: false, tax_rate: '19', active: true
 		});
@@ -27,8 +29,8 @@ describe('article form', () => {
 
 describe('article into a document', () => {
 	it('takes the price the document counts in', () => {
-		expect(lineFromItem(item(), false)).toEqual({ kind: 'item', description: 'Brett\nEiche', unit: 'm', quantity: '1', unitPrice: '100', taxRate: '19' });
-		expect(lineFromItem(item({ description: null, unit: null }), true)).toEqual({ kind: 'item', description: 'Brett', unit: '', quantity: '1', unitPrice: '119', taxRate: '19' });
+		expect(lineFromItem(item(), false)).toEqual({ kind: 'item', description: 'Brett\nEiche', unit: 'm', quantity: '1', unitPrice: '100', taxRate: '19', rest: { item_id: 'A' } });
+		expect(lineFromItem(item({ description: null, unit: null }), true)).toEqual({ kind: 'item', description: 'Brett', unit: '', quantity: '1', unitPrice: '119', taxRate: '19', rest: { item_id: 'A' } });
 	});
 	it('fills the empty last line, else adds one', () => {
 		const line = lineFromItem(item(), false);
