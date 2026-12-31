@@ -97,6 +97,21 @@ jobs:
             ${{ runner.temp }}/shots-auth/einladung-*.png
             ${{ runner.temp }}/shots-auth/member-remove-*.png
           retention-days: 3
+      - name: E2E articles, interface and MCP (card 3FC0EF22)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-items
+        run: E2E_ITEMS=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/invoice-items.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the article pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-items
+          path: ${{ runner.temp }}/shots-items/*.png
+          retention-days: 7
       - name: E2E backup target and "back up now" (SFTP, S3)
         if: success() || failure()
         timeout-minutes: 10
