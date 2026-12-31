@@ -1,5 +1,6 @@
+import type { DmsSource } from '#lib/api/client';
 import { describe, expect, it } from 'vitest';
-import { createInput, emptyFolder, emptyMail, fieldErrorKey, folderConfig, mailConfig, sourceErrorKey, validateFolder, validateMail } from './sources';
+import { createInput, emptyFolder, emptyMail, fieldErrorKey, folderConfig, mailConfig, mailFromSource, sourceErrorKey, validateFolder, validateMail } from './sources';
 
 describe('WP-F5b source drafts', () => {
 	it('a valid mail draft converts to the contract config without empty optional fields', () => {
@@ -12,8 +13,15 @@ describe('WP-F5b source drafts', () => {
 			mailbox: 'INBOX',
 			interval_seconds: 120,
 			include_body: false,
+			keep_mail: 'relevant',
 			max_per_run: 50
 		});
+	});
+
+	it('card 8346CF56: editing keeps the stored choice for the whole mail; without one it is the backend default', () => {
+		const source = (config: Record<string, unknown>) => ({ kind: 'mail', config }) as unknown as DmsSource;
+		for (const keep_mail of ['never', 'relevant', 'always']) expect(mailConfig(mailFromSource(source({ keep_mail })))).toMatchObject({ keep_mail });
+		expect(mailConfig(mailFromSource(source({})))).toMatchObject({ keep_mail: 'relevant' });
 	});
 
 	it('the password is required on create only and is sent only on create', () => {
