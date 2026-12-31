@@ -135,8 +135,8 @@ enum InvoiceMCP {
             }
             return try mcpResult(CustomerView(out))
         },
-        MCPTool(name: "invoice_delete_customer", title: "Delete a customer",
-                description: "Deletes a customer for good; ask the person first. Finished documents stay unchanged, open drafts need another customer afterwards. A contact that is also a supplier or a "
+        MCPTool(name: "invoice_delete_customer", title: "Remove a customer from the list",
+                description: "Takes a customer off the customer list for good; ask the person first. The customer is no longer visible, but the data stays stored for now. Finished documents stay unchanged, open drafts need another customer afterwards. A contact that is also a supplier or a "
                     + "correspondent only stops being a customer (result kept_as_contact).",
                 scope: writeCustomers, permission: "contact.contact.delete", readOnly: false, destructive: true, inputSchema: idSchema) { ctx, a in
             try a.only(["customer_id"])
