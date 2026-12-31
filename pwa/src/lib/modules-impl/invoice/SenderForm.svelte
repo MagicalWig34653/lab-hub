@@ -37,8 +37,10 @@
 	let form = $state(senderForm(settings));
 	// svelte-ignore state_referenced_locally
 	let initial = $state(JSON.stringify(senderForm(settings)));
+	// svelte-ignore state_referenced_locally
+	let requireEInvoice = $state(settings.require_einvoice);
 	$effect(() => {
-		dirty = !readonly && JSON.stringify(form) !== initial;
+		dirty = !readonly && (JSON.stringify(form) !== initial || requireEInvoice !== settings.require_einvoice);
 	});
 
 	let errors = $state<FieldErrors>({});
@@ -61,8 +63,12 @@
 		if (Object.keys(errors).length > 0) return void focusFirstInvalid(element);
 		busy = true;
 		try {
-			const saved = await invoiceMasterApi.updateSettings(tenant, senderPatch($state.snapshot(form), settings));
+			const saved = await invoiceMasterApi.updateSettings(tenant, {
+				...senderPatch($state.snapshot(form), settings),
+				...(requireEInvoice === settings.require_einvoice ? {} : { require_einvoice: requireEInvoice })
+			});
 			form = senderForm(saved);
+			requireEInvoice = saved.require_einvoice;
 			initial = JSON.stringify(senderForm(saved));
 			dirty = false;
 			onsaved(saved);
@@ -119,6 +125,16 @@
 				<h2 id={`${uid}-tax`} class="panel-title">{tx('invoice.sender.tax')}</h2>
 				<FormField {...field('tax_number')} label={tx('invoice.sender.taxNumber')} bind:value={form.tax_number} error={text('tax_number')} autocomplete="off" />
 				<FormField {...field('vat_id')} label={tx('invoice.field.vatId')} hint={tx('invoice.sender.vatHint')} bind:value={form.vat_id} error={text('vat_id')} autocomplete="off" spellcheck={false} />
+				{#if !sheet}
+					<div class="space-y-1.5 border-t pt-4 text-sm" data-testid="sender-einvoice">
+						<label class="flex items-start gap-2 font-medium">
+							<input type="checkbox" class="mt-1" bind:checked={requireEInvoice} disabled={readonly} aria-describedby={`${uid}-einvoice-hint`} />
+							{tx('invoice.sender.einvoice')}
+						</label>
+						<p id={`${uid}-einvoice-hint`} class="text-muted-foreground">{tx('invoice.sender.einvoiceHint')}</p>
+						{#if !requireEInvoice}<p data-testid="sender-einvoice-off">{tx('invoice.sender.einvoiceOff')}</p>{/if}
+					</div>
+				{/if}
 			</section>
 		</div>
 		<!-- tablet: two columns; from 1180 px the wrapper dissolves into columns two and three -->
