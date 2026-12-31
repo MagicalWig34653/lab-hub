@@ -608,7 +608,7 @@ export const de = {
 	'error.scan_bridge_offline': 'Die Scan-Bridge dieses Geräts ist gerade nicht erreichbar.',
 	'error.scan_command_invalid': 'Das ist im aktuellen Zustand des Scans nicht möglich.',
 	'error.scan_transition_invalid': 'Dieser Zustandswechsel ist für den Scan nicht erlaubt.',
-	'error.internal_error': 'Interner Serverfehler.',
+	'error.internal_error': 'Serverfehler. Bitte versuche es gleich noch einmal.',
 	'error.invalid_cursor': 'Ungültige Seitenmarke.',
 	'error.invalid_limit': 'Ungültige Seitengröße.',
 	'error.invitation_invalid': 'Die Einladung ist ungültig, abgelaufen oder wurde bereits verwendet.',

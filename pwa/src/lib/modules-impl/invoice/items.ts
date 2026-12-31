@@ -18,12 +18,18 @@ export interface ItemForm {
 
 export const emptyItem = (): ItemForm => ({ name: '', sku: '', description: '', unit: '', price: '', priceIncludesTax: false, taxRate: '19', active: true });
 
+/** A price in the form shows the cents, as money is written; finer prices keep their places. */
+const withCents = (amount: string): string => {
+	const [whole, fraction = ''] = plainDecimal(amount).split(',');
+	return `${whole},${fraction.padEnd(2, '0')}`;
+};
+
 export const itemForm = (item: InvoiceItem): ItemForm => ({
 	name: item.name,
 	sku: item.sku ?? '',
 	description: item.description ?? '',
 	unit: item.unit ?? '',
-	price: plainDecimal(item.unit_price),
+	price: withCents(item.unit_price),
 	priceIncludesTax: item.price_includes_tax,
 	taxRate: plainDecimal(item.tax_rate),
 	active: item.active
@@ -60,20 +66,24 @@ export const itemPrice = (amount: string, currency: string, locale: Locale): str
 export const currencySymbol = (currency: string, locale: Locale): string =>
 	new Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts(0).find((part) => part.type === 'currency')?.value ?? currency;
 
-/** How often an article stands in a document. A line keeps no link to it, so a line with the same words counts. */
+/** How often an article stands in a document. Counted by its words, so a line typed or rewritten by hand is judged by what it says. */
 export function countInLines(lines: readonly LineDraft[], item: InvoiceItem, gross: boolean): number {
 	const words = lineFromItem(item, gross).description;
 	return lines.filter((line) => isItem(line) && line.description === words).length;
 }
 
-/** The line a document gets from an article: a copy, so the document keeps its words when the article changes. `gross`: the document counts with tax. */
+/**
+ * The line a document gets from an article: a copy, so the document keeps its words when the article changes. It points at the
+ * article, which therefore cannot be deleted as long as the line is stored. `gross`: the document counts with tax.
+ */
 export const lineFromItem = (item: InvoiceItem, gross: boolean): LineDraft => ({
 	kind: 'item',
 	description: [item.name, item.description].filter(Boolean).join('\n'),
 	unit: item.unit ?? '',
 	quantity: '1',
 	unitPrice: plainDecimal(gross ? item.gross_unit_price : item.net_unit_price),
-	taxRate: plainDecimal(item.tax_rate)
+	taxRate: plainDecimal(item.tax_rate),
+	rest: { item_id: item.id }
 });
 
 /** An empty last line takes the article; otherwise it goes to the end. */
