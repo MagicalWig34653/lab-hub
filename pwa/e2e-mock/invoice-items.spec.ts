@@ -31,6 +31,9 @@ const seed = (page: Page, items: Seed[]) => helper(page, 'invoice/items', { item
 const board = { name: 'Brett Eiche', sku: 'B-1', unit: 'm', unit_price: '12.5000', tax_rate: '19.0000', description: 'Gehobelt, 24 mm' };
 const advice = { name: 'Beratung', unit: 'Std.', unit_price: '119.0000', price_includes_tax: true, tax_rate: '19.0000' };
 
+// each state is checked with axe and, for the review, pictured in six variants: more than the default time
+test.describe.configure({ timeout: 90_000 });
+
 async function shots(page: Page, name: string) {
 	// the pointer stays where the last click was; a hover colour is not the state in the picture
 	await page.mouse.move(0, 0);
@@ -62,6 +65,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('item-form')).toContainText('Bitte zwei Felder prüfen.');
 	await expect(page.getByTestId('item-name')).toBeFocused();
+	await shots(page, 'artikel-eingabe-fehlt');
 	await page.getByTestId('item-name').fill('Brett Eiche');
 	await page.getByTestId('item-sku').fill('B-1');
 	await page.getByTestId('item-price').fill('12,50');
@@ -75,6 +79,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
 	await expect(page.getByTestId('item-row')).toContainText('12,50 € netto');
 	await expect(page.getByTestId('item-row')).toContainText('19 %');
+	await shots(page, 'artikel-gespeichert');
 	await expect(page.getByTestId('items-list').getByRole('columnheader')).toContainText(['Nummer', 'Name', 'Einheit', 'Einzelpreis', 'USt']);
 
 	// a second article with the same number is refused at the field
@@ -84,6 +89,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await page.getByTestId('item-price').fill('2');
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('item-sku-error')).toHaveText('Diese Nummer hat schon ein anderer Artikel.');
+	await shots(page, 'artikel-nummer-vergeben');
 	await page.getByTestId('item-sku').fill('L-1');
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('item-row')).toHaveCount(2);
@@ -91,6 +97,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 
 	await page.getByTestId('item-search').fill('b-1');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
+	await shots(page, 'artikel-suche');
 	await page.getByTestId('item-search').fill('nichts davon');
 	await expect(page.getByTestId('items-no-hit')).toBeVisible();
 	await page.getByTestId('item-search').fill('');
@@ -98,6 +105,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 
 	await page.getByRole('link', { name: 'Brett Eiche bearbeiten' }).click();
 	await expect(page.getByTestId('item-price')).toHaveValue('12,5');
+	await shots(page, 'artikel-aendern');
 	await page.getByTestId('item-price').fill('14');
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('item-row').filter({ hasText: 'Brett Eiche' })).toContainText('14,00 €');
@@ -107,6 +115,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await shots(page, 'artikel-loeschen');
 	await page.getByTestId('item-delete-dialog-confirm').click();
 	await expect(page.getByTestId('items-notice')).toHaveText('„Latte“ wurde gelöscht.');
+	await shots(page, 'artikel-geloescht');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
 });
 
@@ -133,6 +142,7 @@ test('articles: loading, error and view-only', async ({ page, context }) => {
 	await page.goto('/invoice/items');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
 	await expect(page.getByTestId('item-new')).toHaveCount(0);
+	await shots(page, 'artikel-liste-nur-ansicht');
 	await page.getByRole('link', { name: 'Brett Eiche ansehen' }).click();
 	await expect(page.getByTestId('page-lead')).toHaveText('Anlegen und ändern dürfen nur Buchhaltung und Inhaber.');
 	await expect(page.getByTestId('item-save')).toHaveCount(0);
@@ -201,6 +211,13 @@ test('insert an article while writing a document', async ({ page, context }) => 
 	await page.getByRole('button', { name: 'Fertig' }).click();
 	await expect(page.getByTestId('invoice-line')).toHaveCount(4);
 	await expect(page.getByTestId('invoice-line-description').nth(3)).toHaveValue('Anfahrt');
+
+	await helper(page, 'contacts', { contacts: [{ name: 'Beispiel Verlag GmbH', addresses: [] }], clear: true });
+	await page.getByTestId('invoice-contact').click();
+	await page.getByTestId('customer-option').first().click();
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-detail-lines')).toContainText('Anfahrt');
+	await shots(page, 'angebot-gespeichert');
 });
 
 test('insert: no articles yet', async ({ page, context }) => {
@@ -210,6 +227,15 @@ test('insert: no articles yet', async ({ page, context }) => {
 	await expect(page.getByTestId('item-picker-empty')).toContainText('Noch keine Artikel');
 	await expect(page.getByTestId('item-picker-new')).toBeVisible();
 	await shots(page, 'einfuegen-leer');
+
+	await helper(page, 'role', { role: 'member' });
+	await page.goto('/invoice/new?kind=quote');
+	await page.getByTestId('invoice-item-insert').click();
+	await expect(page.getByTestId('item-picker-write')).toBeVisible();
+	await shots(page, 'einfuegen-leer-ohne-recht');
+	await helper(page, 'role', { role: 'owner' });
+	await page.goto('/invoice/new?kind=quote');
+	await page.getByTestId('invoice-item-insert').click();
 
 	// only hidden articles: the window says so instead of "none"
 	await seed(page, [{ name: 'Altbestand', unit_price: '1.0000', tax_rate: '19.0000', active: false }]);
