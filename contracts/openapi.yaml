@@ -1272,7 +1272,7 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: deleteContact
-      summary: Kontakt loeschen (Berechtigung contact.contact.delete); setzt deleted_at, Zeile und links bleiben
+      summary: Kontakt loeschen (Berechtigung contact.contact.delete); entfernt alle Angaben endgueltig, auch die der hierher zusammengefuehrten Kontakte; es bleibt eine leere Zeile ohne Personenbezug
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }

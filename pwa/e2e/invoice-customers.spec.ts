@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
@@ -96,7 +97,7 @@ test('real backend: sender data and customer through the interface, then an invo
 	await expect(page.getByTestId('invoice-contact')).toContainText('Beispiel Verlag GmbH');
 	await losingFirstAnswer(page, '**/invoice/documents', 'invoice-save');
 	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
-	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { memberships: { tenant_id: string }[] };
+	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
 	for (const list of ['contacts', 'invoice/documents']) {
 		const { items } = (await (await context.request.get(`/api/v1/tenants/${session.memberships[0].tenant_id}/${list}`)).json()) as { items: unknown[] };
 		expect(items, `one entry in ${list}`).toHaveLength(1);
@@ -158,5 +159,74 @@ test('real backend: sender data and customer through the interface, then an invo
 	await shots(page, 'kunden');
 	await page.goto('/invoice/new?kind=quote');
 	await chooseCustomer(page, 'Beispiel Verlag GmbH');
+
+	// Card 4251CA76: a customer deleted for good is found nowhere any more: not in the interface, not over MCP, not in the database
+	const database = process.env.E2E_INVOICE_DB_CONTAINER;
+	expect(database, 'Set E2E_INVOICE_DB_CONTAINER to the disposable PostgreSQL container').toBeTruthy();
+	const dump = () => execFileSync('docker', ['exec', database!, 'pg_dump', '-U', 'labhub', '-d', 'labhub', '--data-only'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+	const send = (path: string, body: unknown, token?: string) =>
+		page.evaluate(async ([url, json, csrf, bearer]) => {
+			const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+			if (bearer) headers.Authorization = `Bearer ${bearer}`;
+			else headers['X-CSRF-Token'] = csrf!;
+			const answer = await fetch(url!, { method: 'POST', headers, body: json });
+			return { status: answer.status, body: await answer.json() };
+		}, [path, JSON.stringify(body), session.csrf_token, token] as const);
+	const tenant = session.memberships[0].tenant_id;
+	const created = await send('/api/v1/auth/api-tokens', { name: 'Assistent', scopes: ['invoice.customers.read', 'invoice.customers.write'], tenant_id: tenant });
+	expect(created.status, JSON.stringify(created.body)).toBe(201);
+	const mcp = async (name: string, args: unknown) => {
+		const answer = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, created.body.token);
+		expect(answer.status).toBe(200);
+		return answer.body.result as { isError: boolean; structuredContent: Record<string, unknown> };
+	};
+	await page.goto('/invoice/customers/new');
+	for (const [field, value] of Object.entries({ name: 'Zaunhof GmbH', street: 'Zaunhofweg 7', 'postal-code': '54321', city: 'Zaunhofen', email: 'zaunhof@example.org', 'vat-id': 'DE987654321', note: 'Zaunhof ruft gern an' })) {
+		await page.getByTestId(`customer-${field}`).fill(value);
+	}
+	await page.getByTestId('customer-save').click();
+	await expect(page.getByTestId('customer-row')).toHaveCount(2);
+	const id = (await mcp('invoice_list_customers', { query: 'Zaunhof' })).structuredContent.items as { id: string }[];
+	expect(id).toHaveLength(1);
+	// an entry merged into this customer goes with it
+	const twin = await send(`/api/v1/tenants/${tenant}/contacts`, { kind: 'organization', display_name: 'Altbach OHG', is_customer: true, bank_accounts: [{ iban: 'DE89370400440532013000' }] });
+	expect((await send(`/api/v1/tenants/${tenant}/contacts/${id[0].id}/merge`, { source_id: twin.body.id })).status).toBe(200);
+	for (const text of ['Zaunhof', 'DE987654321', 'Altbach', 'DE89370400440532013000']) expect(dump().includes(text), `${text} is stored before`).toBe(true);
+
+	await page.getByTestId('customer-row').filter({ hasText: 'Zaunhof' }).getByTestId('customer-edit').click();
+	await page.getByTestId('customer-delete').click();
+	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Alle Angaben zu diesem Kunden werden entfernt.');
+	await shots(page, 'kunde-loeschen', true);
+	await page.getByTestId('customer-delete-dialog-confirm').click();
+	await expect(page.getByTestId('customers-notice')).toHaveText('Zaunhof GmbH ist gelöscht.');
+	await expect(page.getByTestId('customer-row')).toHaveCount(1);
+	await shots(page, 'kunde-geloescht');
+	await page.reload();
+	await page.getByTestId('customers-search').fill('Zaunhof');
+	await expect(page.getByTestId('customers-no-hit')).toBeVisible();
+	await shots(page, 'kunde-nicht-gefunden');
+	await page.goto(`/invoice/customers/${id[0].id}`);
+	await expect(page.getByTestId('customer-gone')).toBeVisible();
+	for (const query of ['Zaunhof', 'Altbach']) {
+		for (const other_contacts of [false, true]) expect((await mcp('invoice_list_customers', { query, other_contacts })).structuredContent.items).toEqual([]);
+	}
+	expect((await mcp('invoice_get_customer', { customer_id: id[0].id })).isError).toBe(true);
+	const left = dump();
+	for (const text of [/zaunhof/i, /DE987654321/, /altbach/i, /DE89370400440532013000/]) expect(text.test(left), `${text} is still stored`).toBe(false);
+	expect(left).toContain('Gelöschter Kontakt');
+
+	// the finished invoice keeps its customer when that one is deleted as well
+	const invoices = `/api/v1/tenants/${tenant}/invoice/documents`;
+	const finished = async () => ((await (await context.request.get(invoices)).json()) as { items: { id: string; number?: string }[] }).items.find((x) => x.number === `RE-${year}-0001`)!.id;
+	const invoiceId = await finished();
+	const recipient = async () => ((await (await context.request.get(`${invoices}/${invoiceId}`)).json()) as { recipient: unknown }).recipient;
+	const kept = await recipient();
+	await page.goto('/invoice/customers');
+	await page.getByTestId('customer-row').getByTestId('customer-edit').click();
+	await page.getByTestId('customer-delete').click();
+	await page.getByTestId('customer-delete-dialog-confirm').click();
+	await expect(page.getByTestId('customers-empty')).toBeVisible();
+	expect(await recipient()).toEqual(kept);
+	expect(JSON.stringify(kept)).toContain('Beispiel Verlag GmbH');
 	await context.close();
 });

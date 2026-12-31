@@ -142,7 +142,8 @@ package enum ContactService {
         }
     }
 
-    /// Löschen = `deleted_at` setzen (Zeile und `links` bleiben für Nachvollziehbarkeit). Zusammengeführte Kontakte lassen sich nicht löschen.
+    /// Deletes for good: with `deleted_at` the database removes every personal detail, also of the contacts merged into this one (`CreateContactErasure`).
+    /// The empty row and its `links` stay. A merged contact is deleted through its target.
     package static func delete(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws {
         try await inTransaction(db) { s in
             try await lockActive(id, tenant: tenant, on: s)

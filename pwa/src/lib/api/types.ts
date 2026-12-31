@@ -979,7 +979,7 @@ export interface paths {
         get: operations["getContact"];
         put?: never;
         post?: never;
-        /** Kontakt loeschen (Berechtigung contact.contact.delete); setzt deleted_at, Zeile und links bleiben */
+        /** Kontakt loeschen (Berechtigung contact.contact.delete); entfernt alle Angaben endgueltig, auch die der hierher zusammengefuehrten Kontakte; es bleibt eine leere Zeile ohne Personenbezug */
         delete: operations["deleteContact"];
         options?: never;
         head?: never;

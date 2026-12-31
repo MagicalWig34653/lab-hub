@@ -280,7 +280,7 @@ Karte FF6C6457: Die Belegliste zeigt den Zahlungsstand abgeschlossener Rechnunge
 
 **WP-H2 Backup/Restore (M).** Skripte `deploy/backup.sh`, `restore.sh`; konsistentes Paar DB + ObjectStore; Restore-Test in frischer Umgebung mit Hash-Prüfung aller Dateien. Akzeptanz: automatischer Restore-Test in Docker, Abweichung = Fehlschlag.
 
-**WP-H3 Datenschutz (M).** Auskunftsexport je Kontakt/Mandant, Löschablauf mit Aufbewahrungsprüfung, Löschung aus Suchindex. Abh.: K5, D5.
+**WP-H3 Datenschutz (M).** Auskunftsexport je Kontakt/Mandant, Löschablauf mit Aufbewahrungsprüfung, Löschung aus Suchindex. Abh.: K5, D5. Stand 31.12.2026: Löschen eines Kontakts entfernt alle Angaben (Karte 4251CA76); Auskunftsexport und Löschablauf je Mandant offen.
 
 **WP-H4 Update-/Swarm-Test (M).** Echter Swarm (nicht auf geteiltem Docker-Host): 2 Backend- + 2 Worker-Repliken, rollierendes Update mit Schemaänderung (Expand/Contract), Rollback, `/ready`-Verhalten, Job-Lease beim Verschieben. Akzeptanz: dokumentierter Lauf in `deploy/README.md`, keine verlorene Anfrage/Job.
 
