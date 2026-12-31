@@ -465,6 +465,7 @@ export const de = {
 	'backup.failedUpload': 'Die letzte Sicherung wurde nicht zum Ziel kopiert ({time}).',
 	'backup.failedUploadTodo': 'Ziel und Anmeldung unter Einstellungen → Sicherung prüfen. Es wird alle 15 Minuten erneut versucht.',
 	'backup.failedUploadTitle': 'Sicherung nicht kopiert',
+	'backup.failedUploadTodoLocal': 'Am Ziel und an der Anmeldung liegt es nicht. Es wird alle 15 Minuten erneut versucht.',
 	'backup.failedUploadTodoHere': 'Ziel und Anmeldung unten prüfen. Es wird alle 15 Minuten erneut versucht.',
 	'bkset.statusTitle': 'Stand',
 	'bkset.loading': 'Lädt…',

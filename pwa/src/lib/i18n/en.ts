@@ -467,6 +467,7 @@ export const en: Record<MessageKey, string> = {
 	'backup.failedUpload': 'The latest backup was not copied to the target ({time}).',
 	'backup.failedUploadTodo': 'Check target and login under Settings → Backup. It is tried again every 15 minutes.',
 	'backup.failedUploadTitle': 'Backup not copied',
+	'backup.failedUploadTodoLocal': 'Target and login are not the cause. It is tried again every 15 minutes.',
 	'backup.failedUploadTodoHere': 'Check target and login below. It is tried again every 15 minutes.',
 	'bkset.statusTitle': 'Status',
 	'bkset.loading': 'Loading…',

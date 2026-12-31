@@ -15,7 +15,7 @@ const shots = process.env.E2E_SHOTS;
 
 test.skip(!setupToken || !backupDir || !dbContainer || !sftpContainer, 'use scripts/e2e-backup.sh');
 
-/** Phone and desktop, light and dark, of the whole page; `caption` says what to look at. */
+/** Phone, tablet and desktop, light and dark, of the whole page; `caption` says what to look at. */
 async function capture(page: Page, name: string, caption = '') {
 	if (!shots) return;
 	const mark = () => page.evaluate((text) => {
@@ -27,7 +27,7 @@ async function capture(page: Page, name: string, caption = '') {
 		bar.style.cssText = `padding:8px 12px 8px ${window.innerWidth > 800 ? 268 : 12}px;background:#111;color:#fff;font:600 14px system-ui`;
 		document.body.prepend(bar);
 	}, caption);
-	for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 900]] as const) {
+	for (const [device, width, height] of [['handy', 390, 844], ['tablet', 820, 1180], ['rechner', 1280, 900]] as const) {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: scheme });
@@ -112,6 +112,8 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
 	await page.getByTestId('backup-save').click();
 	await expect(status).toContainText('ließ sich nicht lesen oder schreiben', { timeout: 90_000 });
+	await page.reload();
+	await expect(page.getByTestId('backup-warning')).toContainText('Am Ziel und an der Anmeldung liegt es nicht');
 	await capture(page, '3b-datei-nicht-lesbar', 'Bei „Nicht zum SFTP-Server kopiert“ steht jetzt, dass eine Datei auf dem Server nicht lesbar war');
 	chmodSync(`${backupDir}/${name}/db.dump`, 0o644);
 	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
