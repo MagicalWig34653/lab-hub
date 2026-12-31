@@ -59,6 +59,29 @@ enum DMSRetention {
         }
     }
 
+    /// Card 8346CF56: SQL condition "link `l` does not keep document `d`". A mail and its attachment (`mail_attachment`) are deleted one after the other, so their link
+    /// only counts while the other part still exists and is itself kept: outside the trash, with a legal hold or with a running retention period.
+    private static func releasedMailLink(defaultYears: Int) -> SQLQueryString {
+        """
+        (l.kind = 'mail_attachment' AND l.from_type = 'dms.document' AND l.to_type = 'dms.document' AND NOT EXISTS (
+          SELECT 1 FROM dms_documents o LEFT JOIN dms_document_types ot ON ot.tenant_id = o.tenant_id AND ot.id = o.document_type_id
+          WHERE o.tenant_id = d.tenant_id AND o.id = CASE WHEN l.from_id = d.id THEN l.to_id ELSE l.from_id END
+            AND (o.trashed_at IS NULL OR o.legal_hold
+              OR dms_retention_end(COALESCE(o.doc_date, (o.received_at AT TIME ZONE 'UTC')::date), COALESCE(ot.default_retention_years, \(bind: defaultYears)::integer), o.retention_until) >= current_date)))
+        """
+    }
+
+    /// Locks the document and the other parts of its mail in one fixed order, so that two purges of the same mail neither deadlock nor miss a hold set meanwhile.
+    static func lockWithMailParts(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws {
+        try await s.raw("""
+            SELECT id FROM dms_documents WHERE tenant_id = \(bind: tenant) AND (id = \(bind: id) OR id IN (
+              SELECT CASE WHEN l.from_id = \(bind: id) THEN l.to_id ELSE l.from_id END FROM links l
+              WHERE l.tenant_id = \(bind: tenant) AND l.removed_at IS NULL AND l.kind = 'mail_attachment' AND l.from_type = 'dms.document' AND l.to_type = 'dms.document'
+                AND (l.from_id = \(bind: id) OR l.to_id = \(bind: id))))
+            ORDER BY id FOR UPDATE
+            """).run()
+    }
+
     /// Liest den Aufbewahrungszustand eines Dokuments des Mandanten (mit Zeilensperre, wenn `lock`). Fremd/unbekannt: nil.
     static func state(_ id: UUID, tenant: UUID, defaultYears: Int, lock: Bool, on s: any SQLDatabase) async throws -> State? {
         let suffix: SQLQueryString = lock ? "FOR UPDATE OF d" : ""
@@ -69,7 +92,8 @@ enum DMSRetention {
               (t.default_retention_years IS NOT NULL) AS from_type,
               COALESCE(dms_retention_end(COALESCE(d.doc_date, (d.received_at AT TIME ZONE 'UTC')::date), COALESCE(t.default_retention_years, \(bind: defaultYears)::integer), d.retention_until) < current_date, true) AS expired,
               EXISTS (SELECT 1 FROM links l WHERE l.tenant_id = d.tenant_id AND l.removed_at IS NULL
-                AND ((l.to_type = 'dms.document' AND l.to_id = d.id) OR (l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type <> 'contact'))) AS linked
+                AND ((l.to_type = 'dms.document' AND l.to_id = d.id) OR (l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type <> 'contact'))
+                AND NOT \(releasedMailLink(defaultYears: defaultYears))) AS linked
             FROM dms_documents d LEFT JOIN dms_document_types t ON t.tenant_id = d.tenant_id AND t.id = d.document_type_id
             WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) \(suffix)
             """).first() else { return nil }
@@ -165,6 +189,7 @@ enum DMSPurge {
     static func purge(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, defaultYears: Int, config: ObjectStoreConfig, db: any Database, logger: Logger) async throws -> DMSPurgeOut {
         struct Tx: Sendable { let out: DMSPurgeOut; let candidates: [String] }
         let tx = try await dmsTransaction(db) { _, s -> Tx in
+            try await DMSRetention.lockWithMailParts(id, tenant: tenant, on: s)
             guard let st = try await DMSRetention.state(id, tenant: tenant, defaultYears: defaultYears, lock: true, on: s) else { throw DMSError.notFound }
             if let first = st.blockers.first { throw HubError(.conflict, first.rawValue) }
             let files = try await s.raw("""
@@ -190,9 +215,10 @@ enum DMSPurge {
             for table in childTables.dropFirst() {
                 try await s.raw("DELETE FROM \(unsafeRaw: table) WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: id)").run()
             }
-            // Verweise des Dokuments (z. B. Korrespondent) bleiben als Historie, gelten aber nicht mehr als aktiv
+            // Links of the document (e.g. correspondent, mail and attachment) stay as history but are no longer active
             try await s.raw("""
-                UPDATE links SET removed_at = now() WHERE tenant_id = \(bind: tenant) AND from_type = 'dms.document' AND from_id = \(bind: id) AND removed_at IS NULL
+                UPDATE links SET removed_at = now() WHERE tenant_id = \(bind: tenant) AND removed_at IS NULL
+                  AND ((from_type = 'dms.document' AND from_id = \(bind: id)) OR (to_type = 'dms.document' AND to_id = \(bind: id)))
                 """).run()
             try await s.raw("DELETE FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
             // Dateizeilen nur löschen, wenn kein anderes Dokument sie nutzt (Dedup); die Bytes folgen nach dem Commit

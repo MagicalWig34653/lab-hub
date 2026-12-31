@@ -257,6 +257,33 @@ test('AK-F5-3 trash and purge: retention and blockers visible, owner confirmatio
 	await expect(page.getByTestId('trash-empty')).toBeVisible();
 });
 
+test('card 8346CF56: a mail and its attachment are purged one after the other; a kept part blocks the other', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await seed(page, { count: 1, trashed: true, mail: true, doc_date: '2005-03-01', title: 'Anfahrt' });
+	await page.getByTestId('dms-nav-trash').click();
+	const mail = page.getByTestId('trash-row').filter({ hasText: 'Anfahrt (Mail)' });
+	const attachment = page.getByTestId('trash-row').filter({ hasNotText: '(Mail)' });
+	await expect(mail.getByTestId('trash-purge-state')).toHaveText('Möglich.');
+	await expect(attachment.getByTestId('trash-purge-state')).toHaveText('Möglich.');
+
+	// a hold on the attachment also blocks the mail, without a reload
+	await attachment.getByTestId('trash-hold-toggle').click();
+	await expect(mail.getByTestId('trash-purge-state')).toContainText('wenn alle im Papierkorb liegen');
+	await expect(mail.getByTestId('trash-purge')).toBeDisabled();
+	await expectNoSeriousA11y(page);
+	await attachment.getByTestId('trash-hold-toggle').click();
+	await expect(mail.getByTestId('trash-purge')).toBeEnabled();
+
+	for (const row of [mail, attachment]) {
+		await row.getByTestId('trash-purge').click();
+		await page.getByTestId('purge-ack').check();
+		await page.getByTestId('purge-dialog-confirm').click();
+		await expect(row).toHaveCount(0);
+	}
+	await expect(page.getByTestId('trash-empty')).toBeVisible();
+	await expect(page.getByTestId('deletion-log-row')).toHaveCount(2);
+});
+
 test('AK-F5-3 purge is for the owner only: a member sees no purge button; the page is hidden without trash right', async ({ page, context, browser }) => {
 	await bootstrap(page, context);
 	await seed(page, { count: 1, trashed: true, doc_date: '2005-03-01', title: 'Alter Beleg' });

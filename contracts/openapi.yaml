@@ -2483,7 +2483,8 @@ paths:
       summary: Endgueltig loeschen (Berechtigung dms.document.purge, nur Owner)
       description: |
         Nur aus dem Papierkorb, nach Ablauf der Aufbewahrungsfrist, ohne Loeschsperre und ohne aktive Verknuepfung (z. B. von einem Beleg). Sonst 409 mit dem ersten Grund als Code
-        (document_not_trashed, legal_hold, retention_not_expired, document_linked). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
+        (document_not_trashed, legal_hold, retention_not_expired, document_linked). Eine Mail und ihre Anhaenge (mail_attachment) sperren sich nur, solange der andere Teil bleibt
+        (nicht im Papierkorb, Loeschsperre oder laufende Frist). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
         (Hash des Originals, Zeitpunkt, Person; kein Titel); die Bytes im Objektspeicher werden nur geloescht, wenn keine Dateizeile des Mandanten mehr darauf zeigt. Audit dms.document.purged.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
