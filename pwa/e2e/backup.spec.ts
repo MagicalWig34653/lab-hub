@@ -2,7 +2,7 @@ import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { openSync, readdirSync } from 'node:fs';
+import { chmodSync, openSync, readdirSync } from 'node:fs';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 2EB68EE8 (review 18.12.): target, content and "back up now" in the PWA against the real backend, database, backup
@@ -106,6 +106,17 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	await expect(page.getByTestId('backup-warning')).toHaveCount(0);
 	await expect(page.getByTestId('backup-secret-stored')).toBeVisible();
 	await capture(page, '3-angekommen-sftp');
+
+	// Card 244456DD: a file on the server that cannot be read is said in plain words, not as "unknown error".
+	chmodSync(`${backupDir}/${name}/db.dump`, 0o000);
+	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
+	await page.getByTestId('backup-save').click();
+	await expect(status).toContainText('ließ sich nicht lesen oder schreiben', { timeout: 90_000 });
+	await capture(page, '3b-datei-nicht-lesbar', 'Bei „Nicht zum SFTP-Server kopiert“ steht jetzt, dass eine Datei auf dem Server nicht lesbar war');
+	chmodSync(`${backupDir}/${name}/db.dump`, 0o644);
+	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
+	await page.getByTestId('backup-save').click();
+	await expect(status).toContainText('Kopie auf dem SFTP-Server angekommen', { timeout: 90_000 });
 
 	await page.getByTestId('backup-target').selectOption('s3');
 	await page.getByTestId('backup-s3-endpoint').fill(process.env.LH_TEST_S3_ENDPOINT!);

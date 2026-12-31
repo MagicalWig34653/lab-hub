@@ -488,6 +488,7 @@ export const de = {
 	'bkset.reason.unreachable': 'Server nicht erreichbar',
 	'bkset.reason.not_found': 'Bucket oder Ordner nicht gefunden',
 	'bkset.reason.secret_key': 'Das gespeicherte Passwort oder der Schlüssel lässt sich nicht lesen. Bitte neu eingeben',
+	'bkset.reason.local_file': 'Eine Datei auf deinem Server ließ sich nicht lesen oder schreiben. Welche und warum, steht in den Protokollen des Servers',
 	'bkset.reason.error': 'Unbekannter Fehler. Einzelheiten stehen in den Protokollen des Servers',
 	'bkset.target.s3': 'S3-Speicher',
 	'bkset.target.sftp': 'SFTP-Server',

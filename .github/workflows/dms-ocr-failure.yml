@@ -117,7 +117,17 @@ jobs:
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
-        run: scripts/e2e-backup.sh
+          E2E_SHOTS: ${{ runner.temp }}/shots-backup
+        run: |
+          mkdir -p "$E2E_SHOTS"
+          scripts/e2e-backup.sh
+      - name: Keep the backup pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-backup
+          path: ${{ runner.temp }}/shots-backup/*.png
+          retention-days: 3
       - name: E2E connected services and webhook delivery
         if: success() || failure()
         timeout-minutes: 10

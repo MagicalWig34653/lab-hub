@@ -490,6 +490,7 @@ export const en: Record<MessageKey, string> = {
 	'bkset.reason.unreachable': 'server not reachable',
 	'bkset.reason.not_found': 'bucket or folder not found',
 	'bkset.reason.secret_key': 'The stored password or key cannot be read. Please enter it again',
+	'bkset.reason.local_file': 'A file on your server could not be read or written. The server logs name the file and the reason',
 	'bkset.reason.error': 'Unknown error. The server logs have the details',
 	'bkset.target.s3': 'S3 storage',
 	'bkset.target.sftp': 'SFTP server',
