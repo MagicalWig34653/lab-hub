@@ -13,10 +13,11 @@
 		title,
 		dirty = false,
 		busy = false,
+		closeLabel,
 		testid,
 		onclose,
 		children
-	}: { open: boolean; title: string; dirty?: boolean; busy?: boolean; testid: string; onclose: () => void; children: Snippet } = $props();
+	}: { open: boolean; title: string; dirty?: boolean; busy?: boolean; closeLabel?: string; testid: string; onclose: () => void; children: Snippet } = $props();
 
 	let dialog = $state<HTMLDialogElement | null>(null);
 	let asking = $state(false);
@@ -58,7 +59,7 @@
 	{#if open}
 		<div class="mb-4 flex items-center justify-between gap-3">
 			<h2 id={`${testid}-title`} class="panel-title min-w-0 break-words">{title}</h2>
-			<Button type="button" variant="ghost" disabled={busy} onclick={close} data-testid={`${testid}-cancel`}>{t('common.cancel')}</Button>
+			<Button type="button" variant="ghost" disabled={busy} onclick={close} data-testid={`${testid}-cancel`}>{closeLabel ?? t('common.cancel')}</Button>
 		</div>
 		{@render children()}
 	{/if}

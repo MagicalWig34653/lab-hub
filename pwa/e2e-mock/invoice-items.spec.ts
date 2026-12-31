@@ -71,7 +71,9 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('items-notice')).toHaveText('Gespeichert.');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
-	await expect(page.getByTestId('item-row')).toContainText('12,50 €');
+	await expect(page.getByTestId('item-row')).toContainText('12,50 € netto');
+	await expect(page.getByTestId('item-row')).toContainText('19 %');
+	await expect(page.getByTestId('items-list').getByRole('columnheader')).toContainText(['Nummer', 'Name', 'Einheit', 'Einzelpreis', 'USt']);
 
 	// a second article with the same number is refused at the field
 	await page.getByTestId('item-new').click();
@@ -79,7 +81,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await page.getByTestId('item-sku').fill('b-1');
 	await page.getByTestId('item-price').fill('2');
 	await page.getByTestId('item-save').click();
-	await expect(page.getByTestId('item-sku-error')).toHaveText('Diese Artikelnummer ist schon vergeben.');
+	await expect(page.getByTestId('item-sku-error')).toHaveText('Diese Nummer hat schon ein anderer Artikel.');
 	await page.getByTestId('item-sku').fill('L-1');
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('item-row')).toHaveCount(2);
@@ -102,7 +104,7 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await page.getByTestId('item-delete').click();
 	await shots(page, 'artikel-loeschen');
 	await page.getByTestId('item-delete-dialog-confirm').click();
-	await expect(page.getByTestId('items-notice')).toHaveText('„Latte“ ist gelöscht.');
+	await expect(page.getByTestId('items-notice')).toHaveText('„Latte“ wurde gelöscht.');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
 });
 
@@ -130,7 +132,7 @@ test('articles: loading, error and view-only', async ({ page, context }) => {
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
 	await expect(page.getByTestId('item-new')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Brett Eiche ansehen' }).click();
-	await expect(page.getByTestId('item-readonly')).toBeVisible();
+	await expect(page.getByTestId('page-lead')).toHaveText('Anlegen und ändern dürfen nur Buchhaltung und Inhaber.');
 	await expect(page.getByTestId('item-save')).toHaveCount(0);
 	await expect(page.getByTestId('item-delete')).toHaveCount(0);
 	await shots(page, 'artikel-nur-ansicht');
@@ -154,21 +156,45 @@ test('insert an article while writing a document', async ({ page, context }) => 
 	await shots(page, 'einfuegen-auswahl');
 	await page.getByTestId('item-picker-search').fill('brett');
 	await expect(page.getByTestId('item-option')).toHaveCount(1);
-	await page.getByTestId('item-option').click();
+	await page.getByRole('button', { name: 'Brett Eiche einfügen' }).click();
 
-	// the empty first line takes the article
+	// the empty first line takes the article, the window stays open for the next one
+	await expect(page.getByTestId('item-inserted')).toHaveText('„Brett Eiche“ eingefügt, jetzt 1× im Beleg.');
 	await expect(page.getByTestId('invoice-line')).toHaveCount(1);
-	await expect(page.getByTestId('invoice-line-description')).toHaveValue('Brett Eiche\nGehobelt, 24 mm');
-	await expect(page.getByTestId('invoice-line-price')).toHaveValue('12,5');
-	await expect(page.getByTestId('invoice-line-unit')).toHaveValue('m');
-	await expect(page.getByTestId('invoice-line-quantity')).toBeFocused();
+	await page.getByTestId('item-picker-search').fill('');
+	// a gross price goes in without the tax, because the document counts net; the window says so before the click
+	await expect(page.getByTestId('item-option').filter({ hasText: 'Beratung' })).toContainText('119,00 € brutto, im Beleg 100,00 € netto');
+	await page.getByRole('button', { name: 'Beratung einfügen' }).click();
+	await page.getByRole('button', { name: 'Beratung einfügen' }).click();
+	await expect(page.getByTestId('item-inserted')).toHaveText('„Beratung“ eingefügt, jetzt 2× im Beleg.');
+	await expect(page.getByTestId('item-option').filter({ hasText: 'Beratung' })).toContainText('2× im Beleg');
+	await shots(page, 'einfuegen-auswahl-mehrfach');
+	await page.getByRole('button', { name: 'Fertig' }).click();
 
-	// a second one is added below; a gross price goes in without the tax, because the document counts net
-	await page.getByTestId('invoice-item-insert').click();
-	await page.getByRole('button', { name: /Beratung/ }).click();
-	await expect(page.getByTestId('invoice-line')).toHaveCount(2);
+	await expect(page.getByTestId('invoice-line')).toHaveCount(3);
+	await expect(page.getByTestId('invoice-line-description').first()).toHaveValue('Brett Eiche\nGehobelt, 24 mm');
+	await expect(page.getByTestId('invoice-line-price').first()).toHaveValue('12,5');
+	await expect(page.getByTestId('invoice-line-unit').first()).toHaveValue('m');
 	await expect(page.getByTestId('invoice-line-price').nth(1)).toHaveValue('100');
+	await expect(page.getByTestId('invoice-line-quantity').nth(2)).toBeFocused();
 	await shots(page, 'einfuegen-positionen');
+
+	// a missing article is created in the window and goes straight into the document
+	await page.getByTestId('invoice-item-insert').click();
+	await page.getByTestId('item-picker-new').click();
+	await page.getByTestId('item-name').fill('Anfahrt');
+	await page.getByTestId('item-picker-back').click();
+	await page.getByTestId('item-picker-back-dialog-cancel').click();
+	await expect(page.getByTestId('item-name')).toHaveValue('Anfahrt');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-price-error')).toBeVisible();
+	await page.getByTestId('item-price').fill('0,60');
+	await shots(page, 'einfuegen-neu');
+	await page.getByTestId('item-save').click();
+	await expect(page.getByTestId('item-inserted')).toHaveText('„Anfahrt“ eingefügt, jetzt 1× im Beleg.');
+	await page.getByRole('button', { name: 'Fertig' }).click();
+	await expect(page.getByTestId('invoice-line')).toHaveCount(4);
+	await expect(page.getByTestId('invoice-line-description').nth(3)).toHaveValue('Anfahrt');
 });
 
 test('insert: no articles yet', async ({ page, context }) => {
@@ -176,5 +202,23 @@ test('insert: no articles yet', async ({ page, context }) => {
 	await page.goto('/invoice/new?kind=quote');
 	await page.getByTestId('invoice-item-insert').click();
 	await expect(page.getByTestId('item-picker-empty')).toContainText('Noch keine Artikel');
+	await expect(page.getByTestId('item-picker-new')).toBeVisible();
 	await shots(page, 'einfuegen-leer');
+
+	// only hidden articles: the window says so instead of "none"
+	await seed(page, [{ name: 'Altbestand', unit_price: '1.0000', tax_rate: '19.0000', active: false }]);
+	await page.getByRole('button', { name: 'Fertig' }).click();
+	await page.getByTestId('invoice-item-insert').click();
+	await expect(page.getByTestId('item-picker-empty')).toContainText('Wird nicht angeboten');
+	await shots(page, 'einfuegen-abgeschaltet');
+
+	// without the right to create articles there is still a way on: write the line yourself
+	await helper(page, 'role', { role: 'member' });
+	await page.goto('/invoice/new?kind=quote');
+	await page.getByTestId('invoice-item-insert').click();
+	await expect(page.getByTestId('item-picker-new')).toHaveCount(0);
+	await shots(page, 'einfuegen-ohne-recht');
+	await page.getByTestId('item-picker-write').click();
+	await expect(page.getByTestId('item-sheet')).toBeHidden();
+	await expect(page.getByTestId('invoice-line-description')).toBeFocused();
 });

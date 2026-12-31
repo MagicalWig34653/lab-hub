@@ -57,6 +57,15 @@ export const ITEM_FIELDS = { name: 'name', sku: 'sku', description: 'description
 export const itemPrice = (amount: string, currency: string, locale: Locale): string =>
 	new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 4 }).format(amount as `${number}`);
 
+export const currencySymbol = (currency: string, locale: Locale): string =>
+	new Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts(0).find((part) => part.type === 'currency')?.value ?? currency;
+
+/** How often an article stands in a document. A line keeps no link to it, so a line with the same words counts. */
+export function countInLines(lines: readonly LineDraft[], item: InvoiceItem, gross: boolean): number {
+	const words = lineFromItem(item, gross).description;
+	return lines.filter((line) => isItem(line) && line.description === words).length;
+}
+
 /** The line a document gets from an article: a copy, so the document keeps its words when the article changes. `gross`: the document counts with tax. */
 export const lineFromItem = (item: InvoiceItem, gross: boolean): LineDraft => ({
 	kind: 'item',

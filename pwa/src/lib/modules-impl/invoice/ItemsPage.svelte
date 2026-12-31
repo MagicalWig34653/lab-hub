@@ -8,6 +8,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import { i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
+	import { plainDecimal } from './documents';
 	import { itemPrice } from './items';
 
 	/** Page "Artikel" (card 3FC0EF22): everything that can be inserted into a document, sorted by name, with a search on the server. */
@@ -62,7 +63,7 @@
 	const price = (item: InvoiceItem) => `${itemPrice(item.unit_price, currency, i18n.locale)} ${tx(item.price_includes_tax ? 'invoice.items.gross' : 'invoice.items.net')}`;
 </script>
 
-<PageHeader title={tx('invoice.items.title')} lead={tx('invoice.items.lead')} testid="items-title">
+<PageHeader title={tx('invoice.items.title')} lead={[tx('invoice.items.lead'), canManage ? '' : tx('invoice.items.leadReadonly')].filter(Boolean).join(' ')} testid="items-title">
 	{#snippet actions()}
 		{#if canManage && !empty && !failed}<Button href="/invoice/items/new" data-testid="item-new">{tx('invoice.items.new')}</Button>{/if}
 	{/snippet}
@@ -75,7 +76,7 @@
 {/if}
 
 {#snippet hidden(item: InvoiceItem)}
-	{#if !item.active}<span class="bg-muted text-muted-foreground ml-2 rounded-md px-1.5 py-0.5 text-xs font-medium">{tx('invoice.items.inactive')}</span>{/if}
+	{#if !item.active}<span class="text-muted-foreground block text-sm font-normal">{tx('invoice.items.inactive')}</span>{/if}
 {/snippet}
 {#snippet open(item: InvoiceItem)}
 	<Button href={`/invoice/items/${item.id}`} variant="outline" aria-label={tx(canManage ? 'invoice.items.editLabel' : 'invoice.items.viewLabel', { name: item.name })} data-testid="item-open">
@@ -88,7 +89,10 @@
 {:else if empty}
 	<section class="panel max-w-2xl space-y-3" data-testid="items-empty" aria-labelledby="items-empty-title">
 		<h2 id="items-empty-title" class="panel-title">{tx('invoice.items.empty.title')}</h2>
-		<p class="text-muted-foreground text-sm">{tx(canManage ? 'invoice.items.empty.text' : 'invoice.items.empty.readonly')}</p>
+		<p class="text-muted-foreground text-sm">
+			{tx(canManage ? 'invoice.items.empty.text' : 'invoice.items.empty.readonly')}
+			{#if canManage}<a class="text-ui-accent-ink underline underline-offset-2" href="/invoice/customers">{tx('invoice.items.empty.customers')}</a>{/if}
+		</p>
 		{#if canManage}<Button href="/invoice/items/new" data-testid="item-new">{tx('invoice.items.first')}</Button>{/if}
 	</section>
 {:else}
@@ -110,8 +114,8 @@
 				<li>
 					<a class="flex min-h-14 items-center gap-3 py-2 text-sm" href={`/invoice/items/${item.id}`}>
 						<span class="min-w-0 flex-1">
-							<strong class="block break-words">{item.name}{@render hidden(item)}</strong>
-							{#if item.sku || item.unit}<span class="text-muted-foreground block break-words">{[item.sku, item.unit].filter(Boolean).join(' · ')}</span>{/if}
+							<strong class="block break-words">{item.name}</strong>
+							{#if item.sku || item.unit || !item.active}<span class="text-muted-foreground block break-words">{[item.sku, item.unit, item.active ? '' : tx('invoice.items.inactive')].filter(Boolean).join(' · ')}</span>{/if}
 						</span>
 						<span class="text-right tabular-nums">{price(item)}</span>
 						<ChevronRight class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
@@ -123,20 +127,22 @@
 			<table class="w-full text-sm" data-testid="items-list">
 				<thead class="text-left">
 					<tr>
-						<th scope="col" class="py-2 pr-3 font-semibold">{tx('invoice.items.col.name')}</th>
 						<th scope="col" class="py-2 pr-3 font-semibold">{tx('invoice.items.col.sku')}</th>
+						<th scope="col" class="py-2 pr-3 font-semibold">{tx('invoice.items.col.name')}</th>
 						<th scope="col" class="py-2 pr-3 font-semibold">{tx('invoice.items.col.unit')}</th>
 						<th scope="col" class="py-2 pr-3 text-right font-semibold">{tx('invoice.items.col.price')}</th>
+						<th scope="col" class="py-2 pr-3 text-right font-semibold">{tx('invoice.items.col.tax')}</th>
 						<th scope="col" class="py-2"><span class="sr-only">{tx('invoice.customers.col.actions')}</span></th>
 					</tr>
 				</thead>
 				<tbody>
 					{#each items as item (item.id)}
 						<tr class="border-t" data-testid="item-row">
-							<th scope="row" class="py-2 pr-3 text-left font-semibold break-words">{item.name}{@render hidden(item)}</th>
 							<td class="py-2 pr-3 break-words">{item.sku ?? ''}</td>
+							<th scope="row" class="py-2 pr-3 text-left font-semibold break-words">{item.name}{@render hidden(item)}</th>
 							<td class="py-2 pr-3">{item.unit ?? ''}</td>
 							<td class="py-2 pr-3 text-right whitespace-nowrap tabular-nums">{price(item)}</td>
+							<td class="py-2 pr-3 text-right whitespace-nowrap tabular-nums">{plainDecimal(item.tax_rate)} %</td>
 							<td class="py-2 text-right">{@render open(item)}</td>
 						</tr>
 					{/each}

@@ -1,21 +1,19 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ApiError, invoiceItemApi, type InvoiceItem, type InvoiceItemInput } from '#lib/api/client';
+	import { ApiError, invoiceItemApi, invoiceMasterApi, type InvoiceItem, type InvoiceItemInput } from '#lib/api/client';
 	import { CreateOnce } from '#lib/api/create-once';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
-	import FormField from '#lib/components/app/FormField.svelte';
 	import LeaveGuard, { Leave } from '#lib/components/app/LeaveGuard.svelte';
 	import LoadError from '#lib/components/app/LoadError.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
-	import { Textarea } from '#lib/components/ui/textarea';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { stillWrong, type FieldErrors } from './customers';
-	import { UNITS } from './documents';
 	import { checkMessage, focusFirstInvalid, notSaved, serverFieldErrors } from './form-errors';
 	import FormSkeleton from './FormSkeleton.svelte';
+	import ItemFields from './ItemFields.svelte';
 	import { emptyItem, ITEM_FIELDS, itemForm, itemInput, itemProblems } from './items';
 
 	/** Create an article (no `id`), or edit, view and delete one. */
@@ -35,7 +33,6 @@
 	let errors = $state<FieldErrors>({});
 	let failure = $state<string | null>(null);
 	let element = $state<HTMLFormElement | null>(null);
-	const text = (field: string) => (errors[field] ? tx(errors[field]) : undefined);
 	const message = $derived(failure ?? checkMessage(errors));
 
 	async function load() {
@@ -51,6 +48,9 @@
 		}
 	}
 	if (itemId) void load();
+	let currency = $state('EUR');
+	// the price carries the currency of the company; without the answer the form still works
+	void invoiceMasterApi.settings(tenantId).then((found) => (currency = found.currency || currency), () => {});
 
 	async function toList(itemNotice: { deleted?: string }) {
 		leave.free = true;
@@ -104,11 +104,13 @@
 		}
 	}
 
-	const uid = $props.id();
-	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm disabled:opacity-60';
 </script>
 
-<PageHeader title={item?.name ?? tx(itemId ? 'invoice.items.title' : 'invoice.items.new')} testid="item-title">
+<PageHeader
+	title={item?.name ?? tx(itemId ? 'invoice.items.title' : 'invoice.items.new')}
+	lead={tx(canEdit ? 'invoice.items.formLead' : 'invoice.items.readonly')}
+	testid="item-title"
+>
 	{#snippet actions()}
 		{#if itemId && !gone}<Button href="/invoice/items" variant="outline" data-testid="item-back">{tx('invoice.items.toList')}</Button>{/if}
 	{/snippet}
@@ -126,52 +128,22 @@
 {:else}
 	<form bind:this={element} class="panel max-w-3xl scroll-mt-24" onsubmit={save} oninput={() => (errors = stillWrong(errors, itemProblems(form)))} novalidate data-testid="item-form">
 		<ErrorBanner {message} />
-		{#if !canEdit}<p class="text-muted-foreground mb-4 text-sm" data-testid="item-readonly">{tx('invoice.items.readonly')}</p>{/if}
-		<div class="grid gap-4 sm:grid-cols-2">
-			<div class="sm:col-span-2">
-				<FormField id={`${uid}-name`} label={tx('invoice.items.name')} bind:value={form.name} error={text('name')} required readonly={!canEdit} autocomplete="off" maxlength={200} testid="item-name" />
-			</div>
-			<div class="text-sm sm:col-span-2">
-				<label class="mb-1 block font-medium" for={`${uid}-description`}>{tx('invoice.items.description')}</label>
-				<Textarea id={`${uid}-description`} bind:value={form.description} lines={2} maxlength={2000} readonly={!canEdit} aria-invalid={!!errors.description} aria-describedby={`${uid}-description-hint`} data-testid="item-description" />
-				<p id={`${uid}-description-hint`} class="text-muted-foreground mt-1 text-xs">{text('description') ?? tx('invoice.items.descriptionHint')}</p>
-			</div>
-			<FormField id={`${uid}-sku`} label={tx('invoice.items.sku')} bind:value={form.sku} error={text('sku')} readonly={!canEdit} autocomplete="off" maxlength={60} testid="item-sku" />
-			<FormField id={`${uid}-unit`} label={tx('invoice.items.unit')} error={text('unit')}>
-				{#snippet children({ id, invalid, describedby })}
-					<select {id} class={selectClass} bind:value={form.unit} disabled={!canEdit} aria-invalid={invalid} aria-describedby={describedby} data-testid="item-unit">
-						<option value="">{tx('invoice.form.line.noUnit')}</option>
-						<!-- a unit stored from elsewhere stays on offer -->
-						{#each [...new Set([...UNITS, form.unit])].filter(Boolean) as unit (unit)}<option value={unit}>{unit}</option>{/each}
-					</select>
-				{/snippet}
-			</FormField>
-			<FormField id={`${uid}-price`} label={tx('invoice.items.price')} bind:value={form.price} error={text('price')} required readonly={!canEdit} inputmode="decimal" autocomplete="off" testid="item-price" />
-			<FormField id={`${uid}-tax`} label={tx('invoice.items.taxRate')} bind:value={form.taxRate} error={text('taxRate')} required readonly={!canEdit} inputmode="decimal" autocomplete="off" testid="item-tax" />
-			<label class="flex min-h-10 items-center gap-2 text-sm sm:col-span-2">
-				<input type="checkbox" class="size-4" bind:checked={form.priceIncludesTax} disabled={!canEdit} data-testid="item-includes-tax" />
-				{tx('invoice.items.includesTax')}
-			</label>
-			<label class="flex min-h-10 items-center gap-2 text-sm sm:col-span-2">
-				<input type="checkbox" class="size-4" bind:checked={form.active} disabled={!canEdit} data-testid="item-active" />
-				{tx('invoice.items.active')}
-			</label>
-		</div>
+		<ItemFields bind:form {errors} readonly={!canEdit} {currency} />
 
 		{#if canEdit}
 			<div class="mt-6 flex gap-2 max-sm:flex-col">
 				<Button type="submit" working={busy} failed={!!message} disabled={busy} data-testid="item-save">{tx('invoice.items.save')}</Button>
 				<Button href="/invoice/items" variant="outline" data-testid="item-cancel">{tx('common.cancel')}</Button>
 			</div>
-			{#if item}
-				<div class="mt-8 border-t pt-5">
-					<Button type="button" variant="outline" class="text-destructive max-sm:w-full" disabled={busy} onclick={() => ((deleteError = null), (deleting = true))} data-testid="item-delete">
-						{tx('invoice.items.delete')}
-					</Button>
-				</div>
-			{/if}
 		{/if}
 	</form>
+	{#if canEdit && item}
+		<div class="mt-4">
+			<Button type="button" variant="outline" class="text-destructive max-sm:w-full" disabled={busy} onclick={() => ((deleteError = null), (deleting = true))} data-testid="item-delete">
+				{tx('invoice.items.delete')}
+			</Button>
+		</div>
+	{/if}
 {/if}
 
 <LeaveGuard {dirty} {leave} />
