@@ -17,15 +17,29 @@ struct CreateDocumentFilings: AsyncMigration {
               record_type text NOT NULL CHECK (record_type ~ '^[a-z][a-z0-9_.]{0,63}$'), record_id uuid NOT NULL,
               category text NOT NULL CHECK (category ~ '^[a-z][a-z0-9_]{0,39}$'),
               title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 300), doc_date date, contact_id uuid,
-              reference text CHECK (reference IS NULL OR char_length(reference) <= 100), amount numeric(14,2), currency text CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$'),
+              reference text CHECK (reference IS NULL OR char_length(reference) <= 100), amount numeric(18,2), currency text CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$'),
               file_id uuid NOT NULL REFERENCES files (id) ON DELETE RESTRICT,
               document_id uuid, filed_at timestamptz,
               attempts integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(),
               UNIQUE (tenant_id, record_type, record_id), CHECK ((document_id IS NULL) = (filed_at IS NULL)))
             """,
             "CREATE INDEX document_filings_open ON document_filings (tenant_id, next_attempt_at) WHERE document_id IS NULL",
-            "CREATE INDEX document_filings_document ON document_filings (tenant_id, document_id) WHERE document_id IS NOT NULL"])
+            "CREATE INDEX document_filings_document ON document_filings (tenant_id, document_id) WHERE document_id IS NOT NULL",
+            // The reference stays, also against an older instance that still runs during an update. `LinkService` answers people before this is reached.
+            """
+            CREATE OR REPLACE FUNCTION links_keep_filing() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF EXISTS (SELECT 1 FROM document_filings f WHERE f.tenant_id = OLD.tenant_id AND f.document_id = OLD.to_id AND f.record_type = OLD.from_type AND f.record_id = OLD.from_id) THEN
+                RAISE EXCEPTION 'the reference of a filed record stays' USING ERRCODE = '23000';
+              END IF;
+              RETURN NEW;
+            END $$
+            """,
+            """
+            CREATE TRIGGER links_keep_filing BEFORE UPDATE OF removed_at ON links FOR EACH ROW
+              WHEN (OLD.kind = 'attachment' AND OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL) EXECUTE FUNCTION links_keep_filing()
+            """])
     }
 
-    func revert(on db: any Database) async throws { try await run(db, ["DROP TABLE document_filings"]) }
+    func revert(on db: any Database) async throws { try await run(db, ["DROP TRIGGER links_keep_filing ON links", "DROP FUNCTION links_keep_filing()", "DROP TABLE document_filings"]) }
 }

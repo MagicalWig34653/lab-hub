@@ -19,11 +19,26 @@ struct CreateDMSRecordFiling: AsyncMigration {
     private static let oldSources = "'upload', 'mail', 'folder', 'share', 'import', 'api', 'unknown'"
 
     func prepare(on db: any Database) async throws {
-        try await run(db, Self.checks(sources: Self.oldSources + ", 'record'", archived: "'import', 'record'"))
+        try await run(db, Self.checks(sources: Self.oldSources + ", 'record'", archived: "'import', 'record'") + [
+            // Never into the trash, also against an older instance that still runs during an update. `DMSDocuments.trash` answers people before this is reached.
+            """
+            CREATE OR REPLACE FUNCTION dms_keep_filed_document() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF EXISTS (SELECT 1 FROM document_filings f WHERE f.tenant_id = NEW.tenant_id AND f.document_id = NEW.id) THEN
+                RAISE EXCEPTION 'a filed record stays' USING ERRCODE = '23000';
+              END IF;
+              RETURN NEW;
+            END $$
+            """,
+            """
+            CREATE TRIGGER dms_keep_filed_document BEFORE UPDATE OF trashed_at ON dms_documents FOR EACH ROW
+              WHEN (OLD.trashed_at IS NULL AND NEW.trashed_at IS NOT NULL) EXECUTE FUNCTION dms_keep_filed_document()
+            """])
     }
 
     func revert(on db: any Database) async throws {
-        try await run(db, ["UPDATE dms_documents SET status = CASE WHEN status = 'archived' AND asn IS NULL THEN 'needs_review' ELSE status END, source = 'unknown' WHERE source = 'record'"]
+        try await run(db, ["DROP TRIGGER dms_keep_filed_document ON dms_documents", "DROP FUNCTION dms_keep_filed_document()",
+            "UPDATE dms_documents SET status = CASE WHEN status = 'archived' AND asn IS NULL THEN 'needs_review' ELSE status END, source = 'unknown' WHERE source = 'record'"]
             + Self.checks(sources: Self.oldSources, archived: "'import'"))
     }
 }
@@ -57,10 +72,11 @@ enum DMSRecordFiling {
     }
 
     /// What is known about a filed document, in the form of a recognition result. Nothing is guessed from the text, so nothing can be read wrongly.
+    /// An amount beyond the twelve digits docs can keep is left out.
     /// No due date: whether an own invoice is overdue is known where payments are kept; here it would stay overdue forever.
     static func facts(of document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> ExtractionResult? {
         guard let r = try await s.raw("""
-            SELECT f.reference, f.amount::text AS amount, f.currency, f.doc_date::text AS doc_date FROM document_filings f JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
+            SELECT f.reference, CASE WHEN abs(f.amount) < 1e12 THEN f.amount END::text AS amount, f.currency, f.doc_date::text AS doc_date FROM document_filings f JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
             WHERE f.tenant_id = \(bind: tenant) AND f.document_id = \(bind: document) AND d.source = \(bind: DMSDocumentSource.record.rawValue) ORDER BY f.created_at, f.id LIMIT 1
             """).first() else { return nil }
         let known = "Aus dem Beleg übernommen"

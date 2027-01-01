@@ -286,6 +286,38 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         XCTAssertEqual(still.count, 1)
     }
 
+    /// An instance of the previous version knows none of these rules while an update runs: the database keeps them.
+    func testTheDatabaseKeepsFiledDocumentsAndTheirReference() async throws {
+        let s = try await setup()
+        let (_, document) = try await filed(s)
+        for statement in ["UPDATE dms_documents SET trashed_at = now(), trash_reason = 'weg' WHERE id = '\(document)'",
+                          "UPDATE links SET removed_at = now() WHERE from_type = 'invoice.document' AND to_type = 'dms.document'"] {
+            do { try await db.raw(SQLQueryString(statement)).run(); XCTFail("went through: \(statement)") } catch {}
+        }
+        let other = try await call(app1, .POST, "api/v1/tenants/\(s.w.tenantA)/links",
+                                   json: ["from_type": "invoice.document", "from_id": try await value("SELECT record_id::text AS v FROM document_filings", as: String.self), "to_type": "dms.document", "to_id": document, "kind": "reference"],
+                                   token: s.w.alice.token)
+        XCTAssertEqual(other.status, .created, "\(other.json)")
+        let removed = try await call(app1, .DELETE, "api/v1/tenants/\(s.w.tenantA)/links/\(other.json["id"] as! String)", token: s.w.alice.token)
+        XCTAssertEqual(removed.status, .noContent, "another link between the same two can be removed")
+    }
+
+    /// Totals may have fourteen digits; docs keeps twelve. Neither the PDF nor the filing may fail on that.
+    func testAHugeAmountBreaksNeitherThePDFNorTheFiling() async throws {
+        let s = try await setup()
+        try await docs(s, true)
+        var body = draftBody(s)
+        body["lines"] = [["kind": "item", "description": "Beratung", "quantity": "1000", "unit_price": "2000000000", "tax_rate": "19"]]
+        let d = try await call(app1, .POST, s.docs, json: body, token: s.w.alice.token)
+        XCTAssertEqual(d.status, .created, "\(d.json)")
+        let done = try await finalize(s, d.json["id"] as! String)
+        XCTAssertEqual(done.status, .ok, "\(done.json)")
+        try await render(1)
+        try await sweep()
+        let list = try await listed(s)
+        XCTAssertEqual(list.count, 1)
+    }
+
     // MARK: Rights
 
     func testOtherCompaniesSeeNothingAndTheirDocsStayEmpty() async throws {

@@ -417,7 +417,7 @@
 					<dd class="font-mono text-xs break-all">{original.sha256}</dd>
 				{/if}
 			</dl>
-			<FactsPanel tenant={tenantId} documentId={documentId} canRerun={canUpdate && !trashed && !filedFor} onrerun={() => (suggestionsKey += 1)} />
+			<FactsPanel tenant={tenantId} documentId={documentId} canRerun={canUpdate && !trashed} onrerun={() => (suggestionsKey += 1)} />
 			<LinksPanel tenant={tenantId} {documentId} />
 			<NotesPanel tenant={tenantId} {documentId} />
 		</section>
