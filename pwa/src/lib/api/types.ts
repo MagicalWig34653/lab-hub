@@ -2711,7 +2711,7 @@ export interface paths {
          *     max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
          *     {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
          *     Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
-         *     Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+         *     Ohne include_existing_mails bleibt draussen, was beim ersten Lauf nach dem Speichern schon passt (last_stats.existing = beiseitegelassen; rule_waiting = dieser Lauf steht noch aus). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
          *     (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
          *     kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
          *     Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -6209,6 +6209,8 @@ export interface components {
             last_stats?: {
                 [key: string]: number;
             } | null;
+            /** @description der erste Lauf der Mailtext-Regel steht noch aus; er legt beiseite, was bis dahin passt */
+            rule_waiting: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

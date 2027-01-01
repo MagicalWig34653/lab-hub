@@ -106,6 +106,8 @@ struct DMSSourceOut: Content, Sendable {
     let last_status: String?
     let last_error: String?
     let last_stats: [String: Int]?
+    /// The first run of the rule is still to come; it sets aside what matches by then.
+    let rule_waiting: Bool
     let created_at: String
     let updated_at: String
 }
@@ -129,7 +131,11 @@ struct DMSSourceRow: Sendable {
 
 enum DMSSources {
     static let maxPerTenant = 50
-    static let columns = "id, kind, name, config::text AS config, secret_enc IS NOT NULL AS has_secret, enabled, runs, last_run_at, last_status, last_error, last_stats::text AS last_stats, created_at, updated_at"
+    static let columns = "id, kind, name, config::text AS config, secret_enc IS NOT NULL AS has_secret, enabled, runs, last_run_at, last_status, last_error, last_stats::text AS last_stats, created_at, updated_at, \(ruleWaiting) AS rule_waiting"
+    private static let ruleWaiting = """
+        (mail_rule_baseline AND COALESCE(jsonb_array_length(config->'body_rule'->'conditions'), 0) > 0
+          AND NOT EXISTS (SELECT 1 FROM dms_mail_rule_folders f WHERE f.source_id = dms_sources.id AND f.epoch = dms_sources.mail_rule_epoch))
+        """
 
     // MARK: Validierung
 
@@ -211,6 +217,7 @@ enum DMSSources {
                             config: config, has_secret: try r.decode(column: "has_secret", as: Bool.self), enabled: try r.decode(column: "enabled", as: Bool.self),
                             runs: try r.decode(column: "runs", as: Int64.self), last_run_at: try r.decode(column: "last_run_at", as: Date?.self).map(iso),
                             last_status: try r.decode(column: "last_status", as: String?.self), last_error: try r.decode(column: "last_error", as: String?.self), last_stats: stats,
+                            rule_waiting: try r.decode(column: "rule_waiting", as: Bool.self),
                             created_at: iso(try r.decode(column: "created_at", as: Date.self)), updated_at: iso(try r.decode(column: "updated_at", as: Date.self)))
     }
 
