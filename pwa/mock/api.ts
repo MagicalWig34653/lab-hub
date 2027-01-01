@@ -218,12 +218,15 @@ export function createMockApi(): MockApi {
 	}
 	reset();
 
+	/** Like the real backend (Swift encodes UUIDs in upper case); folders on the server use the lower case form. */
+	const tenantId = () => randomUUID().toUpperCase();
+
 	/** Two synthetic tenants exist as soon as the first user does: the main tenant and a second one for tenant switching. */
 	function ensureTenants(): [MockTenant, MockTenant] {
 		if (tenants.length === 0) {
 			tenants = [
-				{ id: randomUUID(), name: firstTenantName || 'Meine Firma', modules: new Set(), roles: new Map() },
-				{ id: randomUUID(), name: firstTenantName ? 'Praxis Linde' : 'Zweite Firma', modules: new Set(), roles: new Map() }
+				{ id: tenantId(), name: firstTenantName || 'Meine Firma', modules: new Set(), roles: new Map() },
+				{ id: tenantId(), name: firstTenantName ? 'Praxis Linde' : 'Zweite Firma', modules: new Set(), roles: new Map() }
 			];
 		}
 		return [tenants[0], tenants[1]];
@@ -822,7 +825,7 @@ export function createMockApi(): MockApi {
 			if (!user.is_operator && (!user.may_create_company || membershipsOf(user).length > 0)) throw new ProblemError(403, 'forbidden', 'Keine Berechtigung');
 			const name = typeof body.name === 'string' ? body.name.trim() : '';
 			if (name.length < 1 || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
-			const created: MockTenant = { id: randomUUID(), name, modules: new Set(), roles: new Map([[user.id, 'owner']]) };
+			const created: MockTenant = { id: tenantId(), name, modules: new Set(), roles: new Map([[user.id, 'owner']]) };
 			tenants.push(created);
 			return send(res, 201, { id: created.id, name, role: 'owner' });
 		}

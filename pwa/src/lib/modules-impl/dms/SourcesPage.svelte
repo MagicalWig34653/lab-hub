@@ -8,9 +8,10 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { P } from './permissions';
+	import ServerPath from './ServerPath.svelte';
 	import SourceEditor from './SourceEditor.svelte';
 	import { bodyOf, ruleSentence } from './mail-rule';
-	import { keepMailLabel, keepMailOf, sourceErrorKey, statKeys, type SourceKind } from './sources';
+	import { keepMailLabel, keepMailOf, serverPath, sourceErrorKey, statKeys, type SourceKind } from './sources';
 
 	let { tenant }: { tenant: string } = $props();
 	// svelte-ignore state_referenced_locally
@@ -107,9 +108,10 @@
 
 	function summary(source: DmsSource): string {
 		const c = source.config as Record<string, unknown>;
-		if (source.kind === 'mail') return tx('dms.sources.summaryMail', { user: String(c.username ?? ''), host: String(c.host ?? ''), port: String(c.port ?? 993), mailbox: String(c.mailbox ?? 'INBOX') });
-		return tx('dms.sources.summaryFolder', { path: String(c.path ?? '') });
+		return tx('dms.sources.summaryMail', { user: String(c.username ?? ''), host: String(c.host ?? ''), port: String(c.port ?? 993), mailbox: String(c.mailbox ?? 'INBOX') });
 	}
+
+	const folderPath = (source: DmsSource) => serverPath(tenantId, String((source.config as Record<string, unknown>).path ?? ''));
 </script>
 
 {#if editing !== undefined}
@@ -142,7 +144,11 @@
 								<span data-testid="source-row-name">{source.name}</span>
 								<span class="text-muted-foreground ml-2 text-xs font-normal">{tx(source.kind === 'mail' ? 'dms.sources.kind.mail' : 'dms.sources.kind.folder')}</span>
 							</h2>
-							<p class="text-muted-foreground text-xs" data-testid="source-summary">{summary(source)}</p>
+							{#if source.kind === 'folder'}
+								<ServerPath label={tx('dms.serverPath.consume')} path={folderPath(source)} />
+							{:else}
+								<p class="text-muted-foreground text-xs" data-testid="source-summary">{summary(source)}</p>
+							{/if}
 							{#if source.kind === 'mail'}
 								<p class="text-muted-foreground text-xs" data-testid="source-keep-mail-state">{tx('dms.sources.summaryKeepMail', { mode: tx(keepMailLabel[keepMailOf(source.config as Record<string, unknown>)]) })}</p>
 								{@const body = bodyOf(source.config as Record<string, unknown>)}
@@ -189,7 +195,7 @@
 					</dl>
 
 					{#if source.last_error}
-						<p role="alert" class="text-destructive mt-2 text-sm" data-testid="source-error" data-code={source.last_error}>{tx(sourceErrorKey(source.last_error), { code: source.last_error })}</p>
+						<p role="alert" class="text-destructive mt-2 text-sm" data-testid="source-error" data-code={source.last_error}>{tx(sourceErrorKey(source.last_error), { code: source.last_error, path: folderPath(source) ?? '' })}</p>
 					{/if}
 					{#if notes[source.id]}<p role="status" class="mt-2 text-sm" data-testid="source-note">{notes[source.id]}</p>{/if}
 					{#if test === 'running'}

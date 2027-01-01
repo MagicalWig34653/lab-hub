@@ -164,17 +164,6 @@ enum KS {
         if let r = name.range(of: ",\\s{0,3}\\d", options: .regularExpression) { name = String(name[..<r.lowerBound]) }
         return trimValue(name)
     }
-
-    /// Hat eine der ersten `n` nicht leeren Zeilen (Briefkopf/Titel) einen Treffer? Liefert die Zeile.
-    static func headLine(_ rx: Rx, _ ns: NSString, first n: Int = 12) -> (text: String, range: NSRange, index: Int)? {
-        var seen = 0
-        for l in lines(ns, limit: 80) where !l.text.trimmingCharacters(in: .whitespaces).isEmpty {
-            seen += 1
-            if seen > n { break }
-            if rx.first(l.text as NSString) != nil { return l }
-        }
-        return nil
-    }
 }
 
 /// Lässt Detektoren je Art Obergrenzen setzen („Struktur fehlt“), mit Begründung.
