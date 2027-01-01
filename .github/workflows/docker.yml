@@ -30,7 +30,13 @@ jobs:
           file: Dockerfile
           target: pwa-files
           build-args: BUILD_REVISION=${{ github.sha }}
+          # an attestation would be written next to the files and end up in the images
+          provenance: false
           outputs: type=local,dest=${{ runner.temp }}/pwa-files
+      - name: Only the PWA was exported
+        run: |
+          test -f "$RUNNER_TEMP/pwa-files/index.html"
+          [ ! -e "$RUNNER_TEMP/pwa-files/provenance.json" ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pwa-files
