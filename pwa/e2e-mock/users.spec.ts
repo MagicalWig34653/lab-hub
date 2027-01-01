@@ -153,6 +153,7 @@ test('a person without a company founds her own and is invited into another one 
 });
 
 test('every action on an account says what it does before and what it did afterwards', async ({ page, browser }) => {
+	test.setTimeout(60_000); // several accounts and sessions: 18 s on a CI runner, the default limit is 20 s
 	await bootstrap(page);
 	const jonas = await signIn(browser, await add(page, 'Jonas Beispiel', false), 'jonas');
 	await expect(jonas.getByTestId('found-company')).toContainText('bitte den Betreiber');
