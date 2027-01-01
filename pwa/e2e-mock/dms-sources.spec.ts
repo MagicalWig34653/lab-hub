@@ -133,6 +133,7 @@ test('card 8346CF56: the mail source says what is stored; the choice for the who
 	await expect(page.getByLabel('Ganze Mail speichern')).toHaveValue('relevant');
 	await expect(keep.locator('option')).toHaveText(['Nie', 'Nur bei Geschäftsdokumenten', 'Immer']);
 	await expect(hint).toContainText('speichert er auch die ganze Mail mit Absender, Text und allen Anhängen');
+	await expect(hint).toContainText('Bei jeder anderen Mail, auch privater, vermerkt er Absender, Betreff und Datum bei jedem Anhang.');
 	await expect(page.getByTestId('source-mail-rule')).not.toContainText('nur Anhänge');
 	await keep.selectOption('never');
 	await expect(hint).toHaveText('Die ganze Mail wird nicht gespeichert. Absender, Betreff und Datum werden bei jedem Anhang vermerkt.');
