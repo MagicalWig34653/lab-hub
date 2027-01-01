@@ -83,7 +83,7 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	sql(`DROP TRIGGER dms_documents_kind_conflict ON dms_documents; DROP TRIGGER dms_document_types_counts_as ON dms_document_types;
 		DROP TRIGGER dms_document_types_kind_conflicts ON dms_document_types; DROP FUNCTION dms_resolve_kind_conflicts(), dms_clear_kind_conflict(), dms_default_counts_as(), dms_kind_of_name(text);
 		ALTER TABLE dms_documents DROP COLUMN kind_conflict; ALTER TABLE dms_document_types DROP COLUMN counts_as;
-		DELETE FROM _fluent_migrations WHERE name = 'dms_058_kinds'`);
+		DELETE FROM _fluent_migrations WHERE name = 'dms_059_kinds'`);
 	execFileSync(process.env.E2E_APP_BIN!, ['migrate', '--yes'], { env: { ...process.env, DB_NAME: process.env.E2E_DB_NAME! }, stdio: 'inherit' });
 	expect(sql("SELECT string_agg(name || ':' || counts_as, ',' ORDER BY name) FROM dms_document_types")).toBe('Mietvertrag Garage:contract,Nebenkosten:other,Rechnungen:invoice');
 	expect(sql("SELECT string_agg(title, ',' ORDER BY title) FROM dms_documents WHERE kind_conflict IS NOT NULL")).toBe('Rechnung Garagentor');

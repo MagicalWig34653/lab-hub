@@ -9,7 +9,7 @@ describe('one kind field (card C7552498)', () => {
 
 	it('lists every kind once: a row named like a built-in kind stands in its place', () => {
 		const { builtIn, own } = kindGroups(rows);
-		expect(builtIn).toHaveLength(9);
+		expect(builtIn).toHaveLength(10);
 		expect(builtIn[0]).toEqual({ value: 'a', label: 'Rechnung' });
 		expect(builtIn.map((o) => o.value)).toContain(`${BUILTIN_PREFIX}contract`);
 		expect(own).toEqual([{ value: 'b', label: 'Nebenkosten' }]);

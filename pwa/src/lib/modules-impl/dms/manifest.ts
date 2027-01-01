@@ -86,6 +86,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.processing.phase.retrying': 'Vorübergehender Fehler, die Verarbeitung wird wiederholt …',
 
 			'dms.detail.back': 'Zurück zur Liste',
+			'dms.detail.loadHint': 'Prüfe deine Verbindung und versuche es noch einmal. Das Dokument selbst ist davon nicht betroffen.',
 			'dms.detail.download': 'Original herunterladen',
 			'dms.detail.noDownload': 'Das Original kann mit deiner Rolle nicht heruntergeladen werden.',
 			'dms.detail.quarantineText': 'Die Verarbeitung ist dauerhaft fehlgeschlagen ({code}). Das Original bleibt erhalten, ist aber nicht durchsuchbar.',
@@ -190,6 +191,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.processing.phase.retrying': 'Temporary error, processing will be retried …',
 
 			'dms.detail.back': 'Back to the list',
+			'dms.detail.loadHint': 'Check your connection and try again. The document itself is not affected.',
 			'dms.detail.download': 'Download original',
 			'dms.detail.noDownload': 'Your role cannot download the original.',
 			'dms.detail.quarantineText': 'Processing failed permanently ({code}). The original is kept but not searchable.',

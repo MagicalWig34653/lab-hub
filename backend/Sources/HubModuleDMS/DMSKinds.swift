@@ -8,8 +8,8 @@ import HubCore
 // Expand only: both old values stay where they were, so the previous release keeps working after a rollback (removal not before the release after next).
 
 struct CreateDMSKinds: AsyncMigration {
-    let name = "dms_058_kinds"
-    private static let kinds = "'invoice', 'receipt', 'contract', 'letter', 'bank_statement', 'insurance', 'tax_notice', 'reminder', 'other'"
+    let name = "dms_059_kinds"
+    private static let kinds = "'invoice', 'credit_note', 'receipt', 'contract', 'letter', 'bank_statement', 'insurance', 'tax_notice', 'reminder', 'other'"
 
     func prepare(on db: any Database) async throws {
         try await run(db, [
@@ -20,6 +20,7 @@ struct CreateDMSKinds: AsyncMigration {
             CREATE FUNCTION dms_kind_of_name(n text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
               SELECT CASE
                 WHEN lower(n) IN ('invoice', 'rechnung', 'eingangsrechnung', 'ausgangsrechnung', 'rechnungen') THEN 'invoice'
+                WHEN lower(n) IN ('credit_note', 'credit note', 'gutschrift', 'gutschriften') THEN 'credit_note'
                 WHEN lower(n) IN ('receipt', 'quittung', 'kassenbon', 'beleg', 'belege') THEN 'receipt'
                 WHEN lower(n) IN ('contract', 'vertrag', 'verträge') THEN 'contract'
                 WHEN lower(n) IN ('letter', 'brief', 'briefe', 'behoerdenbrief', 'behördenbrief') THEN 'letter'
@@ -45,6 +46,7 @@ struct CreateDMSKinds: AsyncMigration {
             UPDATE dms_documents d SET kind_conflict = x.kind FROM dms_document_types t, dms_extractions x
             WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id AND x.tenant_id = d.tenant_id AND x.document_id = d.id
               AND x.kind_certain AND x.kind <> 'other' AND x.kind <> t.counts_as
+              AND NOT (x.kind = 'credit_note' AND t.counts_as = 'invoice')
             """,
             // New rows from the import, filed records or the previous release after a rollback.
             """
@@ -91,7 +93,8 @@ struct CreateDMSKinds: AsyncMigration {
 
 enum DMSKinds {
     /// The kind a document counts as (aliases `d` = dms_documents, `x` = dms_extractions): the chosen one, else the detected one.
-    static let effective = "COALESCE((SELECT ot.counts_as FROM dms_document_types ot WHERE ot.tenant_id = d.tenant_id AND ot.id = d.document_type_id), x.kind)"
+    /// A credit note is filed with the invoices (card 87B0610A) and stays a credit note there.
+    static let effective = "COALESCE((SELECT CASE WHEN ot.counts_as = 'invoice' AND x.kind = 'credit_note' THEN x.kind ELSE ot.counts_as END FROM dms_document_types ot WHERE ot.tenant_id = d.tenant_id AND ot.id = d.document_type_id), x.kind)"
     static let certain = "CASE WHEN d.document_type_id IS NOT NULL THEN true ELSE x.kind_certain END"
 
     /// `kind_id` is the new name of `document_type_id`; during the transition both are taken, never with two different values.
@@ -111,7 +114,7 @@ enum DMSKinds {
 
     /// Names (lowercased) under which an own kind is the built-in one; the first is used when it is created.
     private static let builtIn: [DocumentKind: [String]] = [
-        .invoice: ["Rechnung", "invoice"], .receipt: ["Beleg", "receipt", "quittung"], .contract: ["Vertrag", "contract"], .letter: ["Brief", "letter"],
+        .invoice: ["Rechnung", "invoice"], .creditNote: ["Gutschrift", "credit_note", "credit note"], .receipt: ["Beleg", "receipt", "quittung"], .contract: ["Vertrag", "contract"], .letter: ["Brief", "letter"],
         .bankStatement: ["Kontoauszug", "bank_statement", "bank statement"], .insurance: ["Versicherung", "insurance"],
         .taxNotice: ["Steuerbescheid", "tax_notice", "tax notice"], .reminder: ["Mahnung", "reminder"], .other: ["Sonstiges", "other"]]
 

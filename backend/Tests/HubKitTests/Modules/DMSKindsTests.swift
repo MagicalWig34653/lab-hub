@@ -66,6 +66,8 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         _ = try await document(w, "garage3", type: t("Mietvertrag Garage"), detected: "letter")
         _ = try await document(w, "pay", type: t("Lohnabrechnung"), detected: "other")
         _ = try await document(w, "notype", detected: "reminder")
+        // A filed credit note lies with the outgoing invoices and stays a credit note.
+        _ = try await document(w, "credit", type: t("Rechnungen"), detected: "credit_note")
         let before = try await scalar(Self.state, as: String.self)
 
         try await CreateDMSKinds().prepare(on: app1.db(.psql))
@@ -89,6 +91,8 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         r = try await call(app1, .PATCH, api(w) + "/types/\(t("Mietvertrag Garage"))", json: ["counts_as": "letter"], token: w.alice.token)
         XCTAssertEqual(r.status, .ok, "\(r.json)")
         try await aEq(try await titles(w, "kind_conflict=true"), ["clash"])
+
+        try await aEq(try await titles(w, "kind=credit_note"), ["credit"])
 
         // Acknowledging ends the notice, nothing else changes.
         r = try await call(app1, .DELETE, api(w) + "/kind-conflicts", token: w.alice.token)

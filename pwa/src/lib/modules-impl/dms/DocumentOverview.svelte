@@ -69,6 +69,7 @@
 		doc_date?: string | null;
 		document_type_id?: string | null;
 		kind_conflict?: string | null;
+		kind?: string | null;
 		correspondent_id?: string | null;
 		asn?: number | null;
 		status: DmsDocument['status'];
@@ -755,7 +756,7 @@
 											/>
 										</label>
 									{/if}
-									{#if row.document_type_id && nameOf(masters.types, row.document_type_id)}<KindBadge label={nameOf(masters.types, row.document_type_id)} />
+									{#if row.kind !== 'credit_note' && row.document_type_id && nameOf(masters.types, row.document_type_id)}<KindBadge label={nameOf(masters.types, row.document_type_id)} />
 									{:else if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
 								</div>
 							</td>

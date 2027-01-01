@@ -182,7 +182,7 @@ function snippet(text: string, tokens: string[]): string | null {
 
 /** Card C7552498: own kinds named like a built-in one count as it (the backend stores this as counts_as). */
 const BUILTIN_NAMES: Record<string, string> = {
-	invoice: 'Rechnung', receipt: 'Beleg', contract: 'Vertrag', letter: 'Brief', bank_statement: 'Kontoauszug',
+	invoice: 'Rechnung', credit_note: 'Gutschrift', receipt: 'Beleg', contract: 'Vertrag', letter: 'Brief', bank_statement: 'Kontoauszug',
 	insurance: 'Versicherung', tax_notice: 'Steuerbescheid', reminder: 'Mahnung', other: 'Sonstiges'
 };
 

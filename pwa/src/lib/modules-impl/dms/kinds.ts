@@ -8,6 +8,7 @@ import { KIND_LABEL, KINDS } from './overview';
  */
 const NAMES: Record<DmsDocumentKind, string[]> = {
 	invoice: ['rechnung', 'invoice'],
+	credit_note: ['gutschrift', 'credit_note', 'credit note'],
 	receipt: ['beleg', 'receipt', 'quittung'],
 	contract: ['vertrag', 'contract'],
 	letter: ['brief', 'letter'],

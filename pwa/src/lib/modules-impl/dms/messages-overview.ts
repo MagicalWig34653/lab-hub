@@ -6,6 +6,7 @@ export const overviewDe: Record<string, string> = {
 	'dms.nav.inbox': 'Eingang',
 
 	'dms.kind.invoice': 'Rechnung',
+	'dms.kind.credit_note': 'Gutschrift',
 	'dms.kind.receipt': 'Beleg',
 	'dms.kind.contract': 'Vertrag',
 	'dms.kind.letter': 'Brief',
@@ -41,7 +42,10 @@ export const overviewDe: Record<string, string> = {
 	'dms.fact.title': 'Betreff / Titel',
 
 	'dms.facts.title': 'Erkannte Fakten',
+	'dms.facts.titleRecord': 'Angaben aus dem Beleg',
 	'dms.facts.rerun': 'Erkennung neu ausführen',
+	'dms.facts.rerunRecord': 'Angaben neu übernehmen',
+	'dms.facts.recordNumber': 'Belegnummer',
 	'dms.facts.none': 'Noch nichts erkannt (die Verarbeitung läuft noch oder es gibt keinen Text).',
 	'dms.facts.noFacts': 'Es wurden keine Fakten gefunden.',
 	'dms.facts.score': 'Art mit {percent} % Wahrscheinlichkeit',
@@ -256,6 +260,7 @@ export const overviewEn: Record<string, string> = {
 	'dms.nav.inbox': 'Inbox',
 
 	'dms.kind.invoice': 'Invoice',
+	'dms.kind.credit_note': 'Credit note',
 	'dms.kind.receipt': 'Receipt',
 	'dms.kind.contract': 'Contract',
 	'dms.kind.letter': 'Letter',
@@ -291,7 +296,10 @@ export const overviewEn: Record<string, string> = {
 	'dms.fact.title': 'Subject / title',
 
 	'dms.facts.title': 'Recognised facts',
+	'dms.facts.titleRecord': 'Details from the record',
 	'dms.facts.rerun': 'Run recognition again',
+	'dms.facts.rerunRecord': 'Take over the details again',
+	'dms.facts.recordNumber': 'Record number',
 	'dms.facts.none': 'Nothing recognised yet (processing is still running or there is no text).',
 	'dms.facts.noFacts': 'No facts were found.',
 	'dms.facts.score': 'Kind with {percent} % likelihood',
