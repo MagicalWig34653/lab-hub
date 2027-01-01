@@ -91,7 +91,7 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         let s = try await setup()
         try await docs(s, true)
         let invoice = try await finalDocument(s)
-        let seriesID = try await value("SELECT id::text AS v FROM invoice_number_series LIMIT 1", as: String.self)
+        let seriesID = try await value("SELECT id::text AS v FROM invoice_series LIMIT 1", as: String.self)
         var types: [String: String] = [:]
         for kind in ["credit_note", "quote"] {
             let t = try await call(app1, .POST, base(s.w.tenantA) + "/document-types", json: ["code": kind, "name": kind, "kind": kind, "default_series_id": seriesID], token: s.w.alice.token)
@@ -112,6 +112,47 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         try await sweep()
         let titles = try await listed(s).compactMap { $0["title"] as? String }.sorted()
         XCTAssertEqual(titles, ["Gutschrift RE-0002", "Rechnung RE-0001"])
+    }
+
+    /// The text is read for the search only: nothing to review, and an invoice that is paid elsewhere never counts as overdue in docs.
+    func testReadingTheTextLeavesNothingToReviewAndNothingOverdue() async throws {
+        let s = try await setup()
+        let (_, document) = try await filed(s)
+        try await aEq(try await count("jobs", where: "kind = 'dms.ocr' AND state = 'queued'"), 1)
+        let handler = DMSOCR.handler(engine: FixedText(), tempRoot: NSTemporaryDirectory(), storeFactory: Self.store)
+        let worker = JobWorker(db: app1.db(.psql) as! any SQLDatabase, kinds: [DMSOCR.kind], handlers: [DMSOCR.kind: handler], leaseSeconds: 30,
+                               pollInterval: .milliseconds(50), retryBackoffSeconds: 0, logger: Logger(label: "test.filing"))
+        try await withWorkers([worker]) { try await count("jobs", where: "kind = 'dms.ocr' AND state = 'done'") == 1 }
+        let d = try await detail(s, document)
+        XCTAssertEqual(d.json["status"] as? String, "archived")
+        XCTAssertEqual(d.json["open_suggestions"] as? Int, 0)
+        XCTAssertEqual((d.json["extraction"] as? [String: Any])?["kind"] as? String, "invoice")
+        try await aEq(try await count("dms_extractions", where: "due_date IS NOT NULL"), 0)
+        let stats = try await call(app2, .GET, "api/v1/tenants/\(s.w.tenantA)/dms/stats", token: s.w.alice.token)
+        XCTAssertEqual(stats.json["overdue"] as? Int, 0)
+        try await aEq(try await count("files"), 1, "reading stores no second file")
+    }
+
+    struct FixedText: OCRExtracting {
+        func extract(input: URL, mime: String, workDir: URL) async throws -> OCRExtraction {
+            OCRExtraction(text: "Muster GmbH\nRechnung\nRechnungsnummer: RE-0001\nRechnungsdatum: 23.11.2026\nZahlbar bis 07.12.2026\nGesamtbetrag: 178,46 EUR\n", lang: "de", engine: "pdftotext", archive: nil, pages: 1, usedOCR: false, pdfa: false)
+        }
+    }
+
+    /// One record that cannot be filed waits for its next attempt and holds nobody up.
+    func testAFailingRecordIsTriedAgainLaterAndHoldsNobodyUp() async throws {
+        let s = try await setup()
+        for _ in 0..<2 { _ = try await finalDocument(s) }
+        try await render(2)
+        try await db.raw("UPDATE document_filings SET category = 'unheard_of', next_attempt_at = now() - interval '1 hour' WHERE title = 'Rechnung RE-0001'").run()
+        try await docs(s, true)
+        try await sweep()
+        let titles = try await listed(s).compactMap { $0["title"] as? String }
+        XCTAssertEqual(titles, ["Rechnung RE-0002"])
+        try await aEq(try await count("document_filings", where: "document_id IS NULL AND attempts = 1 AND next_attempt_at > now()"), 1)
+        try await db.raw("UPDATE document_filings SET category = 'outgoing_invoice', next_attempt_at = now() WHERE document_id IS NULL").run()
+        try await sweep()
+        try await aEq(try await count("dms_documents"), 2)
     }
 
     // MARK: docs switched off, catching up
@@ -205,7 +246,7 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         let trash = try await call(app1, .POST, dms(s, "/\(document)/trash"), json: ["reason": "weg"], token: s.w.alice.token)
         XCTAssertEqual(trash.status, .conflict)
         XCTAssertEqual(trash.problemCode, "document_linked")
-        let bulk = try await call(app1, .POST, dms(s, "/bulk-trash"), json: ["reason": "weg", "documents": [["id": document]]], token: s.w.alice.token)
+        let bulk = try await call(app1, .POST, dms(s, "/bulk-trash"), json: ["reason": "weg", "documents": [["id": document, "rev": 1]]], token: s.w.alice.token)
         XCTAssertEqual(bulk.status, .ok, "\(bulk.json)")
         XCTAssertEqual((bulk.json["results"] as? [[String: Any]])?.first?["status"] as? String, "linked")
         let purge = try await call(app1, .POST, dms(s, "/\(document)/purge"), json: ["reason": "weg"], token: s.w.alice.token)

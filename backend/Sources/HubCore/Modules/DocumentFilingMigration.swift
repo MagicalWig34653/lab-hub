@@ -15,7 +15,7 @@ struct CreateDocumentFilings: AsyncMigration {
             """
             CREATE TABLE document_filings (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,
               record_type text NOT NULL CHECK (record_type ~ '^[a-z][a-z0-9_.]{0,63}$'), record_id uuid NOT NULL,
-              category text NOT NULL CHECK (category IN ('outgoing_invoice')),
+              category text NOT NULL CHECK (category ~ '^[a-z][a-z0-9_]{0,39}$'),
               title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 300), doc_date date, contact_id uuid,
               file_id uuid NOT NULL REFERENCES files (id) ON DELETE RESTRICT,
               document_id uuid, filed_at timestamptz,
