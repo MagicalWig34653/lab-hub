@@ -9,6 +9,7 @@
 	import { workspace } from '#lib/workspace.svelte';
 	import { P } from './permissions';
 	import SourceEditor from './SourceEditor.svelte';
+	import { bodyOf, ruleSentence } from './mail-rule';
 	import { keepMailLabel, keepMailOf, sourceErrorKey, statKeys, type SourceKind } from './sources';
 
 	let { tenant }: { tenant: string } = $props();
@@ -144,6 +145,8 @@
 							<p class="text-muted-foreground text-xs" data-testid="source-summary">{summary(source)}</p>
 							{#if source.kind === 'mail'}
 								<p class="text-muted-foreground text-xs" data-testid="source-keep-mail-state">{tx('dms.sources.summaryKeepMail', { mode: tx(keepMailLabel[keepMailOf(source.config as Record<string, unknown>)]) })}</p>
+								{@const body = bodyOf(source.config as Record<string, unknown>)}
+								<p class="text-muted-foreground text-xs break-words" data-testid="source-body-state">{ruleSentence(body.mode, body.rule)}</p>
 							{/if}
 							<p class="mt-1 text-sm" data-testid="source-enabled-state">{tx(source.enabled ? 'dms.sources.enabled' : 'dms.sources.disabled')}</p>
 						</div>

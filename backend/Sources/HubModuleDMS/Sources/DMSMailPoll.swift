@@ -24,7 +24,7 @@ enum DMSMailPoll {
 
     /// Zähler eines Laufs (die IMAP-Sitzung läuft in einer nebenläufigen Closure).
     final class Tally: @unchecked Sendable {
-        private(set) var stats: [String: Int] = ["messages": 0, "ingested": 0, "duplicates": 0, "skipped": 0, "failed": 0]
+        private(set) var stats: [String: Int] = ["messages": 0, "ingested": 0, "duplicates": 0, "skipped": 0, "failed": 0]   // `existing` only with a rule: mails that matched before saving
         private(set) var failure: String?
         func add(_ key: String, _ n: Int) { stats[key, default: 0] += n }
         func fail(_ code: String) { if failure == nil { failure = code } }
@@ -49,16 +49,49 @@ enum DMSMailPoll {
             try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
                 try await session.select(config.mailbox)
                 let uids = try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains)
+                // The rule looks before any mail moves: afterwards the inbox would be empty for it.
+                let inbox = MailBodyRule.normalized(config.mailbox)
+                let requestID = "mail-\(job.id.uuidString.prefix(8).lowercased())"
+                var found: [RuleFolder] = []
+                if let rule = config.body_rule, !rule.conditions.isEmpty {
+                    found = try await applyRule(rule, source: source, config: config, session: session, tally: tally, db: db)
+                    try await session.select(config.mailbox)
+                }
+                let progress = MailRuleProgress(source: source)
                 for uid in uids.prefix(config.max_per_run) {
                     try Task.checkCancellation()
                     tally.add("messages", 1)
                     if let size = try await session.size(of: uid), size > imap.maxMessageBytes { tally.add("skipped", 1); tally.add("failed", 1); try await settle(uid, session, config); continue }
                     let raw = try await session.fetch(uid)
-                    let result = try await process(raw: raw, source: source, config: config, limits: limits, objectStore: objectStore, db: db, requestID: "mail-\(job.id.uuidString.prefix(8).lowercased())")
+                    let rule = found.first { $0.mailbox == inbox && $0.matches.contains(uid) }
+                    let result = try await process(raw: raw, source: source, config: config, limits: limits, objectStore: objectStore, db: db, requestID: requestID,
+                                                   body: config.include_body || rule?.pending.contains(uid) == true)
                     tally.add("ingested", result.ingested); tally.add("duplicates", result.duplicates)
                     tally.add("skipped", result.skipped); tally.add("failed", result.failed)
-                    if result.failed == 0 { try await settle(uid, session, config) }   // fehlgeschlagene (z. B. Quota) bleiben ungelesen und werden wiederholt
-                    else { tally.fail(result.errorCode ?? "ingest_failed") }
+                    guard result.failed == 0 else { tally.fail(result.errorCode ?? "ingest_failed"); continue }   // fehlgeschlagene (z. B. Quota) bleiben ungelesen und werden wiederholt
+                    if let rule {
+                        if rule.pending.contains(uid) { try await progress.done(uid, mailbox: inbox, on: s) }
+                        else if config.processed_mailbox?.isEmpty == false { try await progress.passOver(itemKey: bodyKey(result.messageKey), on: s) }
+                    }
+                    try await settle(uid, session, config)
+                }
+                // Everything else the rule found, read or not. Unread mails of the inbox wait for their turn above.
+                var left = config.max_per_run
+                for folder in found {
+                    let todo = folder.pending.subtracting(folder.mailbox == inbox ? uids : []).sorted().prefix(left)
+                    guard !todo.isEmpty else { continue }
+                    left -= todo.count
+                    try await session.select(folder.mailbox, readOnly: true)
+                    for uid in todo {
+                        try Task.checkCancellation()
+                        guard let size = try await session.size(of: uid) else { continue }   // gone in the meantime
+                        tally.add("messages", 1)
+                        if size > imap.maxMessageBytes { tally.add("skipped", 1); try await progress.done(uid, mailbox: folder.mailbox, on: s); continue }
+                        let raw = try await session.fetch(uid)
+                        let result = try await processBody(raw: raw, source: source, limits: limits, objectStore: objectStore, db: db, requestID: requestID)
+                        tally.add("ingested", result.ingested); tally.add("duplicates", result.duplicates); tally.add("skipped", result.skipped); tally.add("failed", result.failed)
+                        if result.failed == 0 { try await progress.done(uid, mailbox: folder.mailbox, on: s) } else { tally.fail(result.errorCode ?? "ingest_failed") }
+                    }
                 }
             }
             failure = tally.failure
@@ -80,35 +113,88 @@ enum DMSMailPoll {
         if let target = config.processed_mailbox, !target.isEmpty { try await session.moveOrCopy(uid, to: target) }
     }
 
-    struct MessageResult { var ingested = 0, duplicates = 0, skipped = 0, failed = 0; var errorCode: String? }
+    /// Mails of one folder that match the rule, and those of them that still need work.
+    struct RuleFolder: Sendable { let mailbox: String, matches: Set<UInt32>, pending: Set<UInt32> }
+
+    /// Looks into every folder of the rule without changing it. A missing folder is an error of the source, but the others still count.
+    private static func applyRule(_ rule: MailBodyRule, source: DMSSourceRow, config: MailSourceConfig, session: IMAPSession, tally: Tally, db: any Database) async throws -> [RuleFolder] {
+        let progress = MailRuleProgress(source: source)
+        var found: [RuleFolder] = []
+        for scope in rule.scopes(own: [config.mailbox] + [config.processed_mailbox].compactMap { $0 }.filter { !$0.isEmpty }) {
+            do { try await session.select(scope.mailbox, readOnly: true) }
+            catch let e as IMAPError where e == .mailbox { tally.fail(scope.named ? "rule_folder_not_found" : IMAPError.mailbox.code); continue }
+            let matches = try await session.matches(scope, all: rule.match == "all", from: config.sender_contains, subject: config.subject_contains)
+            let (pending, existing) = try await progress.open(mailbox: scope.mailbox, validity: session.uidValidity.flatMap(Int64.init) ?? 0, matches: matches, on: db)
+            if existing > 0 { tally.add("existing", existing) }
+            found.append(RuleFolder(mailbox: scope.mailbox, matches: matches, pending: pending))
+        }
+        return found
+    }
+
+    struct MessageResult {
+        var ingested = 0, duplicates = 0, skipped = 0, failed = 0
+        var errorCode: String?
+        var messageKey = ""
+
+        mutating func attempt(_ work: () async throws -> SourceIngestOutcome) async {
+            do {
+                switch try await work() {
+                case .ingested: ingested += 1
+                case .duplicate: duplicates += 1
+                case .unsupportedType, .tooLarge: skipped += 1
+                }
+            } catch let e as HubError { failed += 1; errorCode = e.code == "storage_quota_exceeded" ? e.code : "ingest_failed" } catch { failed += 1; errorCode = "ingest_failed" }
+        }
+    }
+
+    static func messageKey(_ mail: ParsedMail, raw: Data) -> String {
+        mail.messageID ?? "nomsgid:" + DMSSourceIngest.itemKey(String(decoding: raw.prefix(4096), as: UTF8.self), "\(raw.count)")
+    }
+    private static func bodyKey(_ messageKey: String) -> String { DMSSourceIngest.itemKey("mailbody", messageKey) }
+    private static func wholeMailKey(_ messageKey: String) -> String { DMSSourceIngest.itemKey("maileml", messageKey) }
+
+    /// Only the text of a mail the rule found. A mail that is stored as a whole holds its text already.
+    static func processBody(raw: Data, source: DMSSourceRow, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database, requestID: String) async throws -> MessageResult {
+        let mail = MailParser.parse(raw)
+        var result = MessageResult(messageKey: messageKey(mail, raw: raw))
+        try await ingestBody(mail, into: &result, source: source, limits: limits, objectStore: objectStore, db: db, requestID: requestID)
+        if result.ingested + result.duplicates + result.failed + result.skipped == 0 { result.skipped += 1 }   // no text
+        return result
+    }
+
+    private static func ingestBody(_ mail: ParsedMail, into result: inout MessageResult, source: DMSSourceRow, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database, requestID: String) async throws {
+        guard let body = mail.textBody?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty else { return }
+        if try await DMSSourceIngest.existingDocument(source: source, key: wholeMailKey(result.messageKey), db: db) != nil { result.duplicates += 1; return }
+        let pdf = MailBodyPDF.render(subject: mail.subject, from: mail.from, date: mail.date, body: body)
+        let key = bodyKey(result.messageKey), idRef = String(result.messageKey.prefix(300))
+        await result.attempt {
+            try await DMSSourceIngest.ingest(bytes: pdf, filename: "mail.pdf", title: String((mail.subject?.isEmpty == false ? mail.subject! : "Mail").prefix(300)),
+                                             itemKey: { _ in key }, sender: mail.from, header: .init(subject: mail.subject, date: mail.date), originRef: "mail:\(idRef)#body",
+                                             source: source, ingestSource: .mail, limits: limits, config: objectStore, requestID: requestID, db: db)
+        }
+    }
 
     /// Verarbeitet eine Nachricht (ohne IMAP). Ein Element, das nach dem Commit erneut kommt, zählt als Duplikat.
-    static func process(raw: Data, source: DMSSourceRow, config: MailSourceConfig, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database, requestID: String) async throws -> MessageResult {
+    static func process(raw: Data, source: DMSSourceRow, config: MailSourceConfig, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database, requestID: String,
+                        body: Bool? = nil) async throws -> MessageResult {
         let mail = MailParser.parse(raw)
-        let messageKey = mail.messageID ?? "nomsgid:" + DMSSourceIngest.itemKey(String(decoding: raw.prefix(4096), as: UTF8.self), "\(raw.count)")
+        let messageKey = messageKey(mail, raw: raw)
         let idRef = String(messageKey.prefix(300))
         let header = DMSSourceIngest.MailHeader(subject: mail.subject, date: mail.date)
-        var result = MessageResult()
-        func note(_ outcome: SourceIngestOutcome) {
-            switch outcome {
-            case .ingested: result.ingested += 1
-            case .duplicate: result.duplicates += 1
-            case .unsupportedType, .tooLarge: result.skipped += 1
-            }
-        }
-        func attempt(_ work: () async throws -> SourceIngestOutcome) async {
-            do { note(try await work()) } catch let e as HubError { result.failed += 1; result.errorCode = e.code == "storage_quota_exceeded" ? e.code : "ingest_failed" } catch { result.failed += 1; result.errorCode = "ingest_failed" }
-        }
+        var result = MessageResult(messageKey: messageKey)
         // WP-D7: Die Mail selbst ist das Original (.eml, byte-identisch). Ob sie abgelegt wird, bestimmt `keep_mail`; im Standard (`relevant`), wenn der Mailtext
         // (Betreff + Text bzw. aus HTML abgeleiteter Text) als Dokumentart erkannt wird. Der Text kommt in den Suchindex, der HTML-Teil als Derivat (nie aktiv ausgeliefert).
         let indexText = mail.indexText
         let mode = config.keep_mail ?? "relevant"
-        let keep = mode == "always" || (mode == "relevant" && DocumentExtractor.extract(ExtractionInput(text: indexText, subject: mail.subject, sender: mail.from)).kind != .other)
+        // One mail is one document: once its text came in as a PDF, the whole mail is not stored on top, and the other way round (below).
+        let hasText = try await DMSSourceIngest.existingDocument(source: source, key: bodyKey(messageKey), db: db) != nil
+        let wanted = mode == "always" || (mode == "relevant" && DocumentExtractor.extract(ExtractionInput(text: indexText, subject: mail.subject, sender: mail.from)).kind != .other)
+        let keep = wanted && !hasText
         var mailDocument: UUID?
         if keep {
-            let eml = DMSSourceIngest.itemKey("maileml", messageKey)
+            let eml = wholeMailKey(messageKey)
             let subjectName = DMSSourceIngest.cleanName(mail.subject.map { String($0.prefix(100)) + ".eml" }) ?? "mail.eml"
-            await attempt {
+            await result.attempt {
                 let htmlData = mail.htmlBody.map { Data($0.utf8) }
                 let outcome = try await DMSSourceIngest.ingest(bytes: raw, filename: subjectName, title: String((mail.subject?.isEmpty == false ? mail.subject! : "Mail").prefix(300)),
                                                                itemKey: { _ in eml }, sender: mail.from, header: header, originRef: "mail:\(idRef)", source: source, ingestSource: .mail, limits: limits,
@@ -125,7 +211,7 @@ enum DMSMailPoll {
             index += 1
             if attachment.isInline, attachment.hasContentID { result.skipped += 1; continue }   // eingebettete Bilder (Signaturen, Logos)
             let name = DMSSourceIngest.cleanName(attachment.filename)
-            await attempt {
+            await result.attempt {
                 try await DMSSourceIngest.ingest(bytes: attachment.data, filename: name, title: DMSSourceIngest.title(fromFilename: name, fallback: "Mailanhang"),
                                                  itemKey: { DMSSourceIngest.itemKey("mail", messageKey, $0) }, sender: mail.from, header: header, originRef: "mail:\(idRef)#\(index)",
                                                  source: source, ingestSource: .mail, limits: limits, config: objectStore, requestID: requestID,
@@ -136,14 +222,7 @@ enum DMSMailPoll {
                                                  } }, db: db)
             }
         }
-        if config.include_body, let body = mail.textBody?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
-            let pdf = MailBodyPDF.render(subject: mail.subject, from: mail.from, date: mail.date, body: body)
-            await attempt {
-                try await DMSSourceIngest.ingest(bytes: pdf, filename: "mail.pdf", title: String((mail.subject?.isEmpty == false ? mail.subject! : "Mail").prefix(300)),
-                                                 itemKey: { _ in DMSSourceIngest.itemKey("mailbody", messageKey) }, sender: mail.from, header: header, originRef: "mail:\(idRef)#body",
-                                                 source: source, ingestSource: .mail, limits: limits, config: objectStore, requestID: requestID, db: db)
-            }
-        }
+        if body ?? config.include_body, !keep { try await ingestBody(mail, into: &result, source: source, limits: limits, objectStore: objectStore, db: db, requestID: requestID) }
         return result
     }
 
@@ -155,7 +234,9 @@ enum DMSMailPoll {
             let previousError = try await s.raw("SELECT last_status = 'error' AS e FROM dms_sources WHERE tenant_id = \(bind: tenant) AND id = \(bind: source.id)").first()?.decode(column: "e", as: Bool?.self) ?? false
             computed = min(3600, config.interval_seconds * ((previousError ?? false) ? 4 : 2))
         }
-        let delay = computed
+        // A rule that was changed during this run must see the mail box as it is now, not after the next interval.
+        let epoch = try await DMSSources.row(source.id, tenant: tenant, on: s)?.ruleEpoch
+        let delay = epoch == source.ruleEpoch ? computed : 0
         _ = try await dmsTransaction(db) { _, t in
             try await DMSSources.record(source.id, tenant: tenant, stats: stats, error: failure, on: t)
             try await DMSSources.schedule(source: source.id, tenant: tenant, delaySeconds: delay, expedite: false, afterJob: job.id, on: t)

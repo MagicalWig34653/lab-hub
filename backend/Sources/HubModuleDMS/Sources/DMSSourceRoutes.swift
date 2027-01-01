@@ -21,6 +21,8 @@ private func json(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Re
     return Response(status: status, headers: headers, body: .init(data: try JSONEncoder().encode(body)))
 }
 
+private struct MailFolderList: Encodable, Sendable { var ok: Bool; var folders: [MailFolder]?; var colors: Bool?; var error: String? }
+
 extension DMSModule {
     func registerSourceRoutes(_ routes: ModuleRoutes, module: DMSModule) {
         let box = module.secretBox
@@ -73,6 +75,45 @@ extension DMSModule {
             }
             try await AuditLog.record(AuditEvent(action: "dms.source.tested", actor: try req.requireAuth().user.id, tenant: tenant, subjectType: "dms.source", subjectID: source.id.uuidString,
                                                  meta: ["ok": .number(result["ok"] == .bool(true) ? 1 : 0)], requestID: req.requestId), on: s)
+            return try json(result)
+        }
+
+        // Folders of the mail server for the rule in the form, before a new source is saved. The stored password only goes to the stored connection.
+        routes.on(.POST, "sources", "mail-folders", permission: "dms.source.manage") { req in
+            let tenant = try req.requireTenant().tenantID
+            let s = try sql(req.db)
+            var body = try jsonBody(req)
+            let given = body.removeValue(forKey: "password"), sourceID = body.removeValue(forKey: "source")
+            for key in body.keys where !["host", "port", "username"].contains(key) { throw DMSError.invalid(key, "unknown") }
+            let config = try JSONDecoder().decode(MailSourceConfig.self, from: try DMSSources.validate(kind: .mail, config: body))
+            var stored: DMSSourceRow?
+            if let sourceID {
+                guard let text = sourceID as? String, let id = UUID(uuidString: text), let row = try await DMSSources.row(id, tenant: tenant, on: s), row.kind == .mail else { throw DMSError.notFound }
+                stored = row
+            }
+            let password: String
+            if let given {
+                guard let text = given as? String, !text.isEmpty, text.utf8.count <= 512 else { throw DMSError.invalid("password") }
+                password = text
+            } else {
+                guard let stored, let sealed = stored.secretEnc else { throw DMSError.invalid("password", "required") }
+                let own = try stored.decode(MailSourceConfig.self)
+                guard own.host == config.host, own.port == config.port, own.username == config.username else { throw DMSError.invalid("password", "required") }
+                guard let box else { throw DMSError.invalid("password", "secret_key_missing") }
+                do { password = try box.open(sealed, tenant: tenant, source: stored.id) } catch { throw DMSError.invalid("password", "secret_unreadable") }
+            }
+            var imap = IMAPOptions.fromEnvironment()
+            imap.sessionTimeout = .seconds(30)
+            var result = MailFolderList(ok: false)
+            do {
+                result = try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
+                    let folders = try await session.folders()
+                    try await session.select("INBOX")
+                    return MailFolderList(ok: true, folders: folders, colors: session.keepsKeywords)
+                }
+            } catch let e as IMAPError { result.error = e.code }
+            try await AuditLog.record(AuditEvent(action: "dms.source.folders_listed", actor: try req.requireAuth().user.id, tenant: tenant, subjectType: "dms.source", subjectID: stored?.id.uuidString ?? "new",
+                                                 meta: ["ok": .number(result.ok ? 1 : 0)], requestID: req.requestId), on: s)
             return try json(result)
         }
 

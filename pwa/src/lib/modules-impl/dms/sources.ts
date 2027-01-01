@@ -1,4 +1,5 @@
 import type { DmsSource, DmsSourceInput } from '#lib/api/client';
+import { bodyOf, ruleProblems, type BodyMode, type MailRule } from './mail-rule';
 
 /** Whether the mail itself is stored (`config.keep_mail`); the backend treats a missing value as `relevant`. */
 export const keepMailModes = ['never', 'relevant', 'always'] as const;
@@ -27,7 +28,8 @@ export interface MailDraft {
 	interval_seconds: string;
 	sender_contains: string;
 	subject_contains: string;
-	include_body: boolean;
+	body_mode: BodyMode;
+	body_rule: MailRule;
 	keep_mail: KeepMail;
 	max_per_run: string;
 }
@@ -48,7 +50,8 @@ export const emptyMail = (): MailDraft => ({
 	interval_seconds: '120',
 	sender_contains: '',
 	subject_contains: '',
-	include_body: false,
+	body_mode: 'never',
+	body_rule: { match: 'any', conditions: [] },
 	keep_mail: 'relevant',
 	max_per_run: '50'
 });
@@ -58,6 +61,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'n
 
 export function mailFromSource(source: DmsSource): MailDraft {
 	const c = source.config as Record<string, unknown>;
+	const body = bodyOf(c);
 	return {
 		host: str(c.host),
 		port: str(c.port) || '993',
@@ -68,7 +72,8 @@ export function mailFromSource(source: DmsSource): MailDraft {
 		interval_seconds: str(c.interval_seconds) || '120',
 		sender_contains: str(c.sender_contains),
 		subject_contains: str(c.subject_contains),
-		include_body: c.include_body === true,
+		body_mode: body.mode,
+		body_rule: body.rule,
 		keep_mail: keepMailOf(c),
 		max_per_run: str(c.max_per_run) || '50'
 	};
@@ -105,6 +110,7 @@ export function validateMail(draft: MailDraft, name: string, editing: boolean): 
 			break;
 		}
 	}
+	if (draft.body_mode === 'rules') problems.push(...ruleProblems(draft.body_rule));
 	return problems;
 }
 export function validateFolder(draft: FolderDraft, name: string): string[] {
@@ -125,10 +131,15 @@ export function mailConfig(draft: MailDraft): Record<string, unknown> {
 		username: draft.username.trim(),
 		mailbox: draft.mailbox.trim() || 'INBOX',
 		interval_seconds: int(draft.interval_seconds),
-		include_body: draft.include_body,
+		include_body: draft.body_mode === 'always',
 		keep_mail: draft.keep_mail,
 		max_per_run: int(draft.max_per_run)
 	};
+	if (draft.body_mode === 'rules') {
+		// folder names stay as the server wrote them
+		const conditions = draft.body_rule.conditions.map((c) => ({ type: c.type, value: c.type === 'folder' ? c.value : c.value.trim() }));
+		config.body_rule = { match: draft.body_rule.match, conditions };
+	}
 	if (draft.processed_mailbox.trim()) config.processed_mailbox = draft.processed_mailbox.trim();
 	if (draft.sender_contains.trim()) config.sender_contains = draft.sender_contains.trim();
 	if (draft.subject_contains.trim()) config.subject_contains = draft.subject_contains.trim();
@@ -154,6 +165,8 @@ export const sourceErrorKeys: Record<string, string> = {
 	imap_mailbox_not_found: 'dms.sources.error.imap_mailbox_not_found',
 	imap_timeout: 'dms.sources.error.imap_timeout',
 	imap_response_too_large: 'dms.sources.error.imap_response_too_large',
+	imap_search_not_supported: 'dms.sources.error.imap_search_not_supported',
+	rule_folder_not_found: 'dms.sources.error.rule_folder_not_found',
 	target_not_allowed: 'dms.sources.error.target_not_allowed',
 	local_network_blocked: 'dms.sources.error.local_network_blocked',
 	host_not_allowed: 'dms.sources.error.host_not_allowed',
@@ -189,6 +202,7 @@ export const statKeys: Record<SourceKind, { key: string; label: string }[]> = {
 		{ key: 'ingested', label: 'dms.sources.stat.ingested' },
 		{ key: 'duplicates', label: 'dms.sources.stat.duplicates' },
 		{ key: 'skipped', label: 'dms.sources.stat.skipped' },
+		{ key: 'existing', label: 'dms.sources.stat.existing' },
 		{ key: 'failed', label: 'dms.sources.stat.failed' }
 	],
 	folder: [

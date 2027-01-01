@@ -78,7 +78,8 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
     }
 
     func text(_ subject: String, _ id: String, from: String = "Muster Handel <billing@example.org>") -> Data {
-        message(from: from, subject: subject, id: id, text: "Dies ist der Text von \(id).")
+        let encoded = subject.utf8.count == subject.count ? subject : "=?utf-8?B?\(Data(subject.utf8).base64EncodedString())?="
+        return message(from: from, subject: encoded, id: id, text: "Dies ist der Text von \(id).")
     }
 
     // MARK: The main case
@@ -199,6 +200,33 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
         try await aEq(try await titles(id), ["Vierte"])
     }
 
+    /// The rule changes while a run is under way: the old run leaves no trace in the new rule, and the next run starts at once.
+    func testRuleChangedDuringARun() async throws {
+        let w = try await world()
+        try await seed("mail20", [text("Alt", "o1")])
+        try await on("mail20", "INBOX", ["UID STORE 1 +FLAGS (\\Flagged)"])
+        let id = try await create(w, "mail20", rule: rule("any", [("flag", "any")]), extra: ["interval_seconds": 600])
+        let started = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0)
+        let handler = DMSMailPoll.handler(storeConfig: { started.signal(); _ = go.wait(timeout: .now() + 20); return ObjectStoreConfig(kind: .db) }, box: SecretBox(secretKey: d4Key), imap: insecure, limits: limits())
+        final class Box: @unchecked Sendable { var worker: JobWorker? }
+        let box = Box()   // stops the worker once this one run is over
+        let once: JobHandler = { job, s in try await handler(job, s); box.worker?.requestShutdown() }
+        let slow = JobWorker(db: db, kinds: [DMSMailPoll.kind], handlers: [DMSMailPoll.kind: once], leaseSeconds: 30, pollInterval: .milliseconds(100), logger: LogCapture().logger())
+        box.worker = slow
+        let running = Task { await slow.run() }
+        await withCheckedContinuation { done in DispatchQueue.global().async { _ = started.wait(timeout: .now() + 20); done.resume() } }
+        try await patch(w, id, ["config": config("mail20", rule: rule("any", [("subject", "Alt")]), extra: ["interval_seconds": 600]), "include_existing_mails": true])
+        go.signal(); await running.value
+        try await aEq(try await runs(id), 1)
+        try await aEq(try await titles(id), [], "the old rule set the mail aside")
+        try await aEq(try await count("dms_mail_rule_known k JOIN dms_sources s ON s.id = k.source_id AND s.mail_rule_epoch = k.epoch"), 0)
+        let wait = try await scalar("SELECT extract(epoch FROM run_at - now())::bigint AS v FROM jobs WHERE state = 'queued' AND payload LIKE '%\(id.uppercased())%'", as: Int64.self)
+        XCTAssertLessThan(wait, 5, "not after the whole interval")
+        try await poll(w, id)
+        try await aEq(try await titles(id), ["Alt"])
+        try await aEq(try await count("dms_mail_rule_folders"), 1, "nothing of the old rule is left")
+    }
+
     // MARK: Together with the normal intake
 
     /// The hub moves worked through mails away. A rule for the inbox still sees them first, and a mail that matched before saving stays out after the move.
@@ -223,6 +251,11 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
         try await poll(w, id)
         try await aEq(try await titles(id), ["Ganz gespeichert", "Schon gelesen"])
         try await on("mail15", "INBOX", ["UID STORE 1 +FLAGS (\\Flagged)", "UID STORE 2 -FLAGS (\\Seen)"])
+        try await poll(w, id)
+        try await aEq(try await titles(id), ["Ganz gespeichert", "Schon gelesen"], "still one document per mail")
+        // the whole mail stays the only document after a change of the settings, even when the mail arrives again
+        try await patch(w, id, ["config": config("mail15", rule: nil, extra: ["include_body": true])])
+        try await deliver("mail15", "INBOX", [text("Ganz gespeichert", "k1")])
         try await poll(w, id)
         try await aEq(try await titles(id), ["Ganz gespeichert", "Schon gelesen"], "still one document per mail")
         // "always" follows the same rule

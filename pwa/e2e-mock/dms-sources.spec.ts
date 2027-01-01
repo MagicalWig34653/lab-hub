@@ -155,6 +155,79 @@ test('card 8346CF56: the mail source says what is stored; the choice for the who
 	await expect(state).toHaveText('Ganze Mail speichern: Immer');
 });
 
+test('card 2769FC47: rules for the mail text, from the folders and colours of the mail server', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/dms/sources');
+	await page.getByTestId('source-new-mail').click();
+	const sentence = page.getByTestId('rule-sentence');
+	await expect(page.getByTestId('source-body-never')).toHaveAttribute('aria-pressed', 'true');
+	await expect(sentence).toHaveText('Der Mailtext wird nie aufgenommen.');
+	await page.getByTestId('source-body-always').click();
+	await expect(sentence).toHaveText('Der Text jeder neuen Mail wird als PDF aufgenommen.');
+	await expect(page.getByTestId('rule-match')).toHaveCount(0);
+
+	// without a connection the form says what is missing
+	await page.getByTestId('source-body-rules').click();
+	await expect(sentence).toHaveText('Noch keine Bedingung: Es wird kein Mailtext aufgenommen.');
+	await expect(page.getByTestId('rule-folders-state')).toContainText('Trage oben Server, Benutzer und Passwort ein.');
+	await expect(page.getByTestId('rule-folders-load')).toBeDisabled();
+	await page.getByTestId('source-name').fill('Belege');
+	await page.getByTestId('source-host').fill('tls-fail.example.org');
+	await page.getByTestId('source-username').fill('scan@example.org');
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('rule-folders-load').click();
+	await expect(page.getByTestId('rule-folders-state')).toContainText('Die Ordner konnten nicht geladen werden.');
+	await page.getByTestId('source-host').fill('imap.example.org');
+	await page.getByTestId('rule-folders-load').click();
+	await expect(page.getByTestId('rule-folders-load')).toHaveCount(0);
+
+	const condition = (n: number) => page.getByTestId('rule-condition').nth(n);
+	await page.getByTestId('rule-add').click();
+	await condition(0).getByTestId('rule-type').selectOption('folder');
+	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveText(['Posteingang', 'Belege', 'Büro', 'Posteingang / Verträge', 'Archiv / 2026']);
+	await condition(0).getByTestId('rule-value').selectOption('Büro');
+	await page.getByTestId('rule-add').click();
+	await condition(1).getByTestId('rule-type').selectOption('flag');
+	await condition(1).getByTestId('rule-value').selectOption('orange');
+	await expect(sentence).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt oder orange markiert ist.');
+	await page.getByTestId('rule-match').selectOption('all');
+	await expect(sentence).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt und orange markiert ist.');
+	await expectNoSeriousA11y(page);
+
+	// an empty condition is not saved
+	await page.getByTestId('rule-add').click();
+	await page.getByTestId('source-save').click();
+	await expect(page.getByTestId('source-problems')).toContainText('Fülle jede Bedingung für den Mailtext aus oder entferne sie.');
+	await condition(2).getByTestId('rule-remove').click();
+	await expect(page.getByTestId('rule-existing')).not.toBeChecked();
+	await page.getByTestId('rule-existing').check();
+	const saved = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/dms/sources'));
+	await page.getByTestId('source-save').click();
+	expect((await saved).postDataJSON()).toMatchObject({
+		include_existing_mails: true,
+		config: { include_body: false, body_rule: { match: 'all', conditions: [{ type: 'folder', value: 'Büro' }, { type: 'flag', value: 'orange' }] } }
+	});
+	await expect(row(page, 'Belege').getByTestId('source-body-state')).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt und orange markiert ist.');
+
+	// editing loads the folders with the stored password; the choice for existing mails starts off again
+	await row(page, 'Belege').getByTestId('source-edit').click();
+	await expect(condition(0).getByTestId('rule-value')).toHaveValue('Büro');
+	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveCount(5);
+	await expect(page.getByTestId('rule-existing')).not.toBeChecked();
+
+	// a server without colours only offers any flag; the stored colour stays visible
+	await page.getByTestId('source-cancel').click();
+	await page.getByTestId('source-new-mail').click();
+	await page.getByTestId('source-host').fill('plain.example.org');
+	await page.getByTestId('source-username').fill('scan@example.org');
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('source-body-rules').click();
+	await page.getByTestId('rule-add').click();
+	await condition(0).getByTestId('rule-type').selectOption('flag');
+	await expect(page.getByTestId('rule-colors')).toContainText('merkt sich keine Farben');
+	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveText(['Beliebige Markierung']);
+});
+
 test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate name, consume folder', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.getByTestId('dms-nav-sources').click();
