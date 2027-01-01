@@ -247,6 +247,21 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         }
     }
 
+    /// A customer erased before the invoice was filed does not come back through docs.
+    func testErasedCustomerIsLeftOut() async throws {
+        let s = try await setup()
+        _ = try await finalDocument(s)
+        try await render(1)
+        let gone = try await call(app1, .DELETE, "api/v1/tenants/\(s.w.tenantA)/contacts/\(s.contact)", token: s.w.alice.token)
+        XCTAssertTrue((200..<300).contains(Int(gone.status.code)), "\(gone.json)")
+        try await docs(s, true)
+        try await sweep()
+        let list = try await listed(s)
+        XCTAssertEqual(list.count, 1)
+        XCTAssertNil(list.first?["correspondent_id"] as? String)
+        try await aEq(try await count("dms_documents", where: "title LIKE '%Kunde AG%'"), 0)
+    }
+
     // MARK: Protection
 
     func testFiledDocumentCanNotBeTrashedPurgedOrUnlinked() async throws {

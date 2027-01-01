@@ -28,7 +28,7 @@ Stand 07.11.2026, Branch `wp-K5` (rebased auf lokalen `main` mit WP-K3, Commit 8
 ## Annahmen und offene Punkte
 - **Migrationsnummer/Version:** 015 mit `schema_version` 15, setzt K3 = 014 voraus. Ist K3 nicht gemergt, springt die Version 13 -> 15; die Tests `AuthTests.testMigrationsSetSchemaVersionAndRevert`, `TenantTests.testAKK2_MigrationBackfillsAndReverts` und `ContactTests.testAKK5_8_…` erwarten 15 bzw. 13 (ohne 014). Beim Rebase auf K3 die Erwartungen prüfen (Revert-Test erwartet 13 ohne 014 und wäre mit 014 = 14).
 - **Berechtigungen:** `contact.contact.merge` und `contact.link.*` sind neu; Merge nur für Owner/Accountant (Entscheidung, bitte bestätigen). Mit K3 deklarieren Module ihre Einträge selbst, die Kontakt-Einträge wandern dann dorthin.
-- Löschen von Kontakten ist weich (`deleted_at`); endgültiges Löschen und Auskunft/Löschablauf gehören zu WP-H3. `links` auf gelöschte Kontakte bleiben bestehen.
+- Löschen eines Kontakts entfernt seit Karte 4251CA76 alle Angaben, die leere Zeile bleibt (`030_contact_erasure`); Auskunft und Löschablauf je Mandant gehören zu WP-H3. `links` auf gelöschte Kontakte bleiben bestehen.
 - Kontakt-Ansprechpartner (`contact_persons` aus ARCHITEKTUR 4.3) fehlen bewusst; eine Organisation kann über `links` auf Personen-Kontakte zeigen (kind `employee`). Modulspezifische Vorgaben (Zahlungsziel, Serie) liegen im Modul.
 - Fuzzy-Matching (`pg_trgm`) für Korrespondenten ist nicht Teil von K5; die Spalten `aliases`, USt-ID, E-Mail und IBAN sind dafür indiziert.
 - `links` kennt außer `contact` keine Typen und prüft deren Existenz nicht (Aufgabe des jeweiligen Moduls); keine Events (WP-K7).
