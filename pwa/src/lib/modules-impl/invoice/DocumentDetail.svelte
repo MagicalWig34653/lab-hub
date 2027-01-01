@@ -45,6 +45,32 @@
 		(failure ? failureBox : warnings)?.scrollIntoView({ block: 'center' });
 	}
 	let busy = $state(false);
+
+	// ---- delete a draft (card 4FFFA48B) ----
+	let deleting = $state(false);
+	let deleteBusy = $state(false);
+	let deleteError = $state<string | null>(null);
+	async function remove() {
+		deleteBusy = true;
+		deleteError = null;
+		try {
+			await invoiceApi.removeDraft(tenant, id, doc!.rev).catch((e: unknown) => {
+				// gone already: an earlier try whose answer got lost, or somebody else deleted it
+				if (!(e instanceof ApiError && e.status === 404)) throw e;
+			});
+			await goto('/invoice', { state: { draftDeleted: true } });
+		} catch (e) {
+			if (e instanceof ApiError && (e.code === 'document_final_immutable' || e.code === 'precondition_failed')) {
+				deleting = false;
+				acted = true;
+				await load();
+				failure = tx(e.code === 'precondition_failed' ? 'invoice.delete.changed' : 'invoice.delete.final');
+				await showProblem();
+			} else deleteError = isUnclear(e) ? tx('invoice.delete.unclear') : errorMessage(e);
+		} finally {
+			deleteBusy = false;
+		}
+	}
 	// Finalizing needs the sender data. Who may read the settings sees it before the click; for everyone else the first failed
 	// finalize says it. Either way the button stays locked, a second click would fail the same way (acceptance round 2, N6).
 	let settings = $state<InvoiceSettings | null>(null);
@@ -82,7 +108,7 @@
 			types = t.items;
 			error = null;
 			if (d.status === 'draft' || !d.recipient) void check(d);
-			if (d.kind === 'invoice' && d.status === 'final') void loadBalance();
+			if ((d.kind === 'invoice' || d.kind === 'credit_note') && d.status === 'final') void loadBalance();
 			if ((d.kind === 'invoice' && d.status === 'final') || d.kind === 'credit_note') void loadLinks();
 			// "finalize" in the form of a new invoice stored it first and goes on here; once only, also after going back
 			if ((page.state as { finalize?: boolean }).finalize) {
@@ -95,7 +121,7 @@
 	}
 	void load();
 
-	// ---- money of a final invoice and the credit notes around it ----
+	// ---- money of a final invoice or credit note, and the credit notes around an invoice ----
 	let balance = $state<InvoiceBalance | null>(null);
 	let balanceError = $state(false);
 	async function loadBalance() {
@@ -134,6 +160,12 @@
 			: undefined
 	);
 
+	/** An invoice is open, paid, credited …; a credit note is only finished. */
+	const payState = $derived(final && doc?.kind === 'invoice' ? balance?.payment_state : null);
+	/** What a question names: kind and number, customer, amount. */
+	const whichText = $derived(
+		doc ? [`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim(), contactName, formatMoney(doc.gross_total.replace('-', ''), doc.currency, i18n.locale)].filter(Boolean).join(', ') : ''
+	);
 	const stateKey = $derived(doc ? orderStateKey(doc) : null);
 	const targets = $derived(doc && doc.status === 'final' ? (CONVERSIONS[doc.kind] ?? []) : []);
 	/** What usually follows a finished document; that button stands out. */
@@ -190,7 +222,7 @@
 		let showEInvoiceProblem = false;
 		try {
 			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'finalization_confirmation_required').catch(finalizedAnyway);
-			if (doc.kind === 'invoice') void loadBalance();
+			if (billing) void loadBalance();
 		} catch (e) {
 			if (e instanceof ApiError && (e.code === 'finalization_confirmation_required' || e.code === 'xml_unavailable')) {
 				eInvoiceProblem = e;
@@ -234,6 +266,8 @@
 		else error = `${tx('invoice.sender.loadError')} ${tx('invoice.retryText')}`;
 	}
 
+	/** The question before a credit note; it names the invoice, and cancelling creates nothing (card 4FFFA48B). */
+	let crediting = $state(false);
 	/** One key per kind of new draft: trying again after a lost answer opens the draft that was made then. */
 	const convertKeys: Record<string, string> = {};
 	async function convert(kind: (typeof targets)[number] | 'credit_note') {
@@ -321,6 +355,11 @@
 	{#if doc.footer_text}<p class="mt-3 max-w-3xl text-sm break-words whitespace-pre-line" data-testid="invoice-detail-footer-text">{doc.footer_text}</p>{/if}
 {/snippet}
 
+<!-- the document a question is about: kind, customer and amount -->
+{#snippet which()}
+	<p class="font-semibold break-words" data-testid="invoice-which">{whichText}</p>
+{/snippet}
+
 {#if doc}
 	<PageHeader title={`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim()} lead={creditLead} testid="invoice-detail-title">
 		{#snippet actions()}
@@ -329,8 +368,8 @@
 	</PageHeader>
 
 	<div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-testid="invoice-detail-meta">
-		<span class="rounded-md px-1.5 py-0.5 text-xs font-medium {stateBadge(final ? balance?.payment_state : null)}" data-testid="invoice-detail-status">
-			{stateKey ? tx(stateKey) : final && balance ? tx(`invoice.pay.status.${balance.payment_state}`) : tx(`invoice.status.${doc.status}`)}
+		<span class="rounded-md px-1.5 py-0.5 text-xs font-medium {stateBadge(payState)}" data-testid="invoice-detail-status">
+			{stateKey ? tx(stateKey) : payState ? tx(`invoice.pay.status.${payState}`) : tx(`invoice.status.${doc.status}`)}
 		</span>
 		{#if doc.order_origin}<span class="text-muted-foreground" data-testid="invoice-origin">{tx(`invoice.order.origin.${doc.order_origin}`)}</span>{/if}
 		{#if doc.kind === 'invoice' && doc.due_date}<span class="text-muted-foreground" data-testid="invoice-detail-due">{tx('invoice.detail.dueDate', { date: formatDate(doc.due_date, i18n.locale) })}</span>{/if}
@@ -345,8 +384,8 @@
 	{#if doc.status === 'draft' && !acted && (page.state as { invoiceSaved?: boolean }).invoiceSaved}
 		<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-saved">{tx('invoice.detail.saved')}</p>
 	{/if}
-	{#if final && doc.kind === 'invoice' && balance}
-		<div class="mb-5"><PaymentBlock {tenant} bind:balance /></div>
+	{#if final && billing && balance}
+		<div class="mb-5"><PaymentBlock {tenant} bind:balance refund={isCredit} /></div>
 	{:else if balanceError}
 		<div class="panel mb-5 flex flex-wrap items-center justify-between gap-3" data-testid="invoice-pay-error">
 			<p role="alert" class="text-sm">{tx('invoice.pay.loadError')}</p>
@@ -361,7 +400,7 @@
 	{#if isCredit && !final}
 		<p class="mt-6 max-w-2xl text-sm" data-testid="invoice-credit-hint">{tx('invoice.credit.hint')}</p>
 	{/if}
-	<div class="mt-6 max-w-3xl" bind:this={failureBox}><ErrorBanner message={failure} /></div>
+	<div class="mt-6 max-w-3xl" bind:this={failureBox}><ErrorBanner message={crediting ? null : failure} /></div>
 	<div class="mt-6 flex flex-wrap items-center gap-2">
 		{#if doc.status === 'draft' && workspace.can('invoice.document.update')}
 			<Button href={`/invoice/${doc.id}/edit`} variant="outline" data-testid="invoice-edit">{tx(isCredit ? 'invoice.credit.edit' : 'invoice.detail.edit')}</Button>
@@ -386,8 +425,24 @@
 			{#if creditDraft}
 				<Button href={`/invoice/${creditDraft.id}`} variant="outline" data-testid="invoice-credit-draft">{tx('invoice.credit.openDraft')}</Button>
 			{:else}
-				<Button type="button" variant="outline" disabled={busy} onclick={() => void convert('credit_note')} data-testid="invoice-credit">{tx('invoice.credit.create')}</Button>
+				<Button type="button" variant="outline" disabled={busy} onclick={() => {
+						failure = null;
+						crediting = true;
+					}} data-testid="invoice-credit">{tx('invoice.credit.create')}</Button>
 			{/if}
+		{/if}
+		{#if doc.status === 'draft' && workspace.can('invoice.document.update')}
+			<Button
+				type="button"
+				variant="outline"
+				class="text-destructive sm:ml-auto"
+				disabled={busy}
+				onclick={() => {
+					deleteError = null;
+					deleting = true;
+				}}
+				data-testid="invoice-delete">{tx('invoice.delete.button')}</Button
+			>
 		{/if}
 	</div>
 	{#if previewing && !final}
@@ -455,6 +510,37 @@
 		</ul>
 	{/if}
 	<p>{tx('invoice.gaps.text')}</p>
+</ConfirmDialog>
+<ConfirmDialog
+	open={deleting}
+	title={tx('invoice.delete.title')}
+	confirmLabel={tx('invoice.delete.button')}
+	destructive
+	emphasis="cancel"
+	busy={deleteBusy}
+	error={deleteError}
+	testid="invoice-delete-dialog"
+	onconfirm={remove}
+	oncancel={() => (deleting = false)}
+>
+	{@render which()}
+	<p>{tx('invoice.delete.text')}{#if creditedInvoice?.number}{' '}{tx('invoice.delete.invoiceStays', { number: creditedInvoice.number })}{/if}</p>
+</ConfirmDialog>
+<ConfirmDialog
+	open={crediting}
+	title={tx('invoice.credit.askTitle', { number: doc?.number ?? '' })}
+	confirmLabel={tx('invoice.credit.create')}
+	busy={busy && crediting}
+	error={failure}
+	testid="invoice-credit-dialog"
+	onconfirm={() => void convert('credit_note')}
+	oncancel={() => {
+		failure = null;
+		crediting = false;
+	}}
+>
+	{@render which()}
+	<p>{tx('invoice.credit.askText')}</p>
 </ConfirmDialog>
 <Sheet
 	open={sheet !== null}
