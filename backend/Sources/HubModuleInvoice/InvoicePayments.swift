@@ -462,7 +462,7 @@ enum InvoicePayments {
         return try await balance(document, tenant: caller.tenant, on: s)
     }
 
-    /// Refunds on the credit notes `l` lists, as part of a balance.
+    /// Refunds on the credit notes that `notes` selects, as part of a balance.
     private static func refundsJSON(notes: String) -> String {
         """
         coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'payment_id', upper(a.payment_id::text), 'paid_on', p.paid_on::text, 'method', p.method,
