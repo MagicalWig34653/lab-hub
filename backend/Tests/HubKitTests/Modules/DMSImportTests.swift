@@ -84,7 +84,7 @@ final class PaperlessMappingTests: XCTestCase {
             XCTAssertEqual(code(h), "target_not_allowed", h)
         }
         // The bare policy blocks private networks; the operator default (LocalTargetDefaultTests) allows them.
-        XCTAssertEqual(code("https://192.168.1.20:8000"), "target_not_allowed")
+        XCTAssertEqual(code("https://192.168.1.20:8000"), "local_network_blocked")
         var home = PaperlessEndpoint.Policy(); home.operatorTargets.scope = .everything
         XCTAssertNil(code("https://192.168.1.20:8000", home))
         var list = PaperlessEndpoint.Policy(); list.allowlist = ["paperless.example.org", "other.example.org:8443"]
