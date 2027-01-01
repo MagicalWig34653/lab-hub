@@ -105,12 +105,13 @@
 	<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
 		<form class="space-y-5" onsubmit={save} novalidate data-testid="layout-form">
 			<LogoField bind:this={field} tenant={tenantId} stored={layout.logo_sha256} {canManage} {busy} none={tx('invoice.layouts.logo.noneStandard')} bind:value={logo} bind:picture bind:failed={refused} />
-			{#if canManage}<Button type="submit" class="max-sm:w-full" variant={dirty ? 'default' : 'outline'} working={busy} failed={!!failure || refused} disabled={busy} data-testid="layout-save">{tx('invoice.layouts.save')}</Button>{/if}
+			{#if canManage}<Button type="submit" class="max-sm:w-full" variant={dirty ? 'default' : 'outline'} working={busy} failed={!!failure || refused} disabled={busy || !dirty} data-testid="layout-save">{tx('invoice.layouts.save')}</Button>{/if}
 		</form>
 		<div>{#key layout.version}<PdfPreview
 			{tenant}
 			ask={() => invoiceLayoutApi.previewStandard(tenantId)}
 			text={tx('invoice.layouts.preview.text')}
+			note={dirty ? tx('invoice.layouts.preview.stored') : null}
 			frame={tx('invoice.layouts.preview.frame', { name: tx('invoice.layouts.standard') })}
 			testid="layout-preview"
 		/>{/key}</div>

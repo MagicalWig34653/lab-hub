@@ -68,7 +68,9 @@
 		<input bind:this={input} type="file" accept="image/png,image/jpeg" class="hidden" onchange={choose} data-testid="layout-logo-file" />
 		<div class="flex flex-wrap gap-2">
 			<Button type="button" variant="outline" disabled={busy} onclick={() => input?.click()} data-testid="layout-logo-choose">{tx(status === 'none' ? 'invoice.layouts.logo.choose' : 'invoice.layouts.logo.change')}</Button>
-			{#if status === 'set'}
+			{#if status === 'new'}
+				<Button type="button" variant="ghost" disabled={busy} onclick={() => { clear(); value = undefined; }} data-testid="layout-logo-discard">{tx('invoice.layouts.logo.discard')}</Button>
+			{:else if status === 'set'}
 				<Button type="button" variant="ghost" disabled={busy} onclick={() => (value = null)} data-testid="layout-logo-remove">{tx('invoice.layouts.logo.remove')}</Button>
 			{:else if status === 'removed'}
 				<Button type="button" variant="ghost" disabled={busy} onclick={() => (value = undefined)} data-testid="layout-logo-undo">{tx('invoice.layouts.logo.undo')}</Button>
