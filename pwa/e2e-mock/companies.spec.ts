@@ -66,9 +66,8 @@ test('the operator creates a company, invites the owner and leaves it', async ({
 	// The only owner is told why leaving is not offered.
 	await expect(row(page, 'Tischlerei Ahorn').getByTestId('company-only-owner')).toBeVisible();
 	await expect(row(page, 'Tischlerei Ahorn').getByTestId('company-leave')).toHaveCount(0);
-	// Nor does a member find a button: only owners may remove someone, and the page says so.
-	await expect(row(page, 'Praxis Linde').getByTestId('company-ask-owner')).toContainText('Inhaber');
-	await expect(row(page, 'Praxis Linde').getByTestId('company-leave')).toHaveCount(0);
+	// A member needs nobody's help to leave.
+	await expect(row(page, 'Praxis Linde').getByTestId('company-leave')).toBeVisible();
 	await pictures(page, '1-companies');
 
 	// An empty name stays on the page with a message at the field.
@@ -136,7 +135,7 @@ test('a refused or failed action says what happened', async ({ page }) => {
 	await page.unroute('**/api/v1/tenants');
 
 	// Leaving that fails: the dialog stays open, says so and can be tried again; the company is still there.
-	const members = /\/api\/v1\/tenants\/[^/]+\/members(\/[^/]+)?$/;
+	const members = /\/api\/v1\/tenants\/[^/]+\/(members|membership)$/;
 	await page.route(members, async (route) => {
 		if (route.request().method() === 'DELETE') return route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, code: 'service_unavailable', title: 'x' } });
 		const response = await route.fetch();

@@ -112,6 +112,22 @@ jobs:
             ${{ runner.temp }}/shots-auth/einladung-*.png
             ${{ runner.temp }}/shots-auth/member-remove-*.png
           retention-days: 3
+      - name: E2E user management (card 093FA4B6)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-users
+        run: E2E_USERS=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/users.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the user management pictures
+        if: success() || failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-users
+          path: ${{ runner.temp }}/shots-users/*.png
+          retention-days: 3
       - name: E2E articles, interface and MCP (card 3FC0EF22)
         if: success() || failure()
         timeout-minutes: 10
@@ -157,6 +173,21 @@ jobs:
           name: webhook-pictures
           path: ${{ runner.temp }}/shots-webhooks/*.png
           retention-days: 3
+      - name: E2E access of AI clients
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-client-access
+        run: DMS_OCR_ENABLED=false E2E_SPEC=e2e/client-access.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the AI client pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-client-access
+          path: ${{ runner.temp }}/shots-client-access/*.png
+          retention-days: 3
       - name: E2E webhook HTTPS requirement with the default policy
         if: success() || failure()
         timeout-minutes: 10
@@ -171,4 +202,19 @@ jobs:
         with:
           name: review-pictures-webhook-https
           path: ${{ runner.temp }}/shots-webhook-https/*.png
+          retention-days: 3
+      - name: E2E mail from a server in the own network without a setting (card 7B6E2581)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-local-mail
+        run: scripts/e2e-local-mail.sh
+      - name: Keep the local mail pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-local-mail
+          path: ${{ runner.temp }}/shots-local-mail/*.png
           retention-days: 3

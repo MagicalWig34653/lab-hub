@@ -7,6 +7,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { errorMessage, t, type MessageKey } from '#lib/i18n/index.svelte';
+	import { moduleLabel } from '#lib/modules/label';
 	import { workspace } from '#lib/workspace.svelte';
 
 	// Karte 7D0C2DE4: an AI client (MCP) asked for access; /oauth/authorize sent the browser here. The signed-in person picks the access (and the
@@ -19,12 +20,21 @@
 	let tenant = $state(workspace.activeId ?? workspace.memberships[0]?.tenant_id ?? '');
 	let phase = $state<'loading' | 'ask' | 'busy' | 'done' | 'denied' | 'gone'>('loading');
 	let error = $state<string | null>(null);
+	const tenantName = $derived(workspace.memberships.find((m) => m.tenant_id === tenant)?.name ?? '');
+
+	/** Instance-wide access is always on offer, all other access only where its module is on in the chosen company. */
+	const offered = $derived(consent?.scopes.filter((s) => s.instance || s.tenants.includes(tenant)) ?? []);
+
+	/** What is no longer on offer is no longer chosen; what is newly on offer starts with the hub's suggestion. */
+	function follow() {
+		chosen = Object.fromEntries(offered.map((s) => [s.name, chosen[s.name] ?? s.selected]));
+	}
 
 	async function load() {
 		if (!valid) return (phase = 'gone');
 		try {
 			consent = await oauthApi.request(id);
-			chosen = Object.fromEntries(consent.scopes.map((s) => [s.name, s.selected]));
+			follow();
 			phase = 'ask';
 		} catch {
 			phase = 'gone';
@@ -37,10 +47,18 @@
 	// Each section states its own reach; the tenant is only chosen where it limits something.
 	const reaches = $derived(
 		[
-			{ key: 'instance', heading: 'oauthConsent.reachInstance' as const, scopes: consent?.scopes.filter((s) => s.instance) ?? [] },
-			{ key: 'tenant', heading: 'oauthConsent.reachTenant' as const, scopes: consent?.scopes.filter((s) => !s.instance) ?? [] }
-		].filter((r) => r.scopes.length > 0)
+			{ key: 'instance', heading: 'oauthConsent.reachInstance' as const, asked: consent?.scopes.some((s) => s.instance), scopes: offered.filter((s) => s.instance) },
+			{ key: 'tenant', heading: 'oauthConsent.reachTenant' as const, asked: consent?.scopes.some((s) => !s.instance), scopes: offered.filter((s) => !s.instance) }
+		].filter((r) => r.asked)
 	);
+
+	/** A module was switched off while the page was open: name it and the access it takes along, then show what is left. */
+	async function explainDisabled(e: ApiError) {
+		const modules = [...new Set(e.fieldErrors.map((f) => moduleLabel(f.code)))].map((name) => t('oauthConsent.quoted', { name })).join(', ');
+		const access = e.fieldErrors.map((f) => accessTitle(f.field, t)).join(', ');
+		error = t('oauthConsent.moduleOff', { modules, tenant: tenantName, access });
+		await load();
+	}
 
 	async function decide(approve: boolean) {
 		phase = 'busy';
@@ -50,6 +68,7 @@
 			phase = approve ? 'done' : 'denied';
 			window.location.assign(answer.redirect_to);
 		} catch (e) {
+			if (e instanceof ApiError && e.code === 'module_disabled' && e.fieldErrors.length) return explainDisabled(e);
 			error = e instanceof ApiError && e.code === 'forbidden' ? t('oauthConsent.tenantPermission') : errorMessage(e);
 			phase = 'ask';
 		}
@@ -87,7 +106,7 @@
 					{#if reach.key === 'tenant'}
 						<label class="flex flex-col gap-1 text-sm">
 							<span>{t('oauthConsent.tenant')}</span>
-							<select class="bg-background text-foreground h-9 rounded-lg border px-2 text-sm" bind:value={tenant} data-testid="oauth-tenant">
+							<select class="bg-background text-foreground h-9 rounded-lg border px-2 text-sm" bind:value={tenant} onchange={follow} data-testid="oauth-tenant">
 								{#each workspace.memberships as membership (membership.tenant_id)}
 									<option value={membership.tenant_id}>{membership.name}</option>
 								{/each}
@@ -103,11 +122,13 @@
 								<span class="text-muted-foreground block text-xs">{t(`access.${scope.name}.text` as MessageKey)}</span>
 							</span>
 						</label>
+					{:else}
+						<p class="text-sm" role="status" data-testid="oauth-no-module">{t('oauthConsent.noModule', { tenant: tenantName })}</p>
 					{/each}
 				</fieldset>
 			{/each}
 			{#if consent.scopes.length === 0}<p class="text-sm" role="status" data-testid="oauth-nothing">{t('oauthConsent.nothing')}</p>
-			{:else if selected.length === 0}<p class="text-destructive text-xs" role="status">{t('oauthConsent.noScope')}</p>{/if}
+			{:else if offered.length > 0 && selected.length === 0}<p class="text-destructive text-xs" role="status">{t('oauthConsent.noScope')}</p>{/if}
 			<div class="flex flex-wrap gap-2">
 				<Button onclick={() => decide(true)} disabled={phase === 'busy' || !tenant || selected.length === 0} data-testid="oauth-allow">{t('oauthConsent.allow')}</Button>
 				<Button variant="outline" onclick={() => decide(false)} disabled={phase === 'busy'} data-testid="oauth-deny">{t('oauthConsent.deny')}</Button>

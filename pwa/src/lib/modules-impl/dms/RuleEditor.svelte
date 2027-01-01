@@ -209,6 +209,7 @@
 			</div>
 		{/each}
 		<Button type="button" variant="outline" size="sm" disabled={draft.conditions.length >= 20} onclick={addCondition} data-testid="rule-cond-add">{tx('dms.rule.cond.add')}</Button>
+		{#if draft.conditions.length >= 20}<p class="text-muted-foreground text-xs">{tx('dms.rule.cond.max')}</p>{/if}
 		<p class="text-muted-foreground text-xs">{tx('dms.rule.regexHint')}</p>
 	</fieldset>
 

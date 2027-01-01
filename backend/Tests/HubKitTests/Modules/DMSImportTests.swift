@@ -81,11 +81,11 @@ final class PaperlessMappingTests: XCTestCase {
         XCTAssertEqual(code("https://"), "invalid_url")
         XCTAssertEqual(code("not a url"), "invalid_url")
         for h in ["https://localhost", "https://127.0.0.1", "https://169.254.169.254/latest", "https://[::1]", "https://0.0.0.0", "https://metadata.google.internal", "https://x.localhost"] {
-            XCTAssertEqual(code(h), "host_not_allowed", h)
+            XCTAssertEqual(code(h), "target_not_allowed", h)
         }
-        // WP-H10: private Netze sind standardmaessig gesperrt; Heimnetz-Hosts nur mit ausdruecklicher Betreiber-Erlaubnis (DMS_ALLOW_INTERNAL_TARGETS)
-        XCTAssertEqual(code("https://192.168.1.20:8000"), "host_not_allowed")
-        var home = PaperlessEndpoint.Policy(); home.allowInternalTargets = true
+        // The bare policy blocks private networks; the operator default (LocalTargetDefaultTests) allows them.
+        XCTAssertEqual(code("https://192.168.1.20:8000"), "local_network_blocked")
+        var home = PaperlessEndpoint.Policy(); home.operatorTargets.scope = .everything
         XCTAssertNil(code("https://192.168.1.20:8000", home))
         var list = PaperlessEndpoint.Policy(); list.allowlist = ["paperless.example.org", "other.example.org:8443"]
         XCTAssertNil(code("https://paperless.example.org", list))
@@ -318,7 +318,7 @@ final class DMSImportExportTests: DMSImportTestBase {
         XCTAssertEqual((d101["fields"] as? [String: Any])?["referenz"] as? String, "SR-2023-01")
         XCTAssertEqual((d102["fields"] as? [String: Any])?["faellig_am"] as? String, "2023-03-15")
         XCTAssertNil(d104["storage_path_id"] as? String, "nicht uebersetzbarer Pfad wird nicht gesetzt (im Bericht)")
-        XCTAssertNil(d109["asn"] as? Int); XCTAssertEqual(d109["status"] as? String, "needs_review")
+        XCTAssertNil(d109["asn"] as? Int); XCTAssertEqual(d109["status"] as? String, "archived", "no open suggestion, no archive number (card E48E431C)")
         XCTAssertEqual((d101["files"] as? [[String: Any]])?.count, 1)
         let notes = try await call(app1, .GET, base(w.tenantA) + "/documents/\(try await scalar("SELECT document_id::text AS v FROM dms_ingest_items WHERE origin_ref = 'paperless:103'", as: String.self))/notes", token: w.alice.token)
         XCTAssertEqual(items(notes).count, 2)
@@ -650,7 +650,7 @@ final class DMSImportExportTests: DMSImportTestBase {
             return (r.json["errors"] as? [[String: Any]])?.first { $0["field"] as? String == "source.base_url" }?["code"] as? String
         }
         let plain = try await code(strict, "http://paperless.example.org"); XCTAssertEqual(plain, "scheme_not_allowed")
-        let loop = try await code(strict, "https://127.0.0.1"); XCTAssertEqual(loop, "host_not_allowed")
+        let loop = try await code(strict, "https://127.0.0.1"); XCTAssertEqual(loop, "target_not_allowed")
         let other = try await code(strict, "https://other.example.org"); XCTAssertEqual(other, "host_not_allowed")
         let good = try await code(strict, "https://paperless.example.org"); XCTAssertNil(good)
         let noKey = try await Application.make(.testing)

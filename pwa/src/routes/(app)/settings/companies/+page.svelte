@@ -77,12 +77,11 @@
 
 	async function leave() {
 		const company = leaving;
-		const user = session.current?.user.id;
-		if (!company || !user) return;
+		if (!company) return;
 		leaveBusy = true;
 		leaveError = null;
 		try {
-			await tenantApi.removeMember(company.id, user);
+			await tenantApi.leave(company.id);
 		} catch (e) {
 			// 404: no longer a member, an earlier answer was lost.
 			if (!(e instanceof ApiError && e.status === 404)) {
@@ -124,6 +123,7 @@
 			{#if notice?.kind === 'left'}<p role="status" class="text-sm" data-testid="company-left">{t('companies.left', { name: notice.name })}</p>{/if}
 			{#if companies.length === 0}
 				<p class="text-muted-foreground text-sm" data-testid="company-empty">{t('companies.empty')}</p>
+				{#if !isOperator}<Button variant="outline" href="/dashboard" data-testid="company-to-start">{t('companies.toStart')}</Button>{/if}
 			{:else}
 				<ul class="divide-y" data-testid="company-list">
 					{#each companies as company (company.tenant_id)}
@@ -135,9 +135,8 @@
 								</div>
 								<div class="text-muted-foreground text-xs">{roleText(company.role)}</div>
 								{#if onlyOwner[company.tenant_id]}<p class="text-muted-foreground mt-1 max-w-prose text-xs" data-testid="company-only-owner">{t('companies.onlyOwner')}</p>{/if}
-								{#if company.role !== 'owner'}<p class="text-muted-foreground mt-1 max-w-prose text-xs" data-testid="company-ask-owner">{t('companies.askOwner')}</p>{/if}
 							</div>
-							{#if company.role === 'owner' && onlyOwner[company.tenant_id] === false}
+							{#if company.role !== 'owner' || onlyOwner[company.tenant_id] === false}
 								<Button
 									variant="outline"
 									size="sm"
@@ -155,7 +154,7 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if !isOperator}<p class="text-muted-foreground text-sm" data-testid="company-ask-operator">{t('companies.askOperator')}</p>{/if}
+			{#if !isOperator && companies.length > 0}<p class="text-muted-foreground text-sm" data-testid="company-ask-operator">{t('companies.askOperator')}</p>{/if}
 		</Card.Content>
 	</Card.Root>
 

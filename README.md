@@ -33,7 +33,7 @@ LAB hub im Browser öffnen (über HTTPS) und dann:
 | `docs/APP-DMS.md` | Native App „docs“ (DMS-Modul) für Apple-Geräte, gemeinsame App-Grundlage, Integrationen, Meilensteine (Planung) |
 | `docs/PAPERLESS-ABLOESUNG.md` | Was zur Ablösung von paperless-ngx fehlt, Reihenfolge, Probelauf |
 | `docs/ANLEITUNG-ZIELRECHNER.md` | Anleitung Zielrechner für den Probelauf (Docker, Bau, Einrichtung, erste Anmeldung, Sicherung und Restore, Platzbedarf, gemessene Zeiten) |
-| `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md` | Anleitung für den Probelauf des Paperless-Imports (Benutzer, Netz, interne Ziele und Allowlist, Aufräumen) |
+| `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md` | Anleitung für den Probelauf des Paperless-Imports (Benutzer, Netz, Heimnetz und Allowlist, Aufräumen) |
 | `docs/ARCHITEKTUR.md` | Schichten, Modul-System, gemeinsamer Kern, API-Stil, Sync-Entwurf, Datenschutz, Betrieb |
 | `docs/MODUL-DMS.md` | Paperless-Analyse, Problem/Lösung, Datenmodell, Ingest, OCR, Suche, Revisionssicherheit, API, Import |
 | `docs/MODUL-RECHNUNG.md` | Umfang des Rechnungsmoduls, Renderer-Frage, E-Rechnung, Übernahme aus der bisherigen App |

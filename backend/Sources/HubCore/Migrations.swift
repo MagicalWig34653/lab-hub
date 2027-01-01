@@ -5,7 +5,8 @@ import SQLKit
 enum HubMigrations {
     static let all: [any Migration] = [CreateSchemaVersion(), CreateCounters(), CreateIdempotencyKeys(), CreateJobs(), CreateFiles(),
         CreateUsers(), CreatePasskeyCredentials(), CreateSessions(), CreateInvitations(), CreateRecoveryCodes(), CreateAuditLog(), CreateAuthSupport(), CreateTenants(),
-        CreateModules(), CreateContacts(), CreateJobsPriority(), HardenAuditLog(), RestoreAuditTriggerPrivilege(), CreateApiTokens(), CreateApiTokenTenant(), CreateIdempotencyLease(), CreateUserAccent(), CreateObjectChunkAge(), CreateDeviceLogins(), CreateMcpAudit(), CreateOAuth(), CreateBackupStatus(), CreateBackupSettings(), CreateEventsAndWebhooks()]
+        CreateModules(), CreateContacts(), CreateJobsPriority(), HardenAuditLog(), RestoreAuditTriggerPrivilege(), CreateApiTokens(), CreateApiTokenTenant(), CreateIdempotencyLease(), CreateUserAccent(), CreateObjectChunkAge(), CreateDeviceLogins(), CreateMcpAudit(), CreateOAuth(), CreateBackupStatus(), CreateBackupSettings(), CreateEventsAndWebhooks(),
+        AddBackupSpace(), CreateUserManagement()]
 }
 
 package func run(_ db: any Database, _ stmts: [String]) async throws {

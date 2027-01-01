@@ -558,7 +558,7 @@ final class DMSTests: DMSTestBase {
         let expected: [String: HTTPStatus] = [
             "POST uploads": .created, "POST documents/{document}/derivatives": .created, "GET documents": .ok, "GET documents/{document}": .ok, "PATCH documents/{document}": .ok,
             "POST documents/{document}/archive": .ok, "POST documents/{document}/trash": .ok, "POST documents/{document}/restore": .ok, "GET documents/{document}/file": .ok,
-            "GET search": .ok, "GET stats": .ok, "GET documents/{document}/processing": .ok,   // WP-D9: stats
+            "GET search": .ok, "GET search/selection": .ok, "GET stats": .ok, "GET documents/{document}/processing": .ok,   // WP-D9: stats
             "GET sync/changes": .ok,   // WP-AB2
             "POST documents/{document}/processing/retry": .conflict,   // WP-H6: Probe-Dokument ohne Quarantäne-Vorgang -> 409 ingest_not_failed
             // WP-D5: Probe-Dokument liegt nicht im Papierkorb -> Purge 409 document_not_trashed; Lauf/Export der Probe sind vorhanden bzw. (Export-Datei) noch nicht fertig
@@ -915,6 +915,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSDocumentOrigin().revert(on: app1.db(.psql)) // card E48E431C
         try await CreateDMSSettings().revert(on: app1.db(.psql)) // Karte 22D52A15: Einstellungen (Betreiber, Mandant)
         try await CreateDMSAISuggestionKinds().revert(on: app1.db(.psql)) // Abnahme f-d23b8dbb: Betrag und Notiz zuerst
         try await CreateDMSAISuggestions().revert(on: app1.db(.psql)) // Karte 7D0C2DE4: Quelle `ai`
@@ -955,6 +956,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSAISuggestions().prepare(on: app1.db(.psql))
         try await CreateDMSAISuggestionKinds().prepare(on: app1.db(.psql))
         try await CreateDMSSettings().prepare(on: app1.db(.psql))
+        try await CreateDMSDocumentOrigin().prepare(on: app1.db(.psql))
     }
 }
 

@@ -422,7 +422,7 @@ select {
 }
 input:is([type='checkbox'], [type='radio'], [type='range']),
 progress {
-	accent-color: var(--ui-accent);
+	accent-color: var(--ui-accent-ink);
 }
 /* the glass of a running upload or import */
 progress {
@@ -437,11 +437,11 @@ progress::-webkit-progress-bar {
 	background: var(--muted);
 }
 progress::-webkit-progress-value {
-	background: var(--ui-accent);
+	background: var(--ui-accent-ink);
 	transition: width 0.16s linear;
 }
 progress::-moz-progress-bar {
-	background: var(--ui-accent);
+	background: var(--ui-accent-ink);
 }
 progress:indeterminate {
 	background: linear-gradient(90deg, transparent, var(--ui-accent), transparent) 0 0 / 40% 100% no-repeat var(--muted);
@@ -746,6 +746,10 @@ input[type='checkbox']:not([role='switch']):indeterminate {
 	background-size:
 		0 0,
 		100% 45%;
+}
+/* a long table ticks all its boxes at once: without motion, one animation per row is too much for the tab */
+table.many-rows input[type='checkbox'] {
+	transition: none;
 }
 input[type='checkbox']:disabled {
 	opacity: 0.5;

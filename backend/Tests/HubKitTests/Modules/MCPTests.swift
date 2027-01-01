@@ -110,6 +110,10 @@ final class MCPTests: DMSTestBase {
         XCTAssertEqual(meta.value["id"] as? String, vertrag.id)
         XCTAssertEqual(meta.value["title"] as? String, vertrag.title)
         XCTAssertNotNil(meta.value["files"])
+        let origin = meta.value["origin"] as? [String: Any]
+        XCTAssertEqual(origin?["kind"] as? String, "upload", "where the document came from (card E48E431C)")
+        XCTAssertNotNil(origin?["at"] as? String)
+        XCTAssertNotNil(origin?["by"] as? String)
 
         // OCR-Text, in Abschnitten
         let text = try await tool(token, "dms_get_document_text", ["document_id": rechnung.id])

@@ -80,7 +80,7 @@ Berechtigungen (Namensraum `dms.*`): `document.read`, `document.create`, `docume
 ```
 Quelle ─► ingest_item(received) ─► Datei im ObjectStore (stored) ─► SHA-256, Duplikatprüfung (hashed)
       ─► Textextraktion/OCR-Job (text_extracted) ─► Klassifikation/Regeln (classified)
-      ─► needs_review | archived (ASN vergeben) ─► Event dms.document.received / archived
+      ─► needs_review | archived (ASN vergeben, oder Import ohne offenen Vorschlag) ─► Event dms.document.received / archived
 ```
 Zustände von `dms_ingest_items.state`: `received → stored → hashed → ocr_queued → ocr_done → classified → done`; Fehlerzustände `failed_retryable`, `failed_permanent` (Quarantäne mit `error_code`, sichtbar in der UI, manuell wiederholbar). Jeder Übergang ist idempotent (Schlüssel `(ingest_item, state)`).
 
@@ -112,6 +112,8 @@ Job `kind=dms.thumbnail`, Payload `{document_id, tenant_id}`. Eingereiht wird er
 - Zustand je Dokument in `dms_thumbnails`: `queued`, `done`, `unsupported` (keine PDF-Quelle, z. B. Mail), `failed` mit `error_code` (`thumbnail_timeout`, `thumbnail_failed`, `thumbnail_too_large`, `storage_quota_exceeded`, `source_missing`). Zeitlimit, Werkzeugfehler und Quota sind dauerhaft; ein nicht startendes Werkzeug wird bis zu dreimal versucht.
 - Auslieferung über `GET documents/{id}/file?role=thumbnail` mit `dms.document.read` (kein `download_original` nötig), fremder Mandant 404. Liste, Suche und Einzelansicht melden `has_thumbnail`.
 - **Nachlauf für den Bestand:** `App dms-thumbnails [--batch 200] [--limit N] [--retry-failed]` (im Backend- oder Worker-Container, z. B. `docker compose run --rm worker dms-thumbnails`). Er reiht nur Dokumente ohne Zeile in `dms_thumbnails` ein (nicht im Papierkorb), je Stapel eine Transaktion. Abbrechen und neu starten ist jederzeit möglich: ein abgebrochener Stapel wird zurückgerollt, der nächste Lauf macht beim Rest weiter; zwei gleichzeitige Läufe reihen jedes Dokument genau einmal ein. `--retry-failed` gibt gescheiterte Dokumente (z. B. nach Quota-Erhöhung) wieder frei. Erzeugt werden die Miniaturen vom Worker (`--kinds` enthält `dms.thumbnail`).
+
+- **Nach einem Import (Karte E48E431C):** Der Import reiht das Vorschaubild ein und erkennt Art und Angaben aus dem übernommenen Text. Was vor dieser Version importiert wurde, holt der Worker im Leerlauf von selbst nach (`DMSImportFollowUp`, Zustand in `dms_import_items.follow_up_state`, höchstens drei Versuche je Dokument).
 
 ### 5.3 Textextraktion und Normalisierung
 Text Unicode-normalisiert (NFC), Silbentrennung am Zeilenende optional bereinigt (Regel, abschaltbar), Sprache erkannt (Heuristik, F-07). Aus dem Text werden **Extraktionskandidaten** gebildet (Datum, IBAN, USt-ID, Beträge, Rechnungsnummer) mit Offset, als Vorschläge (`dms_suggestions kind=field`), nicht als Wahrheit.
@@ -214,6 +216,26 @@ Die fünf Stammdatenlisten liefern jeweils bis zu 1000 Einträge. `has_more` ist
 
 Events (veröffentlicht): `dms.document.received`, `dms.document.classified`, `dms.document.archived`, `dms.document.trashed`, `dms.document.purged`, `dms.ingest.failed`. Abonniert: `invoice.document.finalized` (Ausgangsrechnung archivieren, wenn eingeschaltet), `invoice.document.cancelled` (Verweis aktualisieren).
 
+**Sammelbearbeitung (Karte E48E431C).** `GET search/selection` liefert zu denselben Filtern wie die Suche alle Treffer mit `id`, `rev` und Titel. `POST documents/bulk` und `documents/bulk-trash` nehmen je Aufruf höchstens 200 Dokumente (Fehler `too_many` mit `max`); wer mehr bearbeitet, sendet mehrere Blöcke. Die Oberfläche tut das selbst und zeigt den Fortschritt. Ein Lauf lässt sich zwischen zwei Blöcken anhalten; Erledigtes bleibt, der Rest bleibt ausgewählt. Teilergebnis und Abbruch erscheinen als Warnung „Nicht alles erledigt“.
+
+**Herkunft (Karte E48E431C).** Die Einzelansicht und MCP `dms_get_document` liefern `origin`: Art, Eingang, Dateiname und, soweit gespeichert, Nummer in Paperless, Absender, Betreff und Datum der Mail sowie die Person, die hochgeladen oder importiert hat.
+
+### 9.1 Mengengrenzen (Karte E48E431C)
+Weggefallen sind die willkürlichen Grenzen: 200 Dokumente je Sammelbearbeitung (die Oberfläche sendet Blöcke), 200 wirksame Regeln, 200 Regeln in der Liste, 20 Tags je Regel, 10 Tags im Filter, 500 Funde je Integritätsprüfung, 100 Einträge im Löschprotokoll (jetzt seitenweise), 20.000 Dokumente und 65.535 Dateien oder 4 GiB je Export (ZIP64), 20.000 Funde im Import-Bericht.
+
+Diese Grenzen bleiben, und die Meldung oder die Seite nennt sie:
+
+| Grenze | Warum |
+|---|---|
+| 200 Dokumente je einzelnem Schnittstellen-Aufruf | hält Datenbank-Transaktionen kurz; für Nutzer unsichtbar |
+| 20 Bedingungen je Regel, 200 Zeichen je Regex | begrenzt die Rechenzeit je Dokument; weitere Bedingungen in eine zweite Regel |
+| 50 Quellen je Firma | jede Quelle hält eine Verbindung zum Postfach oder Ordner offen |
+| 500 Seiten je Scan | begrenzt den Speicher beim Zusammensetzen |
+| 20 mögliche Duplikate je Dokument | Vorschlagsliste mit den ähnlichsten zuerst, kein Bestand |
+| 20 häufigste Werte je Filterleiste der Suche | Schnellauswahl; die vollständige Liste steht unter „Weitere Filter“ |
+| 4 GiB je einzelner Datei im Export | größer als jeder erlaubte Upload |
+| Dateigröße, Mail-Zerlegung, Textlängen, Anmeldeversuche | Schutz vor Überlast und Missbrauch |
+
 ## 10. Import aus Paperless-ngx (Migrationsweg)
 
 Umgesetzt in WP-D6 (Handoff `docs/handoff/WP-D6.md`). Quelle ist ein **Export des Kunden** (Verzeichnis von `document_exporter`: `manifest.json` + Dateien) **oder** die REST-API einer Instanz (nur GET, Token); niemals deren Datenbank. Entwicklung und Tests ausschließlich mit synthetischer Fixture (`backend/Tests/Fixtures/paperless-synthetic/`, per `generate.py` selbst erzeugt, 10 erfundene Dokumente) und einem Mock-API-Server. Das Manifest-/API-Format ist aus der Funktionsbeschreibung abgeleitet und **gegen eine echte Instanz noch nicht verifiziert** (nur bekannte Felder werden gelesen, Unbekanntes wird übersprungen). Paperless ist GPL-3.0: kein Code, keine Texte, keine Testdaten übernommen.
@@ -224,7 +246,7 @@ Umgesetzt in WP-D6 (Handoff `docs/handoff/WP-D6.md`). Quelle ist ein **Export de
 3. Idempotent und fortsetzbar: Schlüssel `(Quelle, Art, Paperless-ID)` in `dms_import_items`; gleicher Inhalt aus einer anderen Paperless-Quelle wird nicht noch einmal übernommen (`duplicate_hash_imported`). Ein neuer Lauf gegen dieselbe Quelle ergänzt nur Fehlendes (auch nach Abbruch oder Fehler). **Der Quellenschlüssel des Exports ist sein Pfad**: derselbe Export unter einem anderen Pfad legt Kontakte und Stammdaten (gleichnamige Typen/Tags/Pfade/Felder werden verwendet) neu an bzw. ordnet sie zu, Dokumente mit gleichem Hash werden nicht doppelt importiert.
 4. Trockenlauf schreibt nichts ins DMS (keine Dokumente, Dateien, Kontakte, Stammdaten, Zähler); der Bericht enthält Anzahlen, Konflikte (ASN-Kollision, vorhandene Namen), Dateien ohne Prüfsumme, ähnliche Tags. Der Bericht (JSON-Datei, `labhub-paperless-import-report/1`) ist auch bei Abbruch und Fehler abrufbar.
 5. Rechte: Besitzer und Berechtigungen der Quelle werden **nicht** übernommen (nur Zähler im Bericht, F-23, Benutzer- und Gruppeneinträge des Manifests werden nie gelesen). Matching-Regeln werden **nicht** migriert, sondern als `rule_suggestions` im Bericht ausgegeben (Vorschläge für `dms_rules` im `suggest`-Modus; Semantik weicht ab, P2).
-6. Sicherheit der REST-Quelle: nur `https` mit Zertifikatsprüfung, keine Weiterleitungen, Host-Allowlist `DMS_IMPORT_HOST_ALLOWLIST` (Backend und Worker), Loopback/Link-Local gesperrt, Token mit `SecretBox` verschlüsselt (nie in Antworten, Audit, Logs), Fehler nur als Codes.
+6. Sicherheit der REST-Quelle: nur `https` mit Zertifikatsprüfung, keine Weiterleitungen, Host-Allowlist `DMS_IMPORT_HOST_ALLOWLIST` (Backend und Worker), Geräte im eigenen Netz erlaubt (`DMS_ALLOW_INTERNAL_TARGETS=false` sperrt sie), Loopback/Link-Local gesperrt, Token mit `SecretBox` verschlüsselt (nie in Antworten, Audit, Logs), Fehler nur als Codes.
 7. **Gegen eine echte Instanz geprüft (WP-PA1, 27.11.2026, paperless-ngx 3.5.1, API-Version 10; `scripts/e2e-paperless-import.sh`, Handoff `docs/handoff/WP-PA1.md`).** Die API-Anfragen tragen `Accept: application/json; version=10`; 406 -> `source_api_version_unsupported`, 403 (Token gültig, Leserecht fehlt) -> `source_permission_denied`, 401 -> `source_auth_failed`. Dokumente mit mehreren Fassungen sind ein Dokument: übernommen wird die neueste Fassung (API: `versions`, Export: Einträge mit `root_document`), Stammdaten, Notizen, Felder und ASN stammen vom Wurzeldokument, ältere Fassungen zählt der Bericht (`versions_skipped`, Befund `document_versions_skipped`). Prüfsummen: API `versions[].checksum` (SHA-256 des Originals) und `metadata.archive_checksum` (eine Anfrage je Dokument mit Archivdatei), Export `checksum`/`archive_checksum` des Manifests; `files_checksum_verified` zählt die geprüften Dateien, Abweichung -> `checksum_mismatch` bzw. `archive_checksum_mismatch` und das Dokument (bzw. die Archivdatei) wird nicht übernommen. Über die API sieht der Lauf nur, was der Token-Benutzer sieht: nicht sichtbare Stammdaten melden `reference_not_visible` (Export: `reference_unknown`), der Bericht trägt `rights.visibility_note_code` (`api_visible_to_token_user_only`). Der Export enthält auch den Papierkorb der Quelle (`deleted_at`): daraus wird nichts übernommen (Dokumente zählt `documents_in_trash`, Befund `document_in_trash_skipped`), wie bei der API, die ihn nicht listet. Das gespeicherte Token wird gelöscht (`secret_enc = NULL`), sobald der Lauf endet (fertig, fehlgeschlagen, abgebrochen) oder ein wartender Lauf abgebrochen wird.
 - Akzeptanz AK-D9 (Tests `DMSImportTests.swift`): Fixture (10 Dokumente, 6 Tags davon 1 Dublette und 1 ähnlicher, 4 Korrespondenten, 3 Typen, 2 Pfade davon 1 nicht übersetzbar, 3 Felder, 3 Notizen, 2 Archivdateien) importiert vollständig, Hashes identisch, Beziehungen korrekt; zweiter Lauf ändert nichts; ASN-Zähler >= Maximum; Trockenlauf schreibt nichts; Abbruch und Fortsetzung; Mandantentrennung; Rechte; zwei Worker -> Lauf genau einmal.
 

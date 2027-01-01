@@ -634,9 +634,17 @@ if [[ "$out" == *"--mount-rm /var/lib/postgresql/data "* ]]; then ok "Umschalten
 dbsh() { local c="$1"; shift; run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub; R="$1"; shift; '"$c" _ "$ROOT" "$@" || true; }
 # Alle Schritte als Attrappen; $1 = env-Datei.
 stubs='db_node_of() { echo node1; }; db_defaults() { PG_MAJOR=17 DB_VOLUME=alt DB_DATA_DIR=/d BACKUP_TARGET=x; }
-  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_copy() { :; }
+  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_space_check() { :; }; db_copy() { :; }
   db_switch() { echo "SWITCH $1 $2 $(grep "^DB_SWITCH=" "$E" || echo ohne-Marke)"; }; E="$1"; docker() { return 1; }'
 renv="$T/renv"
+
+# Card 7DBE565C: too little space for the backup, on the node the copy goes to, or for the chosen backup: nothing is stopped.
+printf 'X=1\n' > "$renv"
+for short in 'db_backup_now() { [ "${1:-}" != space ]; }' 'db_space_check() { [ "$2 $3" != "node2 node" ]; }' 'db_fill_space() { return 1; }'; do
+  out="$(dbsh "$stubs; $short"'; db_replace "$E" 18 node2' "$renv")"
+  has "$out" "Nicht begonnen" "zu wenig Platz (${short%%(*}): abgelehnt"
+  case "$out" in *STOP*|*SWITCH*) bad "zu wenig Platz: die Anwendung wurde angehalten" ;; *) ok "zu wenig Platz (${short%%(*}): nichts angehalten" ;; esac
+done
 
 printf 'X=1\n' > "$renv"
 out="$(dbsh "$stubs"'; db_replace "$E" 18 node2' "$renv")"
@@ -859,6 +867,21 @@ line "$T/w/.env" WEBHOOK_ALLOW_INTERNAL_TARGETS=true "swarm settings rejects a n
 printf 'LABHUB_STACK=labhub\nLABHUB_IMAGE=reg/lab-hub:x\n' > "$T/w/compose.env"
 out="$(run "$T/w/deploy/settings.sh" --env-file "$T/w/compose.env" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=vielleicht || true)"
 has "$out" "true oder false" "compose settings rejects a non-boolean webhook switch"
+
+# ---- Card 7B6E2581: nothing set must reach the hub as "not set" (own network allowed), a written default would turn into an explicit true or false ----
+for f in deploy/compose/compose.yaml deploy/swarm/stack.yaml deploy/swarm/stack.pinned.yaml; do
+  for v in DMS_ALLOW_INTERNAL_TARGETS WEBHOOK_ALLOW_INTERNAL_TARGETS; do
+    # shellcheck disable=SC2016 # the literal text of the file
+    other="$(grep "$v:" "$ROOT/$f" | grep -vF "$v: \${$v:-}" || true)"
+    if [ -n "$other" ]; then bad "$f passes $v on unchanged"; else ok "$f passes $v on unchanged"; fi
+  done
+done
+fresh
+printf 'LABHUB_IMAGE_TAG=sha-abc1234\nDB_IN_STACK=true\n' > "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --list || true)"
+if grep -qE '^DMS_ALLOW_INTERNAL_TARGETS +\(leer\)' <<< "$out"; then ok "swarm settings shows the switch as empty by default"; else bad "swarm settings shows the switch as empty by default"; fi
+out="$(run "$T/w/deploy/swarm/settings.sh" --info DMS_ALLOW_INTERNAL_TARGETS || true)"
+has "$out" "fremde Firmen" "swarm settings explains when to block the own network"
 
 [ "$fail" = 0 ] && echo "test-swarm-deploy: ok" || echo "test-swarm-deploy: Fehler"
 exit $fail

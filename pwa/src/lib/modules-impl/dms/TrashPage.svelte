@@ -78,9 +78,12 @@
 		}
 	}
 
-	async function loadLog() {
+	let logCursor = $state<string | null>(null);
+	async function loadLog(more = false) {
 		try {
-			log = (await dmsAdminApi.deletionLog(tenantId)).items;
+			const page = await dmsAdminApi.deletionLog(tenantId, more ? logCursor : null);
+			log = more ? [...log, ...page.items] : page.items;
+			logCursor = page.next_cursor ?? null;
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -264,6 +267,9 @@
 			</tbody>
 		</table>
 	</div>
+	{#if logCursor}
+		<p class="mt-3 text-center"><Button type="button" variant="outline" onclick={() => loadLog(true)} data-testid="deletion-log-more">{tx('dms.list.more')}</Button></p>
+	{/if}
 {/if}
 
 <ConfirmDialog

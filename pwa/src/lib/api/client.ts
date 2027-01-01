@@ -29,6 +29,8 @@ export type DmsSavedView = Schemas['DmsSavedView'];
 export type DmsSavedViewFilter = Schemas['DmsSavedViewFilter'];
 export type DmsBulkResult = Schemas['DmsBulkResult'];
 export type DmsBulkTarget = { id: string; rev: number };
+export type DmsSelectionItem = Schemas['DmsSelectionItem'];
+export type DmsOrigin = Schemas['DmsOrigin'];
 /** Changes of a bulk edit: `null` clears type or correspondent; tags are added or removed (WP-PA5). */
 export interface DmsBulkChanges {
 	document_type_id?: string | null;
@@ -98,6 +100,12 @@ export type TenantModules = JsonOf<Ops['listTenantModules']['responses'][200]>;
 export type TenantModuleItem = TenantModules['items'][number];
 export type NavigationEntry = TenantModules['navigation'][number];
 export type TenantModuleState = JsonOf<Ops['setTenantModule']['responses'][200]>;
+export type InvitationPreview = JsonOf<Ops['lookupInvitation']['responses'][200]>;
+export type ManagedUser = Schemas['ManagedUser'];
+export type AccountLink = Schemas['AccountLink'];
+export type AccountEvent = Schemas['AccountEvent'];
+export type MyInvitation = Schemas['MyInvitation'];
+export type CompanyInvitation = Schemas['CompanyInvitation'];
 export type InvitationCreated = JsonOf<Ops['createInvitation']['responses'][201]>;
 export type Webhook = Schemas['Webhook'];
 export type WebhookDelivery = Schemas['WebhookDelivery'];
@@ -158,6 +166,8 @@ export const authApi = {
 	bootstrapOptions: (body: Schemas['BootstrapOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/bootstrap/options', body),
 	bootstrapVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/bootstrap/verify', body),
+	/** What a one-time link leads to, without using it. */
+	lookupInvitation: (token: string) => request<InvitationPreview>('POST', '/auth/invitations/lookup', { invite_token: token }),
 	registerOptions: (body: Schemas['RegisterOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/register/options', body),
 	registerVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/register/verify', body),
@@ -185,6 +195,8 @@ export const oauthApi = {
 	request: (id: string) => request<OAuthConsent>('GET', `/auth/oauth/requests/${id}`),
 	decide: (id: string, body: { approve: boolean; tenant_id?: string; scopes?: string[] }) => request<{ redirect_to: string }>('POST', `/auth/oauth/requests/${id}/decision`, body),
 	grants: () => request<{ items: OAuthGrant[] }>('GET', '/auth/oauth/grants'),
+	/** Only takes rights away; the answer lists what is left (nothing left = the connection has ended). */
+	withdrawScopes: (id: string, scopes: string[]) => request<{ scopes: string[] }>('PATCH', `/auth/oauth/grants/${id}`, { withdraw_scopes: scopes }),
 	revokeGrant: (id: string) => request<void>('DELETE', `/auth/oauth/grants/${id}`)
 };
 
@@ -194,6 +206,8 @@ export const meApi = {
 	revokePasskey: (id: string) => request<void>('DELETE', `/me/passkeys/${id}`),
 	recoveryCodeStatus: () => request<{ remaining: number }>('GET', '/me/recovery-codes'),
 	generateRecoveryCodes: () => request<{ codes: string[] }>('POST', '/me/recovery-codes'),
+	/** What the operator changed on the own account. */
+	accountEvents: () => request<{ items: AccountEvent[] }>('GET', '/me/account-events'),
 	// WP-ST7: accent colour of the own account
 	getPreferences: () => request<Preferences>('GET', '/me/preferences'),
 	updatePreferences: (body: Preferences) => request<Preferences>('PUT', '/me/preferences', body)
@@ -212,6 +226,26 @@ export const systemApi = {
 	runBackup: () => request<void>('POST', '/system/backup/run')
 };
 
+/** Accounts of the installation (card 093FA4B6): operator only. */
+export const usersApi = {
+	list: () => request<{ items: ManagedUser[] }>('GET', '/operator/users'),
+	/** `id`: the same request under the same id adds nobody twice, see `CreateOnce`. */
+	add: (body: { display_name: string; may_create_company: boolean }, id: string) => request<AccountLink>('POST', '/operator/users', { id, ...body }),
+	update: (id: string, body: { display_name?: string; may_create_company?: boolean; disabled?: boolean; is_operator?: boolean }) =>
+		request<ManagedUser>('PATCH', `/operator/users/${id}`, body),
+	link: (id: string) => request<AccountLink>('POST', `/operator/users/${id}/link`),
+	signOut: (id: string) => request<void>('POST', `/operator/users/${id}/sign-out`),
+	remove: (id: string) => request<void>('DELETE', `/operator/users/${id}`)
+};
+
+/** Invitations for the own account. */
+export const invitationsApi = {
+	mine: () => request<{ items: MyInvitation[] }>('GET', '/me/invitations'),
+	join: (token: string) => request<Schemas['TenantJoined']>('POST', '/me/invitations/join', { invite_token: token }),
+	accept: (id: string) => request<Schemas['TenantJoined']>('POST', `/me/invitations/${id}/accept`),
+	decline: (id: string) => request<void>('POST', `/me/invitations/${id}/decline`)
+};
+
 /** Installation-wide module switch (K3); `setInstalled` is allowed for the operator only. */
 export const operatorApi = {
 	modules: () => request<{ items: InstalledModule[] }>('GET', '/modules'),
@@ -228,7 +262,7 @@ export const operatorApi = {
 /** Tenant-scoped routes (WP-K2/K3): the tenant id is always part of the path. */
 export const tenantApi = {
 	list: () => request<{ items: TenantMembership[] }>('GET', '/tenants'),
-	/** Operator only; the caller becomes the owner until they leave. */
+	/** The operator at any time, everybody else only without a company; the caller becomes the owner. */
 	create: (name: string) => request<TenantMembership>('POST', '/tenants', { name }),
 	get: (tenant: string) => request<TenantDetail>('GET', `/tenants/${tenant}`),
 	modules: (tenant: string) => request<TenantModules>('GET', `/tenants/${tenant}/modules`),
@@ -238,7 +272,11 @@ export const tenantApi = {
 	changeRole: (tenant: string, user: string, role: Role) =>
 		request<{ user_id: string; role: Role }>('PATCH', `/tenants/${tenant}/members/${user}`, { role }),
 	removeMember: (tenant: string, user: string) => request<void>('DELETE', `/tenants/${tenant}/members/${user}`),
-	invite: (tenant: string, body: { role?: Role; expires_in_hours?: number }) =>
+	/** Ends the own membership; the last owner stays. */
+	leave: (tenant: string) => request<void>('DELETE', `/tenants/${tenant}/membership`),
+	invitations: (tenant: string) => request<{ items: CompanyInvitation[] }>('GET', `/tenants/${tenant}/invitations`),
+	withdrawInvitation: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invitations/${id}`),
+	invite: (tenant: string, body: { handle?: string; role?: Role; expires_in_hours?: number }) =>
 		request<InvitationCreated>('POST', `/tenants/${tenant}/invitations`, body),
 	/** Document settings of the tenant (card 22D52A15): retention, upload size, text recognition; the quota is read-only. */
 	dmsSettings: (tenant: string) => request<DmsTenantSettings>('GET', `/tenants/${tenant}/dms/settings`),
@@ -308,6 +346,8 @@ export interface SearchQuery {
 	cursor?: string | null;
 	limit?: number;
 	facets?: boolean;
+	/** Also return `total`, the number of all matches. */
+	count?: boolean;
 	document_type_id?: string;
 	correspondent_id?: string;
 	/** Comma separated tag ids; every tag must match. */
@@ -401,6 +441,9 @@ export const dmsApi = {
 	trash: (tenant: string, id: string, reason: string) =>
 		request<DmsDocument>('POST', `/tenants/${tenant}/dms/documents/${id}/trash`, { reason }),
 	restore: (tenant: string, id: string) => request<DmsDocument>('POST', `/tenants/${tenant}/dms/documents/${id}/restore`),
+	/** Every match of a search as a bulk target (id, rev) with its title; no page, no upper limit ("select all"). */
+	searchSelection: (tenant: string, query: SearchQuery) =>
+		request<{ items: DmsSelectionItem[] }>('GET', withQuery(`/tenants/${tenant}/dms/search/selection`, { ...query })),
 	/** WP-PA5: bulk edit and bulk trash; one result per document (rev conflicts only affect their document). */
 	bulkEdit: (tenant: string, documents: DmsBulkTarget[], changes: DmsBulkChanges) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk`, { documents, ...changes }),
@@ -452,7 +495,17 @@ export const dmsAdminApi = {
 	acceptSuggestion: (tenant: string, id: string) => request<DmsSuggestion>('POST', `/tenants/${tenant}/dms/suggestions/${id}/accept`),
 	rejectSuggestion: (tenant: string, id: string) => request<DmsSuggestion>('POST', `/tenants/${tenant}/dms/suggestions/${id}/reject`),
 
-	rules: (tenant: string) => request<Page<DmsRule>>('GET', withQuery(`/tenants/${tenant}/dms/rules`, { limit: 200 })),
+	/** Every rule, page by page: the list must not end at the page limit of the server. */
+	rules: async (tenant: string) => {
+		const items: DmsRule[] = [];
+		let cursor: string | null | undefined;
+		do {
+			const page: Page<DmsRule> = await request<Page<DmsRule>>('GET', withQuery(`/tenants/${tenant}/dms/rules`, { limit: 200, cursor }));
+			items.push(...page.items);
+			cursor = page.next_cursor;
+		} while (cursor);
+		return { items };
+	},
 	createRule: (tenant: string, body: DmsRuleInput) => request<DmsRule>('POST', `/tenants/${tenant}/dms/rules`, body),
 	updateRule: (tenant: string, id: string, body: DmsRuleInput) => request<DmsRule>('PATCH', `/tenants/${tenant}/dms/rules/${id}`, body),
 	deleteRule: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/rules/${id}`),
@@ -469,7 +522,7 @@ export const dmsAdminApi = {
 	setRetention: (tenant: string, document: string, body: { legal_hold?: boolean; retention_until?: string }) =>
 		request<DmsRetention>('PATCH', `/tenants/${tenant}/dms/documents/${document}/retention`, body),
 	purge: (tenant: string, document: string) => request<DmsPurge>('POST', `/tenants/${tenant}/dms/documents/${document}/purge`),
-	deletionLog: (tenant: string) => request<{ items: DmsDeletionLogEntry[] }>('GET', `/tenants/${tenant}/dms/deletion-log`),
+	deletionLog: (tenant: string, cursor?: string | null) => request<Page<DmsDeletionLogEntry>>('GET', withQuery(`/tenants/${tenant}/dms/deletion-log`, { cursor })),
 
 	integrityRuns: (tenant: string) => request<{ items: DmsIntegrityRun[] }>('GET', `/tenants/${tenant}/dms/integrity-runs`),
 	integrityRun: (tenant: string, id: string) => request<DmsIntegrityRun>('GET', `/tenants/${tenant}/dms/integrity-runs/${id}`),

@@ -22,7 +22,9 @@ public extension HubError {
 public struct FieldError: Content, Equatable {
     public let field: String
     public let code: String
-    public init(field: String, code: String) { self.field = field; self.code = code }
+    /// The limit that was exceeded (`too_many`, `too_long`), so that the message can name it.
+    public let max: Int?
+    public init(field: String, code: String, max: Int? = nil) { self.field = field; self.code = code; self.max = max }
 }
 
 /// RFC 9457 Problem Details plus `code`, `request_id`, `errors`. Schema: `contracts/openapi.yaml` (`Problem`).
@@ -111,6 +113,12 @@ public enum ProblemCatalog {
         "order_not_final": "Dafür muss die Auftragsbestätigung finalisiert sein.",
         "contact_merged": "Der Kontakt wurde bereits mit einem anderen zusammengeführt.",
         "last_owner": "Der letzte Owner eines Mandanten kann nicht herabgestuft oder entfernt werden.",
+        "last_operator": "Mindestens ein Betreiber muss bleiben.",
+        "own_account": "Das eigene Konto lässt sich hier nicht sperren, löschen oder herabstufen.",
+        "user_last_owner": "Diese Person ist der einzige Inhaber einer Firma. Zuerst muss dort jemand anderes Inhaber werden.",
+        "account_pending": "Diese Person hat ihre Anmeldung noch nicht eingerichtet.",
+        "account_disabled": "Dieses Konto ist gesperrt. Zuerst muss es entsperrt werden.",
+        "already_member": "Dieses Konto gehört schon zur Firma.",
         "last_passkey": "Der letzte Passkey kann nicht entfernt werden.",
         "csrf_invalid": "Das CSRF-Token fehlt oder ist ungültig.",
         "recovery_session_restricted": "Diese Aktion ist in einer Notfall-Sitzung nicht erlaubt.",

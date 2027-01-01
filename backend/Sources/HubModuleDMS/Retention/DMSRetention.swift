@@ -155,18 +155,25 @@ enum DMSRetention {
         let purged_at: String
     }
 
-    /// Die letzten 100 Einträge, neueste zuerst.
-    static func log(tenant: UUID, on s: any SQLDatabase) async throws -> [LogEntry] {
-        try await s.raw("""
+    /// The deletion log page by page, newest first.
+    static func log(tenant: UUID, page: HubPageRequest, on s: any SQLDatabase) async throws -> HubPage<LogEntry> {
+        let cur = page.cursor
+        var times: [UUID: String] = [:]
+        let rows = try await s.raw("""
             SELECT id, document_id, asn, document_type_id, doc_date::text AS doc_date, retention_until::text AS retention_until, original_sha256, original_size, file_count,
-              purged_by, purged_at FROM dms_deletion_log WHERE tenant_id = \(bind: tenant) ORDER BY purged_at DESC, id DESC LIMIT 100
+              purged_by, purged_at, purged_at::text AS cursor_at FROM dms_deletion_log WHERE tenant_id = \(bind: tenant)
+              AND (\(bind: cur?.createdAt)::text IS NULL OR (purged_at, id) < (\(bind: cur?.createdAt)::timestamptz, \(bind: cur?.id)::uuid))
+            ORDER BY purged_at DESC, id DESC LIMIT \(bind: page.limit + 1)
             """).all().map { r in
-            LogEntry(id: try r.decode(column: "id", as: UUID.self), document_id: try r.decode(column: "document_id", as: UUID.self), asn: try r.decode(column: "asn", as: Int64?.self),
+            let id = try r.decode(column: "id", as: UUID.self)
+            times[id] = try r.decode(column: "cursor_at", as: String.self)
+            return LogEntry(id: id, document_id: try r.decode(column: "document_id", as: UUID.self), asn: try r.decode(column: "asn", as: Int64?.self),
                      document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), doc_date: try r.decode(column: "doc_date", as: String?.self),
                      retention_until: try r.decode(column: "retention_until", as: String?.self), original_sha256: try r.decode(column: "original_sha256", as: String.self),
                      original_size: try r.decode(column: "original_size", as: Int64.self), file_count: Int(try r.decode(column: "file_count", as: Int32.self)),
                      purged_by: try r.decode(column: "purged_by", as: UUID?.self), purged_at: iso(try r.decode(column: "purged_at", as: Date.self)))
         }
+        return HubPage(fetched: rows, limit: page.limit, cursorOf: { PageCursor(createdAt: times[$0.id] ?? "", id: $0.id) })
     }
 }
 

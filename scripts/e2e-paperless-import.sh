@@ -305,9 +305,9 @@ check "Token in keinem Log (Hub, Worker)" "$(cat "$workdir"/serve-*.log "$workdi
 check "Kein Lauf behielt ein Token" "$(echo "SELECT count(*) FROM dms_imports WHERE secret_enc IS NOT NULL" | psql_db "$DB")" 0
 check "Jeder Lauf genau einmal (zwei Worker): Läufe ohne Job-Wiederholung" "$(echo "SELECT count(*) FROM jobs WHERE kind = 'dms.import.paperless' AND attempts > 1" | psql_db "$DB")" 0
 
-# 8. Interne Ziele nur mit Schalter UND Allowlist (Anleitung `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitt 3). Die zwei Worker mit Entwicklungsschalter werden beendet; ein Backend und
+# 8. Der Hub-Rechner selbst (`localhost`) nur mit ausdrücklichem `true`, begrenzt durch die Allowlist (Anleitung `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitt 3). Die zwei Worker mit Entwicklungsschalter werden beendet; ein Backend und
 # ein Worker mit der Betriebsrichtlinie (kein Entwicklungsschalter, Schalter an, Allowlist auf genau diesen Host mit Port) übernehmen. `localhost` ist ein interner Name; Paperless spricht hier
-# nur http, also scheitert der Lauf NACH der Zielprüfung an TLS, nicht mit `host_not_allowed`.
+# nur http, also scheitert der Lauf NACH der Zielprüfung an TLS, nicht mit `host_not_allowed`, `target_not_allowed` oder `local_network_blocked`.
 for p in "${dev_workers[@]}"; do kill "$p" 2> /dev/null || true; done
 sleep 2
 POLICY_ENV=(DMS_IMPORT_INSECURE_DEV=false DMS_ALLOW_INTERNAL_TARGETS=true "DMS_IMPORT_HOST_ALLOWLIST=localhost:$PA_PORT")
@@ -332,7 +332,7 @@ for _ in $(seq 1 60); do
 done
 request "$D" GET "/tenants/$T_negative/dms/imports/$POLICY_RUN/report"
 check "Betriebsrichtlinie: Lauf endete als failed (Paperless spricht hier kein TLS)" "$state" failed
-if [ "$(printf '%s' "$body" | jq -r .error_code)" != host_not_allowed ] && [ -n "$(printf '%s' "$body" | jq -r '.error_code // empty')" ]; then ok "Betriebsrichtlinie: Zielprüfung bestanden, Fehler erst beim Verbinden ($(printf '%s' "$body" | jq -r .error_code))"; else bad "Betriebsrichtlinie: Lauf scheiterte an der Zielprüfung oder ohne Code ($(printf '%s' "$body" | jq -r .error_code))"; fi
+if [ "$(printf '%s' "$body" | jq -r .error_code)" != host_not_allowed ] && [ "$(printf '%s' "$body" | jq -r .error_code)" != target_not_allowed ] && [ "$(printf '%s' "$body" | jq -r .error_code)" != local_network_blocked ] && [ -n "$(printf '%s' "$body" | jq -r '.error_code // empty')" ]; then ok "Betriebsrichtlinie: Zielprüfung bestanden, Fehler erst beim Verbinden ($(printf '%s' "$body" | jq -r .error_code))"; else bad "Betriebsrichtlinie: Lauf scheiterte an der Zielprüfung oder ohne Code ($(printf '%s' "$body" | jq -r .error_code))"; fi
 check "Betriebsrichtlinie: Platzhalter-Token nach dem Lauf gelöscht" "$(has_secret "$POLICY_RUN")" 0
 
 if [ "$fail" = 0 ]; then echo "E2E Paperless-Import: alles ok"; else echo "E2E Paperless-Import: FEHLER" >&2; exit 1; fi
