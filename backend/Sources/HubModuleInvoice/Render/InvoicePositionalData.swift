@@ -12,9 +12,22 @@ struct InvoicePositionalData: Encodable, Sendable {
         var text: String?, family: [String]?, weight: Int?, size: Double?, color: String?, align: String?, ascent: Double?, pitch: Double?, kern: Double?, underline: Bool?
         /// Pushes the table on the first page down when it grows. Shrinks to stay on one line.
         var push: Bool?, shrink: Bool?
+        /// The number behind the title of a copy for another kind: it follows the title instead of standing at its fixed place.
+        var trailing: [Element]?
         // picture, line, box
         var file: String?, stroke: String?, fill: String?, width: Double?
     }
+    private static func attachNumber(_ number: String, to title: String, in elements: [Element]) -> [Element] {
+        var out = elements
+        guard let t = out.firstIndex(where: { $0.kind == "text" && $0.align == "left" && $0.text?.caseInsensitiveCompare(title) == .orderedSame }) else { return out }
+        let head = out[t]
+        guard let n = out.firstIndex(where: { $0.kind == "text" && $0.align == "left" && $0.text == number && abs($0.y - head.y) < 0.5
+            && abs($0.x - head.x - head.w) <= (head.size ?? 0) }) else { return out }
+        out[t].trailing = [out[n]]
+        out.remove(at: n)
+        return out
+    }
+
     struct Table: Encodable, Sendable { let x, y, w, h: Double }
     struct Page: Encodable, Sendable { let width, height: Double; let table: Table; let elements: [Element] }
     /// `keep`: stays on one page with the next row.
@@ -205,8 +218,11 @@ struct InvoicePositionalData: Encodable, Sendable {
         for page in layout.layout.pages {
             guard let bounds = page.bounds, let table = page.elements.first(where: { $0.kind == "table" })?.frame else { continue }
             let before = printed
+            var elements = page.elements.compactMap { fill($0, values, onPage: true) }
+            // Only copies for another kind: invoices keep the places of their layout
+            if layout.documentKind != "invoice" { elements = Self.attachNumber(values["entry.nr"] ?? "", to: title, in: elements) }
             pages.append(Page(width: bounds.width, height: bounds.height, table: Table(x: table.x, y: table.y, w: table.width, h: table.height),
-                              elements: page.elements.compactMap { fill($0, values, onPage: true) }))
+                              elements: elements))
             // A one-page invoice never shows the sheet for following pages, so what stands only there does not count as printed
             if pages.count > 1 { printed = before }
         }

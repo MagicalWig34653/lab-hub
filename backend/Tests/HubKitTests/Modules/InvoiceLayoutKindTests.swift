@@ -277,6 +277,12 @@ final class InvoiceLayoutKindE2ETests: InvoiceEInvoiceTestBase {
             XCTAssertTrue(text.contains(titles[kind]!), "\(kind)\n\(text)")
             if kind != "invoice" { XCTAssertFalse(text.contains("RECHNUNG"), "\(kind)\n\(text)") }
             if kind == "delivery_note" { XCTAssertFalse(text.contains("€") || text.contains("49,99") || text.contains("178,46"), text) }
+            // The number follows the title at one space, whatever the length of the title
+            let number = try await value("SELECT number AS v FROM invoice_documents WHERE id = '\(id)'", as: String.self)
+            let words = try await PositionalFixture.words(pdf.body).filter { $0.page == 1 }
+            let title = try XCTUnwrap(words.first { $0.text == titles[kind]! }, kind), printed = try XCTUnwrap(words.first { $0.text == number }, kind)
+            XCTAssertTrue((3...14).contains(printed.x0 - title.x1), "\(kind): gap \(printed.x0 - title.x1)")
+            XCTAssertLessThanOrEqual(printed.x1, 414.5, "\(kind): the number stays in its place before the date")
             try RenderFixtures.keep(pdf.body, as: "e2e-layout-kind-" + kind.replacingOccurrences(of: "_", with: "-"))
             guard kind == "invoice" || kind == "credit_note", let out = ProcessInfo.processInfo.environment["LH_EINVOICE_OUT"] else { continue }
             try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
