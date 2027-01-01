@@ -19,6 +19,8 @@ public struct MCPContext: Sendable {
     public let permissions: Set<String>
     public let db: any Database
     public let requestID: String
+    /// Links of an object as the caller may see them: role, active modules and scopes of the token decide on both ends.
+    package let links: @Sendable (_ type: String, _ id: UUID) async throws -> [LinkOut]
 }
 
 /// Geprüfte Argumente eines Werkzeugaufrufs; Fehler sind 422 `validation_failed` und erscheinen als `invalid_arguments`.
@@ -395,7 +397,12 @@ package enum MCP {
             tool = found
         }
         do {
-            let context = MCPContext(tenant: tenant, user: identity.user.id, tokenID: identity.tokenID, permissions: permissions, db: req.db, requestID: req.requestId)
+            let context = MCPContext(tenant: tenant, user: identity.user.id, tokenID: identity.tokenID, permissions: permissions, db: req.db, requestID: req.requestId) { type, id in
+                // The rights of the role on both ends, and only modules this token has a scope for.
+                let closed = registry.modules.filter { m in !m.mcpTools.contains { identity.scopes.contains($0.scope) } }.map { $0.key + "." }
+                return try await LinkService.list(tenant: tenant, type: type, id: id, includeRemoved: false, origin: .external(modules: registry, role: role), on: req.db)
+                    .filter { link in !closed.contains { link.from_type.hasPrefix($0) || link.to_type.hasPrefix($0) } }
+            }
             let data = try await tool.run(context, arguments)
             let value = try JSONSerialization.jsonObject(with: data)
             let text = String(data: data, encoding: .utf8) ?? "{}"

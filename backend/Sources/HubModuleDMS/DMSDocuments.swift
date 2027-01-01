@@ -62,6 +62,7 @@ enum DMSDocuments {
         guard let row = try await s.raw("SELECT \(unsafeRaw: columns), \(unsafeRaw: extractionColumns) FROM dms_documents d \(unsafeRaw: extractionJoin) WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id)").first() else { return nil }
         var out = try summary(row)
         out.origin = try await DMSDocumentOrigin.load(id, tenant: tenant, on: s)
+        out.filed_record = try await DMSRecordFiling.record(of: id, tenant: tenant, on: s)
         if out.extraction != nil, let f = try await DMSExtraction.loadFacts(document: id, tenant: tenant, on: s) { out.extraction = DMSExtraction.out(f, detail: true) }
         out.tag_ids = try await s.raw("SELECT tag_id FROM dms_document_tags WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: id) ORDER BY tag_id").all()
             .map { try $0.decode(column: "tag_id", as: UUID.self) }
@@ -243,7 +244,8 @@ enum DMSDocuments {
 
     /// Dokument mit Original in einer Transaktion. Gleiches Original im Mandanten: Hinweis `duplicates`, kein Abbruch.
     /// Mit `archive` wird die ASN in derselben Transaktion vergeben (Rollback gibt die Nummer zurück).
-    static func create(tenant: UUID, actor: UUID, requestID: String, doc n: NewDocument, on db: any Database) async throws -> DMSDocumentOut {
+    /// `actor`: nil = the system itself (filed records).
+    static func create(tenant: UUID, actor: UUID?, requestID: String, doc n: NewDocument, on db: any Database) async throws -> DMSDocumentOut {
         try await dmsTransaction(db) { _, s in
             // WP-H6: erst Blob-Sperre (serialisiert gegen das Verwerfen unreferenzierter Blobs), dann Mandanten-Quota-Sperre; Reihenfolge immer so.
             try await DMSUpload.lockBlob(tenant: tenant, sha256: n.stored.key.sha256, on: s)
@@ -320,7 +322,7 @@ enum DMSDocuments {
     /// Vergibt die Archivnummer atomar: Zeilensperre auf dem Dokument, dann Zähler `dms:asn` in derselben Transaktion (Rollback macht die Nummer wieder frei).
     /// Idempotent: eine vorhandene ASN bleibt. Reihenfolge der Sperren immer Dokument, dann Zähler.
     @discardableResult
-    static func assignASN(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, on s: any SQLDatabase) async throws -> Int64 {
+    static func assignASN(_ id: UUID, tenant: UUID, actor: UUID?, requestID: String, on s: any SQLDatabase) async throws -> Int64 {
         guard let row = try await s.raw("SELECT asn, trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first()
         else { throw DMSError.notFound }
         if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
@@ -458,6 +460,7 @@ enum DMSDocuments {
             guard let row = try await s.raw("SELECT rev, trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw DMSError.notFound }
             if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
             if let ifMatch, ifMatch != Int(try row.decode(column: "rev", as: Int32.self)) { throw HubError(.preconditionFailed, "precondition_failed") }
+            if try await DMSRecordFiling.record(of: id, tenant: tenant, on: s) != nil { throw HubError(.conflict, "document_linked") }
             try await s.raw("""
                 UPDATE dms_documents SET trashed_at = now(), trashed_by = \(bind: actor), trash_reason = \(bind: reason), rev = rev + 1, updated_at = now()
                 WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)

@@ -87,7 +87,7 @@ package struct LinkOut: Content, Sendable {
     package let to_type: String
     package let to_id: UUID
     package let kind: String
-    let source: String
+    package let source: String
     let created_by: UUID?
     let created_at: String
     let removed_at: String?
