@@ -120,7 +120,8 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         return (id, try await finalNote(s, id, credit))
     }
     private func finalNote(_ s: Setup, _ id: String, _ credit: String) async throws -> String {
-        let note = try XCTUnwrap(try await creditNote(s, id).json["id"] as? String)
+        let created = try await creditNote(s, id)
+        let note = try XCTUnwrap(created.json["id"] as? String)
         let lines = [["kind": "item", "description": "Leistung", "quantity": "-1", "unit_price": credit, "tax_rate": "0"]]
         try await aEq((try await call(app1, .PATCH, s.docs + "/\(note)", json: ["lines": lines], token: s.token)).status, .ok)
         try await aEq((try await finalize(s, note)).status, .ok)
@@ -185,7 +186,8 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         assertField(try await pay(s, part, ["amount": "90", "paid_on": "2026-12-05", "overpayment": true]), "overpayment", "invalid")
         try await aEq((try await pay(s, part, ["amount": "90", "paid_on": "2026-12-05"])).status, .created)
         try await aEq(try await balance(s, id)["payment_state"] as? String, "settled", "the rest of the invoice stays paid")
-        let draft = try XCTUnwrap(try await creditNote(s, id).json["id"] as? String)
+        let another = try await creditNote(s, id)
+        let draft = try XCTUnwrap(another.json["id"] as? String)
         assertConflict(try await pay(s, draft, ["amount": "1", "paid_on": "2026-12-05"]), "document_not_final")
         let quote = try await draftQuote(s)
         assertField(try await pay(s, quote, ["amount": "1", "paid_on": "2026-12-05"]), "document_id", "not_an_invoice")
@@ -369,12 +371,12 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         // A member deletes drafts but books nothing; the tax advisor does neither.
         let member = try await addUser("member", handle: "mcp_member", tenant: s.w.tenantA, by: s.w.alice)
         let m = try await mcpToken(s, member.token, ["invoice.documents.write", "invoice.payments.write"])
-        XCTAssertNotNil(code(try await tool(m, "invoice_record_payment", ["document_id": note, "amount": "1.00", "paid_on": "2026-12-08"])))
+        try await aEq(code(try await tool(m, "invoice_record_payment", ["document_id": note, "amount": "1.00", "paid_on": "2026-12-08"])), "forbidden")
         try await aEq(try await tool(m, "invoice_delete_draft", ["document_id": stale])["result"] as? String, "deleted")
         let last = try await draft(s)
         let advisor = try await addUser("tax_advisor", handle: "mcp_advisor", tenant: s.w.tenantA, by: s.w.alice)
         let x = try await mcpToken(s, advisor.token, ["invoice.documents.write"])
-        XCTAssertNotNil(code(try await tool(x, "invoice_delete_draft", ["document_id": last])))
+        try await aEq(code(try await tool(x, "invoice_delete_draft", ["document_id": last])), "forbidden")
         try await aEq((try await call(app1, .GET, s.docs + "/\(last)", token: s.token)).status, .ok)
     }
 }
