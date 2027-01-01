@@ -169,12 +169,23 @@ class FeedbackTests: AuthTestCase, @unchecked Sendable {
 
     static func chunk(_ kind: String, _ data: [UInt8]) -> [UInt8] {
         let n = data.count
-        return [UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)] + Array(kind.utf8) + data + [0, 0, 0, 0]
+        var bytes: [UInt8] = [UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)]
+        bytes += Array(kind.utf8)
+        bytes += data
+        bytes += [0, 0, 0, 0]
+        return bytes
     }
     /// The parts of a PNG; the picture data itself is not looked at.
     static func png(extra: [UInt8] = [], tail: [UInt8] = []) -> Data {
         let size: [UInt8] = [0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]
-        return Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + chunk("IHDR", size) + extra + chunk("IDAT", [1, 2, 3]) + chunk("IEND", []) + tail)
+        // one part after the other: a single long sum is too much for the type checker on Linux
+        var bytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        bytes += chunk("IHDR", size)
+        bytes += extra
+        bytes += chunk("IDAT", [1, 2, 3])
+        bytes += chunk("IEND", [])
+        bytes += tail
+        return Data(bytes)
     }
 
     func testFeedbackBecomesACardWithOnlyWhatWasShown() async throws {
