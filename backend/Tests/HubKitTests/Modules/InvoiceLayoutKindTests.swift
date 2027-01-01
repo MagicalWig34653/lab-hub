@@ -42,7 +42,8 @@ class InvoiceLayoutKindTestBase: InvoiceImportedLayoutTestBase {
     }
 
     func frozenVersion(_ document: String) async throws -> String? {
-        try await value("SELECT coalesce(layout_version_id::text, '') AS v FROM invoice_documents WHERE id = '\(document)'", as: String.self).flatMap { $0.isEmpty ? nil : $0.uppercased() }
+        let id = try await value("SELECT coalesce(layout_version_id::text, '') AS v FROM invoice_documents WHERE id = '\(document)'", as: String.self)
+        return id.isEmpty ? nil : id.uppercased()
     }
 
     func adjustments(_ r: RenderResp) -> [String: [String: String]] {
@@ -55,7 +56,7 @@ class InvoiceLayoutKindTestBase: InvoiceImportedLayoutTestBase {
         var doc = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(InvoiceLayoutSample.document(sender: nil).utf8)) as? [String: Any])
         doc["kind"] = kind
         if corrected { doc["corrected_invoice"] = ["number": "2031-001", "issue_date": "2031-01-02"] }
-        let layout = try InvoicePositionalLayout.fromStored(try XCTUnwrap(params))
+        let layout = try InvoicePositionalLayout.fromStored(params)
         let data = try InvoicePositionalData.prepare(try JSONSerialization.data(withJSONObject: doc), attach: false, layout: layout, assets: [:]).data
         let elements = data.pages.flatMap(\.elements) + (data.header?.elements ?? []) + data.rows.flatMap(\.elements)
         return elements.compactMap(\.text).filter { !$0.isEmpty } + [data.title]
@@ -119,7 +120,7 @@ final class InvoiceLayoutKindTests: InvoiceLayoutKindTestBase {
         let asked = try await send(s, .POST, "/layouts/\(id)/preview")
         XCTAssertEqual(asked.status, .accepted, "\(asked.json)")
         let input = try await value("SELECT input AS v FROM invoice_previews ORDER BY created_at DESC LIMIT 1", as: String.self)
-        XCTAssertTrue(input?.contains("\"kind\":\"quote\"") == true, input ?? "")
+        XCTAssertTrue(input.contains("\"kind\":\"quote\""), input)
     }
 
     func testEveryKindPrintsItsOwnTitleAndNothingThatDoesNotFit() async throws {
@@ -185,7 +186,10 @@ final class InvoiceLayoutKindTests: InvoiceLayoutKindTestBase {
         let member = try await addUser("member", handle: "membr", tenant: s.w.tenantA, by: s.w.alice)
         let weak = try await duplicate(s, id, "quote", token: member.token)
         XCTAssertEqual(weak.status, .forbidden, "\(weak.json)")
-        let foreign = try await send(s, .POST, "/layouts/\(id)/duplicate", Data(#"{"document_kind":"quote"}"#.utf8), type: "application/json", token: s.w.bob.token, tenant: s.w.tenantB)
+        let tenantB = try XCTUnwrap(try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.w.alice.token).json["id"] as? String)
+        let carol = try await addUser("owner", handle: "carol", tenant: tenantB, by: s.w.alice)
+        try await setModule(tenantB, true, by: carol)
+        let foreign = try await send(s, .POST, "/layouts/\(id)/duplicate", Data(#"{"document_kind":"quote"}"#.utf8), type: "application/json", token: carol.token, tenant: tenantB)
         XCTAssertEqual(foreign.status, .notFound, "\(foreign.json)")
         let badKind = try await use(s, "reminder", id)
         XCTAssertEqual(badKind.status, .notFound, "\(badKind.json)")
