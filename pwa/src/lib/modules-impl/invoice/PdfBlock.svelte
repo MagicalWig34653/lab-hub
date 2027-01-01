@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { invoiceApi, type InvoicePdfState } from '#lib/api/client';
+	import { invoiceApi, linkApi, type InvoicePdfState } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -27,7 +27,10 @@
 			error = null;
 			if (next !== 'pending') {
 				status = next;
-				if (next === 'ready' && eInvoice) void checkEInvoice();
+				if (next === 'ready' && eInvoice) {
+					void checkEInvoice();
+					void findFiled();
+				}
 			} else if (++polls >= MAX_POLLS) status = 'slow';
 			else {
 				status = 'pending';
@@ -48,6 +51,21 @@
 			if (!gone) missing = { facturx, xrechnung };
 		} catch {
 			unchecked = true;
+		}
+	}
+	/** The document in docs this invoice is filed as. Right after finishing it takes a few seconds, so it is looked up again for a while. */
+	let filedAs = $state<string | null>(null);
+	let filedTimer: ReturnType<typeof setTimeout> | undefined;
+	async function findFiled(left = 10) {
+		clearTimeout(filedTimer);
+		if (!workspace.moduleEffective('dms') || !workspace.can('dms.document.read') || !workspace.can('contact.link.read')) return;
+		try {
+			const { items } = await linkApi.list(tenant, 'invoice.document', id);
+			if (gone) return;
+			filedAs = items.find((l) => l.to_type === 'dms.document' && l.kind === 'attachment' && l.source === 'rule' && !l.removed_at)?.to_id ?? null;
+			if (!filedAs && left > 1) filedTimer = setTimeout(() => void findFiled(left - 1), POLL_MS);
+		} catch {
+			// only a shortcut; the files above work without it
 		}
 	}
 	const named = (fields: string[]) => new Intl.ListFormat(i18n.locale, { style: 'long', type: 'conjunction' }).format(gapKeys(fields).map((key) => tx(key)));
@@ -75,6 +93,7 @@
 	onDestroy(() => {
 		gone = true;
 		clearTimeout(timer);
+		clearTimeout(filedTimer);
 	});
 </script>
 
@@ -91,6 +110,7 @@
 			{#if missing && missing.xrechnung === null}
 				<Button href={invoiceApi.eInvoiceUrl(tenant, id, 'xrechnung')} download="" variant="outline" data-testid="invoice-xrechnung">{tx('invoice.files.xrechnung')}</Button>
 			{/if}
+			{#if filedAs}<Button href={`/dms/${filedAs}`} variant="outline" data-testid="invoice-filed">{tx('invoice.files.inDocs')}</Button>{/if}
 		</div>
 		{#if missing}
 			<div class="text-muted-foreground max-w-2xl space-y-1 text-sm" data-testid="invoice-einvoice-info">

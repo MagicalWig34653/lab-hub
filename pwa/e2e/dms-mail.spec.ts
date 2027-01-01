@@ -72,7 +72,7 @@ async function shots(page: Page, name: string, focus?: Locator) {
 }
 
 test('card 8346CF56: see what the mail intake stores, then delete a mail with its attachment for good', async ({ page, context }) => {
-	test.setTimeout(300_000);
+	test.setTimeout(420_000);
 	await sendMail('Paula Privat <paula@example.org>', PRIVATE_MAIL, 'Hallo, wir feiern am Samstag im Garten. Die Anfahrt liegt bei.', `${PRIVATE_FILE}.pdf`);
 	await sendMail('Muster Handel <billing@example.org>', INVOICE_MAIL, 'Rechnung Nr. 2026-17, Rechnungsbetrag 119,00 EUR, zahlbar bis 24.12.2026.', `${INVOICE_FILE}.pdf`);
 
@@ -92,7 +92,14 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	await page.getByTestId('source-new-mail').click();
 	const keep = page.getByTestId('source-keep-mail');
 	await expect(keep).toHaveValue('relevant');
+	await expect(page.getByTestId('source-keep-mail-hint')).toContainText('Bei jeder anderen Mail, auch privater, vermerkt er Absender, Betreff und Datum bei jedem Anhang.');
 	await shots(page, 'form-relevant', keep);
+	await page.getByTestId('language-switch').selectOption('en');
+	await expect(page.getByTestId('source-keep-mail-hint')).toContainText('For every other mail, private ones included, it notes sender, subject and date with every attachment.');
+	await shots(page, 'form-relevant-en', keep);
+	await page.getByTestId('language-switch').selectOption('de');
+	await keep.selectOption('never');
+	await shots(page, 'form-never', keep);
 	await page.getByTestId('source-name').fill('Posteingang');
 	await page.getByTestId('source-host').fill('localhost');
 	await page.getByTestId('source-port').fill(imapPort!);
@@ -124,17 +131,6 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	const mailUrl = page.url();
 	await shots(page, 'stored-mail', page.getByTestId('dms-links'));
 
-	// 4. private post has no retention period (document type with 0 years); the invoice mail keeps the default period
-	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
-	const base = `/api/v1/tenants/${session.memberships[0].tenant_id}/dms`;
-	const type = await context.request.post(`${base}/types`, { headers: { 'X-CSRF-Token': session.csrf_token }, data: { name: 'Privat', default_retention_years: 0 } });
-	expect(type.status(), await type.text()).toBe(201);
-	await page.goto('/dms');
-	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) await row(title).getByTestId('dms-row-select').check();
-	await page.getByTestId('dms-bulk-type').selectOption({ label: 'Privat' });
-	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.', { timeout: 20_000 });
-
 	const trash = async (...titles: string[]) => {
 		await page.goto('/dms');
 		for (const title of titles) await row(title).getByTestId('dms-row-select').check();
@@ -145,6 +141,36 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 		await page.goto('/dms/trash');
 	};
 	const trashed = (title: string) => page.getByTestId('trash-row').filter({ hasText: title });
+
+	// 4. without a document type the default period runs: the trash says what it depends on, and the way out works in the pages alone
+	await trash(PRIVATE_MAIL, PRIVATE_FILE);
+	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) {
+		await expect(trashed(title).getByTestId('trash-purge-state')).toContainText('noch nicht abgelaufen. Sie richtet sich nach dem Dokumenttyp.');
+		await expect(trashed(title).getByTestId('trash-purge')).toBeDisabled();
+	}
+	const typeHint = page.getByTestId('trash-type-hint');
+	await expect(typeHint).toContainText('Stelle das Dokument wieder her, wähle den passenden Dokumenttyp');
+	await shots(page, 'trash-period', typeHint);
+	await page.getByTestId('language-switch').selectOption('en');
+	await expect(typeHint).toContainText('Restore the document, choose the right document type');
+	await shots(page, 'trash-period-en', typeHint);
+	await page.getByTestId('language-switch').selectOption('de');
+	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) {
+		await trashed(title).getByTestId('trash-restore').click();
+		await expect(page.getByTestId('trash-notice')).toHaveText(`„${title}“ wurde wiederhergestellt.`);
+	}
+	await page.goto('/dms/masters');
+	await page.getByTestId('masters-new').click();
+	await page.getByTestId('masters-f-name').fill('Privat');
+	await page.getByTestId('masters-f-default_retention_years').fill('0');
+	await shots(page, 'type-form', page.getByTestId('masters-f-default_retention_years'));
+	await page.getByTestId('masters-save').click();
+	await expect(page.getByTestId('masters-row').filter({ hasText: 'Privat' })).toBeVisible();
+	await page.goto('/dms');
+	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) await row(title).getByTestId('dms-row-select').check();
+	await page.getByTestId('dms-bulk-type').selectOption({ label: 'Privat' });
+	await page.getByTestId('dms-bulk-apply').click();
+	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.', { timeout: 20_000 });
 
 	// 5. only the mail is in the trash: still blocked, and the text says what to do
 	await trash(PRIVATE_MAIL);
@@ -175,6 +201,8 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	await shots(page, 'purged');
 
 	// gone for good: the server no longer knows the mail, and a reload shows the same
+	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { memberships: { tenant_id: string }[] };
+	const base = `/api/v1/tenants/${session.memberships[0].tenant_id}/dms`;
 	expect((await context.request.get(`${base}/documents/${mailUrl.split('/').pop()}`)).status()).toBe(404);
 	await page.reload();
 	await expect(page.getByTestId('trash-row')).toHaveCount(2);

@@ -140,8 +140,10 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	await stats('Nachrichten: 2');
 	for (const line of await flags()) expect(line, 'read by now').toContain('\\Seen');
 	await page.goto('/dms');
+	const empty = page.getByText('Hier sind keine Dokumente.');
+	await expect(empty, 'the empty list, not the loading one').toBeVisible();
 	await expect(page.getByTestId('dms-row')).toHaveCount(0);
-	await shots(page, 'documents-before', page.locator('main').getByText(/Dokument/).last());
+	await shots(page, 'documents-before', empty);
 
 	// 3. the person marks the read mail orange in Apple Mail; the next run takes its text in
 	await imap('STORE 1 +FLAGS (\\Flagged $MailFlagBit0)', 'INBOX');
