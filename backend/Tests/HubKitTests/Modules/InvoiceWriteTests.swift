@@ -203,10 +203,13 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         let s = try await setup()
         let (id, first) = try await credited(s, paid: "300", credit: "600")
         let second = try await finalNote(s, id, "590")
-        let body: [String: Any] = ["amount": "300", "paid_on": "2026-12-05"]
-        async let a = call(app1, .POST, s.docs + "/\(first)/payments", json: body, token: s.token)
-        async let b = call(app2, .POST, s.docs + "/\(second)/payments", json: body, token: s.token)
-        let statuses = [try await a.status, try await b.status]
+        let (docs, token) = (s.docs, s.token)
+        @Sendable func refund(_ app: Application, _ note: String) async throws -> HTTPStatus {
+            try await call(app, .POST, docs + "/\(note)/payments", json: ["amount": "300", "paid_on": "2026-12-05"], token: token).status
+        }
+        async let a = refund(app1, first)
+        async let b = refund(app2, second)
+        let statuses = [try await a, try await b]
         XCTAssertEqual(Set(statuses), [.created, .unprocessableEntity], "\(statuses)")
         try await aEq(try await balance(s, id)["total_balance"] as? String, "0.00")
     }
