@@ -37,11 +37,14 @@ extension DMSModule {
     }
 
     /// WP-PA1R: verwaiste Importläufe (Job endgültig gescheitert, Handler nie zu Ende gelaufen) schließen und das Token löschen.
+    /// Card DA824314: Quellen ohne offenen Auftrag wieder einplanen.
     /// WP-PA7: Prüflauf periodisch einplanen und abgelaufene Export-ZIPs entfernen (`DMSMaintenance.swift`).
     public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
         let verifyHours = DMSVerifySchedule.intervalHours(environment), exportDays = DMSExportExpiry.retentionDays(environment)
         let changeDays = DMSChangeFeed.retentionDays(environment)
-        return [DMSImport.kind: { s in
+        return [DMSMailPoll.kind: { s in try await DMSSources.requeueStalled(kind: .mail, on: s) },
+                DMSFolderScan.kind: { s in try await DMSSources.requeueStalled(kind: .folder, on: s) },
+                DMSImport.kind: { s in
                     try await DMSImport.sweepOrphans(s)
                     try await DMSImportFollowUp.run(on: s)
                 },

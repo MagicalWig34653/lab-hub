@@ -13,10 +13,72 @@ import HubCore
 // Nach dem Commit wird die Datei nach `processed/` verschoben, nicht verarbeitbare (Typ, Größe) nach `failed/`; Quota-/Datenbankfehler lassen sie liegen (nächster Lauf).
 // Absturz zwischen Commit und Verschieben: die Wiederholung findet den Idempotenz-Eintrag (Inhalts-Hash) und verschiebt nur noch.
 
-/// Filesystem access of the folder scan (`before` is the test seam for a hanging mount).
+/// Filesystem access of the folder scan. A hung network mount never returns from a system call and cancellation cannot interrupt one (card DA824314),
+/// so each call runs on a queue of its source, off the cooperative pool, and the run gives up after `timeout` (`folder_timeout`). The queue keeps a hung
+/// source at one blocked thread, whatever the number of later runs; it only guards resources, nothing depends on it. `before` is the test seam.
 struct DMSFolderIO: Sendable {
     var timeout: Duration = .seconds(60)
     var before: @Sendable (_ operation: String) -> Void = { _ in }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var queues: [UUID: DispatchQueue] = [:]
+
+    private static func queue(_ source: UUID) -> DispatchQueue {
+        lock.lock(); defer { lock.unlock() }
+        if let q = queues[source] { return q }
+        let q = DispatchQueue(label: "dms.folder.\(source.uuidString)")
+        queues[source] = q
+        return q
+    }
+
+    func run<T: Sendable>(_ source: UUID, _ operation: String, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let pending = Pending<T>()
+        let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
+        let before = self.before
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pending.attach(continuation)
+                Self.queue(source).async {
+                    guard pending.isOpen else { return }   // given up while waiting behind a hung call: never run it late
+                    before(operation)
+                    guard pending.isOpen else { return }
+                    pending.finish(Result { try work() })
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { pending.finish(.failure(DMSFolderScan.ScanError("folder_timeout"))) }
+            }
+        } onCancel: {
+            pending.finish(.failure(CancellationError()))
+        }
+    }
+
+    /// Runs after the calls still pending for the source, without waiting (closing a file on a hung mount may block too).
+    func discard(_ source: UUID, _ work: @escaping @Sendable () -> Void) { Self.queue(source).async(execute: work) }
+
+    /// The first result wins: the call, the deadline or the cancellation.
+    private final class Pending<T: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<T, any Error>?
+        private var result: Result<T, any Error>?
+
+        var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return result == nil }
+
+        func attach(_ c: CheckedContinuation<T, any Error>) {
+            lock.lock()
+            if let result { lock.unlock(); c.resume(with: result); return }
+            continuation = c
+            lock.unlock()
+        }
+
+        func finish(_ r: Result<T, any Error>) {
+            lock.lock()
+            guard result == nil else { lock.unlock(); return }
+            result = r
+            let c = continuation
+            continuation = nil
+            lock.unlock()
+            c?.resume(with: r)
+        }
+    }
 }
 
 enum DMSFolderScan {
@@ -80,9 +142,11 @@ enum DMSFolderScan {
                              s: any SQLDatabase, stats: inout [String: Int], requestID: String) async throws {
         let tenant = source.tenant
         let limits = try await limits.resolved(tenant: tenant, on: s)
-        guard let dir = resolve(root: root, tenant: tenant, path: config.path) else { throw ScanError("folder_not_found") }
-        io.before("list")
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { !$0.hasPrefix(".") && !reserved.contains($0) && $0.utf8.count <= 255 }.sorted()
+        let id = source.id
+        guard let dir = try await io.run(id, "resolve", { resolve(root: root, tenant: tenant, path: config.path) }) else { throw ScanError("folder_not_found") }
+        let names = try await io.run(id, "list") {
+            ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { !$0.hasPrefix(".") && !reserved.contains($0) && $0.utf8.count <= 255 }.sorted()
+        }
         // Messungen von verschwundenen Dateien entfernen
         if names.isEmpty {
             try await s.raw("DELETE FROM dms_folder_observations WHERE tenant_id = \(bind: tenant) AND source_id = \(bind: source.id)").run()
@@ -93,7 +157,7 @@ enum DMSFolderScan {
         for name in names {
             try Task.checkCancellation()
             let url = dir.appendingPathComponent(name)
-            guard let m = measure(url) else { continue }
+            guard let m = try await io.run(id, "stat", { measure(url) }) else { continue }
             stats["files", default: 0] += 1
             // Messung vergleichen und festhalten (Zeit aus der Datenbank)
             let stable = try await s.raw("""
@@ -110,21 +174,24 @@ enum DMSFolderScan {
             guard handled < maxFilesPerRun else { stats["waiting", default: 0] += 1; continue }
             handled += 1
 
-            if m.size > limits.maxUploadBytes { try move(url, into: dir, "failed"); stats["failed", default: 0] += 1; try await forget(name, source, s); continue }
+            if m.size > limits.maxUploadBytes { try await io.run(id, "move") { try move(url, into: dir, "failed") }; stats["failed", default: 0] += 1; try await forget(name, source, s); continue }
             // O_NOFOLLOW: wird die Datei zwischen Messung und Öffnen durch einen Link ersetzt, scheitert das Öffnen (kein Lesen außerhalb des Ordners)
-            let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
-            guard fd >= 0 else { stats["waiting", default: 0] += 1; continue }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            var head = Data()
-            if let first = try? handle.read(upToCount: DMSFileKind.sniffLength) { head = first }
-            guard let kind = DMSFileKind.sniff(Array(head)) else {
-                try? handle.close()
-                try move(url, into: dir, "failed"); stats["failed", default: 0] += 1; try await forget(name, source, s); continue
+            let opened = try await io.run(id, "open") { () -> (UnsafeSendableBox<FileHandle>, Data)? in
+                let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+                guard fd >= 0 else { return nil }
+                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                let head = (try? handle.read(upToCount: DMSFileKind.sniffLength)) ?? Data()
+                try? handle.seek(toOffset: 0)
+                return (UnsafeSendableBox(handle), head)
             }
-            try? handle.seek(toOffset: 0)
-            let box = UnsafeSendableBox(handle)
+            guard let (box, head) = opened else { stats["waiting", default: 0] += 1; continue }
+            guard let kind = DMSFileKind.sniff(Array(head)) else {
+                io.discard(id) { try? box.value.close() }
+                try await io.run(id, "move") { try move(url, into: dir, "failed") }; stats["failed", default: 0] += 1; try await forget(name, source, s); continue
+            }
             let stream = ByteStream(unfolding: {
-                guard let d = try box.value.read(upToCount: objectStoreChunkSize), !d.isEmpty else { try? box.value.close(); return nil }
+                let chunk = try await io.run(id, "read") { try box.value.read(upToCount: objectStoreChunkSize) }
+                guard let d = chunk, !d.isEmpty else { io.discard(id) { try? box.value.close() }; return nil }
                 return ByteBuffer(data: d)
             })
             let cleaned = DMSSourceIngest.cleanName(name)
@@ -134,12 +201,12 @@ enum DMSFolderScan {
                                                            itemKey: { DMSSourceIngest.itemKey("folder", $0) }, sender: nil, originRef: "folder:\(name)", source: source,
                                                            ingestSource: .folder, limits: limits, config: objectStore, requestID: requestID, db: db)
             } catch {
-                try? box.value.close()
+                io.discard(id) { try? box.value.close() }
                 throw error   // Quota, Datenbank: Datei bleibt liegen, nächster Lauf
             }
-            try? box.value.close()
+            io.discard(id) { try? box.value.close() }
             // Hat sich die Datei während des Lesens verändert, wurde sie womöglich unvollständig gelesen: Messung zurücksetzen, nicht verschieben
-            guard let after = measure(url), after.size == m.size, after.mtimeMicros == m.mtimeMicros else {
+            guard let after = try await io.run(id, "stat", { measure(url) }), after.size == m.size, after.mtimeMicros == m.mtimeMicros else {
                 try await s.raw("DELETE FROM dms_folder_observations WHERE source_id = \(bind: source.id) AND rel_name = \(bind: name)").run()
                 stats["waiting", default: 0] += 1
                 continue
@@ -147,9 +214,9 @@ enum DMSFolderScan {
             switch outcome {
             case .ingested: stats["ingested", default: 0] += 1
             case .duplicate: stats["duplicates", default: 0] += 1
-            case .unsupportedType, .tooLarge: stats["failed", default: 0] += 1; try move(url, into: dir, "failed"); try await forget(name, source, s); continue
+            case .unsupportedType, .tooLarge: stats["failed", default: 0] += 1; try await io.run(id, "move") { try move(url, into: dir, "failed") }; try await forget(name, source, s); continue
             }
-            try move(url, into: dir, "processed")
+            try await io.run(id, "move") { try move(url, into: dir, "processed") }
             try await forget(name, source, s)
         }
     }

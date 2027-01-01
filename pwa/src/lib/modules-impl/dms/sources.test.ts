@@ -47,6 +47,8 @@ describe('WP-F5b source drafts', () => {
 	it('maps error codes to texts and unknown ones to a generic text', () => {
 		expect(sourceErrorKey('imap_tls_failed')).toBe('dms.sources.error.imap_tls_failed');
 		expect(sourceErrorKey('something_new')).toBe('dms.sources.error.unknown');
+		expect(sourceErrorKey('folder_timeout')).toBe('dms.sources.error.folder_timeout');
+		expect(sourceErrorKey('run_aborted')).toBe('dms.sources.error.run_aborted');
 		expect(fieldErrorKey('password', 'secret_key_missing')).toBe('dms.sources.error.secret_key_missing');
 		expect(fieldErrorKey('config.host', 'invalid')).toBe('dms.sources.fieldError.host');
 		expect(fieldErrorKey('config.host', 'ip_literal_not_allowed')).toBe('dms.sources.fieldError.hostIp');

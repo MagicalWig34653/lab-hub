@@ -147,7 +147,9 @@ export const sourceErrorKeys: Record<string, string> = {
 	ingest_failed: 'dms.sources.error.ingest_failed',
 	payload_invalid: 'dms.sources.error.payload_invalid',
 	poll_failed: 'dms.sources.error.poll_failed',
-	scan_failed: 'dms.sources.error.scan_failed'
+	scan_failed: 'dms.sources.error.scan_failed',
+	folder_timeout: 'dms.sources.error.folder_timeout',
+	run_aborted: 'dms.sources.error.run_aborted'
 };
 export const sourceErrorKey = (code: string): string => sourceErrorKeys[code] ?? 'dms.sources.error.unknown';
 
