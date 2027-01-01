@@ -81,11 +81,11 @@ final class PaperlessMappingTests: XCTestCase {
         XCTAssertEqual(code("https://"), "invalid_url")
         XCTAssertEqual(code("not a url"), "invalid_url")
         for h in ["https://localhost", "https://127.0.0.1", "https://169.254.169.254/latest", "https://[::1]", "https://0.0.0.0", "https://metadata.google.internal", "https://x.localhost"] {
-            XCTAssertEqual(code(h), "host_not_allowed", h)
+            XCTAssertEqual(code(h), "target_not_allowed", h)
         }
-        // WP-H10: private Netze sind standardmaessig gesperrt; Heimnetz-Hosts nur mit ausdruecklicher Betreiber-Erlaubnis (DMS_ALLOW_INTERNAL_TARGETS)
-        XCTAssertEqual(code("https://192.168.1.20:8000"), "host_not_allowed")
-        var home = PaperlessEndpoint.Policy(); home.allowInternalTargets = true
+        // The bare policy blocks private networks; the operator default (LocalTargetDefaultTests) allows them.
+        XCTAssertEqual(code("https://192.168.1.20:8000"), "target_not_allowed")
+        var home = PaperlessEndpoint.Policy(); home.operatorTargets.scope = .everything
         XCTAssertNil(code("https://192.168.1.20:8000", home))
         var list = PaperlessEndpoint.Policy(); list.allowlist = ["paperless.example.org", "other.example.org:8443"]
         XCTAssertNil(code("https://paperless.example.org", list))
@@ -650,7 +650,7 @@ final class DMSImportExportTests: DMSImportTestBase {
             return (r.json["errors"] as? [[String: Any]])?.first { $0["field"] as? String == "source.base_url" }?["code"] as? String
         }
         let plain = try await code(strict, "http://paperless.example.org"); XCTAssertEqual(plain, "scheme_not_allowed")
-        let loop = try await code(strict, "https://127.0.0.1"); XCTAssertEqual(loop, "host_not_allowed")
+        let loop = try await code(strict, "https://127.0.0.1"); XCTAssertEqual(loop, "target_not_allowed")
         let other = try await code(strict, "https://other.example.org"); XCTAssertEqual(other, "host_not_allowed")
         let good = try await code(strict, "https://paperless.example.org"); XCTAssertNil(good)
         let noKey = try await Application.make(.testing)

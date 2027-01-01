@@ -129,7 +129,11 @@ test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate na
 	await page.getByTestId('dms-nav-sources').click();
 
 	await createMailSource(page, 'Gesperrt', 'blocked.example.org');
-	await expect(page.getByTestId('source-field-errors')).toContainText('vom Betreiber nicht erlaubt');
+	await expect(page.getByTestId('source-field-errors')).toContainText('nicht auf der Liste der erlaubten Mailserver');
+	await page.getByTestId('source-host').fill('localhost');
+	await page.getByTestId('source-save').click();
+	await expect(page.getByTestId('source-field-errors')).toContainText('zeigt auf den Hub selbst');
+	await expect(page.getByTestId('source-field-errors')).not.toContainText('Liste');
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('source-cancel').click();
 

@@ -23,6 +23,7 @@ export function deliveryReason(delivery: WebhookDelivery): MessageKey {
 			return delivery.last_status && delivery.last_status >= 500 ? 'webhooks.delivery.unavailable' : 'webhooks.delivery.rejected';
 		case 'unreachable': return 'webhooks.delivery.unreachable';
 		case 'target_not_allowed': return 'webhooks.delivery.target';
+		case 'https_required': return 'webhooks.delivery.https';
 		case 'target_unresolvable': return 'webhooks.delivery.address';
 		case 'secret_key_missing':
 		case 'secret_unreadable': return 'webhooks.delivery.signature';

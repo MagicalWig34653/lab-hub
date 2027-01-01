@@ -675,7 +675,7 @@ export interface paths {
         put?: never;
         /**
          * Dienst anbinden (Berechtigung tenant.webhook.manage); die Antwort enthaelt das Signatur-Secret genau einmal
-         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[] für url: invalid, https_required (gültige HTTP-Adresse bei HTTPS-Vorgabe), target_not_allowed, secret_key_missing.
+         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Ziele im Internet nur per https. Geräte im eigenen Netz (private Netze, Tailscale, IPv6-ULA) sind erlaubt, auch per http, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=false. Loopback, Link-Local, reservierte Adressen und http ins Internet nur mit WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[] für url: invalid, https_required (HTTP-Adresse, die nicht nachweislich im eigenen Netz liegt), target_not_allowed (gesperrte Adresse), secret_key_missing.
          */
         post: operations["createWebhook"];
         delete?: never;
@@ -2716,7 +2716,7 @@ export interface paths {
         /**
          * Import-Lauf anlegen (Berechtigung dms.import.manage)
          * @description Reiht den Worker-Job dms.import.paperless ein (202). Quelle export: Verzeichnis eines document_exporter-Exports im Worker unter DMS_IMPORT_ROOT/<mandant>/<pfad> (manifest.json + Dateien);
-         *     Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST, keine Weiterleitungen).
+         *     Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST (sonst host_not_allowed), keine Weiterleitungen; Geraete im eigenen Netz erlaubt, ausser DMS_ALLOW_INTERNAL_TARGETS=false, Loopback und Link-Local gesperrt (target_not_allowed)).
          *     Das Token wird sofort verschluesselt (SecretBox) und nie zurueckgegeben. Modus dry_run schreibt nichts ins DMS (nur Bericht); import ist idempotent (Schluessel Quelle + Paperless-ID, Hash) und
          *     wird durch einen neuen Lauf gegen dieselbe Quelle fortgesetzt. Rechte/Besitzer der Quelle werden nie uebernommen, Matching-Regeln nur als Vorschlaege im Bericht (F-23).
          *     409 conflict (detail import_already_open), wenn fuer dieselbe Quelle ein Lauf wartet oder laeuft.
@@ -5536,7 +5536,7 @@ export interface components {
             progress: {
                 [key: string]: number;
             };
-            /** @description bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed */
+            /** @description bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, target_not_allowed, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed */
             error_code?: string | null;
             /** Format: uuid */
             requested_by: string;

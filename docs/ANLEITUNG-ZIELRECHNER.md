@@ -135,7 +135,7 @@ deploy/settings.sh --setup-token off --apply
 
 ## 6. Einstellungen für den Paperless-Probelauf
 
-Die Netzvoraussetzungen (öffentlicher Name, Zertifikat, interne Ziele mit Allowlist, danach wieder abschalten) stehen in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitte 2 und 3. Für diesen Rechner gilt: die Variablen kommen in `.env`, danach `docker compose … up -d backend worker`.
+Die Netzvoraussetzungen (öffentlicher Name, Zertifikat, Heimnetz und Allowlist) stehen in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitte 2 und 3. Für diesen Rechner gilt: die Variablen kommen in `.env`, danach `docker compose … up -d backend worker`.
 
 ## 7. Sicherung und Wiederherstellung
 

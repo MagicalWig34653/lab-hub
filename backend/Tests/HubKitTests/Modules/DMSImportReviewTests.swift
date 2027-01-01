@@ -22,7 +22,7 @@ final class DMSImportReviewURLTests: XCTestCase {
     /// AK-PA1R-1: Der geprüfte Host muss derselbe sein, zu dem verbunden wird. Prozentkodierte oder nicht als ASCII geschriebene Hosts und nicht kanonische
     /// IP-Schreibweisen werden abgelehnt (sie bedeuten für Prüfung und HTTP-Client Verschiedenes), auch wenn interne Ziele erlaubt sind.
     func testAKPA1R_1_ambiguousHostsAreRejected() {
-        var home = PaperlessEndpoint.Policy(); home.allowInternalTargets = true
+        var home = PaperlessEndpoint.Policy(); home.operatorTargets.scope = .everything
         let ambiguous = [
             "https://127.0.0.1%23.import.example.org",                 // '#': Client verbindet zu 127.0.0.1
             "https://127.0.0.1%2F.import.example.org",                 // '/'
@@ -44,9 +44,9 @@ final class DMSImportReviewURLTests: XCTestCase {
             XCTAssertEqual(code(raw, PaperlessEndpoint.Policy()), "invalid_url", raw)
             XCTAssertEqual(code(raw, home), "invalid_url", raw)
         }
-        // interne Ziele in anderer Schreibweise melden ohne Erlaubnis weiter den bisherigen Code
-        XCTAssertEqual(code("https://127.1", PaperlessEndpoint.Policy()), "host_not_allowed")
-        XCTAssertEqual(code("https://0x7f000001", PaperlessEndpoint.Policy()), "host_not_allowed")
+        // Internal targets in another notation report the address rule, not the notation
+        XCTAssertEqual(code("https://127.1", PaperlessEndpoint.Policy()), "target_not_allowed")
+        XCTAssertEqual(code("https://0x7f000001", PaperlessEndpoint.Policy()), "target_not_allowed")
     }
 
     /// AK-PA1R-1: Für jede angenommene Adresse liest der Parser des HTTP-Clients genau den geprüften Host (sonst greift die festgelegte IP nicht).

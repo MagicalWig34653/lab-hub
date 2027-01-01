@@ -19,8 +19,9 @@ struct IMAPOptions: Sendable {
     /// Gesamtzeit einer Sitzung; danach Abbruch (`imap_timeout`).
     var sessionTimeout: Duration = .seconds(300)
     var maxMessageBytes = 100 * 1024 * 1024
-    /// WP-H10 (Befund 3): Zielprüfung vor jedem Connect (Standard: interne Ziele gesperrt; `DMS_ALLOW_INTERNAL_TARGETS=true` erlaubt sie ausdrücklich) und Portliste (Standard nur 993,
-    /// weitere über `DMS_MAIL_PORT_ALLOWLIST`, kommagetrennt). Verstoß: `target_not_allowed`, immer derselbe Code (kein Port-/Host-Orakel).
+    /// WP-H10 (Befund 3): Zielprüfung vor jedem Connect (`DMS_ALLOW_INTERNAL_TARGETS`, see `NetworkTargetPolicy`) und Portliste (Standard nur 993,
+    /// weitere über `DMS_MAIL_PORT_ALLOWLIST`, kommagetrennt). Codes: `port_not_allowed` depends only on the list, `target_not_allowed` only on the address rule,
+    /// so neither tells whether something answers there.
     var targetPolicy = NetworkTargetPolicy()
     var allowedPorts: Set<Int> = [993]
     var resolver: NetworkTarget.Resolver = NetworkTarget.systemResolver
@@ -55,6 +56,7 @@ struct IMAPError: Error, Equatable, CustomStringConvertible {
     static let protocolError = IMAPError(code: "imap_protocol_error"), timeout = IMAPError(code: "imap_timeout"), closed = IMAPError(code: "imap_connection_closed")
     static let mailbox = IMAPError(code: "imap_mailbox_not_found"), tooLarge = IMAPError(code: "imap_message_too_large")
     static let responseTooLarge = IMAPError(code: "imap_response_too_large"), targetNotAllowed = IMAPError(code: "target_not_allowed")
+    static let hostNotAllowed = IMAPError(code: "host_not_allowed"), portNotAllowed = IMAPError(code: "port_not_allowed")
 }
 
 /// Eine Serverzeile; Literale (`{n}` plus Bytes) stehen getrennt, im Text steht an ihrer Stelle `\u{0}`.
@@ -323,7 +325,7 @@ enum IMAPClient {
     static func withSession<T: Sendable>(host: String, port: Int, user: String, password: String, options: IMAPOptions,
                                          _ body: @escaping @Sendable (IMAPSession) async throws -> T) async throws -> T {
         // WP-H10: Port- und Zielprüfung VOR dem Connect; verbunden wird mit einer geprüften IP, der TLS-Servername bleibt der DNS-Name (Rebinding-Schutz).
-        guard options.allowedPorts.contains(port) else { throw IMAPError.targetNotAllowed }
+        guard options.allowedPorts.contains(port) else { throw IMAPError.portNotAllowed }
         let addresses: [NetworkTarget.IP]
         do { addresses = try await NetworkTarget.resolve(host: host, policy: options.targetPolicy, resolver: options.resolver) }
         catch let e as NetworkTargetError { throw e == .notAllowed ? IMAPError.targetNotAllowed : IMAPError.connect }
