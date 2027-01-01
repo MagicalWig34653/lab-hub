@@ -396,7 +396,7 @@
 			{#if !previewing && !missingSender}<Button type="button" variant="outline" onclick={() => (previewing = true)} data-testid="draft-preview-make">{tx('invoice.detail.preview')}</Button>{/if}
 		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button working={busy} failed={!!failure || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
+			<Button working={busy} failed={!!failure || missingSender || contactGone || changed || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx(isCredit ? 'invoice.credit.finalizeHint' : doc.kind === 'invoice' ? 'invoice.detail.finalizeHintInvoice' : 'invoice.detail.finalizeHint')}</span>
 		{:else if doc.status === 'draft'}
 			<span class="text-muted-foreground text-sm" data-testid="invoice-finalize-who">{tx('invoice.finalizeWho')}</span>

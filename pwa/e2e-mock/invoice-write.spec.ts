@@ -448,11 +448,17 @@ test('an invoice changed in the meantime is not finalized: the page shows the ne
 	await other.close();
 
 	await expect(page.getByTestId('invoice-detail-totals')).toContainText('1.190,00');
+	// what the button says at the end of its work; the mark is gone again after a moment
+	await page.getByTestId('invoice-finalize').evaluate((button) => {
+		const marks: string[] = ((window as unknown as { marks: string[] }).marks = []);
+		new MutationObserver(() => button.dataset.done && marks.push(button.dataset.done)).observe(button, { attributeFilter: ['data-done'] });
+	});
 	await page.getByTestId('invoice-finalize').click();
 	const notice = page.getByTestId('invoice-changed');
 	await expect(notice).toContainText('inzwischen geändert');
 	await expect(notice).toContainText('noch nicht abgeschlossen');
 	await expect(notice).toBeInViewport();
+	await expect.poll(() => page.evaluate(() => (window as unknown as { marks: string[] }).marks)).toEqual(['fail']);
 	await expect(page.getByTestId('invoice-detail-totals')).toContainText('1.785,00');
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
 	await expect(page.getByTestId('invoice-detail-status')).toHaveText('Entwurf');
