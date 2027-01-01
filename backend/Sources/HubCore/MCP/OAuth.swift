@@ -78,6 +78,15 @@ enum OAuth {
             .union(SystemScope.all).union(TenantScope.all).sorted()
     }
 
+    /// Module that declares the scope; `nil` for the scopes of the core.
+    private static func owner(of scope: String, _ registry: ModuleRegistry) -> ModuleKey? { registry.modules.first { $0.tokenScopes.contains(scope) }?.key }
+
+    /// Access that may be ticked in advance: every tool behind it only reads or only proposes. Anything that changes data is ticked by the person.
+    private static func preselectable(_ registry: ModuleRegistry) -> Set<String> {
+        let tools = registry.modules.flatMap(\.mcpTools)
+        return Set(tools.map(\.scope)).subtracting(tools.filter { !$0.readOnly && !$0.proposesOnly }.map(\.scope))
+    }
+
     static func parseScopes(_ raw: String?) -> [String] {
         var seen = Set<String>()
         return (raw ?? "").split(separator: " ").map(String.init).filter { seen.insert($0).inserted }
@@ -229,6 +238,7 @@ enum OAuth {
         let redirect = URLComponents(string: try row.decode(column: "redirect_uri", as: String.self))
         let preselected = Set(try row.decode(column: "scopes", as: [String].self)), requested = try row.decode(column: "requested_scopes", as: [String].self)
         var offered = (requested.isEmpty ? mcpScopes(registry) : requested).filter { isOperator || !SystemScope.all.contains($0) }
+<<<<<<< HEAD
         if !TenantScope.all.isDisjoint(with: offered) {
             let memberships = try await TenancyService.memberships(of: user, on: db)
             let permissions = Set(memberships.flatMap { TenantScope.granted(to: $0.role) })
@@ -238,6 +248,22 @@ enum OAuth {
         let scopes: [[String: Any]] = offered.map { scope in
             let instance = SystemScope.all.contains(scope)
             return ["name": scope, "selected": !instance && !TenantScope.all.contains(scope) && preselected.contains(scope), "instance": instance]
+=======
+        // Where the person can grant each access: the module is effective in the company, webhook access needs the role there.
+        var tenants = [String: [String]]()
+        for membership in try await TenancyService.memberships(of: user, on: db) {
+            let effective = Set(try await ModuleService.statuses(registry, tenant: membership.tenantID, on: s).filter(\.effective).map(\.key))
+            let permissions = Permissions.of(membership.role)
+            for scope in offered where !SystemScope.all.contains(scope) {
+                if owner(of: scope, registry).map(effective.contains) ?? permissions.contains(scope) { tenants[scope, default: []].append(membership.tenantID.uuidString) }
+            }
+        }
+        offered.removeAll { WebhookPermission.all.contains($0) && tenants[$0] == nil }
+        // Instance access, webhook access and every change require an explicit choice.
+        let harmless = preselectable(registry)
+        let scopes: [[String: Any]] = offered.map { scope in
+            ["name": scope, "selected": harmless.contains(scope) && preselected.contains(scope), "instance": SystemScope.all.contains(scope), "tenants": tenants[scope] ?? []]
+>>>>>>> origin/main
         }
         return ["id": id.uuidString, "client_name": try row.decode(column: "name", as: String.self),
                 "redirect_host": (redirect?.host ?? "") + (redirect?.port.map { ":\($0)" } ?? ""), "scopes": scopes,
@@ -262,12 +288,19 @@ enum OAuth {
                 guard let role = try await TenancyService.role(of: user, in: tenant, on: s) else { throw HubError(.notFound, "not_found") }
                 guard TenantScope.all.intersection(chosen).isSubset(of: TenantScope.granted(to: role))
                 else { throw HubError(.forbidden, "forbidden") }
+<<<<<<< HEAD
                 // Jeder gewählte Scope braucht sein Modul im Mandanten.
                 let effective = try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key)
                 let coreScopes = TenantScope.all.union(SystemScope.all)
                 guard chosen.allSatisfy({ scope in coreScopes.contains(scope) || registry.modules.contains { $0.tokenScopes.contains(scope) && effective.contains($0.key) } }) else {
                     throw HubError(.notFound, "module_disabled")
                 }
+=======
+                // Every chosen scope needs its module in the company; the answer names what is missing.
+                let effective = Set(try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key))
+                let disabled = chosen.compactMap { scope in owner(of: scope, registry).flatMap { effective.contains($0) ? nil : FieldError(field: scope, code: $0) } }
+                guard disabled.isEmpty else { throw HubError(.notFound, "module_disabled", errors: disabled) }
+>>>>>>> origin/main
                 tenantID = tenant
             }
             guard let consumed = try await s.raw("UPDATE oauth_requests SET decided_at = now() WHERE id = \(bind: id) AND decided_at IS NULL AND expires_at > now() RETURNING id").first(),
@@ -463,6 +496,31 @@ enum OAuth {
             return true
         }
     }
+
+    /// Takes single rights away from a connection and returns what is left; `nil` if the person has no such active connection. It can only narrow: more
+    /// access needs a new consent. Issued tokens and codes lose the right too, so that connecting again does not bring it back to them.
+    static func withdraw(_ scopes: [String], from id: UUID, user: UUID, requestID: String, on db: any Database) async throws -> [String]? {
+        try await inTransaction(db) { s in
+            guard let row = try await s.raw("SELECT tenant_id, scopes FROM oauth_grants WHERE id = \(bind: id) AND user_id = \(bind: user) AND revoked_at IS NULL FOR UPDATE").first()
+            else { return nil }
+            let current = try row.decode(column: "scopes", as: [String].self), left = current.filter { !scopes.contains($0) }
+            if left == current { return current }
+            if left.isEmpty { try await revokeGrant(id, on: s) }
+            else {
+                try await s.raw("UPDATE oauth_grants SET scopes = \(bind: left)::text[] WHERE id = \(bind: id)").run()
+                for table in ["oauth_codes", "oauth_tokens"] {
+                    try await s.raw("""
+                        UPDATE \(unsafeRaw: table) SET scopes = ARRAY(SELECT x FROM unnest(scopes) x WHERE x <> ALL (\(bind: scopes)::text[]))
+                        WHERE grant_id = \(bind: id) AND scopes && \(bind: scopes)::text[]
+                        """).run()
+                }
+            }
+            try await AuditLog.record(AuditEvent(action: left.isEmpty ? "auth.oauth.revoked" : "auth.oauth.narrowed", actor: user,
+                                                 tenant: try row.decode(column: "tenant_id", as: UUID.self), subjectType: "oauth_grant", subjectID: id.uuidString,
+                                                 meta: ["scopes": .number(Int64(left.count))], requestID: requestID), on: s)
+            return left
+        }
+    }
 }
 
 // MARK: Routen
@@ -584,6 +642,16 @@ package func registerOAuthRoutes(_ app: Application) {
     }
     session.get("grants") { req async throws -> Response in
         try jsonResponse(["items": try await OAuth.grants(user: try req.requireAuth().user.id, on: req.db)])
+    }
+    session.patch("grants", ":id") { req async throws -> Response in
+        guard let id = req.parameters.get("id", as: UUID.self) else { throw HubError(.notFound, "not_found") }
+        guard let buffer = req.body.data, let body = StrictJSON.object(Data(buffer: buffer)) else { throw HubError.invalid("body") }
+        for key in body.keys where key != "withdraw_scopes" { throw HubError.invalid(key, "unknown") }
+        guard let scopes = body["withdraw_scopes"] as? [String], (1...64).contains(scopes.count) else { throw HubError.invalid("withdraw_scopes") }
+        guard let left = try await OAuth.withdraw(scopes, from: id, user: try req.requireAuth().user.id, requestID: req.requestId, on: req.db) else {
+            throw HubError(.notFound, "not_found")
+        }
+        return try jsonResponse(["scopes": left])
     }
     session.delete("grants", ":id") { req async throws -> Response in
         guard let id = req.parameters.get("id", as: UUID.self), try await OAuth.revokeGrant(id, user: try req.requireAuth().user.id, requestID: req.requestId, on: req.db) else {

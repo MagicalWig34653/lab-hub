@@ -35,6 +35,7 @@ services:
       - { source: backup-common, target: /lh/backup-common.sh }
       - { source: backup-secrets, target: /lh/swarm/secrets.sh }
     read_only: true
+    stop_grace_period: 30s # a stopped run removes what it left half done
     deploy:
       replicas: ${BACKUP_REPLICAS:-1}
       placement: { constraints: ["${BACKUP_CONSTRAINT:-node.role == manager}"] }

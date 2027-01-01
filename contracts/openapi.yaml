@@ -179,7 +179,7 @@ paths:
       summary: Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
       description: >-
         Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist
-        (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+        (sonst 404 module_disabled; errors nennt je betroffenem Scope das Modul: field = Scope, code = Modul). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -226,6 +226,38 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/OAuthGrant" } }
         "401": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/oauth/grants/{id}:
+    patch:
+      operationId: narrowOauthGrant
+      summary: Einzelne Rechte eines verbundenen KI-Clients entziehen; wirkt sofort, auch auf ausgestellte Token
+      description: >-
+        Nur mit Sitzung und nur zum Entziehen; weitere Rechte gibt es nur ueber neues Verbinden. Scopes, die der Client nicht hat, werden uebergangen.
+        Bleibt kein Recht uebrig, ist die Freigabe widerrufen (scopes ist dann leer).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [withdraw_scopes]
+              properties:
+                withdraw_scopes: { type: array, minItems: 1, maxItems: 64, items: { type: string } }
+      responses:
+        "200":
+          description: Verbleibende Rechte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopes]
+                properties:
+                  scopes: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: revokeOauthGrant
       summary: Freigabe widerrufen (alle Token des Clients enden sofort); idempotent
@@ -854,7 +886,7 @@ paths:
                 required: [state, requested, running, last_excluded, target, upload]
                 properties:
                   state: { type: string, enum: ["off", "ok", "failed", "overdue"] }
-                  failure: { type: string, enum: [backup, verify, upload], description: "Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel." }
+                  failure: { type: string, enum: [backup, verify, space, upload], description: "Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel." }
                   interval_hours: { type: integer }
                   last_success_at: { type: string, format: date-time }
                   last_failure_at: { type: string, format: date-time }
@@ -872,6 +904,15 @@ paths:
                       state: { type: string, enum: ["none", "pending", "running", "done", "failed"] }
                       failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, local_file, error], description: "Nur bei state failed." }
                       at: { type: string, format: date-time, description: "Zeit der Kopie (done) oder des Fehlschlags (failed)." }
+                  space:
+                    type: object
+                    description: "Nur wenn der Platz auf dem Server nicht reicht (short: die letzte Sicherung wurde nicht begonnen) oder knapp wird (low). Gemeint ist die Platte, auf der am meisten fehlt."
+                    required: [state, place, free_bytes, needed_bytes]
+                    properties:
+                      state: { type: string, enum: ["short", "low"] }
+                      place: { type: string, enum: ["target", "database", "shared"], description: "Ordner der Sicherungen, Platte der Datenbank oder beides auf einer Platte." }
+                      free_bytes: { type: integer, format: int64 }
+                      needed_bytes: { type: integer, format: int64, description: "Für eine Sicherung nötig, bei low so viel, wie frei sein sollte." }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
   /api/v1/system/backup/settings:
@@ -6325,10 +6366,16 @@ components:
           type: array
           items:
             type: object
-            required: [name, selected, instance]
+            required: [name, selected, instance, tenants]
             properties:
               name: { type: string }
-              selected: { type: boolean }
+              selected:
+                type: boolean
+                description: "Ticked in advance: only access that reads or proposes; anything that changes data is chosen by the person."
+              tenants:
+                type: array
+                description: "Companies of the person that can grant this access (module effective there); empty for instance-wide access."
+                items: { type: string, format: uuid }
               instance:
                 type: boolean
                 description: "Instance-wide access of the operator (backup), not limited to the tenant; never preselected."
