@@ -118,6 +118,7 @@ Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1
   - Ohne aktives `dms` bleibt die Anmeldung liegen. Wird es später eingeschaltet, legt derselbe Schritt alles Liegengebliebene ab, auch Belege von vor dem Update (Migration `invoice_057`). `UNIQUE (tenant_id, record_type, record_id)` schließt Dubletten aus. Liegt dasselbe PDF schon von Hand hochgeladen vor, wird dieses Dokument verknüpft.
   - Der Schritt läuft im Leerlauf des Workers mit `dms.ocr`. Solange der Worker andere Aufträge abarbeitet, wartet die Ablage. Ein Fehlschlag wird mit wachsendem Abstand (höchstens ein Tag) wiederholt.
   - Die Oberfläche zeigt an der Rechnung „In docs ansehen“, im Dokument „In Rechnungen ansehen“. MCP: `invoice_get_document.filed_document_id`, `dms_get_document.filed_record`.
+  - Die Anmeldung nennt auch die Art des Belegs (`document_filings.kind`). „docs“ zeigt eine Gutschrift deshalb als „Gutschrift“ (Marke, Spalte „Art“, Filter, API-Wert `credit_note`); der Dokumenttyp bleibt bei beiden „Ausgangsrechnung“.
   - Der Steuerberater-Export (`InvoiceAdvisorExport`) nimmt Verknüpfungen der Art `attachment` mit und enthält damit auch die abgelegten Ausgangsrechnungen.
 - Eingangsrechnung: DMS-Dokument mit Feldern aus Text/E-Rechnung → Vorschlag „Ausgabe anlegen“ (`suggestion kind=link`) → nach Bestätigung Entwurf in `invoice_expenses` + Link `evidence`.
 - Zahlung: Beleg (Quittung/Kontoauszugsseite) → `payment_proof`.
