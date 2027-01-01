@@ -163,7 +163,7 @@
 					{#snippet children({ id, invalid, describedby })}
 						<Textarea
 							{id}
-							rows={4}
+							lines={4}
 							maxlength={4000}
 							bind:value={feedback.draft}
 							oninput={() => {

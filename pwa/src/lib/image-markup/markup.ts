@@ -12,7 +12,11 @@ export interface Box {
 	width: number;
 	height: number;
 }
-export type Mark = { kind: 'frame' | 'cover'; from: Point; to: Point } | { kind: 'arrow'; from: Point; to: Point } | { kind: 'line'; points: Point[] };
+export type Mark =
+	| { kind: 'frame'; from: Point; to: Point }
+	| { kind: 'cover'; from: Point; to: Point }
+	| { kind: 'arrow'; from: Point; to: Point }
+	| { kind: 'line'; points: Point[] };
 export type Tool = 'crop' | Mark['kind'];
 /** Everything done to a picture, in its own pixels. `crop` is `null` for the whole picture. */
 export interface Markup {
