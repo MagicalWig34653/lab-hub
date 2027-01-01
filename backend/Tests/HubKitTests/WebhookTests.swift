@@ -314,7 +314,7 @@ final class WebhookTests: WebhookTestBase {
             }
         }
         func code(_ url: String) async throws -> String? {
-            let r = try await call(app1, .POST, "/api/v1/tenants/\(w.tenantA)/webhooks", json: ["url": url, "event_types": ["core.tenant.created"]], token: w.alice.token)
+            let r = try await call(app1, .POST, webhooks(w.tenantA), json: ["url": url, "event_types": ["invoice.document.finalized"]], token: w.alice.token)
             if r.status == .created { return nil }
             return (r.json["errors"] as? [[String: Any]])?.first?["code"] as? String ?? "\(r.status)"
         }

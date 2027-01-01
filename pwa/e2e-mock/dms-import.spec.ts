@@ -155,9 +155,16 @@ test('AK-PA2-1 export directory, rejected requests and failed runs explain thems
 	await page.getByTestId('import-base-url').fill('https://intern.example.org');
 	await page.getByTestId('import-token').fill(TOKEN);
 	await page.getByTestId('import-start').click();
-	await expect(page.getByTestId('import-form-error')).toContainText('nicht freigegeben');
+	await expect(page.getByTestId('import-form-error')).toContainText('nicht auf der Liste der erlaubten Server');
 	await expect(page.getByTestId('import-token')).toHaveValue('');
 	await expect(page.getByTestId('import-base-url')).toHaveValue('https://intern.example.org');
+
+	// a blocked address is not a matter of the list: the text names the real reason (card 7B6E2581)
+	await page.getByTestId('import-base-url').fill('https://localhost');
+	await page.getByTestId('import-token').fill(TOKEN);
+	await page.getByTestId('import-start').click();
+	await expect(page.getByTestId('import-form-error')).toContainText('zeigt auf den Hub selbst');
+	await expect(page.getByTestId('import-form-error')).not.toContainText('Liste');
 	// without typing it again there is no token to send
 	await page.getByTestId('import-base-url').fill(ADDRESS);
 	await page.getByTestId('import-start').click();
