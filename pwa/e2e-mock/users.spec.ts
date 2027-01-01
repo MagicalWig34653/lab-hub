@@ -294,6 +294,11 @@ test('refusals and failures name their reason', async ({ page, browser }) => {
 	await page.unroute('**/api/v1/operator/users');
 	await page.getByTestId('users-load-error-retry').click();
 	await expect(page.getByTestId('user-list')).toBeVisible();
+	// The server sends whole seconds: two equal changes in the same one are two lines, not a broken page.
+	const twice = { action: 'user.renamed', at: '2027-01-01T10:00:00Z' };
+	await paula.route('**/api/v1/me/account-events', (route) => route.fulfill({ json: { items: [twice, twice] } }));
+	await paula.goto('/settings/security');
+	await expect(paula.getByTestId('account-events').getByRole('listitem')).toHaveCount(2);
 	await paula.goto('/settings/users');
 	await expect(paula.getByTestId('users-forbidden')).toBeVisible();
 	await paula.context().close();

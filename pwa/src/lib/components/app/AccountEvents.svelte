@@ -27,7 +27,7 @@
 		<Card.Content>
 			{#if error}<p role="alert" class="text-destructive text-sm">{error}</p>{/if}
 			<ul class="divide-y">
-				{#each events as event (event.action + event.at)}
+				{#each events as event, index (index)}
 					<li class="flex flex-wrap items-baseline justify-between gap-x-4 py-2 text-sm">
 						<span>{t(`accountEvents.${event.action}` as MessageKey)}</span>
 						<span class="text-muted-foreground text-xs">{formatDateTime(event.at, i18n.locale)}</span>
