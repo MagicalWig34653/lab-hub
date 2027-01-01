@@ -334,7 +334,7 @@
 				? await update(draft.id)
 				: await creation.run(toInput(form, documentType!.id, documentKind, isInvoice && !companyTexts));
 			leave.free = true;
-			await goto(`/invoice/${saved.id}`, draft ? { state: { invoiceSaved: true } } : finalize ? { state: { finalize: true }, replaceState: true } : undefined);
+			await goto(`/invoice/${saved.id}`, draft ? { state: { invoiceSaved: true } } : finalize ? { state: { finalize: saved.rev }, replaceState: true } : undefined);
 		} catch (e) {
 			leave.free = false;
 			if (draft && e instanceof ApiError && (e.status === 412 || e.code === 'document_final_immutable'))

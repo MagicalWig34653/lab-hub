@@ -154,6 +154,11 @@ const WARN_DAYS = 3;
 const MOCK_ACTOR = '00000000-0000-4000-8000-000000000001';
 const dayNumber = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
 const today = () => new Date().toISOString().slice(0, 10);
+/** `If-Match` with an older revision than the stored one answers 412; without the header nothing is checked (like the backend). */
+function checkRevision(ctx: DmsContext, rev: number) {
+	const read = ctx.headers['if-match'];
+	if (typeof read === 'string' && Number(read.replaceAll('"', '')) !== rev) ctx.fail(412, 'precondition_failed', 'Veraltet');
+}
 
 /** `contactName` resolves a supplier contact of the tenant (contacts live in the DMS mock). */
 interface Item {
@@ -672,8 +677,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				ctx.send(200, calculated(doc, lines));
 				return true;
 			}
-			const read = ctx.headers['if-match'];
-			if (typeof read === 'string' && Number(read.replaceAll('"', '')) !== (doc.rev ?? 1)) ctx.fail(412, 'precondition_failed', 'Veraltet');
+			checkRevision(ctx, doc.rev ?? 1);
 			Object.assign(doc, ctx.json, { lines }, supplied(ctx.json, doc), { rev: (doc.rev ?? 1) + 1 });
 			ctx.send(200, view(s, doc, true));
 			return true;
@@ -779,6 +783,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			can('invoice.document.finalize');
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
+			checkRevision(ctx, doc.rev ?? 1);
 			if (!doc.contact_id) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 			if (!contactName(ctx.tenantId, doc.contact_id!)) {
 				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'contact_id', code: 'not_found' }] });
@@ -890,10 +895,6 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			if (typeof value !== 'string' || !/^\d{1,14}(\.\d{1,2})?$/.test(value)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 			return Number(value).toFixed(2);
 		};
-		const precondition = (f: Foreign) => {
-			const raw = ctx.headers['if-match'];
-			if (typeof raw === 'string' && Number(raw.replaceAll('"', '')) !== f.rev) ctx.fail(412, 'precondition_failed', 'Veraltet');
-		};
 
 		if (ctx.method === 'GET' && !id) {
 			can('invoice.document.read');
@@ -961,7 +962,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (ctx.method === 'PATCH' && id && !action) {
 			can('invoice.document.update');
 			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
-			precondition(f);
+			checkRevision(ctx, f.rev);
 			const changed: string[] = [];
 			for (const key of Object.keys(ctx.json)) {
 				if (key === 'note') continue;
@@ -982,7 +983,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (ctx.method === 'POST' && id && action === 'move') {
 			can('invoice.document.update');
 			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
-			precondition(f);
+			checkRevision(ctx, f.rev);
 			const target = ctx.json.status as ForeignStatus;
 			if (![...FLOW, 'cancelled'].includes(target) || target === f.status) ctx.fail(422, 'validation_failed', 'Statuswechsel ungueltig');
 			let needsNote = target === 'cancelled' || FLOW.indexOf(target) < FLOW.indexOf(f.status);

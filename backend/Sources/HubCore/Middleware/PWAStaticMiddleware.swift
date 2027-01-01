@@ -59,7 +59,7 @@ public struct PWAStaticMiddleware: AsyncMiddleware {
     let securityHeaders: [(String, String)]
 
     public init(config: PWAConfig) throws {
-        guard let real = Self.realPath(config.dir) else { throw ConfigError(description: "PWA_DIR nicht lesbar") }
+        guard let real = realPath(config.dir) else { throw ConfigError(description: "PWA_DIR nicht lesbar") }
         realRoot = real
         guard let data = FileManager.default.contents(atPath: realRoot + "/index.html") else { throw ConfigError(description: "index.html nicht lesbar") }
         index = ByteBuffer(data: data)
@@ -124,18 +124,12 @@ public struct PWAStaticMiddleware: AsyncMiddleware {
         if parts.contains(where: { $0.hasPrefix(".") }) { return .notFound }
         guard let last = parts.last else { return .fallback }
         let candidate = realRoot + "/" + parts.joined(separator: "/")
-        if let real = Self.realPath(candidate) {
+        if let real = realPath(candidate) {
             guard real.hasPrefix(realRoot + "/") else { return .notFound }
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: real, isDirectory: &isDir), !isDir.boolValue { return .file(real) }
         }
         return last.contains(".") ? .notFound : .fallback
-    }
-
-    package static func realPath(_ path: String) -> String? {
-        guard let p = realpath(path, nil) else { return nil }
-        defer { free(p) }
-        return String(cString: p)
     }
 
     package static func cacheControl(for relative: String) -> String {

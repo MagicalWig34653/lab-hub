@@ -40,6 +40,8 @@
 	let acted = $state(false);
 	let failureBox = $state<HTMLElement | null>(null);
 	let warnings = $state<HTMLElement | null>(null);
+	/** Not finalized because the draft was changed elsewhere; the page shows the new version since. */
+	let changed = $state(false);
 	async function showProblem() {
 		await tick();
 		(failure ? failureBox : warnings)?.scrollIntoView({ block: 'center' });
@@ -110,10 +112,12 @@
 			if (d.status === 'draft' || !d.recipient) void check(d);
 			if ((d.kind === 'invoice' || d.kind === 'credit_note') && d.status === 'final') void loadBalance();
 			if ((d.kind === 'invoice' && d.status === 'final') || d.kind === 'credit_note') void loadLinks();
-			// "finalize" in the form of a new invoice stored it first and goes on here; once only, also after going back
-			if ((page.state as { finalize?: boolean }).finalize) {
+			// "finalize" in the form of a new invoice stored it first and goes on here with that revision; once only, also after going back
+			const stored = (page.state as { finalize?: number }).finalize;
+			if (stored) {
 				replaceState('', {});
-				if (d.status === 'draft' && workspace.can('invoice.document.finalize')) void requestFinalize();
+				if (d.status === 'draft' && d.rev !== stored) changed = true;
+				else if (d.status === 'draft' && workspace.can('invoice.document.finalize')) void requestFinalize();
 			}
 		} catch (e) {
 			error = errorMessage(e);
@@ -204,6 +208,7 @@
 	async function requestFinalize() {
 		eInvoiceProblem = null;
 		failure = null;
+		changed = false;
 		acted = true;
 		if (doc!.kind !== 'invoice') return finalize();
 		busy = true;
@@ -221,10 +226,11 @@
 		missingSender = false;
 		let showEInvoiceProblem = false;
 		try {
-			doc = await invoiceApi.finalize(tenant, id, eInvoiceProblem?.code === 'finalization_confirmation_required').catch(finalizedAnyway);
+			doc = await invoiceApi.finalize(tenant, id, doc!.rev, eInvoiceProblem?.code === 'finalization_confirmation_required').catch(finalizedAnyway);
 			if (billing) void loadBalance();
 		} catch (e) {
-			if (e instanceof ApiError && (e.code === 'finalization_confirmation_required' || e.code === 'xml_unavailable')) {
+			if (e instanceof ApiError && e.status === 412) await showNewVersion(e);
+			else if (e instanceof ApiError && (e.code === 'finalization_confirmation_required' || e.code === 'xml_unavailable')) {
 				eInvoiceProblem = e;
 				showEInvoiceProblem = true;
 			} else if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'settings')) missingSender = true;
@@ -236,7 +242,22 @@
 			busy = false;
 			asking = showEInvoiceProblem;
 		}
-		if (failure || missingSender || contactGone) await showProblem();
+		if (failure || missingSender || contactGone || changed) await showProblem();
+	}
+	/** The draft changed since it was read: show what is stored now, finalizing it takes another click. */
+	async function showNewVersion(e: ApiError) {
+		const now = await invoiceApi.get(tenant, id).catch(() => null);
+		if (!now) {
+			failure = errorMessage(e);
+			return;
+		}
+		if (now.contact_id !== doc!.contact_id) contact = null;
+		contactGone = false;
+		previewing = false;
+		doc = now;
+		changed = now.status === 'draft';
+		if (changed) await check(now);
+		else if (now.kind === 'invoice') void loadBalance();
 	}
 	/** Without an answer, or refused because it is finalized already: look at the document itself before calling it a failure. */
 	async function finalizedAnyway(e: unknown): Promise<InvoiceDocument> {
@@ -293,6 +314,12 @@
 
 <ErrorBanner message={error} />
 <div bind:this={warnings}>
+{#if changed && doc?.status === 'draft'}
+	<div role="alert" class="mb-4 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-changed">
+		<p class="font-medium">{tx('invoice.detail.changedTitle')}</p>
+		<p>{tx('invoice.detail.changedText')}</p>
+	</div>
+{/if}
 {#if missingSender}
 	<div role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-missing-sender">
 		<p>{tx(workspace.can('invoice.master.manage') ? 'invoice.detail.missingSender' : 'invoice.detail.missingSenderAsk')}</p>
@@ -408,7 +435,7 @@
 			{#if !previewing && !missingSender}<Button type="button" variant="outline" onclick={() => (previewing = true)} data-testid="draft-preview-make">{tx('invoice.detail.preview')}</Button>{/if}
 		{/if}
 		{#if doc.status === 'draft' && workspace.can('invoice.document.finalize')}
-			<Button working={busy} failed={!!failure || missingSender || contactGone || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
+			<Button working={busy} failed={!!failure || missingSender || contactGone || changed || asking} type="button" disabled={busy || missingSender || contactGone || missingService} onclick={requestFinalize} data-testid="invoice-finalize">{tx(isCredit ? 'invoice.credit.finalize' : 'invoice.detail.finalize')}</Button>
 			<span class="text-muted-foreground text-sm">{tx(isCredit ? 'invoice.credit.finalizeHint' : doc.kind === 'invoice' ? 'invoice.detail.finalizeHintInvoice' : 'invoice.detail.finalizeHint')}</span>
 		{:else if doc.status === 'draft'}
 			<span class="text-muted-foreground text-sm" data-testid="invoice-finalize-who">{tx('invoice.finalizeWho')}</span>

@@ -44,13 +44,15 @@ const MANY = Array.from({ length: 14 }, (_, i): [string, string, string] => [`Sc
 const DETAILS = ['Drei Entwürfe in zwei Formaten,\nAbstimmung am Bildschirm und auf Papier,\nÜbergabe als druckfertige Dateien.', 'Karton 300 g, matt,\nLieferung frei Haus.', 'Berechnet wird je angefangene Stunde.'];
 
 test('real backend: a layout file with an own logo prints the next invoices', async ({ browser }) => {
-	test.setTimeout(300_000);
+	test.setTimeout(420_000);
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
 	const page = await context.newPage();
 	// an invented logo, drawn by the browser
 	await page.setViewportSize({ width: 900, height: 300 });
 	await page.setContent('<body style="margin:0;background:#fff"><svg width="900" height="300" viewBox="0 0 900 300"><circle cx="140" cy="150" r="110" fill="#c2410c"/><path d="M85 205 140 75 195 205Z" fill="#fff"/><text x="290" y="180" font-family="Helvetica,Arial,sans-serif" font-size="88" font-weight="700" fill="#1f2937">Atelier Muster</text></svg></body>');
 	const logo = await page.screenshot();
+	await page.evaluate(() => (document.body.style.background = 'transparent'));
+	const clearLogo = await page.screenshot({ omitBackground: true });
 	await page.setViewportSize({ width: 1280, height: 900 });
 
 	await addVirtualAuthenticator(context, page);
@@ -74,36 +76,8 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	await page.getByTestId('invoice-setup').click();
 	await expect(page.getByTestId('type-row')).toHaveCount(5, { timeout: 30_000 });
 
-	// import, logo, preview
-	await page.getByTestId('invoice-nav-layouts').click();
-	await expect(page.getByTestId('layout-standard')).toContainText('Gilt für neue Rechnungen');
-	await shots(page, 'layouts-leer');
-	await page.getByTestId('layouts-file').setInputFiles({ name: 'Notiz.taxlayout', mimeType: '', buffer: Buffer.from('{}') });
-	await expect(page.getByTestId('layouts-import-error')).toContainText('Das ist keine Layoutdatei');
-	await shots(page, 'layouts-falsche-datei');
-	await page.getByTestId('layouts-file').setInputFiles({ name: 'Briefbogen.taxlayout', mimeType: '', buffer: readFileSync(FILE) });
-	await expect(page.getByTestId('layout-status')).toContainText('Importiert.', { timeout: 30_000 });
-	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
-	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
-	await page.getByTestId('layout-save').click();
-	await expect(page.getByTestId('layout-logo-state')).toContainText('Dein Logo ist eingesetzt.');
-	await expect(page.getByTestId('layout-preview-open')).toBeVisible({ timeout: 60_000 });
-	await expect(page.getByTestId('layout-preview-frame')).toBeVisible();
-	const preview = await (await context.request.get((await page.getByTestId('layout-preview-open').getAttribute('href'))!)).body();
-	expect(preview.subarray(0, 5).toString()).toBe('%PDF-');
-	if (shotDir) writeFileSync(`${shotDir}/echt-vorschau.pdf`, preview);
-	await shots(page, 'layout');
-	await page.getByTestId('layout-fonts').locator('summary').click();
-	await expect(page.getByTestId('layout-font-upload')).toBeVisible();
-	await shots(page, 'layout-schriften');
-	await page.getByTestId('layout-use').click();
-	await expect(page.getByTestId('layout-default')).toContainText('Gilt für neue Rechnungen');
-	await page.getByTestId('layout-back').click();
-	await expect(page.getByTestId('layout-row')).toContainText('Gilt für neue Rechnungen');
-	await shots(page, 'layouts');
-
-	// two invoices through the interface: one page, several pages
-	for (const [name, lines, first] of [['eine-seite', LINES, true], ['mehrere-seiten', MANY, false]] as const) {
+	// an order confirmed and invoiced through the interface; the PDF must carry a logo
+	const invoice = async (name: string, lines: [string, string, string][], first: boolean) => {
 		await page.goto('/invoice/new?kind=order_confirmation');
 		if (first) {
 			await page.getByTestId('customer-new-here').click();
@@ -130,9 +104,61 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 		await expect(view).toBeVisible({ timeout: 90_000 });
 		const pdf = await (await context.request.get((await view.getAttribute('href'))!)).body();
 		expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
-		// the logo is inside, so it is the imported layout and not the standard one
 		expect(pdf.includes('/Subtype /Image') || pdf.includes('/Subtype/Image'), name).toBe(true);
 		if (shotDir) writeFileSync(`${shotDir}/echt-rechnung-${name}.pdf`, pdf);
-	}
+	};
+
+	// import, logo, preview
+	await page.getByTestId('invoice-nav-layouts').click();
+	await expect(page.getByTestId('layout-standard')).toContainText('Gilt für neue Rechnungen');
+	await shots(page, 'layouts-leer');
+	// card 1EC875E5: a logo on the standard layout, no layout file needed
+	await page.getByTestId('layouts-logo').click();
+	await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
+	await shots(page, 'standard-ohne-logo');
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+	await expect(page.getByTestId('layout-logo-error')).toContainText('PNG oder JPEG');
+	await shots(page, 'standard-falsches-format');
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: clearLogo });
+	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
+	await shots(page, 'standard-ausgewaehlt');
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-logo-state')).toContainText('Dein Logo ist eingesetzt.');
+	await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
+	const standardPreview = await (await context.request.get((await page.getByTestId('layout-preview-open').getAttribute('href'))!)).body();
+	expect(standardPreview.includes('/Subtype /Image') || standardPreview.includes('/Subtype/Image')).toBe(true);
+	if (shotDir) writeFileSync(`${shotDir}/echt-standard-vorschau.pdf`, standardPreview);
+	await shots(page, 'standard-mit-logo');
+	await invoice('standard-logo', LINES, true);
+	await shots(page, 'rechnung-standard-logo');
+	await page.goto('/invoice/layouts');
+	await expect(page.getByTestId('layout-standard')).toContainText('mit deinem Logo');
+	await page.getByTestId('layouts-file').setInputFiles({ name: 'Notiz.taxlayout', mimeType: '', buffer: Buffer.from('{}') });
+	await expect(page.getByTestId('layouts-import-error')).toContainText('Das ist keine Layoutdatei');
+	await shots(page, 'layouts-falsche-datei');
+	await page.getByTestId('layouts-file').setInputFiles({ name: 'Briefbogen.taxlayout', mimeType: '', buffer: readFileSync(FILE) });
+	await expect(page.getByTestId('layout-status')).toContainText('Importiert.', { timeout: 30_000 });
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
+	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-logo-state')).toContainText('Dein Logo ist eingesetzt.');
+	await expect(page.getByTestId('layout-preview-open')).toBeVisible({ timeout: 60_000 });
+	await expect(page.getByTestId('layout-preview-frame')).toBeVisible();
+	const preview = await (await context.request.get((await page.getByTestId('layout-preview-open').getAttribute('href'))!)).body();
+	expect(preview.subarray(0, 5).toString()).toBe('%PDF-');
+	if (shotDir) writeFileSync(`${shotDir}/echt-vorschau.pdf`, preview);
+	await shots(page, 'layout');
+	await page.getByTestId('layout-fonts').locator('summary').click();
+	await expect(page.getByTestId('layout-font-upload')).toBeVisible();
+	await shots(page, 'layout-schriften');
+	await page.getByTestId('layout-use').click();
+	await expect(page.getByTestId('layout-default')).toContainText('Gilt für neue Rechnungen');
+	await page.getByTestId('layout-back').click();
+	await expect(page.getByTestId('layout-row')).toContainText('Gilt für neue Rechnungen');
+	await shots(page, 'layouts');
+
+	// two invoices in the imported layout: one page, several pages
+	await invoice('eine-seite', LINES, false);
+	await invoice('mehrere-seiten', MANY, false);
 	await context.close();
 });

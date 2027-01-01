@@ -5259,6 +5259,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: If-Match, in: header, required: false, description: "Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412: der Beleg bleibt ein Entwurf und es wird keine Nummer verbraucht", schema: { type: string } }
         - { name: allow_without_einvoice, in: query, schema: { type: boolean, default: true }, description: "false fragt nach, bevor die Rechnung nur als PDF abgeschlossen wird. Die Einstellung require_einvoice gilt in beiden Faellen." }
       responses:
         "200":
@@ -5270,6 +5271,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/pdf:
     get:
@@ -5347,7 +5349,7 @@ paths:
     get:
       operationId: listInvoiceLayouts
       summary: "Liste Layouts mit neuester Version (Berechtigung invoice.master.read)"
-      description: "WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern."
+      description: "WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern. standard: das eingebaute Standardlayout mit dem Logo des Mandanten (kein Eintrag in items)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5358,9 +5360,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, standard]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceLayout" } }
+                  standard: { $ref: "#/components/schemas/InvoiceStandardLayout" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -5396,7 +5399,7 @@ paths:
     post:
       operationId: uploadInvoiceLayoutLogo
       summary: "Logo hochladen (Berechtigung invoice.master.manage)"
-      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
+      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5443,6 +5446,67 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/standard:
+    get:
+      operationId: getInvoiceStandardLayout
+      summary: "Standardlayout mit Logo des Mandanten (Berechtigung invoice.master.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Standardlayout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceStandardLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceStandardLayout
+      summary: "Logo des Standardlayouts setzen oder entfernen (Berechtigung invoice.master.manage)"
+      description: "logo_sha256: Bild aus POST layouts/logos, null entfernt das Logo. Gilt ab dem naechsten abgeschlossenen Beleg jeder Art, fuer den kein anderes Layout zugeordnet ist; fertige Belege behalten ihr Aussehen. 422 errors[logo_sha256]: required, invalid, not_found."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [logo_sha256]
+              additionalProperties: false
+              properties:
+                logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+      responses:
+        "200":
+          description: Standardlayout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceStandardLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/standard/preview:
+    post:
+      operationId: requestInvoiceStandardLayoutPreview
+      summary: "Vorschau des Standardlayouts mit erfundenen Daten (Berechtigung invoice.master.read)"
+      description: "Wie POST layouts/{id}/preview, mit dem gespeicherten Logo des Mandanten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "202":
+          description: Eingereiht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/fonts:
     get:
       operationId: listInvoiceLayoutFonts
@@ -8716,6 +8780,13 @@ components:
         sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         label: { type: string }
         size: { type: integer }
+    InvoiceStandardLayout:
+      type: object
+      required: [version, logo_sha256, is_default]
+      properties:
+        version: { type: integer, minimum: 0, description: "Zaehlt jede Aenderung des Logos; 0 = nie geaendert" }
+        logo_sha256: { type: [string, "null"] }
+        is_default: { type: boolean, description: "Neue Rechnungen nutzen das Standardlayout (kein anderes Layout gewaehlt)" }
     InvoiceLayoutLogo:
       type: object
       required: [sha256, content_type, width, height, size]

@@ -177,13 +177,13 @@ Migration `invoice_028_documents` (Expand-only, Revert vorhanden), Code in `back
 | `GET documents/{id}` | `invoice.document.read` | Beleg mit `lines`, `charges`, `tax_totals` |
 | `PATCH documents/{id}` | `invoice.document.update` | Kopf teilweise, `lines`/`charges` ersetzen komplett; nur Entwurf (sonst 409 `document_final_immutable`) |
 | `DELETE documents/{id}` | `invoice.document.update` | nur Entwurf |
-| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten; eine Rechnung braucht `delivery_date` (sonst 422 `required`), bei `delivery_period` = `month` zählt nur der Monat |
+| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten; eine Rechnung braucht `delivery_date` (sonst 422 `required`), bei `delivery_period` = `month` zählt nur der Monat; optional `If-Match` mit der zuletzt gelesenen `rev`: weicht sie ab, 412 `precondition_failed`, der Beleg bleibt ein Entwurf ohne Nummer. Die Oberfläche sendet sie immer und zeigt dann die neue Fassung mit Hinweis; MCP nimmt sie als `rev` |
 
 **Zeilenarten (Karte 694E14F5):** `item` (Position mit Menge, Einheit, Preis, Steuersatz; die erste Zeile einer mehrzeiligen Beschreibung wird fett gedruckt), `text` (Text ohne Betrag), `heading` (Zwischenüberschrift über den folgenden Positionen, ohne Nummer, bleibt beim Seitenumbruch bei der nächsten Position). In die E-Rechnung gehen nur `item`-Zeilen, die Einheit als Code nach UN/ECE Rec. 20.
 
 **Rechenkern** (`InvoiceCalculator`, F-27: Neuimplementierung gegen `backend/Tests/Fixtures/invoice-vectors/`): Rundung nur je Steuersatz auf Belegebene, Netto- und Brutto-Modus, Positions- und Belegrabatt (Prozent oder fester Betrag), Zusatzkosten ohne Rabatt, Rundungsmodi `halfAwayFromZero`/`halfEven`/`towardZero`, Zweitmenge. Alle 14 + 16 Vektoren grün (die 15 Zahlenformat- und 5 Saldo-Vektoren betreffen WP-R3/R6). Beträge nur als Dezimal-Strings, nie Gleitkomma; Summen auf 2 Stellen. Der Client sendet keine Summen (422 `unknown_field`), sie entstehen bei jedem Speichern aus den gespeicherten Zeilen.
 
-**Finalisieren** (eine Transaktion, mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel): Beleg sperren (`FOR UPDATE`) → Vorbedingungen (Kontakt, mindestens eine Positionszeile, aktive Serie aus Beleg oder Standardserie des Belegtyps, Absender-Einstellungen vorhanden; sonst 422) → Nummer über `CounterService.next(on:)` mit dem Schlüssel aus `InvoiceNumbering.counterKey` (Zeitraum nach **Belegdatum**, nicht nach Finalisierungszeitpunkt) → Format der Serie → Steuerregime aus dem Steuerzeitraum zum Belegdatum (sonst `standard`) → Absender (Einstellungen) und Empfänger (Kontakt, erste Adresse) als `jsonb` einfrieren → SHA-256 über Inhalt, Nummer, Zählerwert, Serie, Regime, Absender, Empfänger → Status `final`. Jeder Fehler rollt den Zähler mit zurück (keine Nummernlücke); eine bereits belegte Nummer (Altbestand) = 409 `number_conflict`; zweites Finalisieren = 409 `document_final_immutable`.
+**Finalisieren** (eine Transaktion, mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel): Beleg sperren (`FOR UPDATE`), Status und Revision (`If-Match`) prüfen → Vorbedingungen (Kontakt, mindestens eine Positionszeile, aktive Serie aus Beleg oder Standardserie des Belegtyps, Absender-Einstellungen vorhanden; sonst 422) → Nummer über `CounterService.next(on:)` mit dem Schlüssel aus `InvoiceNumbering.counterKey` (Zeitraum nach **Belegdatum**, nicht nach Finalisierungszeitpunkt) → Format der Serie → Steuerregime aus dem Steuerzeitraum zum Belegdatum (sonst `standard`) → Absender (Einstellungen) und Empfänger (Kontakt, erste Adresse) als `jsonb` einfrieren → SHA-256 über Inhalt, Nummer, Zählerwert, Serie, Regime, Absender, Empfänger → Status `final`. Jeder Fehler rollt den Zähler mit zurück (keine Nummernlücke); eine bereits belegte Nummer (Altbestand) = 409 `number_conflict`; zweites Finalisieren = 409 `document_final_immutable`.
 
 **Unveränderlichkeit in der Datenbank:** Trigger `invoice_documents_guard` (UPDATE/DELETE eines nicht-Entwurfs scheitern, Kontakt muss zum Mandanten gehören) und `invoice_children_guard` (Positionen, Zusatzkosten, Steuersummen eines nicht-Entwurfs: INSERT/UPDATE/DELETE scheitern); CHECKs: Entwurf ⇔ keine Nummer/kein Finalisierungszeitpunkt, final braucht Serie, Hash, Absender, Empfänger; Teilindex `(tenant_id, series_id, number) WHERE number IS NOT NULL` hält Nummern eindeutig. Korrektur eines finalen Belegs erfolgt später per Gutschrift (WP-R3), nie durch Ändern.
 
@@ -244,7 +244,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 | --- | --- | --- |
 | `GET/POST layouts`, `GET layouts/{id}` | `invoice.master.read` / `.manage` | Layout mit neuester Version; Anlegen = Version 1 |
 | `POST layouts/{id}/versions`, `GET layouts/{id}/versions/{n}` | `.manage` / `.read` | neue, unveränderliche Version (fortlaufend); ältere bleiben abrufbar |
-| `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, ≤ 6000×6000 px, ≤ 4 MB (413; bis 29.12.2026 2000 px und 512 KiB) |
+| `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, kein CMYK (`cmyk`, seit 01.01.2027), ≤ 6000×6000 px, ≤ 4 MB (413; bis 29.12.2026 2000 px und 512 KiB) |
 | `GET/PUT layout-assignments` | `.read` / `.manage` | Zuordnung je Belegart und/oder Serie, beide leer = Vorgabe |
 | `POST documents/{id}/calculate` | `invoice.document.update` | WP-F6b: Summen eines Entwurfs mit noch nicht gespeicherten Positionen (`lines`), gerechnet wie beim Speichern; schreibt nichts; 409 `document_final_immutable` |
 | `POST documents/{id}/preview` | `invoice.document.update` | Vorschau eines Entwurfs (optional `layout_id`), 202; 409 `document_not_draft`, 429 bei 20 gültigen Vorschauen |
@@ -252,7 +252,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 
 **Parameter (Schema 1, FRONTEND.md Abschnitt 13 Stufe 1):** `base` = Standardlayout `standard` (Briefkopf rechts), `compact` (8 pt, schmale Ränder, Briefkopf links in einer Zeile, Zeilen abwechselnd hinterlegt) oder `classic` (Briefkopf mittig mit Linie in Akzentfarbe, Tabelle mit Gitter; seit WP-R6, alle mit Tabellenkopf und Kopfzeile auf Folgeseiten und „Seite x von y“), `font` aus `Inter`, `Libertinus Serif`, `New Computer Modern` (Schriften im Worker-Image), `colors.accent`/`colors.text` (`#RRGGBB`), `logo` (`sha256` eines Logos des Mandanten, `width_mm` 10–80, `align`), `texts.header`/`texts.footer` (je ≤ 2000 Zeichen, Platzhalter `{{number}}`, `{{issue_date}}`, `{{due_date}}`, `{{sender}}`, `{{recipient}}`). Unbekannte Felder werden abgelehnt; gespeichert wird die kanonische Form.
 
-**Zuordnung beim Finalisieren:** Belegart und Serie > nur Serie > nur Belegart > Vorgabe > Standardlayout; die dann neueste Version wird in `invoice_documents.layout_version_id` eingefroren (Trigger: finaler Beleg unveränderlich). Der Render-Job rendert mit dieser Version und schreibt Layout-Id und Versionsnummer in die Zustandszeile. Neue Versionen wirken nur für künftig finalisierte Belege; ein fertiges PDF bleibt (R6c).
+**Zuordnung beim Finalisieren:** Belegart und Serie > nur Serie > nur Belegart > Vorgabe > Standardlayout (mit dem Logo des Mandanten, Abschnitt 23); die dann neueste Version wird in `invoice_documents.layout_version_id` eingefroren (Trigger: finaler Beleg unveränderlich). Der Render-Job rendert mit dieser Version und schreibt Layout-Id und Versionsnummer in die Zustandszeile. Neue Versionen wirken nur für künftig finalisierte Belege; ein fertiges PDF bleibt (R6c).
 
 **Vorschau:** Job `invoice.preview` (Priorität 6, vor `invoice.render`), Ergebnis 15 Minuten in `invoice_previews` (Datenbank, kein Objektspeicher, keine `files`-Zeile), Hinweis „ENTWURF – Vorschau, kein gültiger Beleg“ auf jeder Seite, Nummer `ENTWURF`, kein Zählerverbrauch (ADR 0008 Nachtrag R6d).
 
@@ -392,3 +392,20 @@ Eine Datei `.taxlayout` (Umschlag `format: "lab.layout"`, `formatVersion: 1`, JS
 - **Grenzen:** Farbraum „Generic RGB“ der Datei wird nach sRGB umgerechnet. Elemente mit Unterelementen, Hintergrundbilder und unbekannte Platzhalter werden nicht gedruckt und stehen als Hinweis am Layout.
 
 Tests: `InvoiceRenderPositionalTests` (Maße, Umbruch), `InvoiceImportedLayoutTests` (HTTP, Rechte, Mandantentrennung), `InvoiceLayoutMCPTests`, `InvoiceEInvoiceImportedLayoutE2ETests` (echter Worker, PDF/A-3 mit E-Rechnung), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).
+
+## 23. Logo im Standardlayout (Karte 1EC875E5, 01.01.2027)
+
+Ein eigenes Logo braucht keine Layoutdatei. Migration `invoice_058_standard_logo` (Expand-only, Revert vorhanden): `invoice_layouts.is_standard` kennzeichnet je Mandant höchstens eine Zeile, die die Versionen seines Standardlayouts hält. Sie steht in keiner Liste, und die Routen `layouts/{id}` ändern sie nicht.
+
+| Route | Berechtigung | Verhalten |
+| --- | --- | --- |
+| `GET layouts/standard` | `invoice.master.read` | `logo_sha256`, `version` (0 = nie geändert), `is_default`; auch als `standard` in `GET layouts` |
+| `PATCH layouts/standard` | `invoice.master.manage` | `logo_sha256` aus `POST layouts/logos`, `null` entfernt das Logo; neue Version |
+| `POST layouts/standard/preview` | `invoice.master.read` | Vorschau mit erfundenen Daten, Abruf über `GET previews/{id}` |
+
+- **Geltung:** ab dem nächsten abgeschlossenen Beleg jeder Art ohne zugeordnetes Layout. Fertige PDF ändern sich nicht.
+- **Druck:** links neben dem Briefkopf, höchstens 60 mm breit und 25 mm hoch. Ohne Logo entstehen dieselben Bytes wie vorher.
+- **MCP:** `invoice_update_layout` und `invoice_preview_layout` nehmen `layout_id: "standard"`; `invoice_list_layouts` liefert `standard`.
+- **Grenze:** Geprüft werden Aufbau, Prüfsummen (PNG), Farbraum und Maße, das Bild wird beim Hochladen nicht dekodiert. Ein absichtlich fehlerhaft gebautes Bild fällt erst in der Vorschau auf.
+
+Tests: `InvoiceStandardLogoTests` (HTTP, Rechte, Mandantentrennung, zwei Instanzen, MCP, Migration), `InvoiceEInvoiceStandardLogoE2ETests` (echter Worker; hoch, quer, durchsichtig; für veraPDF und KoSIT), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).

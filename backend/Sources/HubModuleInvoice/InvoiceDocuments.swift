@@ -294,13 +294,6 @@ enum InvoiceDocuments {
         if let ifMatch, ifMatch != Int(try row.decode(column: "rev", as: Int32.self)) { throw HubError(.preconditionFailed, "precondition_failed") }
     }
 
-    /// `If-Match` trägt die zuletzt gelesene Revision (`rev`), mit oder ohne Anführungszeichen; fehlt der Kopf, gilt die bisherige Schreibweise ohne Prüfung.
-    private static func ifMatch(_ req: Request) throws -> Int? {
-        guard let raw = req.headers.first(name: .ifMatch) else { return nil }
-        guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw InvoiceError.invalid("If-Match") }
-        return rev
-    }
-
     // MARK: Routen
 
     static func list(_ req: Request) async throws -> Response {
@@ -407,7 +400,7 @@ enum InvoiceDocuments {
     }
 
     static func update(_ req: Request) async throws -> Response {
-        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try ifMatch(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try req.ifMatchRevision()
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
         return invoiceJSONResponse(try await invoiceTransaction(req.db) { s in try await modify(id, body, kids, ifMatch: match, caller, on: s) }, status: .ok)
@@ -444,7 +437,7 @@ enum InvoiceDocuments {
     }
 
     static func delete(_ req: Request) async throws -> Response {
-        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try ifMatch(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try req.ifMatchRevision()
         try await invoiceTransaction(req.db) { s in try await delete(id, ifMatch: match, caller, on: s) }
         return Response(status: .noContent)
     }
@@ -487,7 +480,7 @@ enum InvoiceDocuments {
     private static func calculate(_ req: Request, draft id: UUID?) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
         let body = try InvoiceValidation.body(req)
-        if let first = Set(body.keys).subtracting(["lines"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
+        try InvoiceValidation.onlyKeys(body, ["lines"])
         let kids = try children(req, body)
         let s = try sql(req.db)
         let currency: String
@@ -545,7 +538,7 @@ enum InvoiceDocuments {
     /// Finalisiert einen Entwurf: Vorbedingungen prüfen, Nummer aus dem Hub-Zähler, Absender/Empfänger einfrieren, Hash, Status. Alles in einer Transaktion
     /// (mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel). Jeder Fehler rollt auch den Zähler zurück.
     static func finalize(_ req: Request) async throws -> Response {
-        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try req.ifMatchRevision()
         let allowWithoutEInvoice: Bool
         if let value: String = req.query["allow_without_einvoice"] {
             guard let allowed = Bool(value) else { throw InvoiceError.invalid("allow_without_einvoice") }
@@ -554,19 +547,19 @@ enum InvoiceDocuments {
             allowWithoutEInvoice = true
         }
         return try await IdempotencyService.create(req, tenant: caller.tenant, status: .ok) { s in
-            try await finalize(id, caller, allowWithoutEInvoice: allowWithoutEInvoice, on: s)
+            try await finalize(id, caller, ifMatch: match, allowWithoutEInvoice: allowWithoutEInvoice, on: s)
         }
     }
 
-    static func finalize(_ id: UUID, _ caller: InvoiceCaller, allowWithoutEInvoice: Bool, on s: any SQLDatabase) async throws -> String {
+    static func finalize(_ id: UUID, _ caller: InvoiceCaller, ifMatch match: Int?, allowWithoutEInvoice: Bool, on s: any SQLDatabase) async throws -> String {
         let tenant = caller.tenant
         try await InvoiceNumbering.lockTenant(tenant, on: s)
+        try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
         guard let doc = try await s.raw("""
-            SELECT status, kind, series_id, contact_id, delivery_date IS NOT NULL AS supplied, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
+            SELECT kind, series_id, contact_id, delivery_date IS NOT NULL AS supplied, issue_date::text AS issue, extract(year FROM issue_date)::int AS y, extract(month FROM issue_date)::int AS m,
                    (SELECT default_series_id FROM invoice_document_types t WHERE t.tenant_id = d.tenant_id AND t.id = d.document_type_id) AS default_series
-            FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id) FOR UPDATE
+            FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id)
             """).first() else { throw InvoiceError.notFound }
-        if try doc.decode(column: "status", as: String.self) != "draft" { throw immutable }
         guard var contact = try doc.decode(column: "contact_id", as: UUID?.self) else { throw InvoiceError.invalid("contact_id", "required") }
         guard try await s.raw("SELECT 1 AS x FROM invoice_lines WHERE document_id = \(bind: id) AND kind = 'item' LIMIT 1").first() != nil else { throw InvoiceError.invalid("lines", "required") }
         // § 14 Abs. 4 Nr. 6 UStG: an invoice names the date (or month) of supply

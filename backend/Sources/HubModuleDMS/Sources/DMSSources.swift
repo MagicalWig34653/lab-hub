@@ -370,6 +370,39 @@ enum DMSSources {
         }
     }
 
+    // MARK: Abgerissene Ketten
+
+    /// Card DA824314: a run whose worker died on every attempt leaves its job `failed_permanent` and the source without a next one. Worker sweep:
+    /// every enabled source of an active module without an open job gets one again, and shows `run_aborted` if its job failed for good.
+    /// Safe with several workers: `schedule` repeats the check under the row lock of the source, only the one that queues the job writes the error.
+    static func requeueStalled(kind: DMSSourceKind, on s: any SQLDatabase) async throws {
+        let stalled = try await s.raw("""
+            SELECT d.tenant_id, d.id, (d.config->>'interval_seconds')::int AS interval_seconds,
+                   EXISTS (SELECT 1 FROM jobs j WHERE j.id = d.scheduled_job_id AND j.state = 'failed_permanent') AS aborted
+            FROM dms_sources d
+            WHERE d.kind = \(bind: kind.rawValue) AND d.enabled
+              AND EXISTS (SELECT 1 FROM tenant_modules t WHERE t.tenant_id = d.tenant_id AND t.module_key = 'dms' AND t.enabled)
+              AND NOT EXISTS (SELECT 1 FROM installation_modules WHERE module_key = 'dms' AND NOT enabled)
+              AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = d.scheduled_job_id AND j.state IN ('queued', 'running'))
+            """).all()
+        if stalled.isEmpty { return }
+        guard let database = s as? any Database else { throw ConfigError(description: "database_unavailable") }
+        for row in stalled {
+            let tenant = try row.decode(column: "tenant_id", as: UUID.self), id = try row.decode(column: "id", as: UUID.self)
+            let aborted = try row.decode(column: "aborted", as: Bool.self)
+            // after an aborted run wait longer (like after a failed one), so a source that kills the worker does not do so in a tight loop
+            let delay = aborted ? min(3600, try row.decode(column: "interval_seconds", as: Int.self) * 4) : 0
+            try await dmsTransaction(database) { _, t in
+                guard try await schedule(source: id, tenant: tenant, delaySeconds: delay, expedite: false, on: t) != nil, aborted else { return }
+                try await t.raw("""
+                    UPDATE dms_sources SET last_run_at = now(), last_status = 'error', last_error = 'run_aborted' WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
+                    """).run()
+                try await AuditLog.record(AuditEvent(action: "dms.source.run", tenant: tenant, subjectType: "dms.source", subjectID: id.uuidString,
+                                                     meta: ["ok": .number(0), "error": .safe("run_aborted")]), on: t)
+            }
+        }
+    }
+
     // MARK: Laufprotokoll
 
     struct SourcePayload: Codable, Sendable { let source_id: UUID; let tenant_id: UUID }

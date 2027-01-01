@@ -12,8 +12,6 @@ struct InvoiceLayoutService: Sendable {
 
     let store: @Sendable (any SQLDatabase) throws -> any ObjectStore
 
-    private static func json(_ o: Any) throws -> String { String(decoding: try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
-
     private static func audit(_ c: Caller, _ action: String, type: String = "invoice.layout", _ id: String, _ meta: [String: Int] = [:], on s: any SQLDatabase) async throws {
         try await AuditLog.record(AuditEvent(action: "invoice.layout." + action, actor: c.user, tenant: c.tenant, subjectType: type, subjectID: id, meta: meta.mapValues { .number(Int64($0)) },
                                              requestID: c.requestID), on: s)
@@ -49,7 +47,7 @@ struct InvoiceLayoutService: Sendable {
         let info = try InvoiceLogo.inspect(data, contentType: contentType)
         let stored = try await put(data, c)
         try await invoiceTransaction(c.db) { s in try await register(.init(contentType: contentType, data: data, info: info), stored, c, on: s) }
-        return try Self.json(["sha256": stored.key.sha256, "content_type": contentType, "width": info.width, "height": info.height, "size": data.count])
+        return try InvoiceLayouts.json(["sha256": stored.key.sha256, "content_type": contentType, "width": info.width, "height": info.height, "size": data.count])
     }
 
     private static func fontJSON(_ r: any SQLRow) throws -> [String: Any] {
@@ -74,24 +72,24 @@ struct InvoiceLayoutService: Sendable {
             }
             guard let row = try await s.raw("SELECT sha256, label, size_bytes FROM invoice_layout_fonts WHERE tenant_id = \(bind: c.tenant) AND sha256 = \(bind: stored.key.sha256)").first()
             else { throw InvoiceError.notFound }
-            return try Self.json(try Self.fontJSON(row))
+            return try InvoiceLayouts.json(try Self.fontJSON(row))
         }
     }
 
     func listFonts(_ c: Caller) async throws -> String {
         let rows = try await sql(c.db).raw("SELECT sha256, label, size_bytes FROM invoice_layout_fonts WHERE tenant_id = \(bind: c.tenant) ORDER BY lower(label), sha256").all()
-        return try Self.json(["items": try rows.map(Self.fontJSON)])
+        return try InvoiceLayouts.json(["items": try rows.map(Self.fontJSON)])
     }
 
     /// Removes the file for good (a font may have to go for licence reasons). Refused while a layout, or a finished invoice without its PDF, still needs it.
     func deleteFont(_ sha256: String, _ c: Caller) async throws {
         try await invoiceTransaction(c.db) { s in
             guard let row = try await s.raw("SELECT file_id FROM invoice_layout_fonts WHERE tenant_id = \(bind: c.tenant) AND sha256 = \(bind: sha256) FOR UPDATE").first() else { throw InvoiceError.notFound }
-            let use = try Self.json([["sha256": sha256]])
+            let use = try InvoiceLayouts.json([["sha256": sha256]])
             let used = try await s.raw("""
                 SELECT 1 AS x FROM invoice_layouts l
                 JOIN LATERAL (SELECT params FROM invoice_layout_versions v WHERE v.layout_id = l.id AND v.tenant_id = l.tenant_id ORDER BY v.version DESC LIMIT 1) v ON true
-                WHERE l.tenant_id = \(bind: c.tenant) AND l.archived_at IS NULL AND v.params -> 'fonts' @> \(bind: use)::text::jsonb
+                WHERE l.tenant_id = \(bind: c.tenant) AND l.archived_at IS NULL AND NOT l.is_standard AND v.params -> 'fonts' @> \(bind: use)::text::jsonb
                 UNION ALL
                 SELECT 1 FROM invoice_documents d JOIN invoice_layout_versions v ON v.id = d.layout_version_id AND v.tenant_id = d.tenant_id
                 WHERE d.tenant_id = \(bind: c.tenant) AND d.status = 'final' AND v.params -> 'fonts' @> \(bind: use)::text::jsonb
@@ -133,7 +131,7 @@ struct InvoiceLayoutService: Sendable {
         return try await invoiceTransaction(c.db) { s in
             for (picture, object) in pictures.sorted(by: { $0.1.key.sha256 < $1.1.key.sha256 }) { try await register(picture, object, c, on: s) }
             try await s.raw("SELECT pg_advisory_xact_lock(hashtextextended(\(bind: "invoice-layout-names:" + c.tenant.uuidString), 0))").run()
-            let taken = Set(try await s.raw("SELECT lower(name) AS n FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND archived_at IS NULL").all().map { try $0.decode(column: "n", as: String.self) })
+            let taken = Set(try await s.raw("SELECT lower(name) AS n FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND archived_at IS NULL AND NOT is_standard").all().map { try $0.decode(column: "n", as: String.self) })
             var name = imported.name, n = 2
             while taken.contains(name.lowercased()) { name = "\(imported.name.prefix(94)) (\(n))"; n += 1 }
             guard let row = try await s.raw("INSERT INTO invoice_layouts (tenant_id, name) VALUES (\(bind: c.tenant), \(bind: name)) RETURNING id").first() else { throw InvoiceError.notFound }
@@ -150,7 +148,7 @@ struct InvoiceLayoutService: Sendable {
     func export(_ id: UUID, _ c: Caller) async throws -> (name: String, file: Data) {
         guard let row = try await sql(c.db).raw("""
             SELECT l.name, v.params::text AS params FROM invoice_layouts l JOIN invoice_layout_versions v ON v.layout_id = l.id AND v.tenant_id = l.tenant_id
-            WHERE l.tenant_id = \(bind: c.tenant) AND l.id = \(bind: id) AND l.archived_at IS NULL ORDER BY v.version DESC LIMIT 1
+            WHERE l.tenant_id = \(bind: c.tenant) AND l.id = \(bind: id) AND l.archived_at IS NULL AND NOT l.is_standard ORDER BY v.version DESC LIMIT 1
             """).first() else { throw InvoiceError.notFound }
         let params = try row.decode(column: "params", as: String.self), name = try row.decode(column: "name", as: String.self)
         guard InvoicePositionalLayout.schemaNumber(params) == InvoicePositionalLayout.schema else { throw HubError(.conflict, "layout_not_exportable") }
@@ -168,7 +166,7 @@ struct InvoiceLayoutService: Sendable {
     /// Renames in place; logo and fonts make a new version, so finished invoices keep the look they had.
     func update(_ id: UUID, name: String?, logo: Change<String> = .keep, fonts: [FontChange] = [], _ c: Caller) async throws -> String {
         try await invoiceTransaction(c.db) { s in
-            guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL FOR UPDATE").first() != nil else { throw InvoiceError.notFound }
+            guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard FOR UPDATE").first() != nil else { throw InvoiceError.notFound }
             if let name {
                 try await s.raw("UPDATE invoice_layouts SET name = \(bind: name), updated_at = now() WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id)").run()
                 try await Self.audit(c, "renamed", id.uuidString, on: s)
@@ -213,11 +211,40 @@ struct InvoiceLayoutService: Sendable {
         }
     }
 
+    /// Puts a logo into the standard layout of the tenant (nil takes it out): a new version, so finished documents keep the look they had.
+    func setStandardLogo(_ sha: String?, _ c: Caller) async throws -> String {
+        try await invoiceTransaction(c.db) { s in
+            try await s.raw("SELECT pg_advisory_xact_lock(hashtextextended(\(bind: "invoice-standard-layout:" + c.tenant.uuidString), 0))").run()
+            if let sha, try await s.raw("SELECT 1 AS x FROM invoice_layout_assets WHERE tenant_id = \(bind: c.tenant) AND sha256 = \(bind: sha)").first() == nil {
+                throw InvoiceError.invalid("logo_sha256", "not_found")
+            }
+            let newest = try await s.raw("""
+                SELECT l.id, v.version, v.params -> 'logo' ->> 'sha256' AS logo FROM invoice_layouts l JOIN invoice_layout_versions v ON v.layout_id = l.id AND v.tenant_id = l.tenant_id
+                WHERE l.tenant_id = \(bind: c.tenant) AND l.is_standard ORDER BY v.version DESC LIMIT 1
+                """).first()
+            guard try newest?.decode(column: "logo", as: String?.self) != sha else { return try await InvoiceLayouts.standard(tenant: c.tenant, on: s) }
+            var params = InvoiceLayoutParams()
+            params.logo = sha.map { .init(sha256: $0, widthMM: InvoiceLogo.standardWidthMM, align: "left") }
+            let found: UUID?
+            if let newest { found = try newest.decode(column: "id", as: UUID.self) } else {
+                found = try await s.raw("INSERT INTO invoice_layouts (tenant_id, name, is_standard) VALUES (\(bind: c.tenant), 'Standardlayout', true) RETURNING id").first()?.decode(column: "id", as: UUID.self)
+            }
+            guard let id = found else { throw InvoiceError.notFound }
+            let version = (try newest?.decode(column: "version", as: Int.self) ?? 0) + 1
+            try await s.raw("""
+                INSERT INTO invoice_layout_versions (tenant_id, layout_id, version, params, created_by) VALUES (\(bind: c.tenant), \(bind: id), \(bind: version), \(bind: params.canonicalJSON)::jsonb, \(bind: c.user))
+                """).run()
+            try await s.raw("UPDATE invoice_layouts SET updated_at = now() WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id)").run()
+            try await Self.audit(c, "versioned", id.uuidString, ["version": version], on: s)
+            return try await InvoiceLayouts.standard(tenant: c.tenant, on: s)
+        }
+    }
+
     /// Default for new invoices; nil goes back to the standard layout. A layout chosen for one number series stays in force for that series.
     func setDefault(_ id: UUID?, _ c: Caller) async throws -> String {
         try await invoiceTransaction(c.db) { s in
             if let id {
-                guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL FOR SHARE").first() != nil
+                guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard FOR SHARE").first() != nil
                 else { throw InvoiceError.invalid("layout_id", "not_found") }
                 try await s.raw("""
                     INSERT INTO invoice_layout_assignments (tenant_id, document_kind, series_id, layout_id) VALUES (\(bind: c.tenant), 'invoice', NULL, \(bind: id))
@@ -234,7 +261,7 @@ struct InvoiceLayoutService: Sendable {
     /// The layout leaves every list and assignment; new invoices fall back to the standard layout. Finished invoices keep their version.
     func delete(_ id: UUID, _ c: Caller) async throws {
         try await invoiceTransaction(c.db) { s in
-            guard try await s.raw("UPDATE invoice_layouts SET archived_at = now(), updated_at = now() WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL RETURNING id").first() != nil
+            guard try await s.raw("UPDATE invoice_layouts SET archived_at = now(), updated_at = now() WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard RETURNING id").first() != nil
             else { throw InvoiceError.notFound }
             try await s.raw("DELETE FROM invoice_layout_assignments WHERE tenant_id = \(bind: c.tenant) AND layout_id = \(bind: id)").run()
             try await Self.audit(c, "deleted", id.uuidString, on: s)
@@ -246,11 +273,20 @@ struct InvoiceLayoutService: Sendable {
     /// Queues a preview of the newest version: the tenant's own letterhead, everything else invented.
     func preview(_ id: UUID, _ c: Caller) async throws -> String {
         try await invoiceTransaction(c.db) { s in
-            guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL").first() != nil,
+            guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard").first() != nil,
                   let version = try await InvoiceLayouts.latestVersion(layout: id, tenant: c.tenant, on: s) else { throw InvoiceError.notFound }
-            let sender = try await InvoiceDocuments.senderJSON(tenant: c.tenant, on: s)?.json
-            return try await InvoicePreviewJob.enqueue(input: InvoiceLayoutSample.document(sender: sender), document: nil, version: version, tenant: c.tenant, actor: c.user, on: s)
+            return try await sample(version: version, c, on: s)
         }
+    }
+
+    /// The same for the standard layout, with the logo of the tenant if there is one.
+    func previewStandard(_ c: Caller) async throws -> String {
+        try await invoiceTransaction(c.db) { s in try await sample(version: try await InvoiceLayouts.standardVersion(tenant: c.tenant, on: s), c, on: s) }
+    }
+
+    private func sample(version: UUID?, _ c: Caller, on s: any SQLDatabase) async throws -> String {
+        let sender = try await InvoiceDocuments.senderJSON(tenant: c.tenant, on: s)?.json
+        return try await InvoicePreviewJob.enqueue(input: InvoiceLayoutSample.document(sender: sender), document: nil, version: version, tenant: c.tenant, actor: c.user, on: s)
     }
 }
 

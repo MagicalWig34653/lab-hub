@@ -15,29 +15,23 @@ private func sourceID(_ req: Request) throws -> UUID {
     return id
 }
 
-private func json(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Response {
-    var headers = HTTPHeaders()
-    headers.contentType = .json
-    return Response(status: status, headers: headers, body: .init(data: try JSONEncoder().encode(body)))
-}
-
 private struct MailFolderList: Encodable, Sendable { var ok: Bool; var folders: [MailFolder]?; var colors: Bool?; var error: String? }
 
 extension DMSModule {
     func registerSourceRoutes(_ routes: ModuleRoutes, module: DMSModule) {
         let box = module.secretBox
         routes.on(.GET, "sources", permission: "dms.source.read") { req in
-            try json(["items": try await DMSSources.list(tenant: try req.requireTenant().tenantID, on: try sql(req.db))])
+            try dmsJSON(["items": try await DMSSources.list(tenant: try req.requireTenant().tenantID, on: try sql(req.db))])
         }
         routes.on(.POST, "sources", permission: "dms.source.manage") { req in
-            try json(try await DMSSources.create(try jsonBody(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, box: box, on: req.db), status: .created)
+            try dmsJSON(try await DMSSources.create(try jsonBody(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, box: box, on: req.db), status: .created)
         }
         routes.on(.GET, "sources", ":source", permission: "dms.source.read") { req in
             guard let out = try await DMSSources.load(try sourceID(req), tenant: try req.requireTenant().tenantID, on: try sql(req.db)) else { throw DMSError.notFound }
-            return try json(out)
+            return try dmsJSON(out)
         }
         routes.on(.PATCH, "sources", ":source", permission: "dms.source.manage") { req in
-            try json(try await DMSSources.update(try sourceID(req), body: try jsonBody(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
+            try dmsJSON(try await DMSSources.update(try sourceID(req), body: try jsonBody(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
                                                  requestID: req.requestId, box: box, on: req.db))
         }
         routes.on(.DELETE, "sources", ":source", permission: "dms.source.manage") { req in
@@ -45,7 +39,7 @@ extension DMSModule {
             return Response(status: .noContent)
         }
         routes.on(.POST, "sources", ":source", "run", permission: "dms.source.manage") { req in
-            try json(try await DMSSources.runNow(try sourceID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db), status: .accepted)
+            try dmsJSON(try await DMSSources.runNow(try sourceID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db), status: .accepted)
         }
         // Verbindungstest (nur Mail): Anmeldung und Postfach, keine Verarbeitung. Antwort nur mit Fehlercode, nie mit Servertext.
         routes.on(.POST, "sources", ":source", "test", permission: "dms.source.manage") { req in
@@ -74,7 +68,7 @@ extension DMSModule {
             }
             try await AuditLog.record(AuditEvent(action: "dms.source.tested", actor: try req.requireAuth().user.id, tenant: tenant, subjectType: "dms.source", subjectID: source.id.uuidString,
                                                  meta: ["ok": .number(result["ok"] == .bool(true) ? 1 : 0)], requestID: req.requestId), on: s)
-            return try json(result)
+            return try dmsJSON(result)
         }
 
         // Folders of the mail server for the rule in the form, before a new source is saved. The stored password only goes to the stored connection.
@@ -112,7 +106,7 @@ extension DMSModule {
             } catch let e as IMAPError { result.error = e.code } catch { result.error = "test_failed" }
             try await AuditLog.record(AuditEvent(action: "dms.source.folders_listed", actor: try req.requireAuth().user.id, tenant: tenant, subjectType: "dms.source", subjectID: stored?.id.uuidString ?? "new",
                                                  meta: ["ok": .number(result.ok ? 1 : 0)], requestID: req.requestId), on: s)
-            return try json(result)
+            return try dmsJSON(result)
         }
 
         // Share-/Scan-API: wie der Upload, aber mit persönlichem API-Token (Scope dms.upload) statt Sitzung; Idempotency-Key optional.
