@@ -29,6 +29,17 @@ enum InvoiceMCP {
     static let readCustomers = "invoice.customers.read", writeCustomers = "invoice.customers.write", readSender = "invoice.sender.read", writeSender = "invoice.sender.write"
     static let scopes = [readCustomers, writeCustomers, readSender, writeSender] + itemScopes + documentScopes
 
+    /// `sort`, `order`, `limit` and `offset` of a list tool.
+    static func tablePage(_ a: MCPArguments, defaultLimit: Int, maxLimit: Int) throws -> TableQuery.Page {
+        var descending: Bool?
+        if let order = try a.string("order") {
+            guard order == "asc" || order == "desc" else { throw InvoiceError.invalid("order") }
+            descending = order == "desc"
+        }
+        return try TableQuery.Page(sort: try a.string("sort"), descending: descending, limit: try a.int("limit", in: 1...maxLimit) ?? defaultLimit,
+                                   offset: try a.int("offset", in: 0...1_000_000))
+    }
+
     private static let addressFields: Set<String> = ["street", "postal_code", "city", "country"]
     private static let customerFields: Set<String> = addressFields.union(["kind", "name", "first_name", "last_name", "email", "vat_id", "note"])
     private static let customerProperties = """
@@ -91,18 +102,30 @@ enum InvoiceMCP {
 
     static let tools: [MCPTool] = [
         MCPTool(name: "invoice_list_customers", title: "List customers",
-                description: "Customers for offers and invoices, sorted by name, with city and e-mail. With other_contacts true it lists the contacts that are not customers yet: look there before "
-                    + "creating a customer, and turn an existing contact into a customer with invoice_update_customer instead of creating a second entry.",
+                description: "Customers for offers and invoices, sorted by name unless sort says otherwise, with city, e-mail and the number of unpaid invoices. Filtering and sorting run over all customers; "
+                    + "total counts the matches, and next_offset continues. With other_contacts true it lists the contacts that are not customers yet: look there before creating a customer, and turn "
+                    + "an existing contact into a customer with invoice_update_customer instead of creating a second entry. city, has_open_invoices, sort, order and offset are for customers only.",
                 scope: readCustomers, permission: "contact.contact.read", readOnly: true, inputSchema: """
-                {"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","maxLength":200,"description":"Part of the name, e-mail or VAT id."},
-                "other_contacts":{"type":"boolean","default":false},"limit":{"type":"integer","minimum":1,"maximum":200,"default":50},
-                "cursor":{"type":"string","description":"next_cursor of the previous page."}}}
+                {"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","maxLength":200,"description":"Part of the name, e-mail, VAT id or city."},
+                "other_contacts":{"type":"boolean","default":false},"city":{"type":"array","items":{"type":"string"}},"has_open_invoices":{"type":"boolean","default":false},
+                "sort":{"type":"string","enum":["name","city","email","open"]},"order":{"type":"string","enum":["asc","desc"]},"offset":{"type":"integer","minimum":0},
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":50},
+                "cursor":{"type":"string","description":"next_cursor of the previous page (other_contacts only)."}}}
                 """) { ctx, a in
-            try a.only(["query", "other_contacts", "limit", "cursor"])
-            let page = HubPageRequest(limit: try a.int("limit", in: 1...HubPageRequest.maxLimit) ?? HubPageRequest.defaultLimit, cursor: try a.string("cursor", max: 1200).map { try PageCursor.decode($0) })
-            let found = try await ContactService.list(tenant: ctx.tenant, page: page, q: try a.string("query", max: 200, min: 0), role: try a.bool("other_contacts") == true ? "non_customer" : "customer",
-                                                      kind: nil, sort: .name, on: ctx.db)
-            return try mcpResult(CustomerPage(items: found.items.map { CustomerRow(id: $0.id, name: $0.display_name, city: $0.city, email: $0.email, vat_id: $0.vat_id) }, next_cursor: found.next_cursor))
+            try a.only(["query", "other_contacts", "city", "has_open_invoices", "sort", "order", "offset", "limit", "cursor"])
+            if try a.bool("other_contacts") == true {
+                try a.only(["query", "other_contacts", "limit", "cursor"])
+                let page = HubPageRequest(limit: try a.int("limit", in: 1...HubPageRequest.maxLimit) ?? HubPageRequest.defaultLimit, cursor: try a.string("cursor", max: 1200).map { try PageCursor.decode($0) })
+                let found = try await ContactService.list(tenant: ctx.tenant, page: page, q: try a.string("query", max: 200, min: 0), role: "non_customer", kind: nil, sort: .name, on: ctx.db)
+                return try mcpResult(CustomerPage(items: found.items.map { CustomerRow(id: $0.id, name: $0.display_name, city: $0.city, email: $0.email, vat_id: $0.vat_id) }, next_cursor: found.next_cursor))
+            }
+            try a.only(["query", "other_contacts", "city", "has_open_invoices", "sort", "order", "offset", "limit"])
+            var filter = CustomerFilter()
+            filter.q = try a.string("query", max: 200, min: 0)
+            filter.cities = try a.stringList("city")
+            filter.open = try a.bool("has_open_invoices") == true
+            return Data(try await InvoiceTables.customers(filter, page: try tablePage(a, defaultLimit: 50, maxLimit: 200), tenant: ctx.tenant,
+                                                          canSeePayments: ctx.permissions.contains("invoice.payment.read"), on: try sql(ctx.db)).utf8)
         },
         MCPTool(name: "invoice_get_customer", title: "Get a customer", description: "Name, address, e-mail, VAT id and note of one customer or contact.",
                 scope: readCustomers, permission: "contact.contact.read", readOnly: true, inputSchema: idSchema) { ctx, a in

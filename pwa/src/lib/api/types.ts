@@ -3266,6 +3266,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liste Kunden (Berechtigungen invoice.master.read und contact.contact.read)
+         * @description Modul invoice. Kontakte mit der Rolle Kunde, sortiert und gefiltert ueber alle; weitere Seiten mit offset. open und open_invoices brauchen invoice.payment.read (sonst 403 bzw. null). Wiederholbarer Parameter: city.
+         */
+        get: operations["listInvoiceCustomers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/items": {
         parameters: {
             query?: never;
@@ -3275,7 +3295,7 @@ export interface paths {
         };
         /**
          * Liste Artikel (Berechtigung invoice.master.read)
-         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Hoechstens 1000 Eintraege. Filter: q (Name/Nummer), active (true|false), soweit das Feld existiert.
+         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Sortierung und Filter laufen ueber alle Artikel; weitere Seiten mit offset. Wiederholbare Parameter: unit, tax_rate.
          */
         get: operations["listInvoiceItems"];
         put?: never;
@@ -3480,7 +3500,7 @@ export interface paths {
         };
         /**
          * Liste Belege (Berechtigung invoice.document.read)
-         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, hoechstens 1000 Eintraege, ohne Positionen/Zusatzkosten/Steuersummen. Filter: status (draft|final|cancelled), kind, contact_id.
+         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, ohne Positionen/Zusatzkosten/Steuersummen. Sortierung und Filter laufen ueber alle Belege; weitere Seiten mit offset. state, unpaid brauchen invoice.payment.read (sonst 403). Wiederholbare Parameter: kind, state, contact_id, currency.
          */
         get: operations["listInvoiceDocuments"];
         put?: never;
@@ -4540,7 +4560,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege. */
+        InvoiceCustomer: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            city?: string | null;
+            email?: string | null;
+            vat_id?: string | null;
+            /** @description unbezahlte Rechnungen; null ohne invoice.payment.read */
+            open_invoices?: number | null;
+        };
+        /** @description je Filter eine Liste aus Wert, Anzeigename und Trefferzahl */
+        TableFacets: {
+            [key: string]: {
+                value: string;
+                label: string;
+                count: number;
+            }[];
+        };
+        /** @description True, wenn nach dieser Antwort weitere Eintraege zur Abfrage passen (ohne limit: mehr als 1000). */
         LimitedListHasMore: boolean;
         Webhook: {
             /** Format: uuid */
@@ -14517,9 +14555,69 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listInvoiceCustomers: {
+        parameters: {
+            query?: {
+                /** @description Teil von Name, E-Mail, USt-IdNr. oder Ort */
+                q?: string;
+                city?: string[];
+                /** @description nur mit unbezahlten Rechnungen */
+                open?: boolean;
+                sort?: "name" | "city" | "email" | "open";
+                order?: "asc" | "desc";
+                limit?: number;
+                /** @description next_offset der vorigen Antwort */
+                offset?: number;
+                /** @description true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter */
+                facets?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kunden */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
+                        /** @description Treffer ueber alle Seiten */
+                        total: number;
+                        next_offset?: number;
+                        facets?: components["schemas"]["TableFacets"];
+                        items: components["schemas"]["InvoiceCustomer"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     listInvoiceItems: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Teil von Name, Nummer oder Beschreibung */
+                q?: string;
+                active?: boolean;
+                unit?: string[];
+                tax_rate?: string[];
+                sort?: "name" | "sku" | "unit" | "price" | "tax";
+                order?: "asc" | "desc";
+                limit?: number;
+                /** @description next_offset der vorigen Antwort */
+                offset?: number;
+                /** @description true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter */
+                facets?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
@@ -14537,6 +14635,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         has_more: components["schemas"]["LimitedListHasMore"];
+                        /** @description Treffer ueber alle Seiten */
+                        total: number;
+                        next_offset?: number;
+                        facets?: components["schemas"]["TableFacets"];
                         items: components["schemas"]["InvoiceItem"][];
                     };
                 };
@@ -14937,8 +15039,26 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "draft" | "final" | "cancelled";
-                kind?: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
-                contact_id?: string;
+                kind?: ("quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note")[];
+                state?: ("draft" | "open" | "overdue" | "paid" | "cancelled" | "final")[];
+                contact_id?: string[];
+                currency?: string[];
+                /** @description Teil von Nummer, Kunde oder Text */
+                q?: string;
+                unpaid?: "open" | "overdue" | "due_soon";
+                from?: string;
+                to?: string;
+                /** @description kleinster Bruttobetrag */
+                min?: string;
+                /** @description groesster Bruttobetrag */
+                max?: string;
+                sort?: "created" | "date" | "number" | "kind" | "customer" | "total" | "state" | "due";
+                order?: "asc" | "desc";
+                limit?: number;
+                /** @description next_offset der vorigen Antwort */
+                offset?: number;
+                /** @description true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter */
+                facets?: boolean;
             };
             header?: never;
             path: {
@@ -14957,6 +15077,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         has_more: components["schemas"]["LimitedListHasMore"];
+                        /** @description Treffer ueber alle Seiten */
+                        total: number;
+                        next_offset?: number;
+                        facets?: components["schemas"]["TableFacets"];
                         items: components["schemas"]["InvoiceDocument"][];
                     };
                 };

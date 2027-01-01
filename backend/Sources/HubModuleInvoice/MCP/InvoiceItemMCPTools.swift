@@ -29,18 +29,22 @@ extension InvoiceMCP {
 
     static let itemTools: [MCPTool] = [
         MCPTool(name: "invoice_list_items", title: "List articles",
-                description: "Articles to put into documents, sorted by name. net_unit_price and gross_unit_price are the price without and with tax: a line of invoice_create_document takes "
-                    + "net_unit_price. has_more is true if more articles match.",
+                description: "Articles to put into documents, sorted by name unless sort says otherwise. Filtering and sorting run over all articles; total counts the matches. "
+                    + "net_unit_price and gross_unit_price are the price without and with tax: a line of invoice_create_document takes net_unit_price. has_more is true if more articles match.",
                 scope: readItems, permission: "invoice.master.read", readOnly: true, inputSchema: """
-                {"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","maxLength":200,"description":"Part of the name or article number."},
-                "active":{"type":"boolean","description":"Only offered (true) or only hidden (false) articles."},"limit":{"type":"integer","minimum":1,"maximum":200,"default":50}}}
+                {"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","maxLength":200,"description":"Part of the name, article number or description."},
+                "active":{"type":"boolean","description":"Only offered (true) or only hidden (false) articles."},
+                "unit":{"type":"array","items":{"type":"string"}},"tax_rate":{"type":"array","items":{"type":"string"},"description":"Percent as decimal strings, e.g. 19."},
+                "sort":{"type":"string","enum":["name","sku","unit","price","tax"]},"order":{"type":"string","enum":["asc","desc"]},
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":50},"offset":{"type":"integer","minimum":0}}}
                 """) { ctx, a in
-            try a.only(["query", "active", "limit"])
-            let query = itemSpec.listQuery(q: try a.string("query", max: 200, min: 0), active: try a.bool("active"), tenant: ctx.tenant)
-            let list = try await LimitedList(query, on: try sql(ctx.db), limit: try a.int("limit", in: 1...200) ?? 50) { rows in
-                try rows.map { try $0.decode(column: "j", as: String.self) }
-            }
-            return Data("{\"items\":[\(list.items.joined(separator: ","))],\"has_more\":\(list.has_more)}".utf8)
+            try a.only(["query", "active", "unit", "tax_rate", "sort", "order", "limit", "offset"])
+            var filter = ItemFilter()
+            filter.q = try a.string("query", max: 200, min: 0)
+            filter.active = try a.bool("active")
+            filter.units = try a.stringList("unit")
+            filter.taxRates = try a.stringList("tax_rate")
+            return Data(try await InvoiceTables.items(filter, page: try tablePage(a, defaultLimit: 50, maxLimit: 200), tenant: ctx.tenant, on: try sql(ctx.db)).utf8)
         },
         MCPTool(name: "invoice_get_item", title: "Get an article", description: "One article.", scope: readItems, permission: "invoice.master.read", readOnly: true,
                 inputSchema: itemIDSchema) { ctx, a in

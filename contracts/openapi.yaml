@@ -4753,14 +4753,57 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/customers:
+    get:
+      operationId: listInvoiceCustomers
+      summary: "Liste Kunden (Berechtigungen invoice.master.read und contact.contact.read)"
+      description: "Modul invoice. Kontakte mit der Rolle Kunde, sortiert und gefiltert ueber alle; weitere Seiten mit offset. open und open_invoices brauchen invoice.payment.read (sonst 403 bzw. null). Wiederholbarer Parameter: city."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Teil von Name, E-Mail, USt-IdNr. oder Ort" }
+        - { name: city, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: open, in: query, required: false, schema: { type: boolean }, description: "nur mit unbezahlten Rechnungen" }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [name, city, email, open] } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 }, description: "next_offset der vorigen Antwort" }
+        - { name: facets, in: query, required: false, schema: { type: boolean }, description: "true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter" }
+      responses:
+        "200":
+          description: Kunden
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more, total]
+                properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  total: { type: integer, description: "Treffer ueber alle Seiten" }
+                  next_offset: { type: integer }
+                  facets: { $ref: "#/components/schemas/TableFacets" }
+                  items: { type: array, items: { $ref: "#/components/schemas/InvoiceCustomer" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/items:
     get:
       operationId: listInvoiceItems
       summary: "Liste Artikel (Berechtigung invoice.master.read)"
-      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Hoechstens 1000 Eintraege. Filter: q (Name/Nummer), active (true|false), soweit das Feld existiert."
+      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Sortierung und Filter laufen ueber alle Artikel; weitere Seiten mit offset. Wiederholbare Parameter: unit, tax_rate."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Teil von Name, Nummer oder Beschreibung" }
+        - { name: active, in: query, required: false, schema: { type: boolean } }
+        - { name: unit, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: tax_rate, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [name, sku, unit, price, tax] } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 }, description: "next_offset der vorigen Antwort" }
+        - { name: facets, in: query, required: false, schema: { type: boolean }, description: "true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter" }
       responses:
         "200":
           description: Eintraege
@@ -4768,9 +4811,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, has_more]
+                required: [items, has_more, total]
                 properties:
                   has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  total: { type: integer, description: "Treffer ueber alle Seiten" }
+                  next_offset: { type: integer }
+                  facets: { $ref: "#/components/schemas/TableFacets" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceItem" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5040,13 +5086,26 @@ paths:
     get:
       operationId: listInvoiceDocuments
       summary: "Liste Belege (Berechtigung invoice.document.read)"
-      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, hoechstens 1000 Eintraege, ohne Positionen/Zusatzkosten/Steuersummen. Filter: status (draft|final|cancelled), kind, contact_id."
+      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, ohne Positionen/Zusatzkosten/Steuersummen. Sortierung und Filter laufen ueber alle Belege; weitere Seiten mit offset. state, unpaid brauchen invoice.payment.read (sonst 403). Wiederholbare Parameter: kind, state, contact_id, currency."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: status, in: query, required: false, schema: { type: string, enum: [draft, final, cancelled] } }
-        - { name: kind, in: query, required: false, schema: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] } }
-        - { name: contact_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, required: false, schema: { type: array, items: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] } } }
+        - { name: state, in: query, required: false, schema: { type: array, items: { type: string, enum: [draft, open, overdue, paid, cancelled, final] } } }
+        - { name: contact_id, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } } }
+        - { name: currency, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Teil von Nummer, Kunde oder Text" }
+        - { name: unpaid, in: query, required: false, schema: { type: string, enum: [open, overdue, due_soon] } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+        - { name: min, in: query, required: false, schema: { type: string }, description: "kleinster Bruttobetrag" }
+        - { name: max, in: query, required: false, schema: { type: string }, description: "groesster Bruttobetrag" }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created, date, number, kind, customer, total, state, due] } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 }, description: "next_offset der vorigen Antwort" }
+        - { name: facets, in: query, required: false, schema: { type: boolean }, description: "true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter" }
       responses:
         "200":
           description: Belege
@@ -5054,9 +5113,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, has_more]
+                required: [items, has_more, total]
                 properties:
                   has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  total: { type: integer, description: "Treffer ueber alle Seiten" }
+                  next_offset: { type: integer }
+                  facets: { $ref: "#/components/schemas/TableFacets" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocument" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -6689,9 +6751,31 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    InvoiceCustomer:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        city: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        vat_id: { type: [string, "null"] }
+        open_invoices: { type: [integer, "null"], description: "unbezahlte Rechnungen; null ohne invoice.payment.read" }
+    TableFacets:
+      type: object
+      description: "je Filter eine Liste aus Wert, Anzeigename und Trefferzahl"
+      additionalProperties:
+        type: array
+        items:
+          type: object
+          required: [value, label, count]
+          properties:
+            value: { type: string }
+            label: { type: string }
+            count: { type: integer }
     LimitedListHasMore:
       type: boolean
-      description: "True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege."
+      description: "True, wenn nach dieser Antwort weitere Eintraege zur Abfrage passen (ohne limit: mehr als 1000)."
     Webhook:
       type: object
       required: [id, url, event_types, active, created_at]

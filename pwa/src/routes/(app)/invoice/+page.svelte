@@ -16,7 +16,7 @@
 <ModuleGate moduleKey="invoice">
 	{#if workspace.activeId}
 		{#if workspace.can('invoice.document.read')}
-			{#key filter}<InvoiceOverview tenant={workspace.activeId} {filter} />{/key}
+			{#key workspace.activeId}<InvoiceOverview tenant={workspace.activeId} {filter} />{/key}
 		{:else}
 			<p class="text-muted-foreground" data-testid="invoice-forbidden">{tx('invoice.noPermission')}</p>
 		{/if}

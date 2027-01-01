@@ -73,13 +73,17 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "takeover", permission: "invoice.master.manage", body: .collect(maxSize: "8mb")) { req in try await InvoiceTakeover.route(req) }
         for spec in InvoiceMasterSpec.all {
             let segment = PathComponent.constant(spec.segment)
-            routes.on(.GET, segment, permission: "invoice.master.read") { req in try await spec.list(req) }
+            // Articles are sorted and filtered like the other tables.
+            routes.on(.GET, segment, permission: "invoice.master.read") { req in
+                spec.segment == "items" ? try await InvoiceTableRoutes.items(req) : try await spec.list(req)
+            }
             routes.on(.POST, segment, permission: "invoice.master.manage") { req in try await spec.create(req) }
             routes.on(.GET, segment, ":id", permission: "invoice.master.read") { req in try await spec.get(req) }
             routes.on(.PATCH, segment, ":id", permission: "invoice.master.manage") { req in try await spec.update(req) }
             routes.on(.DELETE, segment, ":id", permission: "invoice.master.manage") { req in try await spec.delete(req) }
         }
-        routes.on(.GET, "documents", permission: "invoice.document.read") { req in try await InvoiceDocuments.list(req) }
+        routes.on(.GET, "customers", permission: "invoice.master.read") { req in try await InvoiceTableRoutes.customers(req) }
+        routes.on(.GET, "documents", permission: "invoice.document.read") { req in try await InvoiceTableRoutes.documents(req) }
         routes.on(.POST, "documents", permission: "invoice.document.create") { req in try await InvoiceDocuments.create(req) }
         routes.on(.GET, "documents", ":id", permission: "invoice.document.read") { req in try await InvoiceDocuments.get(req) }
         routes.on(.PATCH, "documents", ":id", permission: "invoice.document.update") { req in try await InvoiceDocuments.update(req) }

@@ -7,6 +7,8 @@ final class InvoiceTableTests: InvoicePaymentTestBase, @unchecked Sendable {
 
     private func ids(_ r: Resp) -> [String] { items(r).compactMap { $0["id"] as? String } }
 
+    private func listed(_ value: Any?) -> [String] { (value as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+
     private func get(_ s: Setup, _ path: String, token: String? = nil) async throws -> Resp {
         let r = try await call(app2, .GET, path, token: token ?? s.token)
         XCTAssertEqual(r.status, .ok, "\(path): \(r.json)")
@@ -33,11 +35,11 @@ final class InvoiceTableTests: InvoicePaymentTestBase, @unchecked Sendable {
         let tenant = UUID(uuidString: tenant ?? s.w.tenantA)!
         try await database.raw("""
             INSERT INTO contacts (id, tenant_id, kind, display_name, is_customer)
-            SELECT gen_random_uuid(), \(bind: tenant), 'organization', \(bind: prefix) || ' ' || lpad(g::text, 3, '0') || ' GmbH', true FROM generate_series(1, 40) g
+            SELECT gen_random_uuid(), \(bind: tenant), 'organization', \(bind: prefix)::text || ' ' || lpad(g::text, 3, '0') || ' GmbH', true FROM generate_series(1, 40) g
             """).run()
         try await database.raw("""
             INSERT INTO invoice_documents (tenant_id, document_type_id, kind, contact_id, issue_date, currency, gross_total, net_total, created_at)
-            SELECT \(bind: tenant), t.id, t.kind, c.id, date '2025-01-01' + (g % 700), 'EUR', g, g, now() - make_interval(secs => g)
+            SELECT \(bind: tenant), t.id, t.kind, c.id, date '2025-01-01' + (g % 700)::int, 'EUR', g, g, now() - make_interval(secs => g::double precision)
             FROM generate_series(1, \(bind: documents)) g
             JOIN (SELECT id, kind, row_number() OVER (ORDER BY kind, id) - 1 AS n, count(*) OVER () AS total FROM invoice_document_types WHERE tenant_id = \(bind: tenant)) t ON t.n = g % t.total
             JOIN (SELECT id, row_number() OVER (ORDER BY display_name) - 1 AS n FROM contacts WHERE tenant_id = \(bind: tenant) AND display_name LIKE \(bind: prefix + "%")) c ON c.n = g % 40
@@ -153,12 +155,14 @@ final class InvoiceTableTests: InvoicePaymentTestBase, @unchecked Sendable {
             SELECT \(bind: tenant), c.id, CASE WHEN right(c.display_name, 1) = '0' THEN 'Ulm' ELSE 'Bonn' END FROM c
             """).run()
         let owing = try await invoice(s, extra: ["due_date": "2999-01-01"])
+        // The contact of the setup invoice counts as a customer like the others.
+        try await database.raw("UPDATE contacts SET is_customer = true WHERE tenant_id = \(bind: tenant)").run()
         XCTAssertFalse(owing.isEmpty)
         let path = base(s.w.tenantA) + "/customers"
 
         let last = try await get(s, path + "?sort=name&order=desc&limit=2")
         XCTAssertEqual(last.json["total"] as? Int, 121)
-        XCTAssertEqual(items(last).first?["name"] as? String, "Kunde 120")
+        XCTAssertEqual(items(last).compactMap { $0["name"] as? String }, ["Kunde AG", "Kunde 120"])
         let second = try await get(s, path + "?sort=name&order=asc&limit=50&offset=100")
         XCTAssertEqual(items(second).count, 21)
         XCTAssertEqual(second.json["has_more"] as? Bool, false)
@@ -205,5 +209,43 @@ final class InvoiceTableTests: InvoicePaymentTestBase, @unchecked Sendable {
         let default_ = try await get(s, path)
         XCTAssertEqual(items(default_).count, 1_000)
         XCTAssertEqual(default_.json["has_more"] as? Bool, true)
+    }
+
+    private func tool(_ token: String, _ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+        let r = try await call(app2, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": arguments]], token: token)
+        XCTAssertEqual(r.status, .ok, "\(r.json)")
+        let result = r.json["result"] as? [String: Any] ?? [:]
+        XCTAssertEqual(result["isError"] as? Bool, false, "\(result)")
+        return result["structuredContent"] as? [String: Any] ?? [:]
+    }
+
+    func testAK841_MCPToolsSortAndFilterLikeThePages() async throws {
+        let s = try await setup()
+        let tenant = UUID(uuidString: s.w.tenantA)!
+        try await bulk(s, documents: 60, tenant: tenant, prefix: "Muster")
+        try await sql(app1.db).raw("""
+            INSERT INTO invoice_items (tenant_id, sku, name, unit, unit_price, tax_rate, active)
+            SELECT \(bind: tenant), 'S-' || g, 'Artikel ' || lpad(g::text, 2, '0'), CASE WHEN g % 2 = 0 THEN 'Std.' ELSE 'Stk.' END, g, CASE WHEN g % 3 = 0 THEN 7 ELSE 19 END, g % 5 <> 0
+            FROM generate_series(1, 30) g
+            """).run()
+        try await sql(app1.db).raw("UPDATE contacts SET is_customer = true WHERE tenant_id = \(bind: tenant)").run()
+        let created = try await call(app1, .POST, "api/v1/auth/api-tokens",
+                                     json: ["name": "MCP Tables", "scopes": ["invoice.documents.read", "invoice.payments.read", "invoice.customers.read", "invoice.items.read"], "tenant_id": s.w.tenantA], token: s.w.alice.token)
+        let token = try XCTUnwrap(created.json["token"] as? String, "\(created.json)")
+
+        let page = try await get(s, s.docs + "?sort=number&order=asc&state=draft&limit=5&offset=10")
+        let documents = try await tool(token, "invoice_list_documents", ["sort": "number", "order": "asc", "state": ["draft"], "limit": 5, "offset": 10])
+        XCTAssertEqual(listed(documents["items"]), listed(page.json["items"]))
+        XCTAssertEqual(documents["total"] as? Int, page.json["total"] as? Int)
+        XCTAssertEqual(documents["has_more"] as? Bool, true)
+
+        let customers = try await tool(token, "invoice_list_customers", ["sort": "name", "order": "desc", "limit": 3])
+        let customerPage = try await get(s, base(s.w.tenantA) + "/customers?sort=name&order=desc&limit=3")
+        XCTAssertEqual(listed(customers["items"]), listed(customerPage.json["items"]))
+
+        let articles = try await tool(token, "invoice_list_items", ["unit": ["Std."], "tax_rate": ["7"], "active": true, "sort": "price", "order": "desc"])
+        let articlePage = try await get(s, base(s.w.tenantA) + "/items?unit=Std.&tax_rate=7&active=true&sort=price&order=desc")
+        XCTAssertEqual(listed(articles["items"]), listed(articlePage.json["items"]))
+        XCTAssertEqual(articles["total"] as? Int, 4)
     }
 }
