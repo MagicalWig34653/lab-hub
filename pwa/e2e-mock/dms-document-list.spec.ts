@@ -103,9 +103,49 @@ test('E48-1: a run that breaks off says how far it came, why, and keeps the rest
 	const notice = page.getByTestId('dms-bulk-notice');
 	await expect(notice).toContainText('100 von 250 geändert.');
 	await expect(notice).toContainText('höchstens 200 sind möglich');
+	await expect(notice).toContainText('Die übrigen 150 bleiben ausgewählt, deine Eingaben bleiben stehen.');
+	await expect(notice.getByTestId('dms-bulk-notice-title')).toHaveText('Nicht alles erledigt');
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('150 ausgewählt');
 	await page.getByTestId('dms-bulk-apply').click();
 	await expect(notice).toHaveText('150 Dokumente geändert.');
+});
+
+test('E48-1: a run can be stopped; what is done stays done and the rest stays selected', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seed(request, { count: 250, tag_name: 'Steuer' });
+	let calls = 0;
+	let go = () => {};
+	const hold = new Promise<void>((r) => (go = r));
+	await page.route('**/documents/bulk', async (r) => {
+		if (++calls === 2) await hold;
+		await r.continue();
+	});
+	await page.goto('/dms');
+	await page.getByTestId('dms-select-all').check();
+	await page.getByTestId('dms-bulk-remove-tag').selectOption({ label: 'Steuer' });
+	await page.getByTestId('dms-bulk-apply').click();
+	await expect(page.getByTestId('dms-bulk-progress')).toContainText('100 von 250');
+	await page.getByTestId('dms-bulk-stop').click();
+	await expect(page.getByTestId('dms-bulk-stop')).toBeDisabled();
+	go();
+	const notice = page.getByTestId('dms-bulk-notice');
+	await expect(notice).toContainText('200 von 250 geändert. Du hast den Vorgang angehalten.');
+	await expect(page.getByTestId('dms-bulk-count')).toHaveText('50 ausgewählt');
+	expect(calls).toBe(2);
+});
+
+test('E48-1: the empty list after trashing everything points to the trash', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seed(request, { count: 3 });
+	await page.goto('/dms');
+	await page.getByTestId('dms-select-all').check();
+	await page.getByTestId('dms-bulk-trash').click();
+	await page.getByTestId('dms-bulk-trash-reason').fill('Doppelt');
+	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
+	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('3 Dokumente liegen jetzt im Papierkorb.');
+	await expect(page.getByText('Hier sind keine Dokumente. Lade eine Datei hoch.')).toBeVisible();
+	await page.getByRole('link', { name: 'Papierkorb öffnen' }).click();
+	await expect(page).toHaveURL(/\/dms\/trash$/);
 });
 
 test('E48-3: only the page scrolls and every column fits the width', async ({ page, context, request }) => {

@@ -86,10 +86,13 @@ export async function runInBlocks<T extends { id: string }>(
 	targets: T[],
 	send: (block: T[]) => Promise<DmsBulkResult>,
 	progress: (done: number) => void,
+	/** Asked before each further block; true ends the run without an error. */
+	stopped: () => boolean = () => false,
 	size = BULK_BLOCK
 ): Promise<{ result: DmsBulkResult; rest: T[]; error: unknown }> {
 	const result: DmsBulkResult = { results: [], updated: 0 };
 	for (let start = 0; start < targets.length; start += size) {
+		if (start > 0 && stopped()) return { result, rest: targets.slice(start), error: null };
 		try {
 			const part = await send(targets.slice(start, start + size));
 			result.results.push(...part.results);

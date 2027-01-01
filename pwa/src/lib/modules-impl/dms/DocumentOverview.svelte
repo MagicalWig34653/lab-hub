@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { dmsApi, type DmsCurrencyTotal, type DmsDocument, type DmsDocumentSource, type DmsExtraction, type DmsFacets, type DmsProcessing, type DmsSearchHit, type DmsSelectionItem } from '#lib/api/client';
 	import { flip } from 'svelte/animate';
 	import { cubicIn } from 'svelte/easing';
@@ -234,7 +235,7 @@
 	let selected = $state.raw<Map<string, DmsSelectionItem>>(new Map());
 	let selecting = $state(false);
 	let bulkRunning = $state(false);
-	let bulkNotice = $state<string | null>(null);
+	let bulkNotice = $state<{ text: string; partial: boolean } | null>(null);
 	const canBulk = $derived(workspace.can(P.documentUpdate) && !f.trash);
 	const selectedItems = $derived([...selected.values()]);
 	const matches = $derived(Math.max(total ?? 0, rows.length));
@@ -271,7 +272,7 @@
 	}
 	async function bulkDone(left: string[], message: string) {
 		selected = new Map(left.flatMap((id) => (selected.has(id) ? [[id, selected.get(id)!]] : [])));
-		bulkNotice = message;
+		bulkNotice = { text: message, partial: left.length > 0 };
 		void load(true);
 		if (left.length === 0) return;
 		// What was left over may have been changed meanwhile: take the current revisions, so that a new attempt works.
@@ -638,7 +639,15 @@
 	<!-- On the phone the notice and the bulk bar stay at the bottom edge, so they are reachable far down a long list. -->
 	{#if bulkNotice || (canBulk && selected.size > 0)}
 		<div class="space-y-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-			{#if bulkNotice}<p role="status" class="bg-background rounded-md border px-3 py-2 text-sm" data-testid="dms-bulk-notice">{bulkNotice}</p>{/if}
+			{#if bulkNotice}
+				<div role="status" class="flex items-start gap-2 rounded-md border px-3 py-2 text-sm {bulkNotice.partial ? 'bg-warning text-warning-foreground' : 'bg-background'}" data-testid="dms-bulk-notice">
+					{#if bulkNotice.partial}<TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{/if}
+					<div>
+						{#if bulkNotice.partial}<p class="font-semibold" data-testid="dms-bulk-notice-title">{tx('dms.bulk.partialTitle')}</p>{/if}
+						<p>{bulkNotice.text}</p>
+					</div>
+				</div>
+			{/if}
 			{#if canBulk && selected.size > 0}
 				<BulkBar
 					tenant={tenantId}
@@ -662,6 +671,7 @@
 	{#if !loading && rows.length === 0 && !error}
 		<p class="text-muted-foreground rounded-md border p-6 text-center" data-testid="dms-empty">
 			{#if searching}{tx('dms.list.noHits', { query: f.q })}{:else if f.trash}{tx('dms.list.trashEmpty')}{:else if hasAnyFilter(f)}{tx('dms.list.noMatch')}{:else}{tx('dms.list.empty')}{/if}
+			{#if bulkNotice && !f.trash && workspace.can(P.documentTrash)}<a class="text-foreground mt-2 block underline" href="/dms/trash">{tx('dms.list.openTrash')}</a>{/if}
 		</p>
 	{/if}
 
