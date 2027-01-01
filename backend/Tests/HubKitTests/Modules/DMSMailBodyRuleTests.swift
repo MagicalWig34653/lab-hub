@@ -275,8 +275,19 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
         let wrong = try await call(app1, .POST, path, json: connection.merging(["password": "falsch"]) { a, _ in a }, token: w.alice.token)
         XCTAssertEqual(wrong.json["ok"] as? Bool, false); XCTAssertEqual(wrong.json["error"] as? String, "imap_auth_failed")
         // rights and tenants
-        let foreign = try await call(app1, .POST, src(w.tenantB) + "/mail-folders", json: connection.merging(["source": id]) { a, _ in a }, token: w.alice.token)
-        XCTAssertTrue([.notFound, .forbidden].contains(foreign.status), "\(foreign.status)")
+        let member = try await addUser("member", handle: "mitglied", tenant: w.tenantA, by: w.alice)
+        let forbidden = try await call(app1, .POST, path, json: connection.merging(["source": id]) { a, _ in a }, token: member.token)
+        XCTAssertEqual(forbidden.status, .forbidden)
+        let bobTenant = UUID(), bob = UUID(), token = AuthSecrets.token()
+        try await db.raw("INSERT INTO users (id, handle, display_name) VALUES (\(bind: bob), 'bob', 'Bob Synthetic')").run()
+        try await db.raw("INSERT INTO tenants (id, name) VALUES (\(bind: bobTenant), 'Mandant B')").run()
+        try await db.raw("INSERT INTO memberships (tenant_id, user_id, role) VALUES (\(bind: bobTenant), \(bind: bob), 'owner')").run()
+        try await db.raw("INSERT INTO sessions (user_id, token_hash, kind, expires_at) VALUES (\(bind: bob), \(bind: AuthSecrets.hash(token)), 'normal', now() + interval '1 day')").run()
+        try await setModule(bobTenant.uuidString, true, by: TestSession(token: token, userID: bob.uuidString, csrf: "", handle: "bob"))
+        for tenant in [bobTenant.uuidString, w.tenantA] {
+            let foreign = try await call(app1, .POST, src(tenant) + "/mail-folders", json: connection.merging(["source": id]) { a, _ in a }, token: token)
+            XCTAssertEqual(foreign.status, .notFound, tenant)
+        }
         let anonymous = try await call(app1, .POST, path, json: connection)
         XCTAssertEqual(anonymous.status, .unauthorized)
         for r in [new, saved, wrong] { XCTAssertFalse(String(decoding: try JSONSerialization.data(withJSONObject: r.json), as: UTF8.self).contains(d4Canary)) }
