@@ -123,6 +123,8 @@ export const sourcesDe: Record<string, string> = {
 	'dms.sources.error.payload_invalid': 'Der Auftrag der Quelle ist ungültig. Quelle bitte neu speichern.',
 	'dms.sources.error.poll_failed': 'Der Abruf des Postfachs ist fehlgeschlagen.',
 	'dms.sources.error.scan_failed': 'Das Einlesen des Ordners ist fehlgeschlagen.',
+	'dms.sources.error.folder_timeout': 'Der Ordner hat nicht rechtzeitig geantwortet (zum Beispiel ein getrenntes Netzlaufwerk). Der Hub versucht es erneut.',
+	'dms.sources.error.run_aborted': 'Der letzte Abruf ist abgebrochen, ohne fertig zu werden. Der Hub versucht es erneut.',
 	'dms.sources.error.unknown': 'Unbekannter Fehler ({code}).',
 
 	'dms.sources.stat.messages': 'Nachrichten: {count}',
@@ -332,6 +334,8 @@ export const sourcesEn: Record<string, string> = {
 	'dms.sources.error.payload_invalid': 'The job of the source is invalid. Please save the source again.',
 	'dms.sources.error.poll_failed': 'Fetching the mail box failed.',
 	'dms.sources.error.scan_failed': 'Reading the folder failed.',
+	'dms.sources.error.folder_timeout': 'The folder did not answer in time (for example a disconnected network drive). The hub will try again.',
+	'dms.sources.error.run_aborted': 'The last run stopped before it finished. The hub will try again.',
 	'dms.sources.error.unknown': 'Unknown error ({code}).',
 
 	'dms.sources.stat.messages': 'messages: {count}',
