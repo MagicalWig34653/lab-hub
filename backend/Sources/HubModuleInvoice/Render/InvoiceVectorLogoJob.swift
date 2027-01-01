@@ -152,7 +152,7 @@ enum InvoiceVectorLogoJob {
             let end = ContinuousClock.now + .seconds(waitSeconds)
             while ContinuousClock.now < end {
                 guard let row = try await s.raw("""
-                    SELECT c.result, c.svg, c.width, c.height, j.state FROM invoice_logo_checks c LEFT JOIN jobs j ON j.id = \(bind: job) WHERE c.tenant_id = \(bind: tenant) AND c.id = \(bind: id)
+                    SELECT c.result, c.svg, c.width::float8 AS width, c.height::float8 AS height, j.state FROM invoice_logo_checks c LEFT JOIN jobs j ON j.id = \(bind: job) WHERE c.tenant_id = \(bind: tenant) AND c.id = \(bind: id)
                     """).first() else { break }
                 if let result = try row.decode(column: "result", as: String?.self) {
                     guard result == "ok" else { throw InvoiceVectorLogo.refused(result) }

@@ -101,6 +101,7 @@ public enum ProblemCatalog {
         "payment_allocated": "Die Zahlung ist noch Belegen zugeordnet. Bitte zuerst die Zuordnungen zurücknehmen.",
         "tax_period_overlap": "Der Steuerzeitraum überschneidet sich mit einem vorhandenen Zeitraum.",
         "document_trashed": "Das Dokument liegt im Papierkorb.",
+        "logo_check_unavailable": "Das Logo konnte gerade nicht geprüft werden. Versuch es in ein paar Minuten noch einmal.",
         "view_name_taken": "Eine Ansicht mit diesem Namen gibt es schon.",
         "folder_name_taken": "An dieser Stelle gibt es schon einen Ordner mit diesem Namen.",
         "folder_count_changed": "Inzwischen betrifft das eine andere Anzahl. Bitte die Zahl neu laden und noch einmal bestätigen.",

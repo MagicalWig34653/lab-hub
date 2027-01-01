@@ -19,7 +19,7 @@ struct CreateInvoiceVectorLogos: AsyncMigration {
             """
             CREATE TABLE invoice_logo_checks (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
               content_type text NOT NULL CHECK (content_type IN ('image/svg+xml', 'application/pdf')), input bytea NOT NULL CHECK (octet_length(input) <= 4194304),
-              result text, svg text, width double precision, height double precision, created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL)
+              result text, svg text, width numeric(12, 5), height numeric(12, 5), created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL)
             """,
             "CREATE INDEX invoice_logo_checks_tenant ON invoice_logo_checks (tenant_id, expires_at)"])
     }
