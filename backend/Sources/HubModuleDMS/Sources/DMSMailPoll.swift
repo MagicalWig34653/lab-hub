@@ -53,7 +53,9 @@ enum DMSMailPoll {
                     looked = try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
                         try await session.select(config.mailbox, readOnly: true)
                         let unseen = Set(try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains))
-                        return (unseen, try await applyRule(rule, source: source, config: config, session: session, tally: tally, db: db))
+                        let folders = try await applyRule(rule, source: source, config: config, session: session, tally: tally, db: db)
+                        try await session.select(config.mailbox, readOnly: true)   // leave the rule folder: a server may take it as in use after the logout, and deleting it then fails
+                        return (unseen, folders)
                     }
                 } catch let e as IMAPError where [.protocolError, .responseTooLarge, .tooLarge].contains(e) { tally.fail(e.code) }
             }
