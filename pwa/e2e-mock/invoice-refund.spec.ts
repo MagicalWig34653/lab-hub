@@ -211,11 +211,13 @@ test('delete: lost answer, changed or finalized in the meantime', async ({ page,
 
 	await draft(page, 'quote');
 	const url = `${await listUrl(page)}/${page.url().split('/').pop()}`;
-	expect((await page.request.patch(url, { data: { note: 'changed elsewhere' } })).status()).toBe(200);
+	const session = (await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string };
+	const headers = { 'X-CSRF-Token': session.csrf_token, Origin: new URL(page.url()).origin };
+	expect((await page.request.patch(url, { headers, data: { note: 'changed elsewhere' } })).status()).toBe(200);
 	await page.getByTestId('invoice-delete').click();
 	await page.getByTestId('invoice-delete-dialog-confirm').click();
 	await expect(page.getByTestId('error-banner')).toContainText('inzwischen geändert und nicht gelöscht');
-	expect((await page.request.post(`${url}/finalize`, { data: {} })).status()).toBe(200);
+	expect((await page.request.post(`${url}/finalize`, { headers, data: {} })).status()).toBe(200);
 	await page.getByTestId('invoice-delete').click();
 	await page.getByTestId('invoice-delete-dialog-confirm').click();
 	await expect(page.getByTestId('error-banner')).toContainText('inzwischen abgeschlossen');
