@@ -5448,8 +5448,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/balance:
     get:
       operationId: getInvoiceBalance
-      summary: "Saldo einer finalisierten Rechnung (Berechtigung invoice.payment.read)"
-      description: "Nur finalisierte Rechnungen (sonst 409 document_not_final bzw. 422 not_an_invoice). open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab."
+      summary: "Saldo einer finalisierten Rechnung oder Gutschrift (Berechtigung invoice.payment.read)"
+      description: "Nur finalisierte Rechnungen und Gutschriften (sonst 409 document_not_final bzw. 422 not_an_invoice). Bei einer Gutschrift ist total_balance das Guthaben, das noch an den Kunden zurueckgezahlt werden kann (negativ): hoechstens der Rest der Gutschrift und hoechstens das Guthaben an der Rechnung. open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5468,8 +5468,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/payments:
     post:
       operationId: recordInvoicePayment
-      summary: "Zahlung an einer finalisierten Rechnung eintragen (Berechtigung invoice.payment.write)"
-      description: "Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key."
+      summary: "Zahlung an einer finalisierten Rechnung oder Rueckzahlung an einer finalisierten Gutschrift eintragen (Berechtigung invoice.payment.write)"
+      description: "An einer Gutschrift entsteht eine Rueckzahlung an den Kunden (direction=out), hoechstens das Guthaben aus total_balance (sonst 422 exceeds_refundable), ohne overpayment. Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5493,8 +5493,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/payments/{payment}:
     delete:
       operationId: takeBackInvoicePayment
-      summary: "Zahlung von einer Rechnung zuruecknehmen (Berechtigung invoice.payment.write)"
-      description: "Nimmt die Zuordnung zurueck. Galt die Zahlung nur dieser Rechnung, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo."
+      summary: "Zahlung von einer Rechnung oder Rueckzahlung von einer Gutschrift zuruecknehmen (Berechtigung invoice.payment.write)"
+      description: "Nimmt die Zuordnung zurueck. Galt die Zahlung nur diesem Beleg, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -8278,7 +8278,7 @@ components:
         overpayment: { type: boolean, description: "Standard false: mehr als offen ist ein Fehler" }
     InvoiceBalance:
       type: object
-      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, credit_notes]
+      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, refunds, credit_notes]
       properties:
         document_id: { type: string, format: uuid }
         currency: { type: string }
@@ -8290,7 +8290,7 @@ components:
         open_balance: { type: string }
         total_balance: { type: string, description: "negativ = ueberzahlt" }
         payment_status: { type: string, enum: [open, partial, settled, overpaid] }
-        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben." }
+        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben (nichts gezahlt oder alles zurueckgezahlt)." }
         skonto_terms:
           type: [object, "null"]
           required: [percent, days, deadline, amount]
@@ -8312,6 +8312,22 @@ components:
               amount: { type: string }
               skonto_amount: { type: string }
               overpayment: { type: boolean }
+              confirmed_at: { type: string, format: date-time }
+              confirmed_by: { type: string, format: uuid }
+        refunds:
+          type: array
+          description: "Rueckzahlungen an den Kunden: an der Rechnung die ihrer Gutschriften, an einer Gutschrift ihre eigenen"
+          items:
+            type: object
+            required: [id, payment_id, paid_on, method, amount, credit_note_id, credit_note_number, confirmed_at, confirmed_by]
+            properties:
+              id: { type: string, format: uuid }
+              payment_id: { type: string, format: uuid }
+              paid_on: { type: string, format: date }
+              method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
+              amount: { type: string }
+              credit_note_id: { type: string, format: uuid }
+              credit_note_number: { type: string }
               confirmed_at: { type: string, format: date-time }
               confirmed_by: { type: string, format: uuid }
         credit_notes:

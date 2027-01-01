@@ -149,6 +149,7 @@ test('real backend: invoice written directly, finalized, XRechnung, part payment
 		await expect(page.getByTestId('invoice-open-amount')).toHaveText(/690,00\s€/);
 
 		await page.getByTestId('invoice-credit').click();
+		await page.getByTestId('invoice-credit-dialog-confirm').click();
 		await expect(page.getByTestId('page-lead')).toHaveText(`Entwurf zu Rechnung ${number}, Beispiel Verlag GmbH`);
 		await page.getByTestId('invoice-edit').click();
 		await page.getByTestId('invoice-line-quantity').fill('2');
