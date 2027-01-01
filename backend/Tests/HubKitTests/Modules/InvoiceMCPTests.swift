@@ -9,7 +9,7 @@ import SQLKit
 final class InvoiceMCPTests: InvoiceTestBase {
     static let read = ["invoice_get_balance", "invoice_get_customer", "invoice_get_document", "invoice_get_sender", "invoice_get_xrechnung", "invoice_list_customers", "invoice_list_documents",
                        "invoice_list_open_invoices"]
-    static let write = ["invoice_create_document", "invoice_update_document", "invoice_convert_document"]
+    static let write = ["invoice_create_document", "invoice_update_document", "invoice_convert_document", "invoice_delete_draft"]
     static let accounting = ["invoice_finalize_document", "invoice_record_payment", "invoice_take_back_payment"]
     static let items = ["invoice_get_item", "invoice_list_items"], itemWrites = ["invoice_create_item", "invoice_update_item", "invoice_delete_item"]
     static let allScopes = ["invoice.items.read", "invoice.items.write", "invoice.customers.read", "invoice.customers.write", "invoice.sender.read", "invoice.sender.write", "invoice.documents.read", "invoice.documents.write",
@@ -86,7 +86,7 @@ final class InvoiceMCPTests: InvoiceTestBase {
             let t = try await token(session, w.tenantA)
             try await aEq(try await names(t), expected[role]!.sorted(), role.rawValue)
             for (name, arguments) in [("invoice_create_customer", ["kind": "organization", "name": "Muster \(role.rawValue)"]), ("invoice_update_sender", ["sender_name": "Absender \(role.rawValue)"]),
-                                      ("invoice_delete_customer", ["customer_id": UUID().uuidString]), ("invoice_finalize_document", ["document_id": UUID().uuidString]),
+                                      ("invoice_delete_customer", ["customer_id": UUID().uuidString]), ("invoice_delete_draft", ["document_id": UUID().uuidString]), ("invoice_finalize_document", ["document_id": UUID().uuidString]),
                                       ("invoice_record_payment", ["document_id": UUID().uuidString, "amount": "1.00", "paid_on": "2026-12-01"])] where !expected[role]!.contains(name) {
                 try await aEq(try await tool(t, name, arguments).code, "forbidden", "\(role.rawValue) \(name)")
             }
@@ -100,7 +100,7 @@ final class InvoiceMCPTests: InvoiceTestBase {
         // Deleting is announced as destructive, reading is not.
         let tools = try await rpc(try await token(w.alice, w.tenantA), "tools/list")["tools"] as? [[String: Any]] ?? []
         let destructive = tools.filter { ($0["annotations"] as? [String: Any])?["destructiveHint"] as? Bool == true }.compactMap { $0["name"] as? String }
-        XCTAssertEqual(destructive, ["invoice_delete_customer", "invoice_delete_item", "invoice_finalize_document"])
+        XCTAssertEqual(destructive, ["invoice_delete_customer", "invoice_delete_item", "invoice_delete_draft", "invoice_finalize_document"])
     }
 
     func testCustomerFlow() async throws {

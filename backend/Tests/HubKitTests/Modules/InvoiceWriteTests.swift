@@ -111,6 +111,123 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq(try await count("invoice_payments"), 0)
     }
 
+    // MARK: Delete a draft, credit note, refund (card 4FFFA48B)
+
+    /// A paid invoice (1190) with a finished credit note over `credit`.
+    private func credited(_ s: Setup, paid: String?, credit: String = "1190") async throws -> (invoice: String, note: String) {
+        let id = try await invoice(s, "1190")
+        if let paid { try await aEq((try await pay(s, id, ["amount": paid, "paid_on": "2026-12-01"])).status, .created) }
+        return (id, try await finalNote(s, id, credit))
+    }
+    private func finalNote(_ s: Setup, _ id: String, _ credit: String) async throws -> String {
+        let note = try XCTUnwrap(try await creditNote(s, id).json["id"] as? String)
+        let lines = [["kind": "item", "description": "Leistung", "quantity": "-1", "unit_price": credit, "tax_rate": "0"]]
+        try await aEq((try await call(app1, .PATCH, s.docs + "/\(note)", json: ["lines": lines], token: s.token)).status, .ok)
+        try await aEq((try await finalize(s, note)).status, .ok)
+        return note
+    }
+
+    /// The refund is entered on the credit note in one step; the credit of the customer follows, and taking it back restores it.
+    func testRefundOnTheCreditNote() async throws {
+        let s = try await setup()
+        let (id, note) = try await credited(s, paid: "500")
+        try await aEq(try await balance(s, id)["total_balance"] as? String, "-500.00")
+        let before = try await balance(s, note)
+        XCTAssertEqual(before["gross_total"] as? String, "-1190.00")
+        XCTAssertEqual(before["total_balance"] as? String, "-500.00", "the customer paid only 500, more cannot go back")
+        XCTAssertEqual(before["payment_state"] as? String, "overpaid")
+
+        assertField(try await pay(s, note, ["amount": "500.01", "paid_on": "2026-12-05"]), "amount", "exceeds_refundable")
+        try await aEq(try await count("invoice_payments"), 1, "a refused refund leaves nothing behind")
+        for _ in 0..<2 {
+            let part = try await pay(s, note, ["amount": "200", "paid_on": "2026-12-05", "method": "cash"], headers: ["Idempotency-Key": "refund-part"])
+            XCTAssertEqual(part.status, .created, "\(part.json)")
+            XCTAssertEqual(part.json["document_id"] as? String, note)
+            XCTAssertEqual(part.json["refunded"] as? String, "200.00")
+            XCTAssertEqual(part.json["total_balance"] as? String, "-300.00")
+        }
+        try await aEq(try await count("invoice_payments", where: "direction = 'out' AND contact_id = '\(s.contact)'"), 1)
+        let billed = try await balance(s, id)
+        XCTAssertEqual(billed["total_balance"] as? String, "-300.00")
+        XCTAssertEqual((billed["allocations"] as? [[String: Any]])?.count, 1, "refunds are not payments of the customer")
+        let refund = try XCTUnwrap((billed["refunds"] as? [[String: Any]])?.first, "\(billed)")
+        XCTAssertEqual(refund["amount"] as? String, "200.00")
+        XCTAssertEqual(refund["paid_on"] as? String, "2026-12-05")
+        XCTAssertEqual(refund["method"] as? String, "cash")
+        XCTAssertEqual(refund["credit_note_id"] as? String, note)
+        XCTAssertEqual(refund["credit_note_number"] as? String, "GS-0001")
+
+        let payment = try XCTUnwrap(refund["payment_id"] as? String)
+        let back = try await call(app2, .DELETE, s.docs + "/\(note)/payments/\(payment)", token: s.token)
+        XCTAssertEqual(back.status, .ok, "\(back.json)")
+        XCTAssertEqual(back.json["total_balance"] as? String, "-500.00")
+        XCTAssertEqual((back.json["refunds"] as? [[String: Any]])?.count, 0)
+        try await aEq(try await count("invoice_payments", where: "direction = 'out' AND voided_at IS NOT NULL"), 1)
+        try await aEq((try await call(app1, .DELETE, s.docs + "/\(note)/payments/\(payment)", token: s.token)).status, .notFound, "only once")
+
+        let whole = try await pay(s, note, ["amount": "500", "paid_on": "2026-12-06"])
+        XCTAssertEqual(whole.json["payment_state"] as? String, "settled", "\(whole.json)")
+        XCTAssertEqual(whole.json["total_balance"] as? String, "0.00")
+        let done = try await balance(s, id)
+        XCTAssertEqual(done["total_balance"] as? String, "0.00")
+        XCTAssertEqual(done["payment_status"] as? String, "settled")
+        XCTAssertEqual(done["payment_state"] as? String, "credited", "the customer has all the money back, the invoice is not paid")
+    }
+
+    /// Nothing goes back that was never paid; a part of the credit note stays within its own amount.
+    func testRefundNeedsACreditOfTheCustomer() async throws {
+        let s = try await setup()
+        let (_, unpaid) = try await credited(s, paid: nil)
+        try await aEq(try await balance(s, unpaid)["total_balance"] as? String, "0.00")
+        assertField(try await pay(s, unpaid, ["amount": "1", "paid_on": "2026-12-05"]), "amount", "exceeds_refundable")
+        let (id, part) = try await credited(s, paid: "1190", credit: "90")
+        assertField(try await pay(s, part, ["amount": "90.01", "paid_on": "2026-12-05"]), "amount", "exceeds_refundable")
+        assertField(try await pay(s, part, ["amount": "90", "paid_on": "2026-12-05", "overpayment": true]), "overpayment", "invalid")
+        try await aEq((try await pay(s, part, ["amount": "90", "paid_on": "2026-12-05"])).status, .created)
+        try await aEq(try await balance(s, id)["payment_state"] as? String, "settled", "the rest of the invoice stays paid")
+        let draft = try XCTUnwrap(try await creditNote(s, id).json["id"] as? String)
+        assertConflict(try await pay(s, draft, ["amount": "1", "paid_on": "2026-12-05"]), "document_not_final")
+        let quote = try await draftQuote(s)
+        assertField(try await pay(s, quote, ["amount": "1", "paid_on": "2026-12-05"]), "document_id", "not_an_invoice")
+    }
+    private func draftQuote(_ s: Setup) async throws -> String {
+        let id = try await draft(s, kind: "quote")
+        try await finalize(s, id)
+        return id
+    }
+
+    /// Two credit notes of one invoice share what the customer paid: two refunds at the same moment never exceed it.
+    func testParallelRefundsShareTheCredit() async throws {
+        let s = try await setup()
+        let (id, first) = try await credited(s, paid: "300", credit: "600")
+        let second = try await finalNote(s, id, "590")
+        let body: [String: Any] = ["amount": "300", "paid_on": "2026-12-05"]
+        async let a = call(app1, .POST, s.docs + "/\(first)/payments", json: body, token: s.token)
+        async let b = call(app2, .POST, s.docs + "/\(second)/payments", json: body, token: s.token)
+        let statuses = [try await a.status, try await b.status]
+        XCTAssertEqual(Set(statuses), [.created, .unprocessableEntity], "\(statuses)")
+        try await aEq(try await balance(s, id)["total_balance"] as? String, "0.00")
+    }
+
+    func testRefundRightsAndTenants() async throws {
+        let s = try await setup()
+        let (_, note) = try await credited(s, paid: "1190")
+        for role in ["member", "tax_advisor"] {
+            let user = try await addUser(role, handle: "refund_\(role)", tenant: s.w.tenantA, by: s.w.alice)
+            try await aEq((try await pay(s, note, ["amount": "1", "paid_on": "2026-12-05"], token: user.token)).status, .forbidden, role)
+            try await aEq((try await call(app1, .DELETE, s.docs + "/\(note)/payments/\(UUID().uuidString)", token: user.token)).status, .forbidden, role)
+            try await aEq((try await call(app1, .GET, s.docs + "/\(note)/balance", token: user.token)).status, .ok, role)
+        }
+        let accountant = try await addUser("accountant", handle: "refund_accountant", tenant: s.w.tenantA, by: s.w.alice)
+        try await aEq((try await pay(s, note, ["amount": "1", "paid_on": "2026-12-05"], token: accountant.token)).status, .created)
+        let other = (try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.token)).json["id"] as? String ?? ""
+        let carol = try await addUser("owner", handle: "refund_carol", tenant: other, by: s.w.alice)
+        try await setModule(other, true, by: carol)
+        let foreign = "api/v1/tenants/\(other)/invoice/documents/\(note)"
+        try await aEq((try await call(app1, .GET, foreign + "/balance", token: carol.token)).status, .notFound)
+        try await aEq((try await call(app1, .POST, foreign + "/payments", json: ["amount": "1", "paid_on": "2026-12-05"], token: carol.token)).status, .notFound)
+    }
+
     /// First number of every year and the next number of the running year are two things: a change from another program continues there and starts over next year.
     func testNextNumberContinuesTheRunningYearOnly() async throws {
         let s = try await setup()
@@ -189,7 +306,7 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         let back = try await tool(t, "invoice_take_back_payment", ["document_id": id, "payment_id": payment])
         XCTAssertEqual(back["payment_status"] as? String, "open", "\(back)")
 
-        let credit = try await tool(t, "invoice_convert_document", ["document_id": id, "kind": "credit_note", "issue_date": "2026-12-11"])
+        let credit = try await tool(t, "invoice_convert_document", ["document_id": id, "kind": "credit_note", "issue_date": "2026-12-11", "confirmed": true])
         XCTAssertEqual(credit["gross_total"] as? String, "-1190.00", "\(credit)")
         let creditID = try XCTUnwrap(credit["id"] as? String)
         var part = line
@@ -207,5 +324,57 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual((pending["error"] as? [String: Any])?["code"] as? String, "render_pending", "no worker in this test: \(pending)")
         let wrong = try await tool(t, "invoice_create_document", ["kind": "credit_note", "customer_id": s.contact, "lines": [line]])
         XCTAssertEqual((wrong["error"] as? [String: Any])?["code"] as? String, "invalid_arguments", "\(wrong)")
+    }
+
+    private func mcpToken(_ s: Setup, _ session: String, _ scopes: [String]) async throws -> String {
+        let created = try await call(app1, .POST, "api/v1/auth/api-tokens", json: ["name": "MCP Test", "scopes": scopes, "tenant_id": s.w.tenantA], token: session)
+        return try XCTUnwrap(created.json["token"] as? String, "\(created.json)")
+    }
+    private func code(_ result: [String: Any]) -> String? { (result["error"] as? [String: Any])?["code"] as? String }
+
+    /// Card 4FFFA48B through MCP: delete drafts of every kind, a credit note only after the person agreed, refund and back.
+    func testDeleteCreditAndRefundThroughMCP() async throws {
+        let s = try await setup()
+        let t = try await mcpToken(s, s.token, ["invoice.documents.read", "invoice.documents.write", "invoice.payments.read", "invoice.payments.write"])
+        let paid = try await invoice(s, "1190")
+        try await aEq((try await pay(s, paid, ["amount": "1190", "paid_on": "2026-12-01"])).status, .created)
+        for kind in ["quote", "order_confirmation", "delivery_note", "invoice"] {
+            let id = try await draft(s, kind: kind)
+            let gone = try await tool(t, "invoice_delete_draft", ["document_id": id])
+            XCTAssertEqual(gone["result"] as? String, "deleted", "\(kind): \(gone)")
+            try await aEq((try await call(app2, .GET, s.docs + "/\(id)", token: s.token)).status, .notFound, kind)
+        }
+        try await aEq(code(try await tool(t, "invoice_delete_draft", ["document_id": paid])), "document_final_immutable")
+        let stale = try await draft(s)
+        try await aEq(code(try await tool(t, "invoice_delete_draft", ["document_id": stale, "rev": 99])), "precondition_failed")
+
+        let documents = try await count("invoice_documents")
+        let asked = try await tool(t, "invoice_convert_document", ["document_id": paid, "kind": "credit_note"])
+        XCTAssertEqual(code(asked), "invalid_arguments", "\(asked)")
+        XCTAssertTrue("\(asked)".contains("confirmed"), "\(asked)")
+        try await aEq(try await count("invoice_documents"), documents, "without the yes of the person nothing is written")
+        let wrong = try await tool(t, "invoice_convert_document", ["document_id": paid, "kind": "credit_note", "confirmed": true])
+        let wrongID = try XCTUnwrap(wrong["id"] as? String, "\(wrong)")
+        try await aEq(try await tool(t, "invoice_delete_draft", ["document_id": wrongID])["result"] as? String, "deleted")
+
+        let note = try await finalNote(s, paid, "190")
+        let refunded = try await tool(t, "invoice_record_payment", ["document_id": note, "amount": "190.00", "paid_on": "2026-12-08"])
+        XCTAssertEqual(refunded["refunded"] as? String, "190.00", "\(refunded)")
+        XCTAssertEqual(refunded["total_balance"] as? String, "0.00")
+        let payment = try XCTUnwrap((refunded["refunds"] as? [[String: Any]])?.first?["payment_id"] as? String)
+        let back = try await tool(t, "invoice_take_back_payment", ["document_id": note, "payment_id": payment])
+        XCTAssertEqual(back["total_balance"] as? String, "-190.00", "\(back)")
+        try await aEq(try await tool(t, "invoice_get_balance", ["document_id": paid])["total_balance"] as? String, "-190.00")
+
+        // A member deletes drafts but books nothing; the tax advisor does neither.
+        let member = try await addUser("member", handle: "mcp_member", tenant: s.w.tenantA, by: s.w.alice)
+        let m = try await mcpToken(s, member.token, ["invoice.documents.write", "invoice.payments.write"])
+        XCTAssertNotNil(code(try await tool(m, "invoice_record_payment", ["document_id": note, "amount": "1.00", "paid_on": "2026-12-08"])))
+        try await aEq(try await tool(m, "invoice_delete_draft", ["document_id": stale])["result"] as? String, "deleted")
+        let last = try await draft(s)
+        let advisor = try await addUser("tax_advisor", handle: "mcp_advisor", tenant: s.w.tenantA, by: s.w.alice)
+        let x = try await mcpToken(s, advisor.token, ["invoice.documents.write"])
+        XCTAssertNotNil(code(try await tool(x, "invoice_delete_draft", ["document_id": last])))
+        try await aEq((try await call(app1, .GET, s.docs + "/\(last)", token: s.token)).status, .ok)
     }
 }
