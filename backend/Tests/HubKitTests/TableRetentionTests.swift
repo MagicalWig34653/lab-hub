@@ -91,6 +91,26 @@ final class TableRetentionTests: JobTestBase {
         XCTAssertEqual(me.status, .ok, "\(me.json)")
     }
 
+    /// The cleanup finds references by column name. A table that refers to jobs in another way has to show up here first.
+    func testJobReferencesOfAllModulesAreFound() async throws {
+        let found = Set(try await TableRetention.jobReferences(db).map { "\($0.table).\($0.column)" })
+        XCTAssertEqual(found, ["dms_exports.job_id", "dms_imports.job_id", "dms_ingest_items.job_id", "dms_integrity_runs.job_id", "dms_sources.scheduled_job_id",
+                               "event_deliveries.job_id", "invoice_previews.job_id", "invoice_render_jobs.job_id"])
+    }
+
+    func testIndexMigrationRevertsAndReapplies() async throws {
+        let database = app1.db(.psql)
+        let indexes = "SELECT count(*)::bigint AS v FROM pg_indexes WHERE indexname IN ('auth_challenges_expires', 'rate_limit_events_occurred', 'sessions_expires', 'sessions_last_seen', 'jobs_finished')"
+        var n = try await scalar(indexes, as: Int64.self)
+        XCTAssertEqual(n, 5)
+        try await AddTableRetentionIndexes().revert(on: database)
+        n = try await scalar(indexes, as: Int64.self)
+        XCTAssertEqual(n, 0)
+        try await AddTableRetentionIndexes().prepare(on: database)
+        n = try await scalar(indexes, as: Int64.self)
+        XCTAssertEqual(n, 5)
+    }
+
     /// Two workers share the work without errors, and a sign-in that began before the cleanup is finished after it on the other instance.
     func testTwoWorkersCleanUpWhileASignInIsRunning() async throws {
         let passkey = VirtualAuthenticator()
