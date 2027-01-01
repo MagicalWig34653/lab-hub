@@ -5,7 +5,7 @@
 # der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts), eine Rechnung bis zu
 # Zahlung, Gutschrift und geprüfter XRechnung (Karte 87A186A3, pwa/e2e/invoice-write.spec.ts), Rechnungen mit Texten,
 # Zwischenüberschriften, Einheiten und Leistungsmonat (Karte 694E14F5, pwa/e2e/invoice-texts.spec.ts),
-# Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts)
+# Logo im Standardlayout (Karte 1EC875E5), Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts)
 # zwei Firmen mit eigenen Kunden (Karte 2197CF55, pwa/e2e/two-companies.spec.ts)
 # sowie Angebot, Auftrag, Lieferschein und Rechnung nacheinander mit PDF (Karte L-637B, pwa/e2e/invoice-order.spec.ts)
 # und die Ablage fertiger Rechnungen in „docs“ (Karte 87B0610A, pwa/e2e/invoice-filing.spec.ts).
@@ -74,7 +74,7 @@ with_worker() {
 }
 if [ -n "$WORKER_IMAGE" ]; then
   with_worker E2E_INVOICE_EDITOR e2e/invoice-editor.spec.ts
-  with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
+  WORKER_KINDS=invoice.render,invoice.preview,dms.ocr with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
   # Card L-637B: quote, order, delivery note and invoice with their PDFs; an order without a quote invoiced directly
   with_worker E2E_INVOICE_ORDER e2e/invoice-order.spec.ts
   # Card 87A186A3: the XRechnungen downloaded in the interface (invoice and credit note, desktop and phone) must pass the official validator

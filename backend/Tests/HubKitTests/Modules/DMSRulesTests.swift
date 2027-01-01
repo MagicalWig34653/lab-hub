@@ -451,6 +451,64 @@ final class DMSRulesPipelineTests: DMSRulesTestBase {
         XCTAssertEqual(outcome.suggestions, 0)
         try await aEq(try await count("dms_suggestions"), before)
     }
+
+    /// Card 4251CA76: the suggestions for a contact go with it, open or decided, also those of a contact merged into it; the others stay.
+    func testSuggestionsForADeletedContactGoWithIt() async throws {
+        let w = try await world()
+        let contact = try await makeContact(w, ["kind": "organization", "display_name": "Zaunhof GmbH", "vat_id": "DE987654321", "aliases": ["Zaunhof Alias"]])
+        let twin = try await makeContact(w, ["kind": "organization", "display_name": "Altbach OHG", "vat_id": "DE135792468"])
+        let other = try await makeContact(w, ["kind": "organization", "display_name": "Nachbar Druck KG"])
+        let engine = ScriptedOCREngine()
+        // The numbers are spaced in the text, so that the compact form can only come from the contact.
+        let text = "Nachbar Druck KG\nUSt-IdNr. DE 987 654 321 und DE 135 792 468\n"
+        var docs: [String] = []
+        for n in 0..<3 { docs.append(try await uploadText(w, engine, seed: "erase-\(n)", text: text + words(40, prefix: "blatt\(n)x"))) }
+        try await drain(engine)
+        func named(_ doc: String) async throws -> [String: [String: Any]] {
+            Dictionary(uniqueKeysWithValues: try await suggestions(w, doc: doc).map { (($0["value"] as! [String: String])["contact_id"]!.lowercased(), $0) })
+        }
+        for doc in docs { let found = try await named(doc); XCTAssertEqual(Set(found.keys), Set([contact, twin, other].map { $0.lowercased() })) }
+        for (doc, decision) in [(docs[1], "accept"), (docs[2], "reject")] {
+            let id = try await named(doc)[contact.lowercased()]!["id"] as! String
+            try await aEq((try await call(app1, .POST, api(w) + "/suggestions/\(id)/\(decision)", token: w.alice.token)).status, .ok)
+        }
+        // an imported document whose only open suggestions are these, and one with another open suggestion
+        try await db.raw("DELETE FROM dms_suggestions WHERE document_id = \(bind: UUID(uuidString: docs[1])!) AND value_key = \(bind: other.lowercased())").run()
+        try await db.raw("UPDATE dms_documents SET source = 'import', status = 'needs_review'").run()
+
+        let marker = ["%DE987654321%", "%DE135792468%"]
+        /// `dms_extractions` holds what the document itself says; the document stays.
+        func tables() async throws -> [String] {
+            let names = try await db.raw("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY 1").all()
+                .map { try $0.decode(column: "t", as: String.self) }
+            var hits: [String] = []
+            for name in names where name != "dms_extractions" { if try await count(name, where: "\(name)::text ILIKE '\(marker[0])' OR \(name)::text ILIKE '\(marker[1])'") > 0 { hits.append(name) } }
+            return hits
+        }
+        let before = try await tables()
+        XCTAssertTrue(before.contains("dms_suggestions"), "\(before)")
+        let stored = try await db.raw("SELECT to_jsonb(s)::text AS v FROM dms_suggestions s WHERE value_key = \(bind: contact.lowercased())").all().map { try $0.decode(column: "v", as: String.self) }
+        XCTAssertEqual(stored.count, 3)
+
+        try await aEq((try await call(app1, .POST, "api/v1/tenants/\(w.tenantA)/contacts/\(contact)/merge", json: ["source_id": twin], token: w.alice.token)).status, .ok)
+        let gone = try await call(app1, .DELETE, "api/v1/tenants/\(w.tenantA)/contacts/\(contact)", token: w.alice.token)
+        XCTAssertTrue((200..<300).contains(Int(gone.status.code)), "\(gone.json)")
+        var left = try await tables()
+        XCTAssertEqual(left, [])
+        for (doc, kept) in zip(docs, [[other.lowercased()], [], [other.lowercased()]]) { let found = try await named(doc); XCTAssertEqual(Array(found.keys), kept) }
+        var states: [String] = []
+        for doc in docs { states.append(try await docJSON(w, doc)["status"] as? String ?? "") }
+        XCTAssertEqual(states, ["needs_review", "archived", "needs_review"])
+
+        // the same for a contact deleted before this version
+        for row in stored { try await db.raw("INSERT INTO dms_suggestions SELECT * FROM jsonb_populate_record(NULL::dms_suggestions, \(bind: row)::text::jsonb)").run() }
+        try await CreateDMSContactSuggestionErasure().revert(on: app1.db(.psql))
+        left = try await tables()
+        XCTAssertEqual(left, ["dms_suggestions"])
+        try await CreateDMSContactSuggestionErasure().prepare(on: app1.db(.psql))
+        left = try await tables()
+        XCTAssertEqual(left, [])
+    }
 }
 
 // MARK: - Trockenlauf

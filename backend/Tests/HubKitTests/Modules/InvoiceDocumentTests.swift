@@ -292,6 +292,54 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await aEq(try await scalar("SELECT value AS v FROM counters WHERE tenant_id = '\(s.w.tenantA)' AND key LIKE 'invoice:%'", as: Int64.self), 2)
     }
 
+    /// Card F2804795: a draft changed in the meantime is not finalized: 412, it stays a draft and no number is used. The current revision goes through.
+    func testFinalizeRefusesAStaleRevision() async throws {
+        let s = try await setup()
+        let created = try await create(s)
+        let id = try XCTUnwrap(created.json["id"] as? String), read = try XCTUnwrap(created.json["rev"] as? Int)
+        let changed = try await call(app2, .PATCH, s.docs + "/\(id)", json: ["header_text": "Neue Fassung"], token: s.w.alice.token, headers: ["If-Match": "\(read)"])
+        XCTAssertEqual(changed.status, .ok, "\(changed.json)")
+        let current = try XCTUnwrap(changed.json["rev"] as? Int)
+
+        for headers in [["If-Match": "\(read)"], ["If-Match": "\"\(read)\""], ["If-Match": "\(read)", "Idempotency-Key": "stale-1"]] {
+            let stale = try await finalize(s, id, headers: headers)
+            XCTAssertEqual(stale.status, .preconditionFailed, "\(headers) \(stale.json)")
+            XCTAssertEqual(stale.problemCode, "precondition_failed")
+        }
+        let junk = try await finalize(s, id, headers: ["If-Match": "abc"])
+        XCTAssertEqual(junk.status, .unprocessableEntity, "\(junk.json)")
+        let draft = try await call(app2, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+        XCTAssertEqual(draft.json["status"] as? String, "draft")
+        XCTAssertNil(draft.json["number"] as? String)
+        XCTAssertEqual(draft.json["rev"] as? Int, current)
+        try await aEq(try await count("counters", where: "key LIKE 'invoice:%'"), 0)
+        try await aEq(try await count("jobs", where: "kind = 'invoice.render'"), 0)
+
+        let final = try await finalize(s, id, via: app2, headers: ["If-Match": "\"\(current)\""])
+        XCTAssertEqual(final.status, .ok, "\(final.json)")
+        XCTAssertEqual(final.json["number"] as? String, "RE-0001")
+        XCTAssertEqual(final.json["header_text"] as? String, "Neue Fassung")
+        // finished already: that is said, not that the revision is old
+        let again = try await finalize(s, id, headers: ["If-Match": "\(current)"])
+        XCTAssertEqual(again.problemCode, "document_final_immutable", "\(again.json)")
+    }
+
+    /// Card F2804795: a change and a finalize with the same revision at the same time, on two instances: exactly one of them wins.
+    func testChangeAndFinalizeAtOnceNeverFinalizeTheUnseenVersion() async throws {
+        let s = try await setup()
+        for round in 1...5 {
+            let created = try await create(s)
+            let id = try XCTUnwrap(created.json["id"] as? String), read = try XCTUnwrap(created.json["rev"] as? Int)
+            let rs = try await parallel(2) { i in
+                i == 0 ? try await self.call(self.app1, .PATCH, s.docs + "/\(id)", json: ["header_text": "Neue Fassung"], token: s.w.alice.token, headers: ["If-Match": "\(read)"])
+                    : try await self.finalize(s, id, via: self.app2, headers: ["If-Match": "\(read)"])
+            }
+            XCTAssertEqual(rs.filter { $0.status == .ok }.count, 1, "round \(round): \(rs.map { "\($0.status.code) \($0.json)" })")
+            let now = try await call(app1, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+            if now.json["status"] as? String == "final" { XCTAssertNotEqual(now.json["header_text"] as? String, "Neue Fassung") }
+        }
+    }
+
     /// AK-R2-10: Unvollständige Belege lassen sich nicht finalisieren (Kontakt, Serie, Positionen, Absender); der Fehlversuch verbraucht keine Nummer.
     func testAKR2_10_IncompleteDocumentsDoNotConsumeNumbers() async throws {
         let s = try await setup()

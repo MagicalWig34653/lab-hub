@@ -40,7 +40,7 @@ describe('layout page', () => {
 		const cases: [string, string[]][] = [
 			['file', ['not_a_layout', 'newer_version', 'damaged', 'no_table', 'too_complex', 'too_many_pictures', 'picture_too_large', 'picture_damaged']],
 			['font', ['invalid', 'web_font', 'font_collection', 'embedding_forbidden', 'too_many']],
-			['logo', ['type_mismatch', 'invalid', 'dimensions']]
+			['logo', ['type_mismatch', 'invalid', 'dimensions', 'cmyk']]
 		];
 		for (const [field, codes] of cases) {
 			for (const code of codes) {
@@ -50,6 +50,7 @@ describe('layout page', () => {
 			}
 		}
 		expect(text(problem(413, 'payload_too_large', undefined))).not.toContain('invoice.');
+		for (const code of ['type_mismatch', 'invalid', 'cmyk']) expect(text(problem(422, 'validation_failed', 'logo', code)), 'says what is allowed').toMatch(/PNG oder JPEG/);
 	});
 
 	it('names what the file does not bring in one line per matter', () => {

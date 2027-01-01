@@ -20,6 +20,8 @@ export const writingDe: Record<string, string> = {
 	'invoice.detail.serviceDate': 'Leistungsdatum',
 	'invoice.detail.dueDate': 'Fällig am {date}',
 	'invoice.detail.finalizeHintInvoice': 'Danach ist die Rechnung unveränderlich.',
+	'invoice.detail.changedTitle': 'Der Beleg wurde inzwischen geändert und ist noch nicht abgeschlossen.',
+	'invoice.detail.changedText': 'Du siehst jetzt die neue Fassung. Prüfe sie und schließe sie dann ab.',
 
 	'invoice.gaps.xsender': 'Für die XRechnung in deinen Absenderdaten: {fields}',
 	'invoice.gaps.xcustomer': 'Für die XRechnung bei {name}: {fields}',
@@ -221,6 +223,8 @@ export const writingEn: Record<string, string> = {
 	'invoice.detail.serviceDate': 'Date of service',
 	'invoice.detail.dueDate': 'Due on {date}',
 	'invoice.detail.finalizeHintInvoice': 'After that the invoice cannot be changed.',
+	'invoice.detail.changedTitle': 'The document has been changed in the meantime and is not finalized yet.',
+	'invoice.detail.changedText': 'You now see the new version. Check it, then finalize it.',
 
 	'invoice.gaps.xsender': 'For the XRechnung in your sender data: {fields}',
 	'invoice.gaps.xcustomer': 'For the XRechnung at {name}: {fields}',

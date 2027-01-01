@@ -10,6 +10,7 @@ enum InvoiceLayoutMCP {
     static let scopes = [readScope, writeScope]
 
     private static let layoutID = #""layout_id":{"type":"string","format":"uuid"}"#
+    private static let layoutOrStandard = #""layout_id":{"type":"string","description":"Id of a layout, or \"standard\" for the built-in layout."}"#
 
     private static func binary(_ a: MCPArguments, _ key: String, maxBytes: Int) throws -> Data? {
         guard let text = try a.string(key, max: MCP.maxBodyBytes) else { return nil }
@@ -34,11 +35,12 @@ enum InvoiceLayoutMCP {
         return [
             tool("invoice_list_layouts", "List invoice layouts",
                  "All invoice layouts of the tenant and the fonts it uploaded. is_default marks the layout used for new invoices; without one the standard layout is used. "
+                    + "standard is the built-in layout with the logo of the tenant (logo_sha256). "
                     + "For imported layouts params names the logo, the fonts by area (letterhead or document) and warnings about parts that cannot be printed.", reads: true, []) { c, _ in
                 let s = try sql(c.db)
-                let layouts = try await InvoiceLayouts.list(tenant: c.tenant, on: s), fonts = try await service.listFonts(c)
-                // Both are finished JSON objects with `items`
-                return "{\"items\":\(try items(layouts)),\"fonts\":\(try items(fonts))}"
+                let layouts = try await InvoiceLayouts.list(tenant: c.tenant, on: s), fonts = try await service.listFonts(c), standard = try await InvoiceLayouts.standard(tenant: c.tenant, on: s)
+                // Lists are finished JSON objects with `items`
+                return "{\"standard\":\(standard),\"items\":\(try items(layouts)),\"fonts\":\(try items(fonts))}"
             },
             tool("invoice_import_layout", "Import an invoice layout", "Adds a layout from the content of a .taxlayout file. It is not used until it is set as default. A name already taken gets a number.",
                  required: ["file"], properties: [#""file":{"type":"string","description":"The whole .taxlayout file as text (JSON)."}"#], ["file"]) { c, a in
@@ -46,12 +48,13 @@ enum InvoiceLayoutMCP {
                 return try await service.importFile(Data(file.utf8), c)
             },
             tool("invoice_update_layout", "Change an invoice layout",
-                 "Renames a layout, puts in or removes the logo, or chooses fonts. Finished invoices keep the look they had. The logo and fonts can only be changed for imported layouts.",
-                 required: ["layout_id"], properties: [layoutID, #""name":{"type":"string","maxLength":100}"#,
-                    #""logo_base64":{"type":"string","description":"PNG or JPEG, at most 4 MB."},"logo_content_type":{"type":"string","enum":["image/png","image/jpeg"]},"remove_logo":{"type":"boolean"}"#,
+                 "Renames a layout, puts in or removes the logo, or chooses fonts. Finished invoices keep the look they had. For the built-in layout (layout_id \"standard\") only the logo can be changed, fonts only for imported layouts.",
+                 required: ["layout_id"], properties: [layoutOrStandard, #""name":{"type":"string","maxLength":100}"#,
+                    #""logo_base64":{"type":"string","description":"PNG or JPEG in RGB (not CMYK), at most 4 MB and 6000 x 6000 pixels."},"logo_content_type":{"type":"string","enum":["image/png","image/jpeg"]},"remove_logo":{"type":"boolean"}"#,
                     #""fonts":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["area","name"],"properties":{"area":{"type":"string","enum":["letterhead","document"]},"name":{"type":"string","description":"Font name from params.fonts."},"sha256":{"type":"string","description":"An uploaded font; leave out for the free substitute."}}}}"#],
                  ["layout_id", "name", "logo_base64", "logo_content_type", "remove_logo", "fonts"]) { c, a in
-                let id = try a.requiredUUID("layout_id")
+                let standard = try a.string("layout_id", max: 36) == "standard"
+                let id = standard ? nil : try a.requiredUUID("layout_id")
                 var name: String?
                 if let raw = try a.string("name", max: 200) {
                     guard let clean = InvoiceLayouts.cleanName(raw) else { throw InvoiceError.invalid("name") }
@@ -65,17 +68,26 @@ enum InvoiceLayoutMCP {
                     return .init(use: .init(area: area, name: font), sha256: o["sha256"] as? String)
                 } ?? []
                 guard name != nil || picture != nil || remove || !fonts.isEmpty else { throw InvoiceError.invalid("layout_id", "nothing_to_change") }
+                if standard, name != nil { throw InvoiceError.invalid("name", "standard_layout") }
+                if standard, !fonts.isEmpty { throw InvoiceError.invalid("fonts", "standard_layout") }
                 var logo = remove ? InvoiceLayoutService.Change<String>.set(nil) : .keep
                 if let picture {
                     guard let type = try a.string("logo_content_type", max: 20), InvoiceLogo.types.contains(type) else { throw InvoiceError.invalid("logo_content_type") }
                     _ = try await service.uploadPicture(picture, contentType: type, c)
                     logo = .set(InvoiceValidation.sha256([picture]))
                 }
+                guard let id else {
+                    guard case .set(let sha) = logo else { throw InvoiceError.invalid("layout_id", "nothing_to_change") }
+                    return try await service.setStandardLogo(sha, c)
+                }
                 return try await service.update(id, name: name, logo: logo, fonts: fonts, c)
             },
             tool("invoice_preview_layout", "Preview an invoice layout",
                  "Starts a sample invoice with invented data in this layout. Fetch it with invoice_get_layout_preview after a few seconds; it is kept for 15 minutes.",
-                 reads: true, required: ["layout_id"], properties: [layoutID], ["layout_id"]) { c, a in try await service.preview(try a.requiredUUID("layout_id"), c) },
+                 reads: true, required: ["layout_id"], properties: [layoutOrStandard], ["layout_id"]) { c, a in
+                if try a.string("layout_id", max: 36) == "standard" { return try await service.previewStandard(c) }
+                return try await service.preview(try a.requiredUUID("layout_id"), c)
+            },
             tool("invoice_get_layout_preview", "Get the preview of an invoice layout", "status is pending, failed or done; done comes with the PDF (pdf_base64).", reads: true, permission: "invoice.document.read",
                  required: ["preview_id"], properties: [#""preview_id":{"type":"string","format":"uuid"}"#], ["preview_id"]) { c, a in
                 do {
@@ -85,7 +97,7 @@ enum InvoiceLayoutMCP {
                 } catch let e as HubError where e.code == "render_failed" { return #"{"status":"failed"}"# }
             },
             tool("invoice_set_default_layout", "Choose the layout for new invoices", "New invoices use this layout from now on. A layout chosen in the app for one number series stays in force for that series.",
-                 required: ["layout_id"], properties: [#""layout_id":{"type":"string","description":"Id of a layout, or \"standard\" for the built-in layout."}"#], ["layout_id"]) { c, a in
+                 required: ["layout_id"], properties: [layoutOrStandard], ["layout_id"]) { c, a in
                 try await service.setDefault(try a.string("layout_id", max: 36) == "standard" ? nil : try a.requiredUUID("layout_id"), c)
             },
             tool("invoice_export_layout", "Export an invoice layout", "The imported layout as the text of a .taxlayout file.", reads: true, required: ["layout_id"], properties: [layoutID], ["layout_id"]) { c, a in

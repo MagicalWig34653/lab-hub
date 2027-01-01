@@ -165,6 +165,17 @@ jobs:
           path: ${{ runner.temp }}/invoice-shots/echt-kunde-*.png
           if-no-files-found: error
           retention-days: 3
+      - name: Bilder zum Logo im Standardlayout hochladen
+        if: success() && github.event_name == 'pull_request' && matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-standard-logo
+          path: |
+            ${{ runner.temp }}/invoice-shots/echt-standard*
+            ${{ runner.temp }}/invoice-shots/echt-rechnung-standard-logo*
+          if-no-files-found: error
+          retention-days: 3
       - name: Bilder der Belegliste hochladen
         if: success() && github.event_name == 'pull_request' && matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
         continue-on-error: true

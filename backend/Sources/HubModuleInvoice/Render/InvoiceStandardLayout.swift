@@ -40,7 +40,8 @@ enum InvoiceStandardLayout {
 
     // Logo (Dateiname kommt aus dem Code, nie vom Nutzer); bei `classic` steht es neben dem mittigen Briefkopf
     #let has-logo = L != none and L.at("logo", default: none) != none
-    #if has-logo and not classic {
+    #let beside = has-logo and L.logo.at("beside", default: false)
+    #if has-logo and not classic and not beside {
       align(if L.logo.align == "left" { left } else { right }, image(L.logo.file, width: L.logo.width * 1mm))
       v(3mm)
     }
@@ -62,6 +63,20 @@ enum InvoiceStandardLayout {
       #align(center, text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · ")))
       #line(length: 100%, stroke: 0.8pt + if L != none { rgb(L.accent) } else { black })
       #v(4mm)
+    ] else if beside [
+      // Logo of the tenant left of the letterhead, at most 25 mm high: the address keeps its place
+      #grid(
+        columns: (auto, 1fr), column-gutter: 8mm,
+        context {
+          let picture = image(L.logo.file, width: L.logo.width * 1mm)
+          if measure(picture).height > 25mm { image(L.logo.file, height: 25mm) } else { picture }
+        },
+        align(right)[
+          #text(size: 14pt, weight: "bold", ..accent)[#d.senderName] \
+          #text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(linebreak()))
+        ],
+      )
+      #v(6mm)
     ] else [
       #align(right)[
         #text(size: 14pt, weight: "bold", ..accent)[#d.senderName] \
