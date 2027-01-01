@@ -40,6 +40,7 @@ export function createLayoutsMock() {
 	let layouts: MockLayout[] = [];
 	let fonts: { tenant: string; sha256: string; label: string; size: number }[] = [];
 	const chosen = new Map<string, string>();
+	const standard = new Map<string, { version: number; logo: string | null }>();
 	const previews = new Map<string, number>();
 	const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
@@ -47,6 +48,11 @@ export function createLayoutsMock() {
 		const preview = randomUUID();
 		previews.set(preview, 0);
 		return { id: preview, status: 'pending', expires_at: new Date(Date.now() + 15 * 60_000).toISOString() };
+	};
+
+	const standardView = (tenant: string) => {
+		const s = standard.get(tenant) ?? { version: 0, logo: null };
+		return { version: s.version, logo_sha256: s.logo, is_default: !chosen.has(tenant) };
 	};
 
 	const view = (l: MockLayout) => ({
@@ -93,7 +99,15 @@ export function createLayoutsMock() {
 		if (resource !== 'layouts') return false;
 		need(ctx.method === 'GET' || action === 'preview' ? 'invoice.master.read' : 'invoice.master.manage');
 		const mine = layouts.filter((l) => l.tenant === ctx.tenantId);
-		if (!id) return send(200, { items: mine.map(view) });
+		if (!id) return send(200, { items: mine.map(view), standard: standardView(ctx.tenantId) });
+		if (id === 'standard') {
+			if (action === 'preview') return send(202, startPreview());
+			if (ctx.method === 'PATCH') {
+				const logo = ctx.json.logo_sha256 as string | null, before = standard.get(ctx.tenantId) ?? { version: 0, logo: null };
+				if (logo !== before.logo) standard.set(ctx.tenantId, { version: before.version + 1, logo });
+			}
+			return send(200, standardView(ctx.tenantId));
+		}
 		if (id === 'import') {
 			let name = '';
 			try {
@@ -108,6 +122,8 @@ export function createLayoutsMock() {
 			layouts.push(layout);
 			return send(201, view(layout));
 		}
+		// a JPEG with four colours (print file) is refused like on the server
+		if (id === 'logos' && ctx.headers['content-type'] === 'image/jpeg' && ctx.raw.includes(Buffer.from('CMYK'))) return refuse('logo', 'cmyk');
 		if (id === 'logos') return send(201, { sha256: sha(ctx.raw), content_type: ctx.headers['content-type'], width: 1, height: 1, size: ctx.raw.length });
 		if (id === 'fonts') {
 			const own = fonts.filter((f) => f.tenant === ctx.tenantId);
@@ -150,6 +166,7 @@ export function createLayoutsMock() {
 			layouts = [];
 			fonts = [];
 			chosen.clear();
+			standard.clear();
 			previews.clear();
 		}
 	};

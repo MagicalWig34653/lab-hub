@@ -88,6 +88,79 @@ test('import, logo, preview, use for new invoices, back to the standard layout, 
 	await expect(row).toHaveCount(0);
 });
 
+// Card 1EC875E5: no layout file needed
+test('standard layout: upload a logo, preview, replace, remove', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/layouts');
+	await expect(page.getByTestId('layout-standard')).toContainText('ohne Logo');
+	await page.getByTestId('layouts-logo').click();
+	await expect(page).toHaveURL(/\/invoice\/layouts\/standard$/);
+	await expect(page.getByTestId('layout-title')).toHaveText('Standardlayout');
+	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
+	await expect(page.getByTestId('layout-logo-choose')).toHaveText('Logo hochladen');
+
+	// refused in plain words that say what is allowed
+	const file = page.getByTestId('layout-logo-file'), error = page.getByTestId('layout-logo-error');
+	await file.setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+	await expect(error).toContainText('PNG oder JPEG');
+	await file.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
+	await expect(error).toContainText('höchstens 4 MB');
+	await file.setInputFiles({ name: 'druck.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('CMYK') });
+	await page.getByTestId('layout-save').click();
+	await expect(error).toContainText('CMYK');
+	await expect(error).toBeFocused();
+
+	// leaving with a chosen picture asks first
+	await file.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+	await expect(error).toHaveCount(0);
+	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
+	await page.getByTestId('layout-back').click();
+	await page.getByTestId('leave-cancel').click();
+	const again = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/layouts/standard/preview'));
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-status')).toContainText('Gespeichert.');
+	await again;
+	await expect(page.getByTestId('layout-logo-state')).toContainText('Dein Logo ist eingesetzt');
+	await expect(page.getByTestId('layout-logo-choose')).toHaveText('Anderes Logo auswählen');
+	await page.getByTestId('layout-back').click();
+	await expect(page.getByTestId('layout-standard')).toContainText('mit deinem Logo');
+
+	// take it out again, first with a change of mind
+	await page.getByTestId('layout-standard').getByRole('link').click();
+	await page.getByTestId('layout-logo-remove').click();
+	await page.getByTestId('layout-logo-undo').click();
+	await page.getByTestId('layout-logo-remove').click();
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-logo-state')).toContainText('Noch kein Logo');
+
+	// another layout for invoices: the page says so and leads back
+	await importLayout(page);
+	await page.getByTestId('layout-use').click();
+	await expect(page.getByTestId('layout-default')).toBeVisible();
+	await page.goto('/invoice/layouts/standard');
+	await expect(page.getByTestId('layout-other')).toContainText('ein anderes Layout');
+	await page.getByTestId('layout-use').click();
+	await expect(page.getByTestId('layout-default')).toContainText('Gilt für neue Rechnungen');
+});
+
+test('standard layout: loading, load error, read only', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.route('**/api/**/invoice/layouts/standard', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.abort(); });
+	await page.goto('/invoice/layouts/standard');
+	await expect(page.getByTestId('layout-loading')).toBeVisible();
+	await expect(page.getByTestId('layout-error')).toBeVisible();
+	await page.unroute('**/api/**/invoice/layouts/standard');
+	await page.getByTestId('layout-error-retry').click();
+	await expect(page.getByTestId('layout-title')).toHaveText('Standardlayout');
+	await page.request.post('/api/__mock/role', { data: { role: 'member' } });
+	await page.goto('/invoice/layouts');
+	await expect(page.getByTestId('layouts-logo')).toHaveCount(0);
+	await page.getByTestId('layout-standard').getByRole('link').click();
+	await expect(page.getByTestId('layout-readonly')).toBeVisible();
+	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
+	for (const id of ['layout-save', 'layout-logo-choose']) await expect(page.getByTestId(id)).toHaveCount(0);
+});
+
 test('rename, own font, font in use, save as a file; unsaved input is asked for', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await importLayout(page);
@@ -183,6 +256,17 @@ test('light and dark, phone, tablet and desktop: no overflow, no serious accessi
 	await page.goto('/invoice/layouts');
 	await expect(page.getByTestId('layout-standard')).toBeVisible();
 	await shoot('layouts-empty');
+	await page.getByTestId('layouts-logo').click();
+	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
+	await shoot('standard-empty');
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+	await shoot('standard-error');
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+	await shoot('standard-chosen');
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
+	await shoot('standard-saved');
+	await page.goto('/invoice/layouts');
 	await page.getByTestId('layouts-file').setInputFiles(layoutFile);
 	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
 	await page.getByTestId('layout-fonts').locator('summary').click();

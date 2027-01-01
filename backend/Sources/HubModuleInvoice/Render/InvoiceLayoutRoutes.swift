@@ -22,7 +22,8 @@ enum InvoiceLayouts {
     /// Layout einer Version mit Logo-Bytes aus dem Objektspeicher.
     static func layout(version: UUID, tenant: UUID, store: any ObjectStore, on s: any SQLDatabase) async throws -> InvoiceRenderLayout {
         guard let row = try await s.raw("""
-            SELECT layout_id, version, params::text AS params FROM invoice_layout_versions WHERE tenant_id = \(bind: tenant) AND id = \(bind: version)
+            SELECT v.layout_id, v.version, v.params::text AS params, l.is_standard FROM invoice_layout_versions v JOIN invoice_layouts l ON l.id = v.layout_id AND l.tenant_id = v.tenant_id
+            WHERE v.tenant_id = \(bind: tenant) AND v.id = \(bind: version)
             """).first() else { throw PermanentJobError(code: "layout_missing") }
         let stored = try row.decode(column: "params", as: String.self)
         let key = try row.decode(column: "layout_id", as: UUID.self).uuidString.lowercased(), number = try row.decode(column: "version", as: Int.self)
@@ -47,7 +48,9 @@ enum InvoiceLayouts {
         guard let logo = params.logo else { return InvoiceRenderLayout(key: key, version: number, params: params) }
         guard let asset = try await s.raw("SELECT content_type FROM invoice_layout_assets WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: logo.sha256)").first()
         else { throw PermanentJobError(code: "layout_logo_missing") }
-        return InvoiceRenderLayout(key: key, version: number, params: params, logo: try await bytes(logo.sha256, tenant: tenant, store: store), logoType: try asset.decode(column: "content_type", as: String.self))
+        var out = InvoiceRenderLayout(key: key, version: number, params: params, logo: try await bytes(logo.sha256, tenant: tenant, store: store), logoType: try asset.decode(column: "content_type", as: String.self))
+        out.logoBeside = try row.decode(column: "is_standard", as: Bool.self)
+        return out
     }
 
     static func bytes(_ sha256: String, tenant: UUID, store: any ObjectStore) async throws -> Data {
@@ -56,20 +59,32 @@ enum InvoiceLayouts {
         return out
     }
 
-    /// Version für einen Beleg nach Zuordnung: Belegart und Serie > nur Serie > nur Belegart > Vorgabe; jeweils die neueste Version. Nil = Standardlayout.
+    /// Version für einen Beleg nach Zuordnung: Belegart und Serie > nur Serie > nur Belegart > Vorgabe; jeweils die neueste Version.
+    /// Without one: the standard layout with the logo of the tenant; nil = the built-in standard layout.
     static func resolve(kind: String, series: UUID?, tenant: UUID, on s: any SQLDatabase) async throws -> UUID? {
-        try await s.raw("""
+        let chosen = try await s.raw("""
             SELECT v.id FROM invoice_layout_assignments a
             JOIN LATERAL (SELECT id FROM invoice_layout_versions v WHERE v.tenant_id = a.tenant_id AND v.layout_id = a.layout_id ORDER BY v.version DESC LIMIT 1) v ON true
             WHERE a.tenant_id = \(bind: tenant) AND (a.document_kind IS NULL OR a.document_kind = \(bind: kind)) AND (a.series_id IS NULL OR a.series_id = \(bind: series))
             ORDER BY (a.document_kind IS NOT NULL AND a.series_id IS NOT NULL) DESC, (a.series_id IS NOT NULL) DESC, (a.document_kind IS NOT NULL) DESC LIMIT 1
             """).first()?.decode(column: "id", as: UUID.self)
+        if let chosen { return chosen }
+        return try await standardVersion(tenant: tenant, on: s)
+    }
+
+    /// Newest version of the standard layout of the tenant if it has a logo.
+    static func standardVersion(tenant: UUID, on s: any SQLDatabase) async throws -> UUID? {
+        guard let newest = try await s.raw("""
+            SELECT v.id, (v.params -> 'logo') IS NOT NULL AS has_logo FROM invoice_layout_versions v JOIN invoice_layouts l ON l.id = v.layout_id AND l.tenant_id = v.tenant_id
+            WHERE l.tenant_id = \(bind: tenant) AND l.is_standard ORDER BY v.version DESC LIMIT 1
+            """).first(), try newest.decode(column: "has_logo", as: Bool.self) else { return nil }
+        return try newest.decode(column: "id", as: UUID.self)
     }
 
     static func latestVersion(layout: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> UUID? {
         try await s.raw("""
             SELECT v.id FROM invoice_layout_versions v JOIN invoice_layouts l ON l.id = v.layout_id AND l.tenant_id = v.tenant_id
-            WHERE v.tenant_id = \(bind: tenant) AND v.layout_id = \(bind: layout) AND l.archived_at IS NULL ORDER BY v.version DESC LIMIT 1
+            WHERE v.tenant_id = \(bind: tenant) AND v.layout_id = \(bind: layout) AND l.archived_at IS NULL AND NOT l.is_standard ORDER BY v.version DESC LIMIT 1
             """).first()?.decode(column: "id", as: UUID.self)
     }
 
@@ -139,9 +154,9 @@ enum InvoiceLayouts {
     static func fetch(_ id: UUID, version: Int? = nil, tenant: UUID, on s: any SQLDatabase) async throws -> String {
         let row: (any SQLRow)?
         if let version {
-            row = try await s.raw("\(unsafeRaw: layoutSelect) WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: id) AND l.archived_at IS NULL AND v.version = \(bind: version)").first()
+            row = try await s.raw("\(unsafeRaw: layoutSelect) WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: id) AND l.archived_at IS NULL AND NOT l.is_standard AND v.version = \(bind: version)").first()
         } else {
-            row = try await s.raw("\(unsafeRaw: layoutSelect) WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: id) AND l.archived_at IS NULL ORDER BY v.version DESC LIMIT 1").first()
+            row = try await s.raw("\(unsafeRaw: layoutSelect) WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: id) AND l.archived_at IS NULL AND NOT l.is_standard ORDER BY v.version DESC LIMIT 1").first()
         }
         guard let row else { throw InvoiceError.notFound }
         return try json(try object(row))
@@ -157,10 +172,24 @@ enum InvoiceLayouts {
         let rows = try await s.raw("""
             SELECT DISTINCT ON (lower(l.name), l.id) \(unsafeRaw: layoutColumns)
             FROM invoice_layouts l JOIN invoice_layout_versions v ON v.layout_id = l.id AND v.tenant_id = l.tenant_id
-            WHERE l.tenant_id = \(bind: tenant) AND l.archived_at IS NULL ORDER BY lower(l.name), l.id, v.version DESC
+            WHERE l.tenant_id = \(bind: tenant) AND l.archived_at IS NULL AND NOT l.is_standard ORDER BY lower(l.name), l.id, v.version DESC
             """).all()
-        return try json(["items": try rows.map(object)])
+        return try json(["items": try rows.map(object), "standard": try await standardObject(tenant: tenant, on: s)])
     }
+
+    /// The standard layout of the tenant: its logo, and whether new invoices use it. Version 0: never changed.
+    static func standardObject(tenant: UUID, on s: any SQLDatabase) async throws -> [String: Any] {
+        let newest = try await s.raw("""
+            SELECT v.version, v.params -> 'logo' ->> 'sha256' AS logo FROM invoice_layout_versions v JOIN invoice_layouts l ON l.id = v.layout_id AND l.tenant_id = v.tenant_id
+            WHERE l.tenant_id = \(bind: tenant) AND l.is_standard ORDER BY v.version DESC LIMIT 1
+            """).first()
+        let other = try await s.raw("""
+            SELECT 1 AS x FROM invoice_layout_assignments WHERE tenant_id = \(bind: tenant) AND series_id IS NULL AND coalesce(document_kind, 'invoice') = 'invoice' LIMIT 1
+            """).first() != nil
+        return ["version": try newest?.decode(column: "version", as: Int.self) ?? 0, "logo_sha256": try newest?.decode(column: "logo", as: String?.self) ?? NSNull(), "is_default": !other]
+    }
+
+    static func standard(tenant: UUID, on s: any SQLDatabase) async throws -> String { try json(try await standardObject(tenant: tenant, on: s)) }
 
     static func get(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
@@ -201,7 +230,7 @@ enum InvoiceLayouts {
         let b = try body(req)
         for key in b.keys where key != "params" { throw InvoiceError.invalid(key, "unknown") }
         let out = try await invoiceTransaction(req.db) { s -> String in
-            guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND archived_at IS NULL FOR UPDATE").first() != nil else { throw InvoiceError.notFound }
+            guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard FOR UPDATE").first() != nil else { throw InvoiceError.notFound }
             if try await isPositional(id, tenant: tenant, on: s) { throw InvoiceError.invalid("params.schema", "unsupported") }
             let params = try await checkedParams(b["params"], tenant: tenant, on: s)
             guard let row = try await s.raw("""
@@ -260,13 +289,6 @@ enum InvoiceLayouts {
             guard case .string(let text) = raw, let clean = cleanName(text) else { throw InvoiceError.invalid("name", "invalid") }
             name = clean
         }
-        func hash(_ v: LayoutJSON?, _ field: String) throws -> String? {
-            switch v {
-            case .null?: return nil
-            case .string(let s)? where s.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil: return s
-            default: throw InvoiceError.invalid(field, "invalid")
-            }
-        }
         var logo = InvoiceLayoutService.Change<String>.keep
         if let raw = b["logo_sha256"] { logo = .set(try hash(raw, "logo_sha256")) }
         var fonts: [InvoiceLayoutService.FontChange] = []
@@ -279,6 +301,33 @@ enum InvoiceLayouts {
             }
         }
         return invoiceJSONResponse(try await service.update(try InvoiceValidation.id(req), name: name, logo: logo, fonts: fonts, try caller(req)), status: .ok)
+    }
+
+    /// SHA-256 of a stored file, or null.
+    private static func hash(_ v: LayoutJSON?, _ field: String) throws -> String? {
+        switch v {
+        case .null?: return nil
+        case .string(let s)? where s.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil: return s
+        default: throw InvoiceError.invalid(field, "invalid")
+        }
+    }
+
+    // MARK: Standard layout
+
+    static func getStandard(_ req: Request) async throws -> Response {
+        invoiceJSONResponse(try await standard(tenant: try req.requireTenant().tenantID, on: try sql(req.db)), status: .ok)
+    }
+
+    /// `PATCH layouts/standard`: `logo_sha256` (null takes the logo out).
+    static func updateStandard(_ req: Request, _ service: InvoiceLayoutService) async throws -> Response {
+        let b = try body(req)
+        for key in b.keys.sorted() where key != "logo_sha256" { throw InvoiceError.invalid(key, "unknown") }
+        guard let raw = b["logo_sha256"] else { throw InvoiceError.invalid("logo_sha256", "required") }
+        return invoiceJSONResponse(try await service.setStandardLogo(try hash(raw, "logo_sha256"), try caller(req)), status: .ok)
+    }
+
+    static func previewStandard(_ req: Request, _ service: InvoiceLayoutService) async throws -> Response {
+        invoiceJSONResponse(try await service.previewStandard(try caller(req)), status: .accepted)
     }
 
     static func cleanName(_ raw: String) -> String? {
@@ -358,7 +407,7 @@ enum InvoiceLayouts {
                     else { throw InvoiceError.invalid("items[\(i)].series_id", "not_found") }
                     series = id
                 }
-                guard let layout = uuid(o["layout_id"]), try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: tenant) AND id = \(bind: layout) AND archived_at IS NULL FOR SHARE").first() != nil
+                guard let layout = uuid(o["layout_id"]), try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: tenant) AND id = \(bind: layout) AND archived_at IS NULL AND NOT is_standard FOR SHARE").first() != nil
                 else { throw InvoiceError.invalid("items[\(i)].layout_id", "not_found") }
                 if kind != "invoice", try await isPositional(layout, tenant: tenant, on: s) { throw InvoiceError.invalid("items[\(i)].layout_id", "invoice_only") }
                 guard seen.insert("\(kind ?? "")|\(series?.uuidString ?? "")").inserted else { throw InvoiceError.invalid("items[\(i)]", "duplicate") }

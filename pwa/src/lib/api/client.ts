@@ -57,6 +57,7 @@ export type InvoiceItem = Schemas['InvoiceItem'];
 /** Stock keeping comes later; the server keeps what is stored. */
 export type InvoiceItemInput = Omit<Schemas['InvoiceItemInput'], 'track_stock'>;
 export type InvoiceLayout = Schemas['InvoiceLayout'];
+export type InvoiceStandardLayout = Schemas['InvoiceStandardLayout'];
 export type InvoiceLayoutFont = Schemas['InvoiceLayoutFont'];
 export type InvoiceImportedLayoutParams = Schemas['InvoiceImportedLayoutParams'];
 export type InvoiceLayoutPatch = NonNullable<Ops['updateInvoiceLayout']['requestBody']>['content']['application/json'];
@@ -648,7 +649,11 @@ export const invoiceItemApi = {
 /** Invoice layouts: import, logo, fonts, preview with invented data, layout for new invoices. */
 const layoutBase = (tenant: string) => `/tenants/${tenant}/invoice/layouts`;
 export const invoiceLayoutApi = {
-	list: (tenant: string) => request<{ items: InvoiceLayout[] }>('GET', layoutBase(tenant)),
+	list: (tenant: string) => request<{ items: InvoiceLayout[]; standard: InvoiceStandardLayout }>('GET', layoutBase(tenant)),
+	standard: (tenant: string) => request<InvoiceStandardLayout>('GET', `${layoutBase(tenant)}/standard`),
+	/** `null` takes the logo out. */
+	setStandardLogo: (tenant: string, sha256: string | null) => request<InvoiceStandardLayout>('PATCH', `${layoutBase(tenant)}/standard`, { logo_sha256: sha256 }),
+	previewStandard: (tenant: string) => request<{ id: string; expires_at: string }>('POST', `${layoutBase(tenant)}/standard/preview`),
 	get: (tenant: string, id: string) => request<InvoiceLayout>('GET', `${layoutBase(tenant)}/${id}`),
 	importFile: (tenant: string, file: Blob) => request<InvoiceLayout>('POST', `${layoutBase(tenant)}/import`, new Blob([file])),
 	update: (tenant: string, id: string, patch: InvoiceLayoutPatch) => request<InvoiceLayout>('PATCH', `${layoutBase(tenant)}/${id}`, patch),
