@@ -15,11 +15,11 @@ test.skip(!setupToken || !process.env.E2E_REFUND, 'E2E_SETUP_TOKEN/E2E_REFUND no
 // pictures show dates as a German browser does
 if (shotDir) test.use({ channel: 'chromium', launchOptions: { args: ['--lang=de-DE'], env: { ...process.env, LANG: 'de_DE.UTF-8', LANGUAGE: 'de_DE' } as Record<string, string> } });
 
-/** Light and dark in the current size; `whole`: the page to its end instead of the visible part. */
-async function shot(page: Page, name: string, whole = false) {
+/** Light and dark in the current size; `whole`: the page to its end instead of the visible part; `loading`: a request is held on purpose. */
+async function shot(page: Page, name: string, whole = false, loading = false) {
 	if (!shotDir) return;
 	mkdirSync(shotDir, { recursive: true });
-	await page.waitForLoadState('networkidle');
+	if (!loading) await page.waitForLoadState('networkidle');
 	await page.mouse.move(0, 0);
 	const size = page.viewportSize()!;
 	if (whole) await page.setViewportSize({ width: size.width, height: Math.max(size.height, await page.evaluate(() => document.documentElement.scrollHeight)) });
@@ -32,6 +32,14 @@ async function shot(page: Page, name: string, whole = false) {
 	await page.setViewportSize(size);
 }
 
+/** The server does the work, the answer never arrives. */
+const loseAnswer = (page: Page, url: string, method: string) =>
+	page.route(url, async (route) => {
+		if (route.request().method() !== method) return route.fallback();
+		await route.fetch();
+		await route.abort('connectionreset');
+	});
+
 async function fill(page: Page, kind: string, day: string) {
 	await page.goto(`/invoice/new?kind=${kind}`);
 	await chooseCustomer(page, 'Beispiel Verlag GmbH');
@@ -43,7 +51,7 @@ async function fill(page: Page, kind: string, day: string) {
 }
 
 test('real backend: delete a draft, credit note after a question, refund and back, interface and MCP', async ({ page, context, browser, request }) => {
-	test.setTimeout(240_000);
+	test.setTimeout(420_000);
 	const day = new Date().toISOString().slice(0, 10);
 	await addVirtualAuthenticator(context, page);
 	await page.goto('/setup');
@@ -72,7 +80,9 @@ test('real backend: delete a draft, credit note after a question, refund and bac
 
 	let invoice = '';
 	let note = '';
-	for (const [device, viewport] of [['rechner', { width: 1280, height: 900 }], ['handy', { width: 390, height: 844 }]] as const) {
+	for (const [device, viewport] of [['rechner', { width: 1280, height: 900 }], ['tablet', { width: 820, height: 1180 }], ['handy', { width: 390, height: 844 }]] as const) {
+		// errors, loading and "nothing to refund" are pictured on desktop and phone
+		const states = device !== 'tablet';
 		await page.setViewportSize(viewport);
 		const before = await documents();
 		// a draft is deleted after a question
@@ -85,6 +95,13 @@ test('real backend: delete a draft, credit note after a question, refund and bac
 		await page.getByTestId('invoice-delete-dialog-cancel').click();
 		expect(await documents()).toBe(before + 1);
 		await page.getByTestId('invoice-delete').click();
+		if (states) {
+			await loseAnswer(page, '**/documents/*', 'DELETE');
+			await page.getByTestId('invoice-delete-dialog-confirm').click();
+			await expect(page.getByTestId('invoice-delete-dialog-error')).toContainText('unklar');
+			await shot(page, `12-fehler-loeschen-${device}`);
+			await page.unroute('**/documents/*');
+		}
 		await page.getByTestId('invoice-delete-dialog-confirm').click();
 		await expect(page.getByTestId('invoice-draft-deleted')).toBeVisible();
 		await shot(page, `3-geloescht-${device}`);
@@ -119,9 +136,23 @@ test('real backend: delete a draft, credit note after a question, refund and bac
 		await expect(page.getByTestId('invoice-open-amount')).toHaveText(/^238,00\s€$/);
 		await shot(page, `5-guthaben-${device}`);
 		await page.getByTestId('invoice-pay-add').click();
+		if (states) {
+			await page.getByTestId('payment-amount').fill('240');
+			await expect(page.getByTestId('payment-effect')).toHaveText(/2,00\s€ mehr als das Guthaben/);
+			await expect(page.getByTestId('payment-save')).toBeDisabled();
+			await shot(page, `13-zu-hoch-${device}`);
+		}
 		await page.getByTestId('payment-amount').fill('100');
 		await expect(page.getByTestId('payment-effect')).toHaveText(/Danach noch Guthaben: 138,00\s€/);
 		await shot(page, `6-rueckzahlung-eintragen-${device}`);
+		if (states) {
+			await loseAnswer(page, '**/payments', 'POST');
+			await page.getByTestId('payment-save').click();
+			await expect(page.getByTestId('payment-form').getByTestId('error-banner')).toContainText('Ob die Rückzahlung gebucht wurde, ist unklar.');
+			await shot(page, `14-fehler-eintragen-${device}`);
+			await page.unroute('**/payments');
+		}
+		// the same entry again books nothing twice
 		await page.getByTestId('payment-save').click();
 		await expect(page.getByTestId('invoice-open-amount')).toHaveText(/^138,00\s€$/);
 		await shot(page, `7-teil-zurueckgezahlt-${device}`);
@@ -138,6 +169,34 @@ test('real backend: delete a draft, credit note after a question, refund and bac
 		await page.getByTestId('payment-take-back-confirm').click();
 		await expect(page.getByTestId('invoice-open-amount')).toHaveText(/^138,00\s€$/);
 		expect(await documents()).toBe(before + 2);
+
+		if (states) {
+			// an unpaid invoice: its credit note has nothing to refund
+			await fill(page, 'invoice', day);
+			await page.getByTestId('invoice-save-finalize').click();
+			await expect(page.getByTestId('invoice-detail-title')).toHaveText(/Rechnung RE-/, { timeout: 20_000 });
+			await page.getByTestId('invoice-credit').click();
+			await page.getByTestId('invoice-credit-dialog-confirm').click();
+			await expect(page.getByTestId('invoice-credit-hint')).toBeVisible();
+			await page.getByTestId('invoice-finalize').click();
+			await expect(page.getByTestId('invoice-open-amount')).toHaveText('Nichts zurückzuzahlen', { timeout: 20_000 });
+			await shot(page, `15-nichts-zurueckzuzahlen-${device}`, true);
+
+			// the same credit note while it is still loading
+			const path = `**/invoice/documents/${page.url().split('/').pop()}`;
+			let release = () => {};
+			const held = new Promise<void>((resolve) => (release = resolve));
+			await page.route(path, async (route) => {
+				await held;
+				await route.continue();
+			});
+			await page.reload({ waitUntil: 'commit' });
+			await expect(page.getByTestId('invoice-detail-loading')).toBeVisible();
+			await shot(page, `16-laden-${device}`, false, true);
+			release();
+			await expect(page.getByTestId('invoice-open-amount')).toHaveText('Nichts zurückzuzahlen');
+			await page.unroute(path);
+		}
 	}
 
 	// the same through MCP

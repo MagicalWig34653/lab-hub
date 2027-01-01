@@ -3889,7 +3889,10 @@ paths:
       summary: Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
       description: |
         kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-        max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+        max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+        {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+        Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+        Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
         (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
         kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
         Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -3911,6 +3914,53 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sources/mail-folders:
+    post:
+      operationId: listDmsMailFolders
+      summary: Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+      description: |
+        Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+        Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, username]
+              properties:
+                source: { type: string, format: uuid }
+                host: { type: string, maxLength: 253 }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 993 }
+                username: { type: string, maxLength: 256 }
+                password: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: Ordner oder Fehlercode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      required: [name]
+                      properties:
+                        name: { type: string, description: "Name in Klarschrift, Posteingang = INBOX" }
+                        delimiter: { type: string, description: "Trennzeichen der Ebenen, fehlt ohne Ebenen" }
+                  colors: { type: boolean }
+                  error: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/sources/{source}:
     get:
@@ -3947,6 +3997,7 @@ paths:
                 config: { type: object, additionalProperties: true }
                 password: { type: string, minLength: 1, maxLength: 512 }
                 enabled: { type: boolean }
+                include_existing_mails: { type: boolean, description: "nur zusammen mit config; siehe createDmsSource" }
       responses:
         "200":
           description: Quelle
@@ -8252,6 +8303,7 @@ components:
         config: { type: object, additionalProperties: true }
         password: { type: string, minLength: 1, maxLength: 512, description: "nur kind mail, Pflicht; wird nie zurueckgegeben" }
         enabled: { type: boolean, default: true }
+        include_existing_mails: { type: boolean, description: "nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben" }
     InvoiceSettings:
       type: object
       required: [configured, rev, currency, payment_term_days, require_einvoice, foreign_order_warn_days]
