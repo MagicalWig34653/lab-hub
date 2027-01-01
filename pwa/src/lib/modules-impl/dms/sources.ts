@@ -54,6 +54,12 @@ export const emptyMail = (): MailDraft => ({
 });
 export const emptyFolder = (): FolderDraft => ({ path: '', interval_seconds: '60', stable_seconds: '10' });
 
+/**
+ * A source folder or export directory as the worker looks for it below `DMS_FOLDER_ROOT` / `DMS_IMPORT_ROOT`: the tenant id in
+ * lower case (the API hands it out in upper case), then the configured path. `null` while no path is set.
+ */
+export const serverPath = (tenant: string, path: string): string | null => (path.trim() ? `${tenant.toLowerCase()}/${path.trim()}` : null);
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
 export function mailFromSource(source: DmsSource): MailDraft {
