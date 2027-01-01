@@ -81,6 +81,11 @@ test('card DA824314: a stalled mail source is ended at the deadline and polled a
 	await page.getByTestId('source-port').fill(relayPort!);
 	await page.getByTestId('source-username').fill('intake');
 	await page.getByTestId('source-password').fill(mailPassword!);
+	// connecting and the preview need an answering server; it falls silent again before the first run
+	silent = false;
+	await page.getByTestId('source-connect').click();
+	await expect(page.getByTestId('folder-preview-empty')).toBeVisible();
+	silent = true;
 	await page.getByTestId('source-save').click();
 	const source = page.getByTestId('source-row');
 	await expect(source).toHaveCount(1);

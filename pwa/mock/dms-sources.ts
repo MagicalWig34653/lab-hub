@@ -12,6 +12,8 @@ import type { DmsContext, TenantData } from './dms.ts';
  * - create: host `blocked.example.org` is not on the list (422 `config.host` `host_not_allowed`), `localhost` is `target_not_allowed`, password `no-key` answers 422
  *   `secret_key_missing` on field `password`, a duplicate name 409. The password is never returned (only `has_secret`).
  * - mail folders (`mail-folders`): same failures as the test; host containing `plain` keeps no colours; anything else has five folders and colours.
+ * - mail preview (`mail-preview`): same failures; two mails, what comes in follows the folder settings.
+ * - mail log (`mail-log`): one imported mail once a source has run without error, otherwise empty.
  * - "run" executes the run at once (the real backend schedules it) and answers 202 with the source.
  */
 
@@ -32,7 +34,7 @@ interface Source {
 }
 
 const sourcesOf = new WeakMap<TenantData, Source[]>();
-const MAIL_KEYS = ['host', 'port', 'username', 'mailbox', 'processed_mailbox', 'interval_seconds', 'include_body', 'sender_contains', 'subject_contains', 'max_per_run', 'keep_mail', 'body_rule'];
+const MAIL_KEYS = ['host', 'port', 'username', 'mailbox', 'processed_mailbox', 'interval_seconds', 'include_body', 'sender_contains', 'subject_contains', 'max_per_run', 'keep_mail', 'body_rule', 'folders'];
 const FOLDER_KEYS = ['path', 'interval_seconds', 'stable_seconds'];
 
 function publicSource(s: Source) {
@@ -147,17 +149,34 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 		list.push(source);
 		return ctx.send(201, publicSource(source)), true;
 	}
-	if (id === 'mail-folders' && !action && m === 'POST') {
+	/** Both look into the mailbox: a password, or the stored one of the source for exactly its server and user. */
+	if ((id === 'mail-folders' || id === 'mail-preview') && !action && m === 'POST') {
 		need('dms.source.manage');
 		const body = ctx.json;
 		const stored = list.find((x) => x.id === body.source);
 		if (body.source && !stored) ctx.fail(404, 'not_found', 'Nicht gefunden');
 		const same = stored && ['host', 'port', 'username'].every((key) => stored.config[key] === body[key]);
 		if (!body.password && !same) return validation('password', 'required');
+		const bad = checkConfig('mail', { host: body.host, port: body.port, username: body.username });
+		if (bad) return validation(bad.field, bad.code);
 		const code = failure({ kind: 'mail', config: body } as unknown as Source);
 		if (code) return ctx.send(200, { ok: false, error: code }), true;
+		if (id === 'mail-preview') {
+			const folder = body.folder as { pdf: boolean; mail_pdf: string };
+			const mail = (subject: string, pdfs: number) => ({
+				subject, sender: 'Stadtwerke <rechnung@example.org>', date: '2026-12-10T10:00:00Z', flagged: false, filtered: false,
+				mail_pdf: folder.mail_pdf === 'always', business_check: false, pdfs: folder.pdf ? pdfs : 0, images: 0
+			});
+			return ctx.send(200, { ok: true, mails: [mail('Rechnung Dezember', 1), mail('Neuigkeiten', 0)] }), true;
+		}
 		const folders = ['INBOX', 'Belege', 'Büro', 'INBOX/Verträge', 'Archiv/2026'].map((name) => ({ name, delimiter: '/' }));
 		return ctx.send(200, { ok: true, folders, colors: !String(body.host).includes('plain') }), true;
+	}
+	if (id && action === 'mail-log' && m === 'GET') {
+		need('dms.source.manage');
+		const s = find();
+		const entry = { folder: 'INBOX', subject: 'Rechnung Dezember', sender: 'Stadtwerke <rechnung@example.org>', at: s.last_run_at, pdfs: 1, images: 0, mail_pdf: false, error: null };
+		return ctx.send(200, { entries: s.last_status === 'ok' ? [entry] : [] }), true;
 	}
 	if (id && !action) {
 		if (m === 'GET') return need('dms.source.read'), ctx.send(200, publicSource(find())), true;

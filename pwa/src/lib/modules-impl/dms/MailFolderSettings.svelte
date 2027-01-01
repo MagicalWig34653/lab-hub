@@ -86,7 +86,7 @@
 		</label>
 		{#if folder.mail_pdf === 'rule'}
 			<div class="py-2">
-				<MailConditions bind:rule={folder.rule} types={['flag', 'sender', 'subject', 'business']} testid="folder-rule" alwaysMatch onempty={() => (folder.mail_pdf = 'never')} />
+				<MailConditions {keywords} bind:rule={folder.rule} types={['flag', 'sender', 'subject', 'business']} testid="folder-rule" alwaysMatch onempty={() => (folder.mail_pdf = 'never')} />
 			</div>
 		{/if}
 		{#if folder.mail_pdf !== 'never'}
@@ -109,7 +109,7 @@
 			<Switch bind:checked={folder.only} label={tx('dms.mailbox.only')} testid="folder-only" />
 		</div>
 		{#if folder.only}
-			<div class="py-2"><MailConditions bind:rule={folder.filter} types={['sender', 'subject', 'flag']} testid="folder-filter" onempty={() => (folder.only = false)} /></div>
+			<div class="py-2"><MailConditions {keywords} bind:rule={folder.filter} types={['sender', 'subject', 'flag']} testid="folder-filter" onempty={() => (folder.only = false)} /></div>
 		{/if}
 	</div>
 

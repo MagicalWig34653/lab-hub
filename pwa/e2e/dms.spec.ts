@@ -190,19 +190,29 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 	await page.getByTestId('source-port').fill('993');
 	await page.getByTestId('source-username').fill('e2e@example.org');
 	await page.getByTestId('source-password').fill('E2E-Not-A-Real-Password');
-	await page.getByTestId('source-save').click();
-	await expect(page.getByTestId('source-saved')).toBeVisible();
-	const sourceRow = page.getByTestId('source-row').filter({ hasText: 'E2E Postfach' });
-	await expect(page.locator('body')).not.toContainText('E2E-Not-A-Real-Password');
-	await sourceRow.getByTestId('source-test').click();
-	await expect(sourceRow.getByTestId('source-test-result')).toHaveAttribute('data-code', 'imap_connect_failed', { timeout: 30_000 });
-	await sourceRow.getByTestId('source-edit').click();
-	await expect(page.getByTestId('source-password')).toHaveValue('');
+	await page.getByTestId('source-connect').click();
+	await expect(page.getByTestId('source-connect-error')).toContainText('Keine Verbindung zum Mailserver', { timeout: 30_000 });
+	await expect(page.getByTestId('source-save')).toHaveCount(0);
 	await page.getByTestId('source-cancel').click();
-	await sourceRow.getByTestId('source-toggle').click();
+	// the form only saves a mailbox it could connect to, so this one comes in over the API
+	const session = (await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string; memberships: { tenant_id: string }[] };
+	const created = await page.request.post(`/api/v1/tenants/${session.memberships[0].tenant_id}/dms/sources`, {
+		headers: { 'X-CSRF-Token': session.csrf_token },
+		data: { kind: 'mail', name: 'E2E Postfach', password: 'E2E-Not-A-Real-Password', config: { host: 'imap.example.invalid', port: 993, username: 'e2e@example.org' } }
+	});
+	expect(created.status()).toBe(201);
+	await page.getByTestId('source-refresh').click();
+	const sourceRow = page.getByTestId('source-row').filter({ hasText: 'E2E Postfach' });
+	await sourceRow.getByTestId('source-edit').click();
+	await expect(page.getByTestId('source-connect-error')).toContainText('Keine Verbindung zum Mailserver', { timeout: 30_000 });
+	await expect(page.locator('body')).not.toContainText('E2E-Not-A-Real-Password');
+	await page.getByTestId('source-automatic').click();
+	// a failed connection does not block saving: switch the automatic fetch off
+	await page.getByTestId('source-save').click();
 	await expect(sourceRow).toHaveAttribute('data-enabled', 'false');
 	await expectNoSeriousA11y(page);
-	await sourceRow.getByTestId('source-delete').click();
+	await sourceRow.getByTestId('source-edit').click();
+	await page.getByTestId('source-delete').click();
 	await page.getByTestId('source-delete-dialog-confirm').click();
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 

@@ -76,7 +76,7 @@
 				open = 0;
 			}
 		} catch (e) {
-			if (e instanceof ApiError && e.code === 'validation_failed') connectError = e.fieldErrors.map((f) => tx(fieldErrorKey(f.field.includes('.') ? f.field : `config.${f.field}`, f.code), { field: f.field })).join(' ');
+			if (e instanceof ApiError && e.code === 'validation_failed') connectError = e.fieldErrors.map((f) => tx(fieldErrorKey(f.field === 'password' || f.field.includes('.') ? f.field : `config.${f.field}`, f.code), { field: f.field })).join(' ');
 			else connectError = errorMessage(e);
 		} finally {
 			connecting = false;

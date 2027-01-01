@@ -10,8 +10,11 @@
 		types,
 		testid,
 		alwaysMatch = false,
-		onempty
-	}: { rule: { match: Match; conditions: Condition[] }; types: ConditionType[]; testid: string; alwaysMatch?: boolean; onempty: () => void } = $props();
+		onempty,
+		keywords
+	}: {
+		/** False: the server keeps no colours, so only "any flag" can match. */
+		keywords: boolean; rule: { match: Match; conditions: Condition[] }; types: ConditionType[]; testid: string; alwaysMatch?: boolean; onempty: () => void } = $props();
 
 	const select = 'border-input bg-background min-h-11 rounded-md border px-2 text-sm';
 
@@ -43,7 +46,7 @@
 				{#if condition.type === 'flag'}
 					<select class="{select} w-full" aria-label={tx('dms.mailbox.whichFlag')} bind:value={condition.value} data-testid="{testid}-value">
 						<option value="any">{tx('dms.mailbox.anyFlag')}</option>
-						{#each colors as color (color)}<option value={color}>{tx(colorKeys[color])}</option>{/each}
+						{#each keywords ? colors : [] as color (color)}<option value={color}>{tx(colorKeys[color])}</option>{/each}
 					</select>
 				{:else if condition.type === 'business'}
 					<span class="text-sm">{tx('dms.mailbox.isBusiness')}</span>

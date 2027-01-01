@@ -87,30 +87,37 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	await page.getByTestId('module-toggle-dms').click();
 	await expect(page.getByTestId('nav-dms')).toBeVisible();
 
-	// 1. the form says what is stored, and the choice changes the text
+	// 1. the folder settings say what is stored, and the choice changes the sentence
 	await page.goto('/dms/sources');
 	await page.getByTestId('source-new-mail').click();
-	const keep = page.getByTestId('source-keep-mail');
-	await expect(keep).toHaveValue('relevant');
-	await expect(page.getByTestId('source-keep-mail-hint')).toContainText('Bei jeder anderen Mail, auch privater, vermerkt er Absender, Betreff und Datum bei jedem Anhang.');
-	await shots(page, 'form-relevant', keep);
-	await page.getByTestId('language-switch').selectOption('en');
-	await expect(page.getByTestId('source-keep-mail-hint')).toContainText('For every other mail, private ones included, it notes sender, subject and date with every attachment.');
-	await shots(page, 'form-relevant-en', keep);
-	await page.getByTestId('language-switch').selectOption('de');
-	await keep.selectOption('never');
-	await shots(page, 'form-never', keep);
 	await page.getByTestId('source-name').fill('Posteingang');
 	await page.getByTestId('source-host').fill('localhost');
 	await page.getByTestId('source-port').fill(imapPort!);
 	await page.getByTestId('source-username').fill('intake');
 	await page.getByTestId('source-password').fill(mailPassword!);
-	await keep.selectOption('always');
-	await expect(page.getByTestId('source-keep-mail-hint')).toContainText('jede verarbeitete Mail ganz, mit Absender, Text und allen Anhängen');
-	await shots(page, 'form-always', keep);
+	await page.getByTestId('source-connect').click();
+	const mailPdf = page.getByTestId('folder-mail-pdf');
+	const sentence = page.getByTestId('folder-sentence');
+	await expect(mailPdf).toHaveValue('never');
+	await expect(sentence).not.toContainText('Die Mail selbst');
+	await shots(page, 'form-never', sentence);
+	await mailPdf.selectOption('rule');
+	await page.getByTestId('folder-rule-type').selectOption('business');
+	await expect(sentence).toContainText('Die Mail selbst wird ein PDF, wenn eine Bedingung zutrifft.');
+	await shots(page, 'form-relevant', sentence);
+	await page.getByTestId('language-switch').selectOption('en');
+	await expect(sentence).toContainText('The mail itself becomes a PDF when one condition applies.');
+	await shots(page, 'form-relevant-en', sentence);
+	await page.getByTestId('language-switch').selectOption('de');
+	await mailPdf.selectOption('always');
+	await expect(sentence).toContainText('Die Mail selbst wird immer zusätzlich ein PDF.');
+	// both mails are dated before today, so older ones have to be imported
+	await page.getByTestId('folder-older').click();
+	await expect(page.getByTestId('folder-preview')).toContainText(INVOICE_MAIL);
+	await shots(page, 'form-always', sentence);
 	await page.getByTestId('source-save').click();
 	const source = page.getByTestId('source-row');
-	await expect(source.getByTestId('source-keep-mail-state')).toHaveText('Ganze Mail speichern: Immer');
+	await expect(source.getByTestId('source-folders')).toContainText('Mail als PDF, PDF-Anhänge');
 
 	// 2. the real worker fetches both mails: two mails and two attachments
 	const log = process.env.E2E_WORKER_LOG ? openSync(process.env.E2E_WORKER_LOG, 'a') : 'ignore';
