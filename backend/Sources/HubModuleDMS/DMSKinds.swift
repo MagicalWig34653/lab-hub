@@ -17,7 +17,7 @@ struct CreateDMSKinds: AsyncMigration {
             // The detected kind that disagreed with the chosen one at the update; the chosen one wins. NULL = nothing to look at.
             "ALTER TABLE dms_documents ADD COLUMN kind_conflict text",
             """
-            CREATE FUNCTION dms_kind_of_name(n text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+            CREATE OR REPLACE FUNCTION dms_kind_of_name(n text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
               SELECT CASE
                 WHEN lower(n) IN ('invoice', 'rechnung', 'eingangsrechnung', 'ausgangsrechnung', 'rechnungen') THEN 'invoice'
                 WHEN lower(n) IN ('credit_note', 'credit note', 'gutschrift', 'gutschriften') THEN 'credit_note'
@@ -50,7 +50,7 @@ struct CreateDMSKinds: AsyncMigration {
             """,
             // New rows from the import, filed records or the previous release after a rollback.
             """
-            CREATE FUNCTION dms_default_counts_as() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION dms_default_counts_as() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
               NEW.counts_as := COALESCE(NEW.counts_as, dms_kind_of_name(NEW.name), dms_kind_of_name(NEW.code), 'other');
               RETURN NEW;
@@ -58,7 +58,7 @@ struct CreateDMSKinds: AsyncMigration {
             """,
             "CREATE TRIGGER dms_document_types_counts_as BEFORE INSERT ON dms_document_types FOR EACH ROW EXECUTE FUNCTION dms_default_counts_as()",
             """
-            CREATE FUNCTION dms_clear_kind_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION dms_clear_kind_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
               NEW.kind_conflict := NULL;
               RETURN NEW;
@@ -70,7 +70,7 @@ struct CreateDMSKinds: AsyncMigration {
             """,
             // An own kind that now counts as the detected one no longer contradicts it.
             """
-            CREATE FUNCTION dms_resolve_kind_conflicts() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION dms_resolve_kind_conflicts() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
               UPDATE dms_documents SET kind_conflict = NULL WHERE tenant_id = NEW.tenant_id AND document_type_id = NEW.id AND kind_conflict = NEW.counts_as;
               RETURN NULL;
@@ -81,13 +81,13 @@ struct CreateDMSKinds: AsyncMigration {
 
     func revert(on db: any Database) async throws {
         try await run(db, [
-            "DROP TRIGGER dms_documents_kind_conflict ON dms_documents",
-            "DROP TRIGGER dms_document_types_kind_conflicts ON dms_document_types",
-            "DROP FUNCTION dms_resolve_kind_conflicts()",
-            "DROP TRIGGER dms_document_types_counts_as ON dms_document_types",
-            "DROP FUNCTION dms_clear_kind_conflict()", "DROP FUNCTION dms_default_counts_as()", "DROP FUNCTION dms_kind_of_name(text)",
-            "ALTER TABLE dms_documents DROP COLUMN kind_conflict",
-            "ALTER TABLE dms_document_types DROP COLUMN counts_as"])
+            "DROP TRIGGER IF EXISTS dms_documents_kind_conflict ON dms_documents",
+            "DROP TRIGGER IF EXISTS dms_document_types_kind_conflicts ON dms_document_types",
+            "DROP FUNCTION IF EXISTS dms_resolve_kind_conflicts()",
+            "DROP TRIGGER IF EXISTS dms_document_types_counts_as ON dms_document_types",
+            "DROP FUNCTION IF EXISTS dms_clear_kind_conflict()", "DROP FUNCTION IF EXISTS dms_default_counts_as()", "DROP FUNCTION IF EXISTS dms_kind_of_name(text)",
+            "ALTER TABLE dms_documents DROP COLUMN IF EXISTS kind_conflict",
+            "ALTER TABLE dms_document_types DROP COLUMN IF EXISTS counts_as"])
     }
 }
 

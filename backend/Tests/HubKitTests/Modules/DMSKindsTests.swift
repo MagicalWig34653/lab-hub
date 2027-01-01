@@ -49,7 +49,6 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
 
     func testAKKI1_migrationKeepsEveryKindAndAssignmentAndFlagsContradictions() async throws {
         let w = try await world()
-        try await CreateDMSKinds().revert(on: app1.db(.psql))
         // The stock of a company before the update: own types, documents with and without a type.
         var types: [String: String] = [:]
         for name in ["Rechnungen", "Mietvertrag Garage", "Lohnabrechnung", "Leer"] {
@@ -70,6 +69,8 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         _ = try await document(w, "credit", type: t("Rechnungen"), detected: "credit_note")
         let before = try await scalar(Self.state, as: String.self)
 
+        // Back to the schema before the update, then the migration runs on this stock.
+        try await CreateDMSKinds().revert(on: app1.db(.psql))
         try await CreateDMSKinds().prepare(on: app1.db(.psql))
 
         try await aEq(try await scalar(Self.state, as: String.self), before, "no kind, no assignment and no old value is lost")
