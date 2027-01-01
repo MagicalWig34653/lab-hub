@@ -8,6 +8,7 @@
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
+	import AccountEvents from '#lib/components/app/AccountEvents.svelte';
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, removalError, t } from '#lib/i18n/index.svelte';
 	import { session } from '#lib/session.svelte';
@@ -118,6 +119,7 @@
 	</Card.Root>
 
 	<RecoveryCodes />
+	<AccountEvents />
 </div>
 
 <ConfirmDialog

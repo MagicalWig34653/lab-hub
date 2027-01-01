@@ -56,6 +56,11 @@ interface MockUser {
 	passkeys: MockPasskey[];
 	recoveryCodes: Set<string>;
 	accent?: string | null;
+	/** Card 093FA4B6. An empty handle means: added by the operator, not signed in yet. */
+	may_create_company: boolean;
+	disabled: boolean;
+	lastSeen?: string;
+	events: { action: string; at: string }[];
 }
 
 interface MockSession {
@@ -77,6 +82,14 @@ interface MockInvitation {
 	tenantId: string | null;
 	role: string;
 	used: boolean;
+	id?: string;
+	/** Link to one account (first sign-in or a further passkey). */
+	userId?: string;
+	handle?: string;
+	invited?: string;
+	invitedBy?: string;
+	createdAt?: string;
+	declined?: boolean;
 }
 
 /** Module catalogue of the mock installation (the real one is `GET /api/v1/modules`). Navigation mirrors DMSModule. */
@@ -289,7 +302,7 @@ export function createMockApi(): MockApi {
 
 	function sessionResponse(user: MockUser, session: MockSession, token: string) {
 		return {
-			user: { id: user.id, handle: user.handle, display_name: user.display_name, is_operator: user.is_operator },
+			user: { id: user.id, handle: user.handle, display_name: user.display_name, is_operator: user.is_operator, may_create_company: user.may_create_company },
 			memberships: membershipsOf(user),
 			kind: session.kind,
 			expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(),
@@ -299,6 +312,7 @@ export function createMockApi(): MockApi {
 	}
 
 	function startSession(res: ServerResponse, status: number, user: MockUser, kind: 'normal' | 'recovery') {
+		user.lastSeen = new Date().toISOString();
 		const token = randomUUID();
 		const session: MockSession = { id: randomUUID(), userId: user.id, kind, csrf: randomUUID(), createdAt: new Date().toISOString() };
 		sessions.set(token, session);
@@ -369,6 +383,9 @@ export function createMockApi(): MockApi {
 			display_name: displayName,
 			is_operator: operator,
 			passkeys: [],
+			may_create_company: true,
+			disabled: false,
+			events: [],
 			// One preset code lets the recovery-login flow be tested; the real backend issues none until the user generates them.
 			recoveryCodes: new Set([MOCK_RECOVERY_CODE])
 		};
@@ -413,11 +430,21 @@ export function createMockApi(): MockApi {
 			addPasskey(user, credentialId, 'Passkey');
 			return startSession(res, 201, user, 'normal');
 		}
+		if (method === 'POST' && path === '/api/v1/auth/invitations/lookup') {
+			const invitation = invitations.get(String(body.invite_token));
+			if (!invitation || invitation.used) throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig oder abgelaufen');
+			const expires_at = new Date(Date.now() + 72 * 3600_000).toISOString();
+			const account = users.find((u) => u.id === invitation.userId);
+			if (account) return send(res, 200, { kind: account.handle ? 'login' : 'account', display_name: account.display_name, expires_at });
+			return send(res, 200, { kind: 'company', company: tenants.find((t) => t.id === invitation.tenantId)?.name ?? 'Meine Firma', role: invitation.role, expires_at });
+		}
 		if (method === 'POST' && path === '/api/v1/auth/register/options') {
 			const invitation = invitations.get(String(body.invite_token));
 			if (!invitation || invitation.used) {
 				throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig oder abgelaufen');
 			}
+			const known = users.find((u) => u.id === invitation.userId);
+			if (known?.handle) return send(res, 200, passkeyOptions('register', known.handle, known.display_name, String(body.invite_token)));
 			if (users.some((u) => u.handle === body.handle)) throw new ProblemError(409, 'handle_taken', 'Kennung vergeben');
 			return send(res, 200, passkeyOptions('register', String(body.handle), String(body.display_name), String(body.invite_token)));
 		}
@@ -426,6 +453,14 @@ export function createMockApi(): MockApi {
 			const invitation = invitations.get(entry.inviteToken ?? '');
 			if (!invitation || invitation.used) throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig oder abgelaufen');
 			invitation.used = true;
+			const account = users.find((u) => u.id === invitation.userId);
+			if (account) {
+				if (account.handle) account.events.unshift({ action: 'user.login_link_used', at: new Date().toISOString() });
+				account.handle = entry.handle ?? account.handle;
+				account.display_name = entry.displayName ?? account.display_name;
+				addPasskey(account, credentialId, 'Passkey');
+				return startSession(res, 201, account, 'normal');
+			}
 			const user = newUser(entry.handle ?? 'user', entry.displayName ?? 'user', false);
 			const tenant = invitation.tenantId ? tenants.find((t) => t.id === invitation.tenantId)! : ensureTenants()[0];
 			tenant.roles.set(user.id, invitation.role);
@@ -436,7 +471,7 @@ export function createMockApi(): MockApi {
 		if (method === 'POST' && path === '/api/v1/auth/login/verify') {
 			const { credentialId } = takeChallenge(body, 'login');
 			const user = users.find((u) => u.passkeys.some((p) => p.credentialId === credentialId));
-			if (!user) throw new ProblemError(401, 'login_failed', 'Anmeldung fehlgeschlagen');
+			if (!user || user.disabled) throw new ProblemError(401, 'login_failed', 'Anmeldung fehlgeschlagen');
 			return startSession(res, 200, user, 'normal');
 		}
 		if (method === 'POST' && path === '/api/v1/auth/recovery/login') {
@@ -693,6 +728,84 @@ export function createMockApi(): MockApi {
 				}
 			);
 		}
+		// Card 093FA4B6: accounts (operator), invitations of the own account
+		if (parts[0] === 'operator' && parts[1] === 'users') {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
+			const now = () => new Date().toISOString();
+			const info = (u: MockUser) => ({
+				id: u.id, display_name: u.display_name, handle: u.handle || undefined, state: u.disabled ? 'disabled' : u.handle ? 'active' : 'pending', is_operator: u.is_operator,
+				may_create_company: u.may_create_company, company_count: membershipsOf(u).length, last_seen_at: u.lastSeen, created_at: now(),
+				link_expires_at: [...invitations.values()].some((i) => i.userId === u.id && !i.used) ? new Date(Date.now() + 7 * 86400_000).toISOString() : undefined
+			});
+			const newLink = (u: MockUser) => {
+				for (const i of invitations.values()) if (i.userId === u.id) i.used = true;
+				const token = `mock-invite-${randomUUID()}`;
+				invitations.set(token, { tenantId: null, role: '', used: false, userId: u.id });
+				return { id: u.id, token, link: `/invite/${token}`, expires_at: new Date(Date.now() + 7 * 86400_000).toISOString() };
+			};
+			const endSessions = (u: MockUser) => {
+				for (const [key, s] of sessions) if (s.userId === u.id) sessions.delete(key);
+			};
+			if (parts.length === 2 && method === 'GET') return send(res, 200, { items: [...users].sort((a, b) => a.display_name.localeCompare(b.display_name)).map(info) });
+			if (parts.length === 2 && method === 'POST') {
+				const name = String(body.display_name ?? '').trim();
+				if (!name || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
+				const added = newUser(`pending-${randomUUID()}`, name, false);
+				added.handle = '';
+				added.may_create_company = body.may_create_company !== false;
+				return send(res, 201, newLink(added));
+			}
+			const target = users.find((u) => u.id === parts[2]);
+			if (!target) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			const guard = (owner: boolean) => {
+				if (target.id === user.id) throw new ProblemError(409, 'own_account', 'Eigenes Konto');
+				const last = owner && tenants.some((t) => t.roles.get(target.id) === 'owner' && ![...t.roles].some(([id, r]) => r === 'owner' && id !== target.id && !users.find((u) => u.id === id)?.disabled));
+				if (last) throw new ProblemError(409, 'user_last_owner', 'Letzter Inhaber');
+			};
+			const note = (action: string) => target.events.unshift({ action: `user.${action}`, at: now() });
+			if (method === 'PATCH') {
+				if (typeof body.display_name === 'string') { target.display_name = body.display_name.trim(); note('renamed'); }
+				if (typeof body.may_create_company === 'boolean') { target.may_create_company = body.may_create_company; note(body.may_create_company ? 'company_allowed' : 'company_denied'); }
+				if (typeof body.is_operator === 'boolean') { guard(false); target.is_operator = body.is_operator; note(body.is_operator ? 'operator_granted' : 'operator_revoked'); }
+				if (typeof body.disabled === 'boolean') {
+					if (body.disabled) { guard(true); endSessions(target); }
+					target.disabled = body.disabled;
+					note(body.disabled ? 'blocked' : 'unblocked');
+				}
+				return send(res, 200, info(target));
+			}
+			guard(method === 'DELETE');
+			endSessions(target);
+			if (parts[3] === 'link') { note('login_link_created'); return send(res, 201, newLink(target)); }
+			if (parts[3] === 'sign-out') { note('signed_out'); return send(res, 204); }
+			if (method === 'DELETE') {
+				for (const t of tenants) t.roles.delete(target.id);
+				users = users.filter((u) => u !== target);
+				return send(res, 204);
+			}
+		}
+		if (method === 'GET' && path === '/api/v1/me/account-events') return send(res, 200, { items: auth().user.events.slice(0, 20) });
+		if (parts[0] === 'me' && parts[1] === 'invitations') {
+			const { user } = auth();
+			const company = (i: MockInvitation) => tenants.find((t) => t.id === i.tenantId)!;
+			const joinCompany = (i: MockInvitation | undefined) => {
+				if (!i || i.used || i.userId) throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig');
+				if (company(i).roles.has(user.id)) throw new ProblemError(409, 'already_member', 'Schon Mitglied');
+				i.used = true;
+				company(i).roles.set(user.id, i.role);
+				return send(res, 200, { tenant_id: company(i).id, name: company(i).name, role: i.role });
+			};
+			const mine = [...invitations.values()].filter((i) => i.invited === user.id && !i.used && !i.declined);
+			if (method === 'GET') return send(res, 200, { items: mine.map((i) => ({ id: i.id, company: company(i).name, role: i.role, invited_by: i.invitedBy, expires_at: new Date(Date.now() + 72 * 3600_000).toISOString() })) });
+			if (parts[2] === 'join') return joinCompany(invitations.get(String(body.invite_token)));
+			const invitation = mine.find((i) => i.id === parts[2]);
+			if (parts[3] === 'accept') return joinCompany(invitation);
+			if (!invitation) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			invitation.declined = true;
+			return send(res, 204);
+		}
+
 		if (method === 'GET' && path === '/api/v1/tenants') {
 			const { user } = auth();
 			return send(res, 200, { items: membershipsOf(user).map((m) => ({ id: m.tenant_id, name: m.name, role: m.role })) });
@@ -700,7 +813,7 @@ export function createMockApi(): MockApi {
 
 		if (method === 'POST' && path === '/api/v1/tenants') {
 			const { user } = auth();
-			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Keine Berechtigung');
+			if (!user.is_operator && (!user.may_create_company || membershipsOf(user).length > 0)) throw new ProblemError(403, 'forbidden', 'Keine Berechtigung');
 			const name = typeof body.name === 'string' ? body.name.trim() : '';
 			if (name.length < 1 || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
 			const created: MockTenant = { id: randomUUID(), name, modules: new Set(), roles: new Map([[user.id, 'owner']]) };
@@ -792,14 +905,37 @@ export function createMockApi(): MockApi {
 				tenant.roles.delete(parts[3]);
 				return send(res, 204);
 			}
+			if (method === 'DELETE' && sub === 'membership') {
+				if (role === 'owner' && [...tenant.roles.values()].filter((r) => r === 'owner').length === 1) throw new ProblemError(409, 'last_owner', 'Letzter Inhaber');
+				tenant.roles.delete(user.id);
+				return send(res, 204);
+			}
+			if (method === 'GET' && sub === 'invitations') {
+				require(user, tenant, 'tenant.member.invite');
+				const items = [...invitations.values()].filter((i) => i.tenantId === tenant.id && !i.used).reverse();
+				return send(res, 200, { items: items.map((i) => ({ id: i.id, handle: i.handle, role: i.role, created_at: i.createdAt, expires_at: new Date(Date.now() + 72 * 3600_000).toISOString() })) });
+			}
+			if (method === 'DELETE' && parts[2] === 'invitations') {
+				require(user, tenant, 'tenant.member.invite');
+				const open = [...invitations.values()].find((i) => i.id === parts[3] && !i.used);
+				if (!open) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+				open.used = true;
+				return send(res, 204);
+			}
 			if (method === 'POST' && sub === 'invitations') {
 				require(user, tenant, 'tenant.member.invite');
 				const inviteRole = typeof body.role === 'string' ? body.role : 'member';
 				if (!ROLES.includes(inviteRole)) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
 				const token = `mock-invite-${randomUUID()}`;
-				invitations.set(token, { tenantId: tenant.id, role: inviteRole, used: false });
+				const handle = typeof body.handle === 'string' ? body.handle : undefined;
+				const invited = handle ? users.find((u) => u.handle === handle) : undefined;
+				if (invited && tenant.roles.has(invited.id)) throw new ProblemError(409, 'already_member', 'Schon Mitglied');
+				for (const i of invitations.values()) if (handle && i.handle === handle && i.tenantId === tenant.id) i.used = true;
+				const id = randomUUID();
+				invitations.set(token, { tenantId: tenant.id, role: inviteRole, used: false, id, handle, invited: invited?.id, invitedBy: user.display_name, createdAt: new Date().toISOString() });
 				return send(res, 201, {
-					id: randomUUID(),
+					id,
+					handle,
 					token,
 					role: inviteRole,
 					expires_at: new Date(Date.now() + 72 * 3600_000).toISOString(),

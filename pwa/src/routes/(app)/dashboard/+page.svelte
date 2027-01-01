@@ -1,10 +1,17 @@
+<script module lang="ts">
+	/** The company just founded or joined. Opening it builds the page anew, so this outlives the component. */
+	let arrived = $state<{ kind: 'founded' | 'joined'; name: string } | null>(null);
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import FilePlus from '@lucide/svelte/icons/file-plus-2';
 	import Upload from '@lucide/svelte/icons/upload';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import { beforeNavigate } from '$app/navigation';
 	import { meApi } from '#lib/api/client';
 	import * as Alert from '#lib/components/ui/alert';
+	import CompanyStart from '#lib/components/app/CompanyStart.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, t } from '#lib/i18n/index.svelte';
 	import ProcessingCard from '#lib/modules-impl/dms/ProcessingCard.svelte';
@@ -20,6 +27,8 @@
 	const RECOVERY_WAIT_MS = 8000;
 	/** Fast answers show no placeholder, so it does not flicker. */
 	const PLACEHOLDER_DELAY_MS = 200;
+
+	beforeNavigate(() => (arrived = null));
 
 	let error = $state<string | null>(null);
 	let pending = $state(false);
@@ -77,9 +86,9 @@
 
 <div class="mb-7">
 	<h1 class="page-title" data-testid="dashboard-heading">
-		{t('dashboard.greeting', { name: session.current?.user.display_name ?? '' })}
+		{t(tenants.length === 0 && !session.isRecovery ? 'start.welcome' : 'dashboard.greeting', { name: session.current?.user.display_name ?? '' })}
 	</h1>
-	<p class="text-muted-foreground mt-1">{t('dashboard.subtitle')}</p>
+	{#if tenants.length > 0 || session.isRecovery}<p class="text-muted-foreground mt-1">{t('dashboard.subtitle')}</p>{/if}
 </div>
 
 {#if error}
@@ -99,9 +108,12 @@
 		</Alert.Description>
 	</Alert.Root>
 {:else}
-	{#if tenants.length === 0}
-		<p class="text-muted-foreground mb-5 text-sm">{t('dashboard.noTenants')}</p>
+	{#if arrived}
+		<Alert.Root class="mb-5" role="status" data-testid="company-arrived">
+			<Alert.Description>{t(`start.${arrived.kind}`, { company: arrived.name })}</Alert.Description>
+		</Alert.Root>
 	{/if}
+	<CompanyStart onjoined={(notice) => (arrived = notice)} />
 	{#if canCreate || canUpload}
 		<nav class="mb-5 flex flex-wrap gap-3 max-sm:flex-col" aria-label={t('dashboard.quick.title')} data-testid="quick-actions">
 			{#if canCreate}

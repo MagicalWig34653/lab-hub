@@ -37,16 +37,16 @@ test('AK-F1-2 invitation -> passkey -> dashboard, then logout and passkey login'
 
 test('an invitation works once; the second use shows the translated error code', async ({ page, context }) => {
 	await addVirtualAuthenticator(context, page);
-	for (const handle of ['first', 'second']) {
-		await page.goto(`/invite/${MOCK_INVITE_TOKEN}`);
-		await page.getByLabel('Kennung').fill(handle);
-		await page.getByLabel('Anzeigename').fill(handle);
-		await page.getByRole('button', { name: 'Passkey anlegen' }).click();
-		if (handle === 'first') {
-			await expect(page).toHaveURL(/\/dashboard$/);
-			await page.getByTestId('logout').click();
-		}
-	}
+	await page.goto(`/invite/${MOCK_INVITE_TOKEN}`);
+	await page.getByLabel('Kennung').fill('first');
+	await page.getByLabel('Anzeigename').fill('first');
+	await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await page.getByTestId('logout').click();
+	await expect(page).toHaveURL(/\/login$/);
+	// Nobody types a handle for a link that no longer works.
+	await page.goto(`/invite/${MOCK_INVITE_TOKEN}`);
+	await expect(page.getByLabel('Kennung')).toHaveCount(0);
 	await expect(page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig, abgelaufen oder wurde bereits verwendet.');
 });
 
