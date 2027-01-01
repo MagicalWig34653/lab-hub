@@ -22,4 +22,17 @@ public struct FileRecordService: Sendable {
         guard let row else { throw ObjectStoreError.io("files insert") }
         return try row.decode(column: "id", as: UUID.self)
     }
+
+    /// A stored file by its id, so that another module can refer to the same bytes instead of storing them again.
+    package func stored(_ id: UUID, tenant: UUID) async throws -> StoredFileRecord? {
+        guard let r = try await db.raw("SELECT sha256, size_bytes, backend FROM files WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first(),
+              let backend = ObjectStoreKind(rawValue: try r.decode(column: "backend", as: String.self)) else { return nil }
+        let key = try ObjectKey(tenantID: tenant, sha256: try r.decode(column: "sha256", as: String.self))
+        return StoredFileRecord(object: StoredObject(key: key, size: try r.decode(column: "size_bytes", as: Int64.self), deduplicated: true), backend: backend)
+    }
+}
+
+package struct StoredFileRecord: Sendable {
+    package let object: StoredObject
+    package let backend: ObjectStoreKind
 }

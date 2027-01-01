@@ -72,7 +72,6 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         let record = d.json["filed_record"] as? [String: Any]
         XCTAssertEqual(record?["type"] as? String, "invoice.document")
         XCTAssertTrue(same(record?["id"], invoice), "reference back to the invoice")
-        XCTAssertTrue(same(record?["id"], invoice))
         try await aEq(try await value("SELECT t.name AS v FROM dms_documents d JOIN dms_document_types t ON t.id = d.document_type_id", as: String.self), "Ausgangsrechnung")
 
         let onInvoice = items(try await links(s, "invoice.document", invoice)).filter { $0["to_type"] as? String == "dms.document" }
@@ -211,7 +210,8 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         XCTAssertEqual((bulk.json["results"] as? [[String: Any]])?.first?["status"] as? String, "linked")
         let purge = try await call(app1, .POST, dms(s, "/\(document)/purge"), json: ["reason": "weg"], token: s.w.alice.token)
         XCTAssertEqual(purge.status, .conflict)
-        let link = try XCTUnwrap(items(try await links(s, "invoice.document", invoice)).first?["id"] as? String)
+        let atInvoice = items(try await links(s, "invoice.document", invoice))
+        let link = try XCTUnwrap(atInvoice.first?["id"] as? String)
         let unlink = try await call(app1, .DELETE, "api/v1/tenants/\(s.w.tenantA)/links/\(link)", token: s.w.alice.token)
         XCTAssertEqual(unlink.status, .conflict)
         XCTAssertEqual(unlink.problemCode, "document_linked")
@@ -233,12 +233,14 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
             XCTAssertEqual(r.status, .ok)
         }
         try await sweep()
-        XCTAssertEqual(items(try await call(app2, .GET, "api/v1/tenants/\(tenantB)/dms/documents", token: carol.token)).count, 0)
+        let none1 = items(try await call(app2, .GET, "api/v1/tenants/\(tenantB)/dms/documents", token: carol.token))
+        XCTAssertEqual(none1.count, 0)
         let foreign = try await call(app2, .GET, "api/v1/tenants/\(tenantB)/dms/documents/\(document)", token: carol.token)
         XCTAssertEqual(foreign.status, .notFound)
         let inA = try await detail(s, document, token: carol.token)
         XCTAssertEqual(inA.status, .notFound)
-        XCTAssertEqual(items(try await call(app2, .GET, "api/v1/tenants/\(tenantB)/links?type=invoice.document&id=\(invoice)", token: carol.token)).count, 0)
+        let none2 = items(try await call(app2, .GET, "api/v1/tenants/\(tenantB)/links?type=invoice.document&id=\(invoice)", token: carol.token))
+        XCTAssertEqual(none2.count, 0)
     }
 
     /// Each side of the reference needs the rights of its own module, and disappears when that module is off.
@@ -250,10 +252,12 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
             XCTAssertEqual(r.status, .forbidden, "\(r.json)")
         }
         try await docs(s, false)
-        XCTAssertEqual(items(try await links(s, "invoice.document", invoice)).count, 0, "docs off: no reference at the invoice")
+        let none3 = items(try await links(s, "invoice.document", invoice))
+        XCTAssertEqual(none3.count, 0, "docs off: no reference at the invoice")
         try await docs(s, true)
         try await setModule(s.w.tenantA, false, by: s.w.alice)
-        XCTAssertEqual(items(try await links(s, "dms.document", document)).filter { $0["from_type"] as? String == "invoice.document" }.count, 0, "invoices off: no reference at the document")
+        let none4 = items(try await links(s, "dms.document", document)).filter { $0["from_type"] as? String == "invoice.document" }
+        XCTAssertEqual(none4.count, 0, "invoices off: no reference at the document")
         let kept = try await detail(s, document)
         XCTAssertEqual(kept.status, .ok, "the document itself stays readable with the rights of docs")
     }

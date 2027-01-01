@@ -54,6 +54,7 @@
 		if (status === 'conflict') return tx('dms.bulk.reason.conflict');
 		if (status === 'not_found') return tx('dms.bulk.reason.not_found');
 		if (status === 'trashed') return tx('dms.bulk.reason.trashed');
+		if (status === 'linked') return tx('dms.bulk.reason.linked');
 		return tx('dms.bulk.reason.invalid');
 	}
 

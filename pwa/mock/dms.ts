@@ -67,6 +67,8 @@ export interface MockDoc {
 	source: string;
 	/** Further details of the contract's `DmsOrigin` (Paperless number, mail head lines, person). */
 	origin?: Record<string, unknown>;
+	/** Filed for a finished invoice: id of the invoice. */
+	invoiceId?: string;
 	/** Recognition result (WP-D7 shape); visible once processing is done. */
 	extraction?: MockExtraction | null;
 	/** Mail document: the original is `message/rfc822`, the protected HTML part is a derivative. */
@@ -261,6 +263,7 @@ export function createDmsMock() {
 		}
 		if (detail) {
 			out.tag_ids = doc.tag_ids;
+			if (doc.invoiceId) out.filed_record = { type: 'invoice.document', id: doc.invoiceId };
 			out.origin = { kind: doc.source, at: doc.created_at, file_name: doc.file.name, ...doc.origin };
 			out.fields = doc.fields;
 			out.files = [
@@ -479,7 +482,10 @@ export function createDmsMock() {
 		const items = d.docs
 			.filter((x) => x.mailId && (x.id === id || x.mailId === id))
 			.map((x) => ({ id: `link-${x.id}`, from_type: 'dms.document', from_id: x.id, to_type: 'dms.document', to_id: x.mailId as string, kind: 'mail_attachment', source: 'system', created_at: x.created_at }));
-		ctx.send(200, { items });
+		const filed = d.docs
+			.filter((x) => x.invoiceId && (x.id === id || x.invoiceId === id))
+			.map((x) => ({ id: `filed-${x.id}`, from_type: 'invoice.document', from_id: x.invoiceId as string, to_type: 'dms.document', to_id: x.id, kind: 'attachment', source: 'system', created_at: x.created_at }));
+		ctx.send(200, { items: [...items, ...filed] });
 	}
 
 	function upload(d: TenantData, ctx: DmsContext) {
@@ -590,6 +596,7 @@ export function createDmsMock() {
 				const doc = d.docs.find((x) => x.id === t.id);
 				if (!doc) return { id: t.id, status: 'not_found' };
 				if (doc.trashed_at) return { id: t.id, status: 'trashed' };
+				if (id === 'bulk-trash' && doc.invoiceId) return { id: t.id, status: 'linked' };
 				if (doc.rev !== t.rev) return { id: t.id, status: 'conflict' };
 				if (id === 'bulk-trash') {
 					doc.trashed_at = new Date().toISOString();
@@ -727,6 +734,7 @@ export function createDmsMock() {
 				const reason = ctx.json.reason;
 				if (typeof reason !== 'string' || !reason.trim()) ctx.fail(422, 'validation_failed', 'Grund fehlt');
 				if (doc.trashed_at) ctx.fail(409, 'document_trashed', 'Bereits im Papierkorb');
+				if (doc.invoiceId) ctx.fail(409, 'document_linked', 'Das Dokument ist mit anderen Datensätzen verknüpft.');
 				doc.trashed_at = new Date().toISOString();
 				doc.trash_reason = reason;
 				doc.rev++;

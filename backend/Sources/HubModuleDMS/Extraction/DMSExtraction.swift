@@ -185,7 +185,7 @@ enum DMSExtraction {
 
     // MARK: Lauf
 
-    private struct DocRow { var title: String; var docDate: String?; var typeID: UUID?; var filename: String?; var sender: String?; var trashed: Bool }
+    private struct DocRow { var title: String; var docDate: String?; var typeID: UUID?; var filename: String?; var sender: String?; var trashed: Bool; var filed: Bool }
 
     private static func canonical(_ facts: [ExtractedFact]) -> String {
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
@@ -204,16 +204,18 @@ enum DMSExtraction {
                     on db: any Database) async throws -> ExtractionResult {
         let s = try sql(db)
         guard let d = try await s.raw("""
-            SELECT d.title, d.doc_date::text AS doc_date, d.document_type_id, d.trashed_at,
+            SELECT d.title, d.doc_date::text AS doc_date, d.document_type_id, d.trashed_at, d.source,
               (SELECT f.original_name FROM dms_document_files f WHERE f.document_id = d.id AND f.role = 'original') AS filename,
               (SELECT i.sender FROM dms_ingest_items i WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id ORDER BY i.created_at DESC, i.id DESC LIMIT 1) AS sender
             FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: document) FOR UPDATE
             """).first() else { throw DMSError.notFound }
         let row = DocRow(title: try d.decode(column: "title", as: String.self), docDate: try d.decode(column: "doc_date", as: String?.self), typeID: try d.decode(column: "document_type_id", as: UUID?.self),
                          filename: try d.decode(column: "filename", as: String?.self), sender: try d.decode(column: "sender", as: String?.self),
-                         trashed: try d.decode(column: "trashed_at", as: Date?.self) != nil)
+                         trashed: try d.decode(column: "trashed_at", as: Date?.self) != nil,
+                         filed: try d.decode(column: "source", as: String.self) == DMSDocumentSource.record.rawValue)
         let result = DocumentExtractor.extract(ExtractionInput(text: text, subject: subject, sender: row.sender, filename: row.filename))
-        let sum = summary(result)
+        var sum = summary(result)
+        if row.filed { sum.due = nil }   // whether an own invoice is overdue is known where payments are kept; here it would stay overdue forever
         let textHash = SHA256.hash(data: Data(text.utf8)).hexString
         let scores = result.scores.map { ["kind": $0.kind.rawValue, "score": String($0.score)] }
         try await s.raw("""
@@ -231,7 +233,7 @@ enum DMSExtraction {
                                              "extractor_version": String(ExtractionResult.version)],
                                       dedupKey: "\(document.uuidString.lowercased()):v\(ExtractionResult.version):\(textHash.prefix(16)):\(result.kind.rawValue):\(result.kindCertain)", on: s)
         var suggestions = 0
-        if !row.trashed { suggestions = try await suggest(result, row: row, document: document, tenant: tenant, ingestItem: ingestItem, on: s) }
+        if !row.trashed && !row.filed { suggestions = try await suggest(result, row: row, document: document, tenant: tenant, ingestItem: ingestItem, on: s) }
         try await AuditLog.record(AuditEvent(action: rerun ? "dms.extraction.rerun" : "dms.extraction.completed", actor: actor, tenant: tenant, subjectType: "dms.document", subjectID: document.uuidString,
                                              meta: ["kind": .safe(result.kind.rawValue), "certain": .number(result.kindCertain ? 1 : 0), "facts": .number(Int64(result.facts.count)),
                                                     "suggestions": .number(Int64(suggestions)), "version": .number(Int64(ExtractionResult.version))], requestID: requestID), on: s)
@@ -307,8 +309,15 @@ enum DMSExtraction {
 
 /// Gemeinsamer Textschritt von OCR-Handler und Mail-Aufnahme: Klassifikation (D3), dann Extraktion (D7). Eine Stelle, damit beide Wege gleich laufen.
 enum DMSTextStep {
+    private static func isFiled(_ document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
+        try await s.raw("SELECT 1 AS x FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) AND source = \(bind: DMSDocumentSource.record.rawValue)").first() != nil
+    }
+
     static func complete(item: UUID, document: UUID, tenant: UUID, text: String, requestID: String? = nil, on db: any Database) async throws {
-        try await DMSClassify.run(item: item, document: document, tenant: tenant, text: text, requestID: requestID, on: db)
+        // A filed record already carries what rules and contact matching would look for.
+        if try await !isFiled(document, tenant: tenant, on: try sql(db)) {
+            try await DMSClassify.run(item: item, document: document, tenant: tenant, text: text, requestID: requestID, on: db)
+        }
         try await DMSExtraction.run(document: document, tenant: tenant, text: text, requestID: requestID, ingestItem: item, on: db)
         try await DMSImportStatus.settle(document, tenant: tenant, on: try sql(db))
     }
