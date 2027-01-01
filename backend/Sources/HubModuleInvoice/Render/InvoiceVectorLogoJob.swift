@@ -33,8 +33,11 @@ struct InvoiceLogoTools: InvoiceLogoTracing {
         // 3: read with warnings
         guard list.exitCode == 0 || list.exitCode == 3 else { throw InvoiceVectorLogo.refused(list.stderr.contains("password") ? "encrypted" : "invalid") }
         try InvoiceLogoPDF.check(qpdfJSON: try read(dir.appendingPathComponent("in.json"), limit: 64 << 20))
-        let drawn = try await run("pdftocairo", pdftocairo, ["-svg", "-cropbox", "-f", "1", "-l", "1", "in.pdf", "out.svg"], dir)
-        guard drawn.exitCode == 0 else { throw InvoiceVectorLogo.refused("invalid") }
+        let drawn = try await run("pdftocairo", pdftocairo, ["-svg", "-f", "1", "-l", "1", "in.pdf", "out.svg"], dir)
+        // Poppler leaves out what it cannot read and still ends well; its complaints tell
+        let complaints = drawn.stderr.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("Fontconfig") }.joined(separator: "\n").lowercased()
+        if complaints.contains("font") { throw InvoiceVectorLogo.refused("text") }
+        guard drawn.exitCode == 0, !complaints.contains("error") else { throw InvoiceVectorLogo.refused("invalid") }
         return try read(dir.appendingPathComponent("out.svg"), limit: InvoiceVectorLogo.maxBytes)
     }
 
@@ -80,6 +83,18 @@ enum InvoiceLogoPDF {
             return object["value"] ?? (object["stream"] as? [String: Any])?["dict"]
         }
         func name(_ any: Any?) -> String { value(any) as? String ?? "" }
+        func checkFont(_ font: [String: Any]) throws {
+            switch name(font["/Subtype"]) {
+            case "/Type3": return
+            case "/Type0":
+                guard let inner = value(font["/DescendantFonts"]) as? [Any], !inner.isEmpty else { throw InvoiceVectorLogo.refused("text") }
+                for f in inner where name((value(f) as? [String: Any])?["/Subtype"]) == "/Type0" { throw InvoiceVectorLogo.refused("text") }
+                for f in inner { try checkFont(value(f) as? [String: Any] ?? [:]) }
+            default:
+                let descriptor = value(font["/FontDescriptor"]) as? [String: Any] ?? [:]
+                guard ["/FontFile", "/FontFile2", "/FontFile3"].contains(where: { descriptor[$0] != nil }) else { throw InvoiceVectorLogo.refused("text") }
+            }
+        }
         func visit(_ any: Any, stream: Bool = false) throws {
             if let list = any as? [Any] { for item in list { try visit(item) }; return }
             guard let o = any as? [String: Any] else { return }
@@ -88,10 +103,9 @@ enum InvoiceLogoPDF {
             if name(o["/Subtype"]) == "/Widget" || o["/XFA"] != nil { throw InvoiceVectorLogo.refused("form") }
             if let form = value(o["/AcroForm"]) as? [String: Any], (value(form["/Fields"]) as? [Any])?.isEmpty == false { throw InvoiceVectorLogo.refused("form") }
             if stream, o["/F"] != nil { throw InvoiceVectorLogo.refused("external") }
-            if name(o["/Type"]) == "/Font", !["/Type0", "/Type3"].contains(name(o["/Subtype"])) {
-                let descriptor = value(o["/FontDescriptor"]) as? [String: Any] ?? [:]
-                guard ["/FontFile", "/FontFile2", "/FontFile3"].contains(where: { descriptor[$0] != nil }) else { throw InvoiceVectorLogo.refused("text") }
-            }
+            if name(o["/Type"]) == "/Font" || o["/BaseFont"] != nil { try checkFont(o) }
+            // The entries of a resource dictionary are fonts even when they do not say so
+            if let fonts = value(o["/Font"]) as? [String: Any] { for font in fonts.values { try checkFont(value(font) as? [String: Any] ?? [:]) } }
             for child in o.values { try visit(child) }
         }
         for object in objects.values {
@@ -108,7 +122,6 @@ enum InvoiceVectorLogoJob {
     static let ttlSeconds = 300, maxActivePerTenant = 10, waitSeconds = 45.0
 
     static func run(_ payload: Payload, tracer: any InvoiceLogoTracing, on s: any SQLDatabase) async throws {
-        try await s.raw("DELETE FROM invoice_logo_checks WHERE expires_at < now()").run()
         guard let row = try await s.raw("SELECT content_type, input FROM invoice_logo_checks WHERE tenant_id = \(bind: payload.tenant_id) AND id = \(bind: payload.logo_check_id) AND result IS NULL").first() else { return }
         var result: InvoiceVectorLogo.Checked?, problem: String?
         do { result = try await tracer.trace(try row.decode(column: "input", as: Data.self), contentType: try row.decode(column: "content_type", as: String.self)) }

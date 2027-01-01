@@ -13,8 +13,10 @@ final class InvoiceVectorLogoCheckTests: XCTestCase {
     private func code(_ data: Data) -> String {
         do { _ = try InvoiceVectorLogo.check(data); return "accepted" } catch let e as HubError { return e.errors.first?.code ?? "?" } catch { return "\(error)" }
     }
-    private func expect(_ expected: String, _ body: String, root: String = #"viewBox="0 0 300 120""#, head: String = "", line: UInt = #line) {
-        XCTAssertEqual(code(TestVectors.svg(body, root: root, head: head)), expected, body, line: line)
+    private func expect(_ expected: String, _ body: String, root: String = #"viewBox="0 0 300 120""#, head: String = "", orUnsupported: Bool = false, line: UInt = #line) {
+        let found = code(TestVectors.svg(body, root: root, head: head))
+        if orUnsupported, found == "unsupported" { return }
+        XCTAssertEqual(found, expected, String(body.prefix(300)), line: line)
     }
 
     func testScriptsAreRefused() {
@@ -37,6 +39,8 @@ final class InvoiceVectorLogoCheckTests: XCTestCase {
         expect("external", "<style>.a{cursor:url(//tracker.example/a)}</style>" + shape)
         expect("external", shape, head: #"<?xml-stylesheet href="http://tracker.example/a.css"?>"#)
         expect("unsupported", ##"<rect width="10" height="10" style="fill:u\72l(http://tracker.example/a)"/>"##)
+        expect("external", ##"<mask id="a"/><rect width="10" height="10" mask="url(#a&#x600;), url(http://tracker.example/x.svg#m)"/>"##, orUnsupported: true)
+        expect("unsupported", ##"<g id="a"/><use href="#%61"/>"## + shape); expect("unsupported", ##"<use href="#gone"/>"## + shape)
     }
 
     func testEntitiesAreRefused() {
@@ -57,6 +61,30 @@ final class InvoiceVectorLogoCheckTests: XCTestCase {
         expect("accepted", ##"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>"## + shape)
         expect("unsupported", ##"<rect width="10" height="10" fill="device-cmyk(0 1 1 0)"/>"##)
         expect("unsupported", "<style>g > rect{fill:red}</style>" + shape)
+    }
+
+    /// What the browser and the printer would read differently is refused, so the picture on the page is the one on paper.
+    func testOnlyValuesEveryoneReadsAlikeAreTaken() {
+        for fill in ["#0a6", "#0a6f", "#00AA66", "Red", "none", "currentColor", "rgb(1, 2, 3)", "rgb(0%, 66.667175%, 39.99939%)", "rgba(1,2,3,.5)", "hsl(210, 100%, 50%)"] { expect("accepted", "<rect width=\"10\" height=\"10\" fill=\"\(fill)\"/>") }
+        for fill in ["rgb(255 0 0 / 50%)", "rgba(255,0,0,50%)", "hsl(210deg 100% 50%)", "rebeccapurple", "LinkText", "red/*c*/", "red !important", "var(--x)", "#12"] {
+            expect("unsupported", "<rect width=\"10\" height=\"10\" fill=\"\(fill)\"/>"); expect("unsupported", "<linearGradient><stop stop-color=\"\(fill)\"/></linearGradient>" + shape)
+        }
+        expect("unsupported", #"<g font-size="50"><rect width="1em" height="1em"/></g>"#); expect("accepted", #"<rect width="1e1" height="5mm" stroke-dasharray="1,2 3"/>"#)
+        expect("unsupported", "<style media=\"(prefers-color-scheme: dark)\">rect{fill:white}</style>" + shape); expect("accepted", "<style media=\"all\">rect{fill:white}</style>" + shape)
+        expect("unsupported", #"<circle r="5" pathLength="1" stroke-dasharray=".5"/>"#); expect("accepted", #"<circle r="5" pathLength="1"/>"#)
+        expect("unsupported", #"<g systemLanguage="xx"><rect width="1" height="1"/></g>"#)
+    }
+
+    /// Small files that would become a lot of work or text. Each has to be refused quickly, because this runs in the server itself.
+    func testFilesThatBlowUpAreRefusedQuickly() {
+        let started = Date(), many = String(repeating: "<g/>", count: 9000) + shape
+        expect("unsupported", "<style>*{fill:\(String(repeating: "A", count: 100_000))}</style>" + many)
+        expect("too_complex", "<style>*{fill:red}\(String(repeating: "/**/", count: 400_000))</style>" + many)
+        expect("too_complex", "<style>*{\(String(repeating: "fill:red;", count: 200_000))}</style>" + many)
+        expect("accepted", "<style>*{\(String(repeating: "fill:red;", count: 10_000))}\(String(repeating: "/**/", count: 9000))</style>" + many)
+        expect("too_complex", "<style>\(String(repeating: "a,", count: 50_000))a{fill:red}</style>" + many)
+        expect("too_complex", "<style>*{stroke-dasharray:\(String(repeating: "1 ", count: 2000))}</style>" + many)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 30)
     }
 
     func testSizeDepthAndNumberOfElementsAreLimited() {
@@ -86,7 +114,7 @@ final class InvoiceVectorLogoCheckTests: XCTestCase {
             <rect id="k" class="a" data-name="&lt;b&gt;" width="10" height="10" style="stroke:none;-inkscape-x:1"/>
             """##, root: #"viewBox="0,0,30 10" width="100mm" height="5mm" id="a&quot;b""#))
         XCTAssertEqual(checked.width, 30); XCTAssertEqual(checked.height, 10)
-        XCTAssertEqual(checked.svg, ##"<svg xmlns="http://www.w3.org/2000/svg" height="10" id="a&quot;b" viewBox="0 0 30 10" width="30"><rect fill="#00f" height="10" id="k" opacity=".5" stroke="none" width="10" style="mix-blend-mode:multiply"/></svg>"##)
+        XCTAssertEqual(checked.svg, ##"<svg xmlns="http://www.w3.org/2000/svg" height="10" id="i0" viewBox="0 0 30 10" width="30"><rect fill="#00f" height="10" id="i1" opacity=".5" stroke="none" width="10" style="mix-blend-mode:multiply"/></svg>"##)
         XCTAssertEqual(try InvoiceVectorLogo.check(Data(checked.svg.utf8)).svg, checked.svg, "a second look changes nothing")
         let measured = try InvoiceVectorLogo.check(TestVectors.svg(shape, root: #"width="25.4mm" height="2in""#))
         XCTAssertEqual(measured.width, 96, accuracy: 0.01); XCTAssertEqual(measured.height, 192, accuracy: 0.01)
@@ -117,6 +145,9 @@ final class InvoiceVectorLogoToolTests: XCTestCase {
             ("attachment", TestVectors.pdf(catalog: "/Names<</EmbeddedFiles<</Names[(a)5 0 R]>>>>", objects: ["<</Type/Filespec/F(a.txt)/EF<</F 6 0 R>>>>", "<</Type/EmbeddedFile/Length 1>>stream\na\nendstream"])),
             ("form", TestVectors.pdf(page: "/Annots[5 0 R]", catalog: "/AcroForm<</Fields[5 0 R]>>", objects: ["<</Type/Annot/Subtype/Widget/FT/Tx/T(a)/Rect[0 0 9 9]>>"])),
             ("text", TestVectors.pdf("BT /F 40 Tf 10 40 Td (Muster) Tj ET", resources: font)),
+            ("text", TestVectors.pdf("BT /F 40 Tf 10 40 Td (Muster) Tj ET", resources: "/Font<</F<</Subtype/Type1/BaseFont/Helvetica>>>>")),
+            ("text", TestVectors.pdf("0 0 9 9 re f BT /F 40 Tf 10 40 Td (Muster) Tj ET", resources: "/Font<</F 5 0 R>>", objects: ["<</Type/Font/Subtype/TrueType/BaseFont/Abc/FirstChar 0/LastChar 1/Widths[1 1]/FontDescriptor 6 0 R>>",
+                "<</Type/FontDescriptor/FontName/Abc/Flags 32/FontBBox[0 0 1 1]/ItalicAngle 0/Ascent 1/Descent 0/CapHeight 1/StemV 1/FontFile2 7 0 R>>", "<</Length 4>>stream\njunk\nendstream"])),
             ("picture", TestVectors.pdf("q 99 0 0 99 0 0 cm /I Do Q", resources: "/XObject<</I 5 0 R>>", objects: [pixel])),
             ("invalid", Data("%PDF-1.4\nnothing".utf8))]
         for (expected, file) in cases { let found = await code(file); XCTAssertEqual(found, expected, String(decoding: file.prefix(400), as: UTF8.self)) }

@@ -22,6 +22,7 @@ enum InvoicePreviewJob {
 
     static func handler(renderer: any InvoiceRendering, reportTools: InvoiceRenderTools? = nil, tracer: (any InvoiceLogoTracing)? = nil, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
         return { job, s in
+            try await s.raw("DELETE FROM invoice_logo_checks WHERE expires_at < now()").run()
             if let tracer, let check = try? JSONDecoder().decode(InvoiceVectorLogoJob.Payload.self, from: Data(job.payload.utf8)) {
                 return try await InvoiceVectorLogoJob.run(check, tracer: tracer, on: s)
             }

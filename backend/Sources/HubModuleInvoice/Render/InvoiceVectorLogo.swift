@@ -12,6 +12,7 @@ enum InvoiceVectorLogo {
     static let maxExpanded = 50_000
     /// Longest side compared to the shortest.
     static let maxRatio = 50.0
+    static let maxStyleBytes = 128 * 1024, maxRules = 1000
 
     struct Checked: Equatable, Sendable { let svg: String; let width: Double; let height: Double }
 
@@ -24,8 +25,9 @@ enum InvoiceVectorLogo {
         let root = try reader.read()
         try StyleSheet.resolve(root)
         useAlphaMasks(root)
-        var ids = Set<String>()
-        try clean(root, ids: &ids, isRoot: true)
+        var known: [String: String] = [:]
+        try clean(root, known: &known)
+        try renameIDs(root)
         guard hasShape(root) else { throw refused("invalid") }
         try limitExpansion(root)
 
@@ -33,7 +35,7 @@ enum InvoiceVectorLogo {
         root.attributes["viewBox"] = box; root.attributes["width"] = number(width); root.attributes["height"] = number(height)
         for name in ["x", "y", "preserveAspectRatio"] { root.attributes[name] = nil }
         var out = ""
-        write(root, isRoot: true, into: &out)
+        try write(root, isRoot: true, into: &out)
         return Checked(svg: out, width: width, height: height)
     }
 
@@ -220,26 +222,30 @@ enum InvoiceVectorLogo {
         "opacity", "clip-path", "clip-rule", "mask", "mask-type", "color", "display", "visibility", "overflow", "stop-color", "stop-opacity", "marker-start", "marker-mid", "marker-end", "paint-order"]
     /// Only valid inside `style`.
     private static let blending: Set<String> = ["mix-blend-mode", "isolation"]
-    private static let functions: Set<String> = ["url", "rgb", "rgba", "hsl", "hsla", "matrix", "translate", "scale", "rotate", "skewX", "skewY"]
+    /// Shown only under conditions, which paper does not have.
+    private static let conditions: Set<String> = ["systemLanguage", "requiredExtensions", "requiredFeatures"]
 
-    private static func clean(_ node: Node, ids: inout Set<String>, isRoot: Bool = false) throws {
-        for (key, value) in node.attributes {
+    /// `known`: one rule of a style sheet can give thousands of elements the same value; it is looked at once.
+    private static func clean(_ node: Node, known: inout [String: String]) throws {
+        for (key, raw) in node.attributes {
+            let value = raw.trimmed
             switch key {
-            case "filter": guard value.trimmed == "none" else { throw refused("effects") }; node.attributes[key] = nil
+            case "filter": guard value == "none" else { throw refused("effects") }; node.attributes[key] = nil
             case "marker":
-                for part in ["marker-start", "marker-mid", "marker-end"] where node.attributes[part] == nil { node.attributes[part] = try checked(value) }
+                for part in ["marker-start", "marker-mid", "marker-end"] where node.attributes[part] == nil { node.attributes[part] = try VectorValue.checked(value, for: part) }
                 node.attributes[key] = nil
             case "vector-effect", "transform-origin", "transform-box":
-                guard ["none", "0", "0 0", "0px 0px", "view-box"].contains(value.trimmed) else { throw refused("unsupported") }
+                guard ["none", "0", "0 0", "0px 0px", "view-box"].contains(value) else { throw refused("unsupported") }
                 node.attributes[key] = nil
-            case "href":
-                guard value.trimmed.hasPrefix("#") else { throw refused("external") }
-                node.attributes[key] = value.trimmed
-            case "id": if !ids.insert(value).inserted { node.attributes[key] = nil }
-            case _ where blending.contains(key):
-                guard value.trimmed.allSatisfy({ $0.isLetter || $0 == "-" }) else { throw refused("unsupported") }
-                node.attributes[key] = value.trimmed
-            case _ where geometry.contains(key) || painting.contains(key): node.attributes[key] = try checked(value)
+            case "pathLength":
+                guard (node.attributes["stroke-dasharray"] ?? "none").trimmed == "none" else { throw refused("unsupported") }
+                node.attributes[key] = nil
+            case "id": break
+            case _ where conditions.contains(key): throw refused("unsupported")
+            case _ where geometry.contains(key) || painting.contains(key) || blending.contains(key):
+                let same = key + "=" + value
+                if known[same] == nil { known[same] = try VectorValue.checked(value, for: key) }
+                node.attributes[key] = known[same]
             default: node.attributes[key] = nil
             }
         }
@@ -254,7 +260,7 @@ enum InvoiceVectorLogo {
             if child.name == "image" || child.name == "feImage" { throw refused("picture") }
             if child.name == "a" { throw refused("external") }
             guard shapes.contains(child.name) || containers.contains(child.name) else { throw refused("unsupported") }
-            try clean(child, ids: &ids)
+            try clean(child, known: &known)
             kept.append(child)
         }
         node.children = kept
@@ -263,34 +269,26 @@ enum InvoiceVectorLogo {
     private static func hasText(_ node: Node) -> Bool { !node.text.allSatisfy(\.isWhitespace) || node.attributes["href"] != nil || node.children.contains(where: hasText) }
     private static func hasShape(_ node: Node) -> Bool { shapes.contains(node.name) || node.children.contains(where: hasShape) }
 
-    /// Only known functions, and `url()` only within the file. A backslash could hide either.
-    static func checked(_ value: String) throws -> String {
-        guard value.utf8.contains(0x28) || value.utf8.contains(0x5C) else { return value }
-        guard !value.contains("\\") else { throw refused("unsupported") }
-        var rest = value[...]
-        while let open = rest.firstIndex(of: "(") {
-            let name = rest[..<open].reversed().prefix { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }.reversed()
-            let after = rest[rest.index(after: open)...]
-            guard let close = after.firstIndex(of: ")") else { throw refused("invalid") }
-            if String(name).lowercased() == "url" {
-                let target = after[..<close].trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n\"'"))
-                guard target.hasPrefix("#") else { throw refused("external") }
-            } else if !functions.contains(String(name)) { throw refused("unsupported") }
-            rest = after[after.index(after: close)...]
+    /// Every id gets a short name of its own, and every reference has to find one: what is counted here is then what every reader of the file follows.
+    private static func renameIDs(_ root: Node) throws {
+        var names: [String: String] = [:]
+        func collect(_ n: Node) {
+            if let id = n.attributes["id"] { if names[id] == nil { names[id] = "i\(names.count)"; n.attributes["id"] = names[id] } else { n.attributes["id"] = nil } }
+            n.children.forEach(collect)
         }
-        return value
+        func point(_ n: Node) throws {
+            for key in references { if let value = n.attributes[key], let (target, rest) = VectorValue.reference(value, for: key) {
+                guard let name = names[target] else { throw refused("unsupported") }
+                n.attributes[key] = key == "href" ? "#" + name : "url(#\(name))" + rest
+            } }
+            try n.children.forEach(point)
+        }
+        collect(root)
+        try point(root)
     }
 
-    /// Ids a node points to.
-    private static func targets(_ node: Node) -> [String] {
-        var out: [String] = []
-        if let href = node.attributes["href"] { out.append(String(href.dropFirst())) }
-        for key in ["fill", "stroke", "clip-path", "mask", "marker-start", "marker-mid", "marker-end"] {
-            guard let value = node.attributes[key], let hash = value.firstIndex(of: "#"), value.lowercased().contains("url("), let end = value[hash...].firstIndex(of: ")") else { continue }
-            out.append(value[value.index(after: hash)..<end].trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n\"'")))
-        }
-        return out
-    }
+    private static let references = ["href", "fill", "stroke", "clip-path", "mask", "marker-start", "marker-mid", "marker-end"]
+    private static func targets(_ node: Node) -> [String] { references.compactMap { key in node.attributes[key].flatMap { VectorValue.reference($0, for: key)?.target } } }
 
     private static func limitExpansion(_ root: Node) throws {
         var byID: [String: Node] = [:], cost: [ObjectIdentifier: Int] = [:], active = Set<ObjectIdentifier>()
@@ -338,7 +336,7 @@ enum InvoiceVectorLogo {
     /// The shape comes from `viewBox`; only a file without one is measured by width and height.
     private static func size(_ root: Node) throws -> (String, Double, Double) {
         var box: [Double]
-        if let raw = root.attributes["viewBox"] { box = raw.split(whereSeparator: { $0.isWhitespace || $0 == "," }).compactMap { Double($0) } }
+        if let raw = root.attributes["viewBox"] { box = raw.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map { Double($0) ?? .nan } }
         else if let w = length(root.attributes["width"]), let h = length(root.attributes["height"]) { box = [0, 0, w, h] }
         else { throw refused("size") }
         guard box.count == 4, box.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }), box[2] >= 0.01, box[3] >= 0.01, max(box[2], box[3]) / min(box[2], box[3]) <= maxRatio else { throw refused("size") }
@@ -357,21 +355,18 @@ enum InvoiceVectorLogo {
 
     // MARK: Writing
 
-    private static func write(_ node: Node, isRoot: Bool = false, into out: inout String) {
+    private static func write(_ node: Node, isRoot: Bool = false, into out: inout String) throws {
         out += "<" + node.name
         if isRoot { out += " xmlns=\"\(svgSpace)\"" }
-        for (key, value) in node.attributes.sorted(by: { $0.key < $1.key }) where !blending.contains(key) { out += " \(key)=\"\(escaped(value))\"" }
+        for (key, value) in node.attributes.sorted(by: { $0.key < $1.key }) where !blending.contains(key) { out += " \(key)=\"\(value)\"" }
         let style = blending.sorted().compactMap { key in node.attributes[key].map { "\(key):\($0)" } }
         if !style.isEmpty { out += " style=\"\(style.joined(separator: ";"))\"" }
+        // Rules of a style sheet may reach every element: the text must not outgrow the file by much
+        guard out.utf8.count <= 2 * maxBytes else { throw refused("too_complex") }
         if node.children.isEmpty { out += "/>"; return }
         out += ">"
-        for child in node.children { write(child, into: &out) }
+        for child in node.children { try write(child, into: &out) }
         out += "</\(node.name)>"
-    }
-
-    private static func escaped(_ s: String) -> String {
-        guard s.utf8.contains(where: { $0 == 0x26 || $0 == 0x3C || $0 == 0x3E || $0 == 0x22 }) else { return s }
-        return s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     // MARK: Style sheets
@@ -379,7 +374,7 @@ enum InvoiceVectorLogo {
     /// Resolves `<style>` and `style="…"` into attributes: element, class and id selectors, as drawing programs write them. Anything else is refused,
     /// because a rule left out would change the look.
     enum StyleSheet {
-        private struct Rule { let element: String?, classes: [String], ids: [String], declarations: [(String, String)], order: Int
+        private struct Rule { let element: String?, classes: [String], ids: [String], declarations: [String: String], order: Int
             var weight: (Int, Int, Int, Int) { (ids.count, classes.count, element == nil ? 0 : 1, order) }
         }
         /// Words about text, and hints for the screen: without text they change nothing.
@@ -388,9 +383,8 @@ enum InvoiceVectorLogo {
 
         static func resolve(_ root: InvoiceVectorLogo.Node) throws {
             var rules: [Rule] = []
-            func collect(_ n: InvoiceVectorLogo.Node) throws { if n.name == "style" { rules += try parse(n.text, from: rules.count) }; for c in n.children { try collect(c) } }
+            func collect(_ n: InvoiceVectorLogo.Node) throws { if n.name == "style" { try add(n, to: &rules) }; for c in n.children { try collect(c) } }
             try collect(root)
-            guard rules.count <= 2000 else { throw refused("too_complex") }
             let ordered = rules.sorted { $0.weight < $1.weight }
             func apply(_ n: InvoiceVectorLogo.Node) throws {
                 let classes = Set((n.attributes["class"] ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
@@ -403,12 +397,10 @@ enum InvoiceVectorLogo {
             try apply(root)
         }
 
-        private static func parse(_ source: String, from start: Int) throws -> [Rule] {
-            var text = source, rules: [Rule] = []
-            while let open = text.range(of: "/*") {
-                guard let close = text.range(of: "*/", range: open.upperBound..<text.endIndex) else { throw refused("invalid") }
-                text.replaceSubrange(open.lowerBound..<close.upperBound, with: " ")
-            }
+        private static func add(_ node: InvoiceVectorLogo.Node, to rules: inout [Rule]) throws {
+            guard node.text.utf8.count <= maxStyleBytes else { throw refused("too_complex") }
+            guard ["", "all", "print"].contains((node.attributes["media"] ?? "").trimmed.lowercased()) else { throw refused("unsupported") }
+            let text = try withoutComments(node.text)
             let lower = text.lowercased()
             if lower.contains("@import") { throw refused("external") }
             if lower.contains("@font-face") { throw refused("text") }
@@ -418,6 +410,7 @@ enum InvoiceVectorLogo {
                 guard let close = rest[open...].firstIndex(of: "}") else { throw refused("invalid") }
                 let found = try declarations(String(rest[rest.index(after: open)..<close]))
                 for selector in rest[..<open].split(separator: ",", omittingEmptySubsequences: false) {
+                    guard rules.count < maxRules else { throw refused("too_complex") }
                     let s = String(selector).trimmed
                     guard s.range(of: #"^(\*|[A-Za-z][A-Za-z0-9]*)?([.#][A-Za-z_-][A-Za-z0-9_-]*)*$"#, options: .regularExpression) != nil, !s.isEmpty else { throw refused("unsupported") }
                     var element = "", classes: [String] = [], ids: [String] = [], kind: Character = " "
@@ -425,31 +418,121 @@ enum InvoiceVectorLogo {
                         if c == "." { classes.append(""); kind = c } else if c == "#" { ids.append(""); kind = c }
                         else if kind == "." { classes[classes.count - 1].append(c) } else if kind == "#" { ids[ids.count - 1].append(c) } else { element.append(c) }
                     }
-                    rules.append(Rule(element: element.isEmpty || element == "*" ? nil : element, classes: classes, ids: ids, declarations: found, order: start + rules.count))
+                    rules.append(Rule(element: element.isEmpty || element == "*" ? nil : element, classes: classes, ids: ids, declarations: found, order: rules.count))
                 }
                 rest = rest[rest.index(after: close)...]
             }
             guard String(rest).trimmed.isEmpty else { throw refused("invalid") }
-            return rules
         }
 
-        private static func declarations(_ text: String) throws -> [(String, String)] {
-            try text.split(separator: ";").compactMap { part in
+        private static func withoutComments(_ text: String) throws -> String {
+            let bytes = Array(text.utf8)
+            var out: [UInt8] = [], i = 0
+            while i < bytes.count {
+                guard bytes[i] == 0x2F, i + 1 < bytes.count, bytes[i + 1] == 0x2A else { out.append(bytes[i]); i += 1; continue }
+                i += 2
+                while i + 1 < bytes.count, !(bytes[i] == 0x2A && bytes[i + 1] == 0x2F) { i += 1 }
+                guard i + 1 < bytes.count else { throw refused("invalid") }
+                i += 2
+                out.append(0x20)
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+
+        /// The last one of a name wins.
+        private static func declarations(_ text: String) throws -> [String: String] {
+            guard text.utf8.count <= maxStyleBytes else { throw refused("too_complex") }
+            var out: [String: String] = [:]
+            for part in text.split(separator: ";") {
                 let s = String(part).trimmed
-                if s.isEmpty { return nil }
+                if s.isEmpty { continue }
                 guard let colon = s.firstIndex(of: ":") else { throw refused("invalid") }
                 let key = String(s[..<colon]).trimmed.lowercased(), value = String(s[s.index(after: colon)...]).trimmed
-                // Checked here too: an ignored word must not hide a way out of the file
-                _ = key.hasPrefix("font") ? value : try checked(value)
-                if painting.contains(key) || blending.contains(key) || ["filter", "marker", "vector-effect", "transform-origin", "transform-box"].contains(key) {
-                    guard !value.contains("!") else { throw refused("unsupported") }
-                    return (key, value)
-                }
-                if ignored.contains(where: key.hasPrefix) { return nil }
-                throw refused("unsupported")
+                if painting.contains(key) || blending.contains(key) { out[key] = try VectorValue.checked(value, for: key) }
+                else if ["filter", "marker", "vector-effect", "transform-origin", "transform-box"].contains(key) { out[key] = value }
+                else if ignored.contains(where: key.hasPrefix) { if value.lowercased().contains("url") { throw refused("external") } }
+                else { throw refused("unsupported") }
             }
+            return out
         }
     }
 }
 
-private extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
+/// Values as they are written again: ASCII only, in forms that the browser and the printer read alike. Everything else is refused, because a colour one of
+/// them does not know would be black on paper.
+enum VectorValue {
+    private static let colours: Set<String> = ["fill", "stroke", "stop-color", "color"]
+    private static let transforms: Set<String> = ["transform", "gradientTransform", "patternTransform"]
+    /// Values that are no lengths.
+    private static let free: Set<String> = ["d", "points", "viewBox", "preserveAspectRatio", "orient"]
+    private static let units: Set<String> = ["", "px", "pt", "pc", "mm", "cm", "in", "%"]
+    private static let words = Set("""
+        aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod \
+        darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey \
+        dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue \
+        lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon \
+        mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab \
+        orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver \
+        skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen none transparent inherit
+        """.split(separator: " ").map(String.init))
+
+    private static func refused(_ code: String) -> HubError { InvoiceVectorLogo.refused(code) }
+    private static func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
+
+    /// The id a value points to, and what follows the reference (a colour to fall back to).
+    static func reference(_ value: String, for key: String) -> (target: String, rest: String)? {
+        if key == "href" { return value.hasPrefix("#") ? (String(value.dropFirst()), "") : nil }
+        guard value.hasPrefix("url(#"), let end = value.unicodeScalars.firstIndex(of: ")") else { return nil }
+        return (String(value.unicodeScalars[value.unicodeScalars.index(value.startIndex, offsetBy: 5)..<end]), String(value.unicodeScalars[value.unicodeScalars.index(after: end)...]))
+    }
+
+    static func checked(_ value: String, for key: String) throws -> String {
+        if key == "href" {
+            guard value.hasPrefix("#") else { throw refused("external") }
+            return value
+        }
+        let isColour = colours.contains(key)
+        if isColour || ["clip-path", "mask", "marker-start", "marker-mid", "marker-end"].contains(key) {
+            guard value.utf8.count <= 1000 else { throw refused("unsupported") }
+            if value.lowercased().hasPrefix("url(") {
+                let scalars = value.unicodeScalars
+                guard let end = scalars.firstIndex(of: ")") else { throw refused("invalid") }
+                let inside = String(scalars[scalars.index(scalars.startIndex, offsetBy: 4)..<end]).trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n\"'"))
+                guard inside.hasPrefix("#") else { throw refused("external") }
+                let rest = String(scalars[scalars.index(after: end)...]).trimmed
+                guard rest.isEmpty || isColour else { throw refused("unsupported") }
+                return "url(\(inside))" + (rest.isEmpty ? "" : " " + (try colour(rest)))
+            }
+            if isColour { return try colour(value) }
+            guard value == "none" || value == "inherit" else { throw refused(value.lowercased().contains("url") ? "external" : "unsupported") }
+            return value
+        }
+        if key == "d" || key == "points" {
+            guard value.utf8.allSatisfy({ (0x2B...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) || [0x20, 0x09, 0x0A, 0x0D].contains($0) }) else { throw refused("invalid") }
+            return value
+        }
+        guard value.utf8.count <= 4096, matches(value, transforms.contains(key) ? #"^[A-Za-z0-9 \t\r\n.,()+-]*$"# : #"^[A-Za-z0-9 \t\r\n.,%+-]*$"#) else { throw refused(value.lowercased().contains("url") ? "external" : "unsupported") }
+        if transforms.contains(key) {
+            guard matches(value, #"^((matrix|translate|scale|rotate|skewX|skewY)[ \t\r\n]*\([^()A-DF-Za-df-z]*\)[ \t\r\n,]*)*$"#) else { throw refused("unsupported") }
+        } else if !free.contains(key), value.utf8.first.map({ (0x30...0x39).contains($0) || [0x2B, 0x2D, 0x2E].contains($0) }) == true {
+            for part in value.split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+                // „1e3“ is a number, „1em“ a length that depends on a font
+                guard let number = part.range(of: #"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?"#, options: .regularExpression), units.contains(String(part[number.upperBound...])) else { throw refused("unsupported") }
+            }
+        }
+        return value
+    }
+
+    private static func colour(_ value: String) throws -> String {
+        let small = value.lowercased()
+        if small == "currentcolor" { return "currentColor" }
+        if words.contains(small) || matches(small, "^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$") { return small }
+        let number = #"[ \t\r\n]*[0-9]*\.?[0-9]+[ \t\r\n]*"#
+        guard matches(small, "^(rgba?\\((\(number),\(number),\(number)|\(number)%[ ]*,\(number)%[ ]*,\(number)%[ ]*)|hsla?\\(\(number),\(number)%[ ]*,\(number)%[ ]*)(,\(number))?\\)$") else {
+            throw refused(small.contains("url") ? "external" : "unsupported")
+        }
+        return small
+    }
+}
+
+fileprivate extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }

@@ -3,7 +3,7 @@ import HubCore
 
 // Card E17CDF68: SVG and PDF logos. Expand-only:
 //  - `invoice_layout_assets`: two more types; `print_svg` is the checked SVG that is printed and shown, the uploaded file stays for the export.
-//  - `invoice_logo_checks`: a file on its way through the worker, gone with the answer and after five minutes at the latest.
+//  - `invoice_logo_checks`: a file on its way through the worker, gone with the answer. One left behind by a stopped instance expires after five minutes and goes with the next preview or check.
 struct CreateInvoiceVectorLogos: AsyncMigration {
     let name = "invoice_060_vector_logos"
 

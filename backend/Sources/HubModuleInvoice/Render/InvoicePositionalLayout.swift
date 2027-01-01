@@ -47,7 +47,7 @@ struct InvoicePositionalLayout: Sendable, Equatable {
     static let fileFormat = "lab.layout", fileVersion = 1
     static let maxFileBytes = 20 * 1024 * 1024
     /// Limits for the layout without its pictures; the reference letterhead has 67 elements and 40 KB.
-    static let maxDocumentBytes = 1024 * 1024, maxElements = 1000, maxMedia = 20
+    static let maxDocumentBytes = 1024 * 1024, maxElements = 1000, maxMedia = 20, maxVectors = 3
 
     /// The two groups of texts a person can give a font of their own.
     enum FontArea: String, Codable, Sendable, CaseIterable { case letterhead, document }
@@ -127,6 +127,8 @@ struct InvoicePositionalLayout: Sendable, Equatable {
                       bytes.count <= InvoiceLogo.maxBytes, let type = InvoiceLogo.detect([UInt8](bytes.prefix(1024))), InvoiceLogo.vectorTypes.contains(type) {
                 let sha = InvoiceValidation.sha256([bytes])
                 if !vectors.contains(where: { $0.sha256 == sha }) { vectors.append((sha, (type, bytes))) }
+                // Each one is checked by the worker while the import waits
+                guard vectors.count <= maxVectors else { throw InvoiceError.invalid("file", "too_many_pictures") }
                 item["sha256"] = .string(sha)
             }
             item["data"] = nil
