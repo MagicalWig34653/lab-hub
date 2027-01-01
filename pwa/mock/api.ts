@@ -410,7 +410,7 @@ export function createMockApi(): MockApi {
 		const method = req.method ?? 'GET';
 		const write = method !== 'GET' && method !== 'HEAD';
 		const raw = write ? await readRaw(req) : Buffer.alloc(0);
-		const isBinary = (req.headers['content-type'] ?? '').match(/^(application\/octet-stream|image\/)/) !== null;
+		const isBinary = (req.headers['content-type'] ?? '').match(/^(application\/(octet-stream|pdf)$|image\/)/) !== null;
 		const body = write && !isBinary ? parseBody(raw) : {};
 		const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
 
