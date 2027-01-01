@@ -33,7 +33,7 @@ struct CreateDMSContactErasure: AsyncMigration {
 /// Card 4251CA76 (WP-H3): suggestions to file a document under a contact name what the document and the contact have in common. They go with the
 /// contact, whether open or decided. An imported document without any other open suggestion is no longer waiting for review (`DMSImportStatus`).
 struct CreateDMSContactSuggestionErasure: AsyncMigration {
-    let name = "dms_055_contact_suggestion_erasure"
+    let name = "dms_056_contact_suggestion_erasure"
 
     func prepare(on db: any Database) async throws {
         try await run(db, [
