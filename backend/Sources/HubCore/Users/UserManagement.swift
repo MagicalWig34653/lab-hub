@@ -84,7 +84,7 @@ enum UserManagement {
     /// Serializes all changes to accounts, so that two operators cannot remove each other at the same moment.
     private static let lock: Int64 = 0x4C41_4248_5553_52
 
-    private struct Target: Sendable { let id: UUID; let pending, disabled, isOperator: Bool }
+    private struct Target: Sendable { let id: UUID; let name: String; let mayCreateCompany: Bool; let pending, disabled, isOperator: Bool }
 
     static func name(_ raw: Any?) throws -> String {
         guard let name = (raw as? String).flatMap(TenancyService.cleanName) else { throw HubError.invalid("display_name") }
@@ -118,11 +118,11 @@ enum UserManagement {
         return user
     }
 
-    /// What the operator did to the own account, newest first.
+    /// What the operator did to the own account, newest first. At most five of a kind, so that nothing pushes a sign-in link out of view.
     static func events(of user: UUID, on s: any SQLDatabase) async throws -> [[String: Any]] {
         try await s.raw("""
-            SELECT action, at FROM audit_log WHERE subject_type = 'user' AND subject_id = \(bind: user.uuidString) AND action LIKE 'user.%'
-              AND action <> 'user.created' ORDER BY id DESC LIMIT 20
+            SELECT action, at FROM (SELECT id, action, at, row_number() OVER (PARTITION BY action ORDER BY id DESC) AS n FROM audit_log WHERE subject_type = 'user' AND subject_id = \(bind: user.uuidString) AND action LIKE 'user.%'
+              AND action <> 'user.created') e WHERE n <= 5 ORDER BY id DESC LIMIT 50
             """).all().map { ["action": try $0.decode(column: "action", as: String.self), "at": iso(try $0.decode(column: "at", as: Date.self))] }
     }
 
@@ -133,11 +133,16 @@ enum UserManagement {
         try await inTransaction(db) { s in
             try await s.raw("SELECT pg_advisory_xact_lock(\(bind: lock))").run()
             guard try await isInstanceOperator(actor, on: s) else { throw HubError(.forbidden, "forbidden") }
-            try await s.raw("SELECT id FROM tenants WHERE id IN (SELECT tenant_id FROM memberships WHERE user_id = \(bind: id)) ORDER BY id FOR UPDATE").run()
+            let locked = try await s.raw("SELECT id FROM tenants WHERE id IN (SELECT tenant_id FROM memberships WHERE user_id = \(bind: id)) ORDER BY id FOR UPDATE").all()
+                .map { try $0.decode(column: "id", as: UUID.self) }
             guard let row = try await s.raw("""
-                SELECT handle IS NULL AS pending, disabled_at IS NOT NULL AS disabled, is_operator FROM users WHERE id = \(bind: id) AND deleted_at IS NULL FOR UPDATE
+                SELECT display_name, may_create_company, handle IS NULL AS pending, disabled_at IS NOT NULL AS disabled, is_operator FROM users WHERE id = \(bind: id) AND deleted_at IS NULL FOR UPDATE
                 """).first() else { throw HubError(.notFound, "not_found") }
-            return try await body(s, Target(id: id, pending: try row.decode(column: "pending", as: Bool.self), disabled: try row.decode(column: "disabled", as: Bool.self),
+            // Joined another company in between: its last owner would be counted without its lock. Trying again is enough.
+            guard try await s.raw("SELECT 1 AS x FROM memberships WHERE user_id = \(bind: id) AND NOT (tenant_id = ANY (\(bind: locked)::uuid[])) LIMIT 1").first() == nil
+            else { throw HubError(.conflict, "conflict") }
+            return try await body(s, Target(id: id, name: try row.decode(column: "display_name", as: String.self), mayCreateCompany: try row.decode(column: "may_create_company", as: Bool.self),
+                                            pending: try row.decode(column: "pending", as: Bool.self), disabled: try row.decode(column: "disabled", as: Bool.self),
                                             isOperator: try row.decode(column: "is_operator", as: Bool.self)))
         }
     }
@@ -194,13 +199,14 @@ enum UserManagement {
         }
     }
 
-    static func update(_ id: UUID, _ changes: UserChanges, by actor: UUID, requestID: String, on db: any Database) async throws -> ManagedUser {
+    /// `forOperators: false` (MCP): unblocking an operator would give the right back.
+    static func update(_ id: UUID, _ changes: UserChanges, by actor: UUID, forOperators: Bool = true, requestID: String, on db: any Database) async throws -> ManagedUser {
         try await change(id, by: actor, on: db) { s, target in
-            if let name = changes.displayName {
+            if let name = changes.displayName, name != target.name {
                 try await s.raw("UPDATE users SET display_name = \(bind: name) WHERE id = \(bind: id)").run()
                 try await record("user.renamed", id, by: actor, requestID: requestID, on: s)
             }
-            if let allowed = changes.mayCreateCompany {
+            if let allowed = changes.mayCreateCompany, allowed != target.mayCreateCompany {
                 try await s.raw("UPDATE users SET may_create_company = \(bind: allowed) WHERE id = \(bind: id)").run()
                 try await record(allowed ? "user.company_allowed" : "user.company_denied", id, by: actor, requestID: requestID, on: s)
             }
@@ -214,6 +220,7 @@ enum UserManagement {
                 try await record(isOperator ? "user.operator_granted" : "user.operator_revoked", id, by: actor, requestID: requestID, on: s)
             }
             if let disabled = changes.disabled, disabled != target.disabled {
+                if !disabled, target.isOperator, !forOperators { throw HubError(.forbidden, "forbidden") }
                 if disabled {
                     try await requireAnotherOperator(than: target, actor: actor, on: s)
                     try await requireAnotherOwner(than: target, actor: actor, on: s)

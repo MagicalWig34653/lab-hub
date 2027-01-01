@@ -7,6 +7,8 @@ import XCTVapor
 
 /// Card 093FA4B6: what the independent security review found. The races are made certain by a transaction that holds the lock.
 final class AccountReviewTests: UserManagementTestBase, @unchecked Sendable {
+    override var testModules: [any HubModule] { [DMSModule(objectStore: ObjectStoreConfig(kind: .db), maxUploadBytes: 1_000_000)] }
+
     private func uuid(_ s: TestSession) throws -> UUID { try XCTUnwrap(UUID(uuidString: s.userID)) }
 
     /// Runs `request` while another transaction holds the row `lock` names, does `meanwhile`, then lets go.

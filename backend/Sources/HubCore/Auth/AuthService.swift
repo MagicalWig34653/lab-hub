@@ -11,8 +11,8 @@ struct AuthService: Sendable {
 
     static let handlePattern = "^[a-z0-9][a-z0-9._-]{2,31}$"
     static let challengeTTLSeconds = 300
-    /// Handles one invitation may try per hour: `handle_taken` must not become a way to list accounts.
-    static let handleAttempts = 20
+    /// Handles that may be tried per hour with all links of one person: `handle_taken` must not become a way to list accounts.
+    static let handleAttempts = 60
     static let defaultTenantName = "Meine Firma"
     static let bootstrapLock: Int64 = 0x4C41_4248_5553  // Advisory-Lock: genau ein erster Nutzer
 
@@ -243,7 +243,7 @@ struct AuthService: Sendable {
             if let existing = account.handle { handle = existing; displayName = account.displayName; known = true }
         }
         if !known { try Self.validate(handle: handle, displayName: displayName) }
-        if let open, !known, try await !RateLimiter(max: Self.handleAttempts, windowSeconds: 3600).hit("register:" + open.id.uuidString, on: db) {
+        if let open, !known, try await !RateLimiter(max: Self.handleAttempts, windowSeconds: 3600).hit("register:" + open.createdBy.uuidString, on: db) {
             throw HubError(.tooManyRequests, "too_many_requests", headers: ["Retry-After": "3600"])
         }
         return try await inTransaction(db) { [userID, handle, displayName, known] s in
@@ -263,7 +263,7 @@ struct AuthService: Sendable {
         else { throw HubError(.badRequest, "passkey_invalid") }
         return try await inTransaction(db) { s in
             guard let used = try await s.raw("""
-                UPDATE invitations SET used_at = now() WHERE id = \(bind: invitationID) AND used_at IS NULL AND expires_at > now()
+                UPDATE invitations SET used_at = now() WHERE id = \(bind: invitationID) AND used_at IS NULL AND expires_at > clock_timestamp()
                 RETURNING created_by, tenant_id, role, user_id
                 """).first(), let purpose = try Self.purpose(used) else { throw HubError(.gone, "invitation_invalid") }
             guard case .company(let tenantID, let role) = purpose else {

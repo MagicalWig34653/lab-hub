@@ -54,9 +54,9 @@ public enum WebhookDelivery {
 
     private struct Payload: Decodable { let delivery_id: UUID }
 
-    /// An endpoint `w` works, like an access token, only while the person who connected it belongs to the company: someone who
+    /// An endpoint `w` works, like an access token, only while the person who connected it belongs to the company and is not blocked: someone who
     /// left must not keep receiving its events at an address of their own.
-    static let creatorIsMember = "EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = w.tenant_id AND m.user_id = w.created_by)"
+    static let creatorIsMember = "EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = w.tenant_id AND m.user_id = w.created_by AND u.disabled_at IS NULL)"
 
     private static func deliver(_ job: ClaimedJob, box: SecretBox?, policy: NetworkTargetPolicy, resolver: NetworkTarget.Resolver, on s: any SQLDatabase) async throws {
         guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }

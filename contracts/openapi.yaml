@@ -1257,7 +1257,7 @@ paths:
   /api/v1/me/account-events:
     get:
       operationId: listAccountEvents
-      summary: What the operator changed on the own account, newest first (at most 20)
+      summary: What the operator changed on the own account, newest first (at most five of a kind)
       security: [{ bearer: [] }, { cookie: [] }]
       responses:
         "200":

@@ -111,7 +111,7 @@ enum ApiTokens {
     }
 
     /// Erstellt ein Token; der Klartext steht nur in dieser Antwort. `scopes`: die von den installierten Modulen deklarierten Scopes.
-    static func create(user: UUID, body: [String: Any], scopes: Set<String>, requestID: String, on db: any Database) async throws -> Out {
+    static func create(user: UUID, session: UUID, body: [String: Any], scopes: Set<String>, requestID: String, on db: any Database) async throws -> Out {
         for key in body.keys where !["name", "scopes", "expires_in_days", "tenant_id"].contains(key) { throw HubError.invalid(key, "unknown") }
         guard let name = (body["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), (1...80).contains(name.count),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw HubError.invalid("name") }
@@ -131,6 +131,7 @@ enum ApiTokens {
         let token = newToken()
         let scopeList = Array(Set(requested)).sorted()
         return try await inTransaction(db) { s in
+            try await holdSession(session, of: user, on: s)
             guard let row = try await s.raw("""
                 INSERT INTO api_tokens (user_id, tenant_id, name, token_hash, scopes, expires_at)
                 VALUES (\(bind: user), \(bind: tenant), \(bind: name), \(bind: AuthSecrets.hash(token)), \(bind: scopeList)::text[], now() + (\(bind: days)::bigint * interval '1 day'))
@@ -221,7 +222,7 @@ package func registerApiTokenRoutes(_ app: Application) {
         let scopes = req.application.hubModules.tokenScopes
             .union(user.isOperator ? SystemScope.all : [])
             .union(TenantScope.all)
-        let created = try await ApiTokens.create(user: user.id, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
+        let created = try await ApiTokens.create(user: user.id, session: try req.requireAuth().sessionID, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
         return try jsonResponse(try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)), status: .created)
     }
     api.delete(":token") { req async throws -> Response in

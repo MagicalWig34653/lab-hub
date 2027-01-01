@@ -984,7 +984,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What the operator changed on the own account, newest first (at most 20) */
+        /** What the operator changed on the own account, newest first (at most five of a kind) */
         get: operations["listAccountEvents"];
         put?: never;
         post?: never;

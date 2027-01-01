@@ -39,7 +39,7 @@ func userMCPTools(auth: AuthService?) -> [MCPTool] {
         }
     }
     func setBlocked(_ blocked: Bool) -> @Sendable (MCPContext, UUID) async throws -> Data {
-        { context, id in try mcpResult(try await UserManagement.update(id, UserChanges(disabled: blocked), by: context.user, requestID: context.requestID, on: context.db)) }
+        { context, id in try mcpResult(try await UserManagement.update(id, UserChanges(disabled: blocked), by: context.user, forOperators: false, requestID: context.requestID, on: context.db)) }
     }
     return [
         MCPTool(name: "user_list", title: "List the accounts of this installation",
@@ -67,7 +67,7 @@ func userMCPTools(auth: AuthService?) -> [MCPTool] {
         },
         onUser("user_block", "Block an account", "Ends all sessions, apps, tokens and AI connections of the person at once and refuses new sign-ins. Ask the person you work for before calling it.",
                destructive: true, setBlocked(true)),
-        onUser("user_unblock", "Unblock an account", "Lets the person sign in again. Ended sessions, apps and tokens stay ended.", setBlocked(false)),
+        onUser("user_unblock", "Unblock an account", "Lets the person sign in again. Ended sessions, apps and tokens stay ended. Operators are unblocked in the app only.", setBlocked(false)),
         onUser("user_new_link", "Create a new sign-in link", "One-time link with which the person adds a new passkey. Ends all current sessions and apps of the person, who sees this in the own account. "
                + "Show the link only to the person who asked. Links for operators are created in the app only.", destructive: true) { context, id in
             try mcpResult(try await UserManagement.newLink(id, by: context.user, forOperators: false, auth: try service(), requestID: context.requestID, on: context.db))

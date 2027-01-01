@@ -19,7 +19,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | K5 | Kontakte und `links` | K2, K4 | M | P K6, K7 | fertig (435ab05, 8dbdb3d; Übergabe `docs/handoff/WP-K5.md`) |
 | | K6 | Zähler-Erweiterung (transaktional, Schlüsselraum) | K0 | S | P K3, K5 | fertig (0c9af59; Übergabe `docs/handoff/WP-K6.md`) |
 | | K7 | Events/Outbox, Webhooks | K3 | M | P K5 | fertig (Branch brain/webhooks-6c642911) |
-| | K12 | Nutzerverwaltung (Karte 093FA4B6): Konten, eigene Firma, Einladung per Kennung, Verlassen; Server und MCP im ersten PR, Oberfläche im zweiten | K1, K2 | L | | Server und MCP fertig, Oberfläche in Arbeit |
+| | K12 | Nutzerverwaltung (Karte 093FA4B6): Konten, eigene Firma, Einladung per Kennung, Verlassen; Server und MCP im ersten PR, Oberfläche im zweiten | K1, K2 | L | | Server und MCP fertig, Oberfläche in Arbeit ([Handoff](handoff/WP-K12.md)) |
 | 1 DMS M1 | D1 | ObjectStore (FS, DB, S3), `files`, Hash | K0 | M | P K1, K4 | fertig (235378a; S3 17.12., `docs/ANLEITUNG-S3.md`; Übergabe `docs/handoff/WP-D1.md`) |
 | | D2 | DMS-Kern: Dokumente, Upload, Stammdaten, Papierkorb | K3, K5, D1 | L | | fertig (d356350; Übergabe `docs/handoff/WP-D2.md`) |
 | 2 OCR/Suche | O1 | Job-Erweiterung, Ingest-Zustandsautomat, Worker-Befehl | D2 | M | | fertig (96cbed9; Übergabe `docs/handoff/WP-O1.md`) |

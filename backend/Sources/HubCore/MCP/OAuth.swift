@@ -245,9 +245,10 @@ enum OAuth {
     }
 
     /// Antwortet mit der Adresse, an die der Browser zum Client zurückgeleitet wird (Code oder `access_denied`).
-    static func decide(_ id: UUID, user: UUID, isOperator: Bool, approve: Bool, scopes: [String]?, tenant: UUID?, issuer: String, registry: ModuleRegistry, requestID: String,
+    static func decide(_ id: UUID, user: UUID, session: UUID, isOperator: Bool, approve: Bool, scopes: [String]?, tenant: UUID?, issuer: String, registry: ModuleRegistry, requestID: String,
                        on db: any Database) async throws -> String {
         try await inTransaction(db) { s in
+            try await holdSession(session, of: user, on: s)
             let row = try await bind(id, user: user, on: s)
             let redirect = try row.decode(column: "redirect_uri", as: String.self), state = try row.decode(column: "state", as: String?.self)
             let stateItem = state.map { [("state", $0)] } ?? []
@@ -577,7 +578,7 @@ package func registerOAuthRoutes(_ app: Application) {
         for key in body.keys where !["approve", "scopes", "tenant_id"].contains(key) { throw HubError.invalid(key, "unknown") }
         let tenant = (body["tenant_id"] as? String).flatMap(UUID.init(uuidString:))
         let user = try req.requireAuth().user
-        let location = try await OAuth.decide(id, user: user.id, isOperator: user.isOperator, approve: approve, scopes: body["scopes"] as? [String], tenant: tenant,
+        let location = try await OAuth.decide(id, user: user.id, session: try req.requireAuth().sessionID, isOperator: user.isOperator, approve: approve, scopes: body["scopes"] as? [String], tenant: tenant,
                                               issuer: try OAuth.issuer(req), registry: req.application.hubModules, requestID: req.requestId, on: req.db)
         return try jsonResponse(["redirect_to": location])
     }
