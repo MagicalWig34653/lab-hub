@@ -558,11 +558,6 @@ export const dmsImportApi = {
 
 /** Contacts are the correspondents of documents (K5); only listing is needed here. */
 /** WP-D4 routes: DMS sources (mail, consume folder). The password is only ever sent, never returned. */
-export interface DmsSourceTest {
-	ok: boolean;
-	unseen?: number;
-	error?: string;
-}
 export type DmsSourcePatch = Partial<Pick<DmsSourceInput, 'name' | 'config' | 'password' | 'enabled' | 'include_existing_mails'>>;
 /** Folders of a mail server, and whether it keeps colours. Without `password` the stored one of `source` is used, for its own connection only. */
 export interface MailFolders {
