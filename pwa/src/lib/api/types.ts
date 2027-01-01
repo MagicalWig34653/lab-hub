@@ -1202,7 +1202,7 @@ export interface paths {
         get: operations["getContact"];
         put?: never;
         post?: never;
-        /** Kontakt loeschen (Berechtigung contact.contact.delete); setzt deleted_at, Zeile und links bleiben */
+        /** Kontakt loeschen (Berechtigung contact.contact.delete); entfernt alle Angaben endgueltig, auch die der hierher zusammengefuehrten Kontakte; es bleibt eine leere Zeile ohne Personenbezug */
         delete: operations["deleteContact"];
         options?: never;
         head?: never;
@@ -1557,7 +1557,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben */
+        /** In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben. Fuer einen Beleg abgelegt (filed_record) 409 document_linked */
         post: operations["trashDmsDocument"];
         delete?: never;
         options?: never;
@@ -1959,7 +1959,8 @@ export interface paths {
         /**
          * Endgueltig loeschen (Berechtigung dms.document.purge, nur Owner)
          * @description Nur aus dem Papierkorb, nach Ablauf der Aufbewahrungsfrist, ohne Loeschsperre und ohne aktive Verknuepfung (z. B. von einem Beleg). Sonst 409 mit dem ersten Grund als Code
-         *     (document_not_trashed, legal_hold, retention_not_expired, document_linked). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
+         *     (document_not_trashed, legal_hold, retention_not_expired, document_linked). Eine Mail und ihre Anhaenge (mail_attachment) sperren sich nur, solange der andere Teil bleibt
+         *     (nicht im Papierkorb, Loeschsperre oder laufende Frist). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
          *     (Hash des Originals, Zeitpunkt, Person; kein Titel); die Bytes im Objektspeicher werden nur geloescht, wenn keine Dateizeile des Mandanten mehr darauf zeigt. Audit dms.document.purged.
          */
         post: operations["purgeDmsDocument"];
@@ -4855,6 +4856,13 @@ export interface components {
             extraction?: components["schemas"]["DmsExtraction"];
             /** @description Herkunft (nur Einzelansicht) */
             origin?: components["schemas"]["DmsOrigin"];
+            /** @description Nur Einzelansicht: der fertige Beleg, fuer den dieses Dokument abgelegt ist. Ein solches Dokument laesst sich nicht loeschen (409 document_linked). */
+            filed_record?: {
+                /** @description Objekttyp wie in links, z. B. invoice.document */
+                type: string;
+                /** Format: uuid */
+                id: string;
+            };
         };
         /** @description Herkunft eines Dokuments. Nur gespeicherte Werte; was nie gespeichert wurde, fehlt. */
         DmsOrigin: {
@@ -4885,10 +4893,10 @@ export interface components {
             title: string;
         };
         /**
-         * @description upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, unknown = Bestand ohne erkennbare Herkunft
+         * @description upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, record = fertiger Beleg eines anderen Moduls (z. B. Ausgangsrechnung), unknown = Bestand ohne erkennbare Herkunft
          * @enum {string}
          */
-        DmsDocumentSource: "upload" | "mail" | "folder" | "share" | "import" | "api" | "unknown";
+        DmsDocumentSource: "upload" | "mail" | "folder" | "share" | "import" | "api" | "record" | "unknown";
         DmsCurrencyTotal: {
             /** @description null = Betrag ohne erkannte Waehrung (nie mit anderen Waehrungen vermischt) */
             currency: string | null;
@@ -5013,7 +5021,7 @@ export interface components {
                  * @description conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
                  * @enum {string}
                  */
-                status: "updated" | "conflict" | "not_found" | "trashed" | "invalid";
+                status: "updated" | "conflict" | "not_found" | "trashed" | "linked" | "invalid";
                 /** @description Neue rev bei updated */
                 rev?: number;
                 code?: string;

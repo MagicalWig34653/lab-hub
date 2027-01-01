@@ -379,6 +379,7 @@ dms-ocr-failure.yml run:.*e2e-start\.sh pwa/e2e/start.spec.ts
 dms-ocr-failure.yml run:.*e2e-backup\.sh pwa/e2e/backup.spec.ts
 dms-ocr-failure.yml run:.*e2e-dms-ocr-failure\.sh pwa/e2e/dms-ocr-failure.spec.ts
 dms-ocr-failure.yml run:.*e2e-dms-views-bulk\.sh scripts/e2e-dms-views-bulk.sh
+dms-ocr-failure.yml run:.*e2e-dms-mail\.sh pwa/e2e/dms-mail.spec.ts
 bridge.yml E2E_PWA=1.*e2e-scan-bridge-sane\.sh pwa/e2e/scan.spec.ts
 docker.yml scripts\/e2e-invoice-stack\.sh.* scripts/e2e-invoice-stack.sh
 EOF

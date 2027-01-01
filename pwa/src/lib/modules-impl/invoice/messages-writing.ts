@@ -128,6 +128,7 @@ export const writingDe: Record<string, string> = {
 	'invoice.refund.who': 'Rückzahlungen tragen der Inhaber und die Buchhaltung ein.',
 
 	'invoice.files.title': 'Dateien',
+	'invoice.files.inDocs': 'In docs ansehen',
 	'invoice.files.xrechnung': 'XRechnung herunterladen',
 	'invoice.files.included': 'Im PDF steckt die E-Rechnung schon drin (ZUGFeRD). Die XRechnung brauchst du nur, wenn der Kunde sie verlangt, zum Beispiel ein Amt.',
 	'invoice.files.noXrechnung': 'Eine XRechnung gibt es dafür nicht. Beim Abschließen fehlte: {fields}',
@@ -328,6 +329,7 @@ export const writingEn: Record<string, string> = {
 	'invoice.refund.who': 'Refunds are entered by the owner and the accountant.',
 
 	'invoice.files.title': 'Files',
+	'invoice.files.inDocs': 'View in docs',
 	'invoice.files.xrechnung': 'Download XRechnung',
 	'invoice.files.included': 'The PDF already contains the e-invoice (ZUGFeRD). You need the XRechnung only if the customer asks for it, for example a public authority.',
 	'invoice.files.noXrechnung': 'There is no XRechnung for it. Missing when it was finalized: {fields}',

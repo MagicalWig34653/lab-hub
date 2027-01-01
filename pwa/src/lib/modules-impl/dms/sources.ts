@@ -1,5 +1,20 @@
 import type { DmsSource, DmsSourceInput } from '#lib/api/client';
 
+/** Whether the mail itself is stored (`config.keep_mail`); the backend treats a missing value as `relevant`. */
+export const keepMailModes = ['never', 'relevant', 'always'] as const;
+export type KeepMail = (typeof keepMailModes)[number];
+export const keepMailOf = (config: Record<string, unknown>): KeepMail => keepMailModes.find((m) => m === config.keep_mail) ?? 'relevant';
+export const keepMailLabel: Record<KeepMail, string> = {
+	never: 'dms.sources.keepMail.never',
+	relevant: 'dms.sources.keepMail.relevant',
+	always: 'dms.sources.keepMail.always'
+};
+export const keepMailHint: Record<KeepMail, string> = {
+	never: 'dms.sources.keepMailHint.never',
+	relevant: 'dms.sources.keepMailHint.relevant',
+	always: 'dms.sources.keepMailHint.always'
+};
+
 /** Form model of a source (WP-F5b). Numbers stay strings while typing; `mailConfig`/`folderConfig` convert and drop empty optional fields. */
 export interface MailDraft {
 	host: string;
@@ -13,6 +28,7 @@ export interface MailDraft {
 	sender_contains: string;
 	subject_contains: string;
 	include_body: boolean;
+	keep_mail: KeepMail;
 	max_per_run: string;
 }
 export interface FolderDraft {
@@ -33,9 +49,16 @@ export const emptyMail = (): MailDraft => ({
 	sender_contains: '',
 	subject_contains: '',
 	include_body: false,
+	keep_mail: 'relevant',
 	max_per_run: '50'
 });
 export const emptyFolder = (): FolderDraft => ({ path: '', interval_seconds: '60', stable_seconds: '10' });
+
+/**
+ * A source folder or export directory as the worker looks for it below `DMS_FOLDER_ROOT` / `DMS_IMPORT_ROOT`: the tenant id in
+ * lower case (the API hands it out in upper case), then the configured path. `null` while no path is set.
+ */
+export const serverPath = (tenant: string, path: string): string | null => (path.trim() ? `${tenant.toLowerCase()}/${path.trim()}` : null);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
@@ -52,6 +75,7 @@ export function mailFromSource(source: DmsSource): MailDraft {
 		sender_contains: str(c.sender_contains),
 		subject_contains: str(c.subject_contains),
 		include_body: c.include_body === true,
+		keep_mail: keepMailOf(c),
 		max_per_run: str(c.max_per_run) || '50'
 	};
 }
@@ -108,6 +132,7 @@ export function mailConfig(draft: MailDraft): Record<string, unknown> {
 		mailbox: draft.mailbox.trim() || 'INBOX',
 		interval_seconds: int(draft.interval_seconds),
 		include_body: draft.include_body,
+		keep_mail: draft.keep_mail,
 		max_per_run: int(draft.max_per_run)
 	};
 	if (draft.processed_mailbox.trim()) config.processed_mailbox = draft.processed_mailbox.trim();

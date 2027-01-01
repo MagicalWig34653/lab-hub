@@ -596,6 +596,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         let migration = CreateInvoiceMaster()
         let database = app1.db(.psql)
         try await CreateInvoiceSeriesStart().revert(on: database)
+        try await CreateInvoiceContactErasure().revert(on: database)
         try await CreateInvoiceTakeover().revert(on: database)
         try await CreateInvoiceReportPDF().revert(on: database)
         try await CreateInvoiceReportingSettings().revert(on: database)
@@ -613,6 +614,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceEInvoicePolicy().revert(on: database)
         try await CreateInvoiceEInvoice().revert(on: database)    // WP-R5 zuerst zurückbauen
         try await CreateInvoiceLayouts().revert(on: database)     // WP-R6d vor WP-R6c zurückbauen
+        try await CreateInvoiceDocumentFiling().revert(on: database)
         try await CreateInvoiceRender().revert(on: database)      // WP-R6c vor WP-R3 zurückbauen
         try await CreateInvoicePayments().revert(on: database)    // WP-R3 vor WP-R2 zurückbauen
         try await CreateInvoiceDocuments().revert(on: database)   // WP-R2: Belegtabellen verweisen auf die Stammdaten
@@ -623,6 +625,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceDocuments().prepare(on: database)
         try await CreateInvoicePayments().prepare(on: database)
         try await CreateInvoiceRender().prepare(on: database)
+        try await CreateInvoiceDocumentFiling().prepare(on: database)
         try await CreateInvoiceLayouts().prepare(on: database)
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceEInvoicePolicy().prepare(on: database)
@@ -640,6 +643,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceReportingSettings().prepare(on: database)
         try await CreateInvoiceReportPDF().prepare(on: database)
         try await CreateInvoiceTakeover().prepare(on: database)
+        try await CreateInvoiceContactErasure().prepare(on: database)
         try await CreateInvoiceSeriesStart().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await scalar("SELECT max(version)::int AS v FROM schema_version", as: Int.self), versionBefore)

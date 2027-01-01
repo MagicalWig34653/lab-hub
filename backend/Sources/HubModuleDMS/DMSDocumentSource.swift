@@ -8,8 +8,9 @@ import HubCore
 //   (`dms_ingest_items`) bzw. aus `mail_attachment`-Verknüpfungen, sonst `unknown`; Indizes für Quelle, offene Vorschläge, Fehlerzustände.
 // - Neue Dokumente setzen die Quelle beim Anlegen (Upload, Mail, Konsumordner, Share-/Scan-API, Import, API).
 
+/// `record`: filed for a finished record of another module (`DMSRecordFiling`).
 enum DMSDocumentSource: String, Sendable, CaseIterable {
-    case upload, mail, folder, share, `import`, api, unknown
+    case upload, mail, folder, share, `import`, api, record, unknown
 
     /// Standardableitung aus dem Eingangsvorgang (der Import überschreibt mit `.import`, er läuft technisch als `api`).
     init(ingest: DMSIngest.Source) {

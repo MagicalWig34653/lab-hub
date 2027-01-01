@@ -38,10 +38,12 @@ echo "mail server: $HOST -> $ip"
 
 {
   printf 'From: Stadtwerke Beispielstadt <rechnung@example.org>\r\nTo: intake@example.org\r\nSubject: Stromrechnung Januar\r\nMessage-ID: <local-mail-1@example.org>\r\n'
-  printf 'Date: Fri, 01 Jan 2027 08:00:00 +0100\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nAnbei die Rechnung.\r\n'
-  printf -- '--b1\r\nContent-Type: application/pdf; name="stromrechnung-januar.pdf"\r\nContent-Disposition: attachment; filename="stromrechnung-januar.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n'
+  printf 'Date: Fri, 01 Jan 2027 08:00:00 +0100\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="b1"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nAnbei die Rechnung.\r\n'
+  printf -- '--b1\r\nContent-Type: application/pdf; name="stromrechnung-januar.pdf"\r\nContent-Disposition: inline; filename="stromrechnung-januar.pdf"\r\nContent-ID: <invoice@example.org>\r\nContent-Transfer-Encoding: base64\r\n\r\n'
   printf '%%PDF-1.4\n%% synthetic mail attachment\n%%%%EOF\n' | base64 | tr '\n' '~' | sed 's/~/\r\n/g'
-  printf '\r\n--b1--\r\n'
+  # An embedded image (signature logo) next to the embedded invoice: only the invoice becomes a document.
+  printf '\r\n--b1\r\nContent-Type: image/png; name="signatur-logo.png"\r\nContent-Disposition: inline; filename="signatur-logo.png"\r\nContent-ID: <logo@example.org>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n'
+  printf -- '--b1--\r\n'
 } > "$WORK/message.eml"
 delivered=""
 for _ in $(seq 1 30); do

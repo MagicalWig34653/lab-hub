@@ -442,6 +442,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await CreateInvoiceImport().revert(on: database)
         try await CreateInvoiceEInvoice().revert(on: database)  // WP-R5 baut darauf auf
         try await CreateInvoiceLayouts().revert(on: database)   // WP-R6d baut darauf auf
+        try await CreateInvoiceDocumentFiling().revert(on: database)
         try await CreateInvoiceRender().revert(on: database)    // WP-R6c baut darauf auf: Rückbau in umgekehrter Reihenfolge
         try await CreateInvoicePayments().revert(on: database)  // WP-R3 baut darauf auf
         try await m.revert(on: database)
@@ -450,6 +451,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await m.prepare(on: database)
         try await CreateInvoicePayments().prepare(on: database)
         try await CreateInvoiceRender().prepare(on: database)
+        try await CreateInvoiceDocumentFiling().prepare(on: database)
         try await CreateInvoiceLayouts().prepare(on: database)
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceImport().prepare(on: database)

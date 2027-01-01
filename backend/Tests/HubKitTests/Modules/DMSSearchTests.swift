@@ -109,6 +109,21 @@ final class DMSSearchTests: DMSTestBase {
         XCTAssertEqual(ids(r), [])
         r = try await search(w, "Energieversorger", "fuzzy=false", app: app2)
         XCTAssertEqual(ids(r), [other])
+        // Card 4251CA76: a deleted contact no longer finds its documents by name, and the import report no longer names it.
+        let run = UUID(), tenant = UUID(uuidString: w.tenantA)!, note = "Energieversorger Neustadt: \(c.lowercased())"
+        try await db.raw("INSERT INTO dms_imports (id, tenant_id, source_kind, source_key, config, mode, requested_by) VALUES (\(bind: run), \(bind: tenant), 'export', 'test', '{}'::jsonb, 'import', \(bind: UUID(uuidString: w.alice.userID)!))").run()
+        try await db.raw("INSERT INTO dms_import_findings (tenant_id, run_id, code, ref, detail) VALUES (\(bind: tenant), \(bind: run), 'contact_possible_duplicate', 'correspondent:1', \(bind: note))").run()
+        let removed = try await call(app1, .DELETE, core + "/contacts/\(c)", token: w.alice.token)
+        XCTAssertEqual(removed.status, .noContent)
+        r = try await search(w, "Energieversorger", "fuzzy=false", app: app2)
+        XCTAssertEqual(ids(r), [])
+        var named = try await scalar("SELECT count(*)::bigint AS v FROM dms_import_findings WHERE detail IS NOT NULL", as: Int64.self)
+        XCTAssertEqual(named, 0)
+        // the same for a contact deleted before this version
+        try await db.raw("UPDATE dms_import_findings SET detail = \(bind: note)").run()
+        try await CreateDMSContactErasure().prepare(on: app1.db(.psql))
+        named = try await scalar("SELECT count(*)::bigint AS v FROM dms_import_findings WHERE detail IS NOT NULL", as: Int64.self)
+        XCTAssertEqual(named, 0)
         _ = try await call(app1, .PATCH, a + "/documents/\(other)", json: ["tag_ids": [String]()], token: w.alice.token)
         r = try await search(w, "Nebenkosten", "fuzzy=false")
         XCTAssertEqual(ids(r), [])

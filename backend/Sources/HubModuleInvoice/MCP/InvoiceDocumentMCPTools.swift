@@ -94,10 +94,17 @@ extension InvoiceMCP {
             condition += " ORDER BY r.created_at DESC, r.id"
             return try mcpResult(try await rows(condition, limit: try a.int("limit", in: 1...200) ?? 50, tenant: ctx.tenant, on: try sql(ctx.db)))
         },
-        MCPTool(name: "invoice_get_document", title: "Get a document", description: "One document with its lines, totals and texts.",
+        MCPTool(name: "invoice_get_document", title: "Get a document", description: "One document with its lines, totals and texts. filed_document_id: the document it is filed as in docs.",
                 scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
             try a.only(["document_id"])
-            return text(try await InvoiceDocuments.fetch(try a.requiredUUID("document_id"), tenant: ctx.tenant, on: try sql(ctx.db)))
+            let id = try a.requiredUUID("document_id")
+            let json = try await InvoiceDocuments.fetch(id, tenant: ctx.tenant, on: try sql(ctx.db))
+            let filing = try await sql(ctx.db).raw("SELECT document_id FROM document_filings WHERE tenant_id = \(bind: ctx.tenant) AND record_type = 'invoice.document' AND record_id = \(bind: id)")
+                .first()?.decode(column: "document_id", as: UUID?.self)
+            guard let filing, let filed = try await ctx.links("invoice.document", id).first(where: { $0.to_id == filing }),
+                  var object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return text(json) }
+            object["filed_document_id"] = filed.to_id.uuidString.lowercased()
+            return try JSONSerialization.data(withJSONObject: object)
         },
         MCPTool(name: "invoice_create_document", title: "Write a document",
                 description: "Writes a draft: an invoice, a quote, an order or a delivery note. The server calculates the totals. The draft has no number until invoice_finalize_document. "
