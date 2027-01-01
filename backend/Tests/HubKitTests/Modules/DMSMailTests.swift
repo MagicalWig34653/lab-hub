@@ -14,7 +14,7 @@ import Logging
 
 final class GreenMail: @unchecked Sendable {
     static let image = "greenmail/standalone:2.1.3"
-    static let users = (1...8).map { "mail\($0)" }
+    static let users = (1...24).map { "mail\($0)" }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var shared: GreenMail?
     nonisolated(unsafe) private static var unavailable: String?
@@ -69,7 +69,8 @@ final class GreenMail: @unchecked Sendable {
     }
 }
 
-final class DMSMailTests: DMSSourceTestBase {
+/// Helpers for tests against the local mail server.
+class DMSMailTestBase: DMSSourceTestBase {
     var mail: GreenMail!
     var insecure: IMAPOptions {
         var o = IMAPOptions(); o.verifyCertificate = false; o.sessionTimeout = .seconds(30)
@@ -136,6 +137,9 @@ final class DMSMailTests: DMSSourceTestBase {
 
     func runs(_ id: String) async throws -> Int64 { try await scalar("SELECT runs AS v FROM dms_sources WHERE id = '\(id)'", as: Int64.self) }
 
+}
+
+final class DMSMailTests: DMSMailTestBase {
     // MARK: Tests
 
     /// AK-D4-1: Anhang landet im DMS (Hash = Original), Absender gesetzt, Quelle mail, Mailtext als Dokument; Mail danach gelesen und verschoben, nie gelöscht;

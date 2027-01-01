@@ -43,10 +43,10 @@ struct CreateDMSRecordFiling: AsyncMigration {
     }
 }
 
-/// Migration `dms_057_filing_kind`: credit notes filed before their kind was announced were stored as an invoice. Their fixed title says what they are;
+/// Migration `dms_058_filing_kind`: credit notes filed before their kind was announced were stored as an invoice. Their fixed title says what they are;
 /// the kind itself reaches `document_filings` later, with the migration of the module that announces them.
 struct CorrectDMSFilingKind: AsyncMigration {
-    let name = "dms_057_filing_kind"
+    let name = "dms_058_filing_kind"
 
     func prepare(on db: any Database) async throws {
         try await run(db, ["""

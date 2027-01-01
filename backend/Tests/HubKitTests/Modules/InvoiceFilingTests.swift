@@ -422,7 +422,7 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         try await finalize(s, note.json["id"] as! String)
         let steps: [any AsyncMigration] = try [
             XCTUnwrap(HubMigrations.all.first { $0.name == "035_document_filing_kind" } as? any AsyncMigration),
-            XCTUnwrap(DMSModule().migrations.first { $0.name == "dms_057_filing_kind" } as? any AsyncMigration),
+            XCTUnwrap(DMSModule().migrations.first { $0.name == "dms_058_filing_kind" } as? any AsyncMigration),
             XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_059_filing_kind" } as? any AsyncMigration)]
         for m in steps.reversed() { try await m.revert(on: app1.db(.psql)) }
         try await render(2)

@@ -87,6 +87,21 @@ jobs:
           name: review-pictures-mail
           path: ${{ runner.temp }}/shots-mail/*.png
           retention-days: 3
+      - name: E2E rules for the text of a mail (card 2769FC47)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-mail-rules
+        run: scripts/e2e-dms-mail-rules.sh
+      - name: Keep the mail rule pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-mail-rules
+          path: ${{ runner.temp }}/shots-mail-rules/*.png
+          retention-days: 3
       - name: E2E stalled mail source (card DA824314)
         if: success() || failure()
         timeout-minutes: 10
