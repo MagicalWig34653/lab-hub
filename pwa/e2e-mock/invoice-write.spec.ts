@@ -429,6 +429,74 @@ test('taking a payment back, finalizing and crediting: a lost answer is said pla
 	await expect(page.getByTestId('invoice-row').filter({ hasText: 'Gutschrift' })).toHaveCount(1);
 });
 
+test('an invoice changed in the meantime is not finalized: the page shows the new version and says so, then it goes through', async ({ page, context }) => {
+	test.slow();
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=invoice');
+	await fillInvoice(page);
+	await page.getByTestId('invoice-save').click();
+	await expect(page.getByTestId('invoice-detail-totals')).toContainText('1.190,00');
+	const draft = new URL(page.url()).pathname;
+	await page.getByTestId('draft-preview-make').click();
+	await expect(page.getByTestId('draft-preview')).toBeVisible();
+
+	const other = await context.newPage();
+	await other.goto(`${draft}/edit`);
+	await other.getByTestId('invoice-line-price').fill('150');
+	await other.getByTestId('invoice-save').click();
+	await expect(other.getByTestId('invoice-detail-totals')).toContainText('1.785,00');
+	await other.close();
+
+	await expect(page.getByTestId('invoice-detail-totals')).toContainText('1.190,00');
+	await page.getByTestId('invoice-finalize').click();
+	const notice = page.getByTestId('invoice-changed');
+	await expect(notice).toContainText('inzwischen geändert');
+	await expect(notice).toContainText('noch nicht abgeschlossen');
+	await expect(notice).toBeInViewport();
+	await expect(page.getByTestId('invoice-detail-totals')).toContainText('1.785,00');
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
+	await expect(page.getByTestId('invoice-detail-status')).toHaveText('Entwurf');
+	await expect(page.getByTestId('error-banner')).toHaveCount(0);
+	// the preview still showed the old version
+	await expect(page.getByTestId('draft-preview')).toHaveCount(0);
+	for (const width of [1280, 390])
+		for (const colorScheme of ['light', 'dark'] as const) {
+			await page.setViewportSize({ width, height: 844 });
+			await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+			await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).length)).toBe(0);
+			await noSidewaysScroll(page);
+			await expectNoSeriousA11y(page);
+			if (shotDir) await page.screenshot({ path: `${shotDir}/changed-${width}-${colorScheme}.png`, animations: 'disabled' });
+		}
+
+	// seen now: the same button finalizes this version, with the first number
+	await page.getByTestId('invoice-finalize').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung RE-0001');
+	await expect(notice).toHaveCount(0);
+});
+
+test('finalizing straight from the form holds back too when the stored invoice is changed before its page opens', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/new?kind=invoice');
+	await fillInvoice(page);
+	let first = true;
+	await page.route(/\/invoice\/documents\/[0-9a-fA-F-]{36}$/, async (route) => {
+		if (first && route.request().method() === 'GET') {
+			first = false;
+			const session = await (await page.request.get('/api/v1/auth/session')).json();
+			const headers = { 'x-csrf-token': session.csrf_token };
+			expect((await page.request.patch(route.request().url(), { headers, data: { header_text: 'Neue Fassung' } })).status()).toBe(200);
+		}
+		await route.fallback();
+	});
+	await page.getByTestId('invoice-save-finalize').click();
+	await expect(page.getByTestId('invoice-changed')).toBeVisible();
+	await expect(page.getByTestId('invoice-detail-header-text')).toHaveText('Neue Fassung');
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung');
+	await page.getByTestId('invoice-finalize').click();
+	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung RE-0001');
+});
+
 test('missing input is said at every field it belongs to', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/invoice/new?kind=invoice');
