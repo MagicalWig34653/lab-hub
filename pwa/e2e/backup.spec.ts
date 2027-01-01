@@ -117,6 +117,8 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	const warning = page.getByTestId('backup-warning');
 	await expect(warning).toContainText('Zu wenig Speicherplatz für die Sicherung', { timeout: 60_000 });
 	await expect(warning).toContainText(/auf der Festplatte der Datenbank: \d+(,\d)? MB frei, \d(,\d)? GB nötig, es fehlen \d+(,\d)? [MG]B/);
+	// Refused means refused: in the same answer nothing is shown as running.
+	expect(await status.textContent()).not.toContain('Sicherung läuft');
 	expect(complete()).toEqual(refusedAt);
 	expect(readdirSync(backupDir!).filter((n) => /\.neu$|^\.work$/.test(n))).toEqual([]);
 	expect(inDb(`psql -U labhub -d labhub -XAtc "select count(*) from pg_database where datname like '%_verify%'"`)).toBe('0');
