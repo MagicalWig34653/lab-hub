@@ -49,6 +49,8 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [ -n "$delivered" ] || { echo "ERROR: the mail server did not become ready" >&2; docker logs "$NAME" 2>&1 | tail -20 >&2; exit 3; }
+# curl stores an upload as already read; the hub only fetches unread mail.
+curl -fsS --max-time 5 --cacert "$WORK/certs/ca.pem" --user "$MAIL_USER:$MAIL_PASSWORD" "imaps://$HOST/INBOX" -X 'STORE 1 -FLAGS (\Seen)' >/dev/null
 
 # The CA file stands in for a publicly trusted certificate; no address, host or port setting is made.
 unset DMS_ALLOW_INTERNAL_TARGETS DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST

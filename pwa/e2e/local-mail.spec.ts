@@ -70,6 +70,7 @@ test('mail from a server in the own network', async ({ context, page }) => {
 	const row = page.getByTestId('source-row').filter({ hasText: 'Posteingang Büro' });
 	await row.getByTestId('source-test').click();
 	await expect(row.getByTestId('source-test-result')).toHaveAttribute('data-ok', 'true', { timeout: 30_000 });
+	await expect(row.getByTestId('source-test-result')).toContainText('ungelesene Nachrichten: 1');
 	await pictures(page, 'connected');
 
 	const log = openSync(`${process.env.TMPDIR ?? '/tmp'}/labhub-e2e-local-mail-worker.log`, 'a');
