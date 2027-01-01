@@ -62,7 +62,7 @@
 		try {
 			const { items } = await linkApi.list(tenant, 'invoice.document', id);
 			if (gone) return;
-			filedAs = items.find((l) => l.to_type === 'dms.document' && l.source === 'system' && !l.removed_at)?.to_id ?? null;
+			filedAs = items.find((l) => l.to_type === 'dms.document' && l.kind === 'attachment' && l.source === 'rule' && !l.removed_at)?.to_id ?? null;
 			if (!filedAs && left > 1) filedTimer = setTimeout(() => void findFiled(left - 1), POLL_MS);
 		} catch {
 			// only a shortcut; the files above work without it

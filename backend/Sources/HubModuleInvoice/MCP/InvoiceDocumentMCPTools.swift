@@ -98,7 +98,9 @@ extension InvoiceMCP {
             try a.only(["document_id"])
             let id = try a.requiredUUID("document_id")
             let json = try await InvoiceDocuments.fetch(id, tenant: ctx.tenant, on: try sql(ctx.db))
-            guard let filed = try await ctx.links("invoice.document", id).first(where: { $0.to_type == "dms.document" && $0.source == "system" }),
+            let filing = try await sql(ctx.db).raw("SELECT document_id FROM document_filings WHERE tenant_id = \(bind: ctx.tenant) AND record_type = 'invoice.document' AND record_id = \(bind: id)")
+                .first()?.decode(column: "document_id", as: UUID?.self)
+            guard let filing, let filed = try await ctx.links("invoice.document", id).first(where: { $0.to_id == filing }),
                   var object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return text(json) }
             object["filed_document_id"] = filed.to_id.uuidString.lowercased()
             return try JSONSerialization.data(withJSONObject: object)

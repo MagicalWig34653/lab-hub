@@ -17,6 +17,7 @@ struct CreateDocumentFilings: AsyncMigration {
               record_type text NOT NULL CHECK (record_type ~ '^[a-z][a-z0-9_.]{0,63}$'), record_id uuid NOT NULL,
               category text NOT NULL CHECK (category ~ '^[a-z][a-z0-9_]{0,39}$'),
               title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 300), doc_date date, contact_id uuid,
+              reference text CHECK (reference IS NULL OR char_length(reference) <= 100), amount numeric(14,2), currency text CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$'),
               file_id uuid NOT NULL REFERENCES files (id) ON DELETE RESTRICT,
               document_id uuid, filed_at timestamptz,
               attempts integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(),

@@ -9,9 +9,9 @@ struct CreateInvoiceDocumentFiling: AsyncMigration {
     let name = "invoice_057_document_filing"
 
     private static let announce = """
-        INSERT INTO document_filings (tenant_id, record_type, record_id, category, title, doc_date, contact_id, file_id)
+        INSERT INTO document_filings (tenant_id, record_type, record_id, category, title, doc_date, contact_id, reference, amount, currency, file_id)
         SELECT d.tenant_id, 'invoice.document', d.id, 'outgoing_invoice',
-               left(CASE d.kind WHEN 'credit_note' THEN 'Gutschrift ' ELSE 'Rechnung ' END || COALESCE(d.number, ''), 300), d.issue_date, d.contact_id, r.file_id
+               left(CASE d.kind WHEN 'credit_note' THEN 'Gutschrift ' ELSE 'Rechnung ' END || COALESCE(d.number, ''), 300), d.issue_date, d.contact_id, left(d.number, 100), round(d.gross_total, 2), d.currency, r.file_id
         FROM invoice_render_states r JOIN invoice_documents d ON d.id = r.document_id AND d.tenant_id = r.tenant_id
         WHERE d.kind IN ('invoice', 'credit_note')
         """

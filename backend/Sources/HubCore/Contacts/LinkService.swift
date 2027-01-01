@@ -126,7 +126,7 @@ package enum LinkService {
     private static func isFiling(_ link: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
         try await s.raw("""
             SELECT 1 AS x FROM links l JOIN document_filings f ON f.tenant_id = l.tenant_id AND f.record_type = l.from_type AND f.record_id = l.from_id AND f.document_id = l.to_id
-            WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: link) AND l.source = 'system' LIMIT 1
+            WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: link) LIMIT 1
             """).first() != nil
     }
 

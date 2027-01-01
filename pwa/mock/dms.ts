@@ -484,7 +484,7 @@ export function createDmsMock() {
 			.map((x) => ({ id: `link-${x.id}`, from_type: 'dms.document', from_id: x.id, to_type: 'dms.document', to_id: x.mailId as string, kind: 'mail_attachment', source: 'system', created_at: x.created_at }));
 		const filed = d.docs
 			.filter((x) => x.invoiceId && (x.id === id || x.invoiceId === id))
-			.map((x) => ({ id: `filed-${x.id}`, from_type: 'invoice.document', from_id: x.invoiceId as string, to_type: 'dms.document', to_id: x.id, kind: 'attachment', source: 'system', created_at: x.created_at }));
+			.map((x) => ({ id: `filed-${x.id}`, from_type: 'invoice.document', from_id: x.invoiceId as string, to_type: 'dms.document', to_id: x.id, kind: 'attachment', source: 'rule', created_at: x.created_at }));
 		ctx.send(200, { items: [...items, ...filed] });
 	}
 

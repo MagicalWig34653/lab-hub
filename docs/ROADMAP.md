@@ -273,7 +273,7 @@ Karte FF6C6457: Die Belegliste zeigt den Zahlungsstand abgeschlossener Rechnunge
 
 ## Phase 5 – Verknüpfung
 
-**WP-X1 Beleg↔Dokument (M).** `MODUL-RECHNUNG.md` 9, `MODUL-DMS.md` 11: Events `invoice.document.finalized` → DMS-Ablage; Eingangsrechnung-Vorschlag; Löschsperre verknüpfter Dokumente. Die manuelle Ausgabenverknüpfung und das Steuerberater-ZIP sind bereits in WP-R7 Rest enthalten. Akzeptanz: Ende-zu-Ende-Test (E2E Playwright): Rechnung finalisieren → Dokument im DMS verlinkt, Wiederholung erzeugt kein zweites; Eingangsrechnung per Upload → Vorschlag → Ausgabe. Abh.: D5, R3.
+**WP-X1 Beleg↔Dokument (M).** **Teil 1 umgesetzt (01.01.2027, Karte 87B0610A):** Ausgangsrechnungen und Gutschriften liegen automatisch im DMS, mit Nachholen und Löschschutz. Offen: Eingangsrechnung → Vorschlag „Ausgabe“. `MODUL-RECHNUNG.md` 9, `MODUL-DMS.md` 11: Events `invoice.document.finalized` → DMS-Ablage; Eingangsrechnung-Vorschlag; Löschsperre verknüpfter Dokumente. Die manuelle Ausgabenverknüpfung und das Steuerberater-ZIP sind bereits in WP-R7 Rest enthalten. Akzeptanz: Ende-zu-Ende-Test (E2E Playwright): Rechnung finalisieren → Dokument im DMS verlinkt, Wiederholung erzeugt kein zweites; Eingangsrechnung per Upload → Vorschlag → Ausgabe. Abh.: D5, R3.
 
 ## Phase 6 – Hardening
 

@@ -112,6 +112,7 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         try await sweep()
         let titles = try await listed(s).compactMap { $0["title"] as? String }.sorted()
         XCTAssertEqual(titles, ["Gutschrift RE-0002", "Rechnung RE-0001"])
+        try await aEq(try await value("SELECT sum(amount)::text AS v FROM dms_extractions", as: String.self), "0.00", "a credit note counts against the invoice")
     }
 
     /// The text is read for the search only: nothing to review, and an invoice that is paid elsewhere never counts as overdue in docs.
@@ -126,7 +127,11 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         let d = try await detail(s, document)
         XCTAssertEqual(d.json["status"] as? String, "archived")
         XCTAssertEqual(d.json["open_suggestions"] as? Int, 0)
-        XCTAssertEqual((d.json["extraction"] as? [String: Any])?["kind"] as? String, "invoice")
+        let facts = d.json["extraction"] as? [String: Any]
+        XCTAssertEqual(facts?["kind"] as? String, "invoice")
+        XCTAssertEqual(facts?["amount"] as? String, "178.46", "the amount of the invoice, not one read from the text")
+        XCTAssertEqual(facts?["reference"] as? String, "RE-0001")
+        XCTAssertNil(facts?["due_date"] as? String)
         try await aEq(try await count("dms_extractions", where: "due_date IS NOT NULL"), 0)
         let stats = try await call(app2, .GET, "api/v1/tenants/\(s.w.tenantA)/dms/stats", token: s.w.alice.token)
         XCTAssertEqual(stats.json["overdue"] as? Int, 0)
@@ -135,7 +140,7 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
 
     struct FixedText: OCRExtracting {
         func extract(input: URL, mime: String, workDir: URL) async throws -> OCRExtraction {
-            OCRExtraction(text: "Muster GmbH\nRechnung\nRechnungsnummer: RE-0001\nRechnungsdatum: 23.11.2026\nZahlbar bis 07.12.2026\nGesamtbetrag: 178,46 EUR\n", lang: "de", engine: "pdftotext", archive: nil, pages: 1, usedOCR: false, pdfa: false)
+            OCRExtraction(text: "Muster GmbH\nRechnung\nRechnungsnummer: RE-0001\nRechnungsdatum: 23.11.2026\nZahlbar bis 07.12.2026\nGesamtbetrag: 999,99 EUR\n", lang: "de", engine: "pdftotext", archive: nil, pages: 1, usedOCR: false, pdfa: false)
         }
     }
 
@@ -196,6 +201,10 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         try await docs(s, true)
         let up = try await uploadPDF(s, bytes)
         XCTAssertEqual(up.status, .created, "\(up.json)")
+        // and linked it by hand
+        let byHand = try await call(app1, .POST, "api/v1/tenants/\(s.w.tenantA)/links",
+                                    json: ["from_type": "invoice.document", "from_id": invoice, "to_type": "dms.document", "to_id": try XCTUnwrap(up.json["id"] as? String), "kind": "attachment"], token: s.w.alice.token)
+        XCTAssertEqual(byHand.status, .created, "\(byHand.json)")
         try await sweep()
         let list = try await listed(s)
         XCTAssertEqual(list.count, 1)

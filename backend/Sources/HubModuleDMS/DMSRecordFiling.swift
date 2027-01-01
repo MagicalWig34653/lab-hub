@@ -56,6 +56,23 @@ enum DMSRecordFiling {
         return DMSFiledRecordOut(type: try r.decode(column: "record_type", as: String.self), id: try r.decode(column: "record_id", as: UUID.self))
     }
 
+    /// What is known about a filed document, in the form of a recognition result. Nothing is guessed from the text, so nothing can be read wrongly.
+    /// No due date: whether an own invoice is overdue is known where payments are kept; here it would stay overdue forever.
+    static func facts(of document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> ExtractionResult? {
+        guard let r = try await s.raw("""
+            SELECT f.reference, f.amount::text AS amount, f.currency, f.doc_date::text AS doc_date FROM document_filings f JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
+            WHERE f.tenant_id = \(bind: tenant) AND f.document_id = \(bind: document) AND d.source = \(bind: DMSDocumentSource.record.rawValue) ORDER BY f.created_at, f.id LIMIT 1
+            """).first() else { return nil }
+        let known = "Aus dem Beleg übernommen"
+        var facts: [ExtractedFact] = []
+        for (type, column) in [(FactType.invoiceNumber, "reference"), (.date, "doc_date"), (.amountGross, "amount")] {
+            guard let value = try r.decode(column: column, as: String?.self) else { continue }
+            let currency = type == .amountGross ? try r.decode(column: "currency", as: String?.self) : nil
+            facts.append(ExtractedFact(type, value: value, currency: currency, confidence: 1, reason: known, source: nil))
+        }
+        return ExtractionResult(kind: .invoice, kindScore: 1, kindCertain: true, reasons: [known], scores: [], facts: facts)
+    }
+
     private struct Filing: Sendable {
         let id: UUID, tenant: UUID, recordType: String, recordID: UUID, category: String, title: String, docDate: String?, contact: UUID?, file: UUID
     }
@@ -78,8 +95,9 @@ enum DMSRecordFiling {
                                     docDate: try r.decode(column: "doc_date", as: String?.self), contact: try r.decode(column: "contact_id", as: UUID?.self),
                                     file: try r.decode(column: "file_id", as: UUID.self))
                 claimed.value = filing.id
-                let document = try await file(filing, limits: limits, db: tx, s: t)
+                let (document, created) = try await file(filing, limits: limits, db: tx, s: t)
                 try await t.raw("UPDATE document_filings SET document_id = \(bind: document), filed_at = now(), attempts = attempts + 1 WHERE id = \(bind: filing.id)").run()
+                if created { try await DMSExtraction.run(document: document, tenant: filing.tenant, text: "", on: tx) }
                 return true
             }
         } catch is CancellationError {
@@ -96,31 +114,38 @@ enum DMSRecordFiling {
         }
     }
 
-    private static func file(_ f: Filing, limits: DMSSourceLimits, db: any Database, s: any SQLDatabase) async throws -> UUID {
+    private static func file(_ f: Filing, limits: DMSSourceLimits, db: any Database, s: any SQLDatabase) async throws -> (document: UUID, created: Bool) {
         let requestID = "filing-\(f.id.uuidString.lowercased())"
         guard let file = try await FileRecordService(s).stored(f.file, tenant: f.tenant) else { throw DMSError.notFound }
         let type = try await documentType(f.category, tenant: f.tenant, requestID: requestID, on: s)
         // The lock of every upload of the same bytes: a copy somebody uploads at this moment is either found here or finds this document.
         try await DMSUpload.lockBlob(tenant: f.tenant, sha256: file.object.key.sha256, on: s)
-        let document: UUID
+        let document: UUID, created: Bool
         if let existing = try await s.raw("""
             SELECT d.id FROM dms_documents d JOIN dms_document_files x ON x.document_id = d.id AND x.tenant_id = d.tenant_id AND x.role = 'original'
             WHERE d.tenant_id = \(bind: f.tenant) AND x.sha256 = \(bind: file.object.key.sha256) AND d.trashed_at IS NULL ORDER BY d.created_at, d.id LIMIT 1 FOR UPDATE OF d
             """).first() {
-            document = try existing.decode(column: "id", as: UUID.self)
+            document = try existing.decode(column: "id", as: UUID.self); created = false
             try await s.raw("""
                 UPDATE dms_documents SET document_type_id = COALESCE(document_type_id, \(bind: type)), doc_date = COALESCE(doc_date, \(bind: f.docDate)::text::date), rev = rev + 1, updated_at = now()
                 WHERE tenant_id = \(bind: f.tenant) AND id = \(bind: document)
                 """).run()
         } else {
-            document = try await create(f, file: file, type: type, limits: limits, requestID: requestID, db: db, s: s)
+            document = try await create(f, file: file, type: type, limits: limits, requestID: requestID, db: db, s: s); created = true
         }
         try await setCustomer(document, filing: f, requestID: requestID, db: db, s: s)
-        _ = try await LinkService.create(tenant: f.tenant, actor: nil, body: LinkBody(from_type: f.recordType, from_id: f.recordID, to_type: "dms.document", to_id: document, kind: linkKind, source: "system"),
-                                         requestID: requestID, on: db)
+        // Somebody may have linked an uploaded copy by hand already: that link becomes the reference.
+        let linked = try await s.raw("""
+            UPDATE links SET source = 'rule' WHERE tenant_id = \(bind: f.tenant) AND from_type = \(bind: f.recordType) AND from_id = \(bind: f.recordID)
+              AND to_type = 'dms.document' AND to_id = \(bind: document) AND kind = \(bind: linkKind) AND removed_at IS NULL RETURNING id
+            """).first() != nil
+        if !linked {
+            _ = try await LinkService.create(tenant: f.tenant, actor: nil, body: LinkBody(from_type: f.recordType, from_id: f.recordID, to_type: "dms.document", to_id: document, kind: linkKind, source: "rule"),
+                                             requestID: requestID, on: db)
+        }
         try await AuditLog.record(AuditEvent(action: "dms.document.filed", tenant: f.tenant, subjectType: "dms.document", subjectID: document.uuidString,
                                              meta: ["category": .safe(f.category)], requestID: requestID), on: s)
-        return document
+        return (document, created)
     }
 
     /// Who, what and when are known from the record, so there is nothing to recognise or to review: the text is only read for the search.
@@ -145,7 +170,7 @@ enum DMSRecordFiling {
         let links = try await LinkService.list(tenant: f.tenant, type: "dms.document", id: document, includeRemoved: false, on: db)
         guard !links.contains(where: { $0.to_type == "contact" && $0.kind == DMSDocuments.correspondentKind }) else { return }
         _ = try await LinkService.create(tenant: f.tenant, actor: nil, body: LinkBody(from_type: "dms.document", from_id: document, to_type: "contact", to_id: contact,
-                                                                                     kind: DMSDocuments.correspondentKind, source: "system"), requestID: requestID, on: db)
+                                                                                     kind: DMSDocuments.correspondentKind, source: "rule"), requestID: requestID, on: db)
     }
 
     private static func documentType(_ category: String, tenant: UUID, requestID: String, on s: any SQLDatabase) async throws -> UUID {
