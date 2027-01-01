@@ -221,7 +221,9 @@ test('AK-F5-3 trash and purge: retention and blockers visible, owner confirmatio
 	const fresh = page.getByTestId('trash-row').filter({ hasText: 'Frischer Beleg' });
 	await expect(old.getByTestId('trash-retention-until')).toContainText('2015');
 	await expect(old.getByTestId('trash-purge-state')).toContainText('Möglich');
-	await expect(fresh.getByTestId('trash-purge-state')).toContainText('Aufbewahrungsfrist ist noch nicht abgelaufen');
+	await expect(fresh.getByTestId('trash-purge-state')).toContainText('Aufbewahrungsfrist ist noch nicht abgelaufen. Sie richtet sich nach dem Dokumenttyp.');
+	await expect(page.getByTestId('trash-type-hint')).toContainText('wähle den passenden Dokumenttyp');
+	await expect(page.getByTestId('trash-type-link')).toHaveAttribute('href', '/dms/masters');
 	await expect(fresh.getByTestId('trash-purge')).toBeDisabled();
 	await expectNoSeriousA11y(page);
 

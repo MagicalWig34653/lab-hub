@@ -89,7 +89,7 @@ enum DMSDocumentOrigin {
             out.mail_from = try r.decode(column: "sender", as: String?.self)
             out.mail_subject = try r.decode(column: "mail_subject", as: String?.self)
             out.mail_date = try r.decode(column: "mail_date", as: String?.self)
-        case .folder, .unknown: break
+        case .folder, .record, .unknown: break
         case .import, .upload, .share, .api:
             out.by = try r.decode(column: "display_name", as: String?.self)
             if kind == .import, let ref = try r.decode(column: "origin_ref", as: String?.self), ref.hasPrefix("paperless:") { out.paperless_id = Int64(ref.dropFirst("paperless:".count)) }

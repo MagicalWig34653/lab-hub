@@ -293,18 +293,6 @@ enum MailParser {
         default: return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
         }
     }
-
-    /// Grobes Entfernen von Tags (nur als Rückfall, wenn es keinen Text-Teil gibt).
-    static func stripHTML(_ html: String) -> String {
-        var s = html
-        for tag in ["style", "script"] {
-            while let a = s.range(of: "<\(tag)", options: .caseInsensitive), let b = s.range(of: "</\(tag)>", options: .caseInsensitive, range: a.upperBound..<s.endIndex) { s.removeSubrange(a.lowerBound..<b.upperBound) }
-        }
-        s = s.replacingOccurrences(of: "<br", with: "\n<br", options: .caseInsensitive).replacingOccurrences(of: "</p>", with: "\n\n", options: .caseInsensitive)
-        var out = "", inTag = false
-        for ch in s { if ch == "<" { inTag = true } else if ch == ">" { inTag = false } else if !inTag { out.append(ch) } }
-        return out.replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
-    }
 }
 
 /// Minimaler PDF-Schreiber für den Mailtext (Helvetica, WinAnsi/Latin-1, A4). Zeichen außerhalb von Latin-1 werden zu `?`.

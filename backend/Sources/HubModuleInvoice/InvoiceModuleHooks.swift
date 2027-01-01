@@ -27,6 +27,13 @@ extension InvoiceModule {
         guard kinds.contains(InvoiceRenderJob.kind) || kinds.contains(InvoicePreviewJob.kind) || kinds.contains(InvoiceReportPDF.kind) else { return nil }
         return await InvoiceToolRenderer.preflight(InvoiceRenderConfig.fromEnvironment(environment))
     }
+
+    /// Card 87B0610A: the reference between an invoice and the document it is filed as shows itself only to those who may read invoices.
+    public func linkVisibility(tenant: UUID, permissions: Set<String>, on db: any SQLDatabase) async throws -> LinkVisibility {
+        guard try await ModuleService.isActive(key, tenant: tenant, on: db) else { return .hidden(HubError(.notFound, "module_disabled")) }
+        return permissions.contains("invoice.document.read") ? .visible : .hidden(HubError(.forbidden, "forbidden"))
+    }
+
     public func guardLinkEnds(_ ends: [LinkEnd], creating: Bool, permissions: Set<String>, tenant: UUID, on s: any SQLDatabase) async throws {
         let expenses = Set(ends.filter { $0.type == "invoice.expense" }.map(\.id))
         guard !expenses.isEmpty else { return }

@@ -120,6 +120,7 @@ export const SOURCE_LABEL = {
 	share: 'dms.source.share',
 	import: 'dms.source.import',
 	api: 'dms.source.api',
+	record: 'dms.source.record',
 	unknown: 'dms.source.unknown'
 } as const satisfies Record<DmsDocumentSource, string>;
 export const SOURCES = Object.keys(SOURCE_LABEL) as DmsDocumentSource[];
