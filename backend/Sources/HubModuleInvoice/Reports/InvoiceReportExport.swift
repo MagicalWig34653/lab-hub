@@ -70,7 +70,7 @@ struct InvoiceReportExport {
             row += [HubCSV.text(source.number), HubCSV.text(source.supplier), money(source.net), money(source.tax), money(source.amount), HubCSV.text(source.method)]
             rows.append(row)
         }
-        for note in InvoiceReportRoutes.notes(currency) {
+        for note in InvoiceReportRoutes.notes(currency, vatBasis: basis) {
             var row = ["note"] + context
             row += Array(repeating: "", count: 12)
             row.append(HubCSV.text(note))
@@ -87,7 +87,7 @@ struct InvoiceReportExport {
                  },
                  sources: sources.map { source in
                      [source.date, source.number ?? source.id, money(source.amount), source.method]
-                 }, notes: InvoiceReportRoutes.notes(currency))
+                 }, notes: InvoiceReportRoutes.notes(currency, vatBasis: basis))
     }
 
     private static let labels: [String: String] = [
