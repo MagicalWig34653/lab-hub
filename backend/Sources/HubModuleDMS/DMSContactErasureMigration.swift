@@ -67,7 +67,7 @@ struct CreateDMSContactSuggestionErasure: AsyncMigration {
 /// suggestions go with the contact as well, open or decided; `evidence.contact_id` tells whose they are. Older ones get the id here from their rule;
 /// where the rule no longer tells, the suggestion is removed.
 struct CreateDMSRuleSuggestionErasure: AsyncMigration {
-    let name = "dms_057_rule_suggestion_erasure"
+    let name = "dms_061_rule_suggestion_erasure"
 
     /// Removes the suggestions and, as in `dms_056`, ends the review of imported documents that wait for nothing else.
     private static func forget(_ condition: String) -> String {
