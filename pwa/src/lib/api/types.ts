@@ -1331,7 +1331,7 @@ export interface paths {
         };
         /**
          * Aenderungs-Feed fuer App-Zwischenstaende (dms.document.read, WP-AB2)
-         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field. Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu.
+         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field, folder (id, name, parent_id). Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu.
          */
         get: operations["listDmsChanges"];
         put?: never;
@@ -1431,7 +1431,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
+         * Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
          * @description Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
          */
         patch: operations["updateDmsDocument"];
@@ -1447,8 +1447,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Tags fuer bis zu 200 Dokumente
-         * @description Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder correspondent_id entfernt den Wert; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die ganze Anfrage (Feld changes, document_type_id, correspondent_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
+         * Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Ordner, Tags fuer bis zu 200 Dokumente
+         * @description Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder correspondent_id entfernt den Wert, bei folder_id legt es in den Eingang; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die ganze Anfrage (Feld changes, document_type_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
          */
         post: operations["bulkEditDmsDocuments"];
         delete?: never;
@@ -1504,6 +1504,261 @@ export interface paths {
         post?: never;
         /** Eigene Ansicht loeschen; fremde oder unbekannte 404; Audit dms.view.deleted */
         delete: operations["deleteDmsSavedView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ordner des Mandanten als Baum (Berechtigung dms.document.read)
+         * @description Reihenfolge nach Name, Unterordner direkt hinter ihrem Ordner. documents = direkt im Ordner, documents_total = mit Unterordnern, inbox = Dokumente ohne Ordner; der Papierkorb zaehlt nicht.
+         */
+        get: operations["listDmsFolders"];
+        put?: never;
+        /**
+         * Ordner anlegen (Berechtigung dms.folder.manage); Audit dms.folder.created
+         * @description Hoechstens 10 Ebenen (422 parent_id too_deep). Gleicher Name am selben Ort (ohne Gross-/Kleinschreibung): 409 folder_name_taken.
+         */
+        post: operations["createDmsFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folders/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Ordner mit Unterordnern loeschen, nie Dokumente (Berechtigung dms.folder.manage); Audit dms.folder.deleted
+         * @description Alle Dokumente daraus liegen danach im Eingang. expected_documents ist die Zahl, die der Mensch gesehen hat (documents_total); stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed.
+         */
+        delete: operations["deleteDmsFolder"];
+        options?: never;
+        head?: never;
+        /**
+         * Ordner umbenennen oder verschieben (Berechtigung dms.folder.manage); Audit dms.folder.updated
+         * @description Nur gesetzte Felder; parent_id null = oberste Ebene. Unter sich selbst: 422 parent_id cycle.
+         */
+        patch: operations["updateDmsFolder"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene automatische Ordner (Berechtigung dms.document.read), nach Name sortiert
+         * @description Ein automatischer Ordner ist ein gespeicherter Filter, der sich selbst fuellt; die Dokumente bleiben in ihrem Ordner. Derselbe Bestand wie dms/views (gespeicherte Ansichten), nur fuer den angemeldeten Nutzer sichtbar.
+         *     dms/views bleibt fuer die heutige Oberflaeche, bis sie automatische Ordner zeigt.
+         */
+        get: operations["listDmsAutoFolders"];
+        put?: never;
+        /** Automatischen Ordner anlegen (Name je Nutzer eindeutig, sonst 409 view_name_taken); Audit dms.view.created */
+        post: operations["createDmsAutoFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Eigenen automatischen Ordner loeschen (Dokumente bleiben); Audit dms.view.deleted */
+        delete: operations["deleteDmsAutoFolder"];
+        options?: never;
+        head?: never;
+        /** Eigenen automatischen Ordner aendern; nur gesetzte Felder, group_by null = ohne Unterordner; Audit dms.view.updated */
+        patch: operations["updateDmsAutoFolder"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders/{folder}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unterordner eines automatischen Ordners mit Anzahl
+         * @description key = Jahr (2026), Monat (2026-11), ID des Korrespondenten oder Typs, Dokumentart oder none (kein Wert, steht zuletzt). Jahr und Monat aus dem Dokumentdatum, sonst dem erkannten Datum, neueste zuerst.
+         *     documents = Anzahl im ganzen Ordner. Ohne group_by ist items leer.
+         */
+        get: operations["listDmsAutoFolderGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders/{folder}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dokumente eines automatischen Ordners oder eines seiner Unterordner (group = key)
+         * @description Seitenform wie GET search. Unbekanntes group: 422.
+         */
+        get: operations["listDmsAutoFolderDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Zuordnung Tag, Typ, Ablagepfad oder Korrespondent zu Ordner (Berechtigung dms.folder.manage)
+         * @description Die Reihenfolge entscheidet, wenn zu einem Dokument mehrere Zeilen passen: die oberste gewinnt.
+         */
+        get: operations["getDmsFolderMapping"];
+        /**
+         * Zuordnung bestaetigen; ersetzt die bisherige und legt die neuen Ordner des Entwurfs an; Audit dms.folder_mapping.updated
+         * @description Alles oder nichts. Dokumente aendern sich dadurch nicht. Fehler nennen die Stelle (items[2].source_id).
+         */
+        put: operations["saveDmsFolderMapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vorschlag fuer Ordner und Zuordnung aus den Dokumenten im Eingang; legt nichts an
+         * @description Ablagepfade werden zu Ordnerpfaden, ein Tag kommt unter einen groesseren, wenn alle seine Dokumente diesen auch tragen, Typen zuletzt. Merkzettel-Tags (Neu, Offen) bleiben aussen vor.
+         *     Bestaetigte Zeilen und vorhandene Ordner bleiben. Die Antwort laesst sich bearbeitet als Entwurf senden.
+         */
+        get: operations["proposeDmsFolderMapping"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zahlen je Ordner vor dem Ablegen; aendert nichts
+         * @description Mit Entwurf oder mit leerem Objekt fuer die gespeicherte Zuordnung. Gezaehlt wird nur der Eingang: Dokumente in einem Ordner fasst das Ablegen nie an.
+         */
+        post: operations["previewDmsFolderMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bisheriges Ablegen des Bestands, neuestes zuerst, hoechstens 50 (Berechtigung dms.folder.manage) */
+        get: operations["listDmsFolderRuns"];
+        put?: never;
+        /**
+         * Dokumente im Eingang nach der gespeicherten Zuordnung ablegen; Audit dms.folder_run.applied
+         * @description expected_documents ist die Zahl aus der Vorschau; stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed. Nichts abzulegen: 422 nothing_to_file.
+         */
+        post: operations["applyDmsFolderMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/remove-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Je Dokument das Tag entfernen, das zu seinem Ordner wurde; Audit dms.folder_run.tags_removed
+         * @description Andere Tags bleiben, das Tag selbst auch. Schon rueckgaengig gemacht: 409 folder_run_undone.
+         */
+        post: operations["removeDmsFolderRunTags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ablegen rueckgaengig machen; Audit dms.folder_run.undone
+         * @description Dokumente, die noch dort liegen, kommen zurueck in den Eingang, entfernte Tags kommen wieder. Inzwischen verschobene bleiben (kept_documents). Zweites Mal: 409 folder_run_undone.
+         */
+        post: operations["undoDmsFolderRun"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2039,7 +2294,7 @@ export interface paths {
         put?: never;
         /**
          * Export starten (Berechtigung dms.export.run)
-         * @description Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
+         * @description Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv (letzte Spalte folder = Ordner als Pfad), folders.json (Ordnerbaum, nur wenn es Ordner gibt) und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
          *     Papierkorb ist nicht enthalten. Jede Datei wird beim Packen gegen den gespeicherten Hash geprueft; Abweichung = Export failed (integrity_failed). Keine Konformitaetsaussage.
          */
         post: operations["startDmsExport"];
@@ -2095,10 +2350,10 @@ export interface paths {
         put?: never;
         /**
          * Regel anlegen (Berechtigung dms.rule.manage); Modus Standard suggest, Audit dms.rule.created
-         * @description Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is.
+         * @description Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is, correspondent_is (Kontakt des Dokuments, sonst der eine beste Kontakt-Treffer im Text).
          *     Regex hoechstens 200 Zeichen und mit Zeitlimit bei der Auswertung (Standard 250 ms je Dokument, Betrieb DMS_REGEX_TIMEOUT_MS); ein Abbruch zaehlt als "nicht erfuellt".
-         *     Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
-         *     Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
+         *     Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, folder_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
+         *     Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Erkennt correspondent_is den Absender nur am Namen (nicht an IBAN oder USt-ID), schlaegt auch auto nur vor. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
          */
         post: operations["createDmsRule"];
         delete?: never;
@@ -4669,7 +4924,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -4806,6 +5061,11 @@ export interface components {
             document_type_id?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang
+             */
+            folder_id?: string | null;
             /**
              * Format: uuid
              * @description Kontakt (Kern); ueber links kind correspondent
@@ -4976,7 +5236,7 @@ export interface components {
             /** @description Nur bei kind=invoice in der Einzelansicht */
             invoice?: components["schemas"]["DmsInvoiceProfile"];
         };
-        /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
+        /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
         DmsSavedViewFilter: {
             q?: string;
             type?: string;
@@ -4994,6 +5254,7 @@ export interface components {
             order?: string;
             open?: string;
             source?: string;
+            folder?: string;
         };
         DmsSavedView: {
             /** Format: uuid */
@@ -5004,6 +5265,112 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        DmsFolder: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: uuid
+             * @description fehlt auf der obersten Ebene
+             */
+            parent_id?: string;
+            /** @description direkt in diesem Ordner */
+            documents: number;
+            /** @description mit allen Unterordnern */
+            documents_total: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DmsFolderList: {
+            items: components["schemas"]["DmsFolder"][];
+            /** @description Dokumente ohne Ordner */
+            inbox: number;
+        };
+        /**
+         * @description Unterordner eines automatischen Ordners
+         * @enum {string}
+         */
+        DmsFolderGrouping: "year" | "month" | "correspondent" | "type" | "kind";
+        DmsAutoFolder: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            filter: components["schemas"]["DmsSavedViewFilter"];
+            group_by?: components["schemas"]["DmsFolderGrouping"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Eine Zeile der Zuordnung. Genau eines von folder_id und folder_key (neuer Ordner des Entwurfs); matches und documents nur in der Vorschau. */
+        DmsFolderMappingItem: {
+            /** @enum {string} */
+            source_kind: "tag" | "document_type" | "storage_path" | "correspondent";
+            /** Format: uuid */
+            source_id: string;
+            /** @description nur Antwort; beim Senden ohne Wirkung */
+            source_name?: string;
+            /** Format: uuid */
+            folder_id?: string;
+            folder_key?: string;
+            /** @description nur Antwort; beim Senden ohne Wirkung */
+            folder_name?: string;
+            /** @description passende Dokumente im Eingang */
+            matches?: number;
+            /** @description davon durch diese Zeile abgelegt */
+            documents?: number;
+        };
+        DmsFolderMapping: {
+            items: components["schemas"]["DmsFolderMappingItem"][];
+        };
+        DmsFolderMappingDraft: {
+            /** @description Neue Ordner; ein uebergeordneter neuer Ordner (parent_key) steht vor seinen Unterordnern. */
+            folders?: {
+                /** @description gilt nur in diesem Entwurf */
+                key: string;
+                name: string;
+                parent_key?: string;
+                /** Format: uuid */
+                parent_id?: string;
+            }[];
+            items?: components["schemas"]["DmsFolderMappingItem"][];
+        };
+        DmsFolderPreview: {
+            /** @description werden abgelegt */
+            documents: number;
+            /** @description bleiben im Eingang */
+            without_folder: number;
+            /** @description Dokumente, zu denen Zeilen mit verschiedenen Ordnern passen */
+            several_matches: number;
+            folders: {
+                /** Format: uuid */
+                folder_id?: string;
+                folder_key?: string;
+                documents: number;
+            }[];
+            items: components["schemas"]["DmsFolderMappingItem"][];
+        };
+        DmsFolderRun: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "applied" | "undone";
+            /** @description abgelegte Dokumente */
+            documents: number;
+            /** @description Tags, die zum Ordner wurden und noch am Dokument haengen */
+            removable_tags: number;
+            tags_removed: number;
+            /** @description nach dem Rueckgaengigmachen: inzwischen verschobene Dokumente, die bleiben */
+            kept_documents?: number;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            undone_at?: string;
         };
         /** @description Ein Block Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal); groessere Mengen in mehreren Bloecken senden */
         DmsBulkTargets: {
@@ -5051,6 +5418,11 @@ export interface components {
             document_type_id?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang
+             */
+            folder_id?: string | null;
             /** Format: uuid */
             correspondent_id?: string | null;
             /** Format: int64 */
@@ -5266,8 +5638,8 @@ export interface components {
         };
         DmsRuleCondition: {
             /** @enum {string} */
-            type: "text_contains" | "text_regex" | "filename_contains" | "filename_regex" | "sender_contains" | "source_is";
-            /** @description fuer *_contains; bei source_is upload|folder|mail|share_ext|api */
+            type: "text_contains" | "text_regex" | "filename_contains" | "filename_regex" | "sender_contains" | "source_is" | "correspondent_is";
+            /** @description fuer *_contains; bei source_is upload|folder|mail|share_ext|api; bei correspondent_is die Kontakt-ID */
             value?: string;
             /** @description fuer *_regex (mit Zeitlimit) */
             pattern?: string;
@@ -5293,6 +5665,8 @@ export interface components {
             tag_ids?: string[];
             /** Format: uuid */
             storage_path_id?: string;
+            /** Format: uuid */
+            folder_id?: string;
             /** @description extracted (erstes gueltiges Datum im Text) oder yyyy-MM-dd */
             doc_date?: string;
             /** @description Platzhalter {filename}, {match}, {date} */
@@ -5390,8 +5764,8 @@ export interface components {
             document_id: string;
             document_title: string;
             /** @enum {string} */
-            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "amount" | "note";
-            /** @description z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id} */
+            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "folder" | "amount" | "note";
+            /** @description z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}, {folder_id} */
             value: {
                 [key: string]: string;
             };
@@ -5525,6 +5899,8 @@ export interface components {
                  * @default true
                  */
                 ocr: boolean;
+                /** @description Karte 02AB965A: neue Dokumente nach der bestaetigten Zuordnung (folder-mapping) ablegen; Standard false */
+                folders?: boolean;
             };
         };
         DmsImport: {
@@ -5567,7 +5943,7 @@ export interface components {
             /** @enum {string} */
             state: "done" | "failed" | "cancelled";
             error_code?: string;
-            /** @description u. a. documents_seen, documents_would_import bzw. documents_imported, documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing */
+            /** @description u. a. documents_seen, documents_would_import bzw. documents_imported, documents_would_file bzw. documents_filed (Ordner), documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing */
             counts: {
                 [key: string]: number;
             };
@@ -6015,7 +6391,7 @@ export interface components {
         DmsChangePage: {
             items: {
                 /** @enum {string} */
-                kind: "document" | "type" | "tag_group" | "tag" | "storage_path" | "custom_field";
+                kind: "document" | "type" | "tag_group" | "tag" | "storage_path" | "custom_field" | "folder";
                 id: string;
                 rev: number;
                 /** @enum {string} */
@@ -9710,6 +10086,8 @@ export interface operations {
                 doc_date?: string;
                 document_type_id?: string;
                 archive?: boolean;
+                /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
+                folder_id?: string;
             };
             header: {
                 /** @description Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
@@ -9898,6 +10276,10 @@ export interface operations {
                 order?: "asc" | "desc";
                 source?: components["schemas"]["DmsDocumentSource"];
                 has_open_suggestions?: boolean;
+                /** @description Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner) */
+                folder_id?: string;
+                /** @description true = auch die Unterordner von folder_id */
+                subfolders?: boolean;
                 /** @description Summe je Waehrung der gefilterten Menge mitliefern */
                 totals?: boolean;
             };
@@ -9982,6 +10364,11 @@ export interface operations {
                     document_type_id?: string | null;
                     /** Format: uuid */
                     storage_path_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description null = Eingang
+                     */
+                    folder_id?: string | null;
                     /** Format: uuid */
                     correspondent_id?: string | null;
                     tag_ids?: string[];
@@ -10027,6 +10414,11 @@ export interface operations {
                     document_type_id?: string | null;
                     /** Format: uuid */
                     correspondent_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description null = Eingang
+                     */
+                    folder_id?: string | null;
                     add_tag_ids?: string[];
                     remove_tag_ids?: string[];
                 };
@@ -10164,6 +10556,576 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    listDmsFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDmsFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** Format: uuid */
+                    parent_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsFolder: {
+        parameters: {
+            query: {
+                expected_documents: number;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloeschte Ordner und Dokumente */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        folders: number;
+                        documents: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    updateDmsFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    /** Format: uuid */
+                    parent_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsAutoFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Automatische Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsAutoFolder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDmsAutoFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    filter: components["schemas"]["DmsSavedViewFilter"];
+                    group_by?: components["schemas"]["DmsFolderGrouping"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Automatischer Ordner */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsAutoFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsAutoFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateDmsAutoFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    filter?: components["schemas"]["DmsSavedViewFilter"];
+                    group_by?: components["schemas"]["DmsFolderGrouping"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Automatischer Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsAutoFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsAutoFolderGroups: {
+        parameters: {
+            query?: {
+                /** @description Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unterordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        documents: number;
+                        items: {
+                            key: string;
+                            name?: string;
+                            documents: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsAutoFolderDocuments: {
+        parameters: {
+            query?: {
+                /** @description Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum */
+                today?: string;
+                group?: string;
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaker Cursor aus next_cursor der vorigen Seite. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Gesamtzahl nur auf Anforderung (teuer). */
+                count?: components["parameters"]["Count"];
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trefferseite */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsSearchPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zuordnung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderMapping"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    saveDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsFolderMappingDraft"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherte Zuordnung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderMapping"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    proposeDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entwurf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderMappingDraft"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    previewDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsFolderMappingDraft"];
+            };
+        };
+        responses: {
+            /** @description Vorschau */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderPreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsFolderRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Laeufe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsFolderRun"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    applyDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_documents: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Lauf */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderRun"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    removeDmsFolderRunTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lauf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderRun"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    undoDmsFolderRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lauf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderRun"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
         };
     };
     archiveDmsDocument: {
@@ -11074,6 +12036,10 @@ export interface operations {
                 reference?: string;
                 source?: components["schemas"]["DmsDocumentSource"];
                 has_open_suggestions?: boolean;
+                /** @description Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner) */
+                folder_id?: string;
+                /** @description true = auch die Unterordner von folder_id */
+                subfolders?: boolean;
                 sort?: "relevance" | "created_at" | "amount" | "extracted_date" | "due_date";
                 order?: "asc" | "desc";
             };
@@ -11130,6 +12096,10 @@ export interface operations {
                 reference?: string;
                 source?: components["schemas"]["DmsDocumentSource"];
                 has_open_suggestions?: boolean;
+                /** @description Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner) */
+                folder_id?: string;
+                /** @description true = auch die Unterordner von folder_id */
+                subfolders?: boolean;
             };
             header?: never;
             path: {
@@ -12160,6 +13130,8 @@ export interface operations {
                 doc_date?: string;
                 document_type_id?: string;
                 archive?: boolean;
+                /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
+                folder_id?: string;
             };
             header?: {
                 "Idempotency-Key"?: string;

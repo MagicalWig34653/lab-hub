@@ -49,6 +49,7 @@ struct DMSUploadParams: Sendable {
     let docDate: String?
     let typeID: UUID?
     let archive: Bool
+    let folderID: UUID?
 
     init(_ req: Request) throws {
         let name: String? = req.query["filename"]
@@ -71,6 +72,10 @@ struct DMSUploadParams: Sendable {
             guard let id = UUID(uuidString: t) else { throw DMSError.invalid("document_type_id") }
             typeID = id
         } else { typeID = nil }
+        if let f: String = req.query["folder_id"] {
+            guard let id = UUID(uuidString: f) else { throw DMSError.invalid("folder_id") }
+            folderID = id
+        } else { folderID = nil }
         let a: String? = req.query["archive"]
         switch a { case nil, "false": archive = false; case "true": archive = true; default: throw DMSError.invalid("archive") }
     }
@@ -115,6 +120,8 @@ enum DMSUpload {
     static func requestHash(sha256: String, params: DMSUploadParams) -> String {
         var h = SHA256()
         h.update(data: Data("dms-upload\n\(sha256)\n\(params.originalName ?? "")\n\(params.title)\n\(params.docDate ?? "")\n\(params.typeID?.uuidString ?? "")\n\(params.archive)".utf8))
+        // Only when given: a retry of an upload from before this field keeps its key.
+        if let folder = params.folderID { h.update(data: Data("\n\(folder.uuidString)".utf8)) }
         return h.finalize().hexString
     }
 
@@ -174,7 +181,7 @@ enum DMSUpload {
                 doc: .init(title: params.title, docDate: params.docDate, typeID: params.typeID, originalName: params.originalName, archive: params.archive,
                            kind: kind, stored: stored, backend: store.kind, quotaBytes: limits.quotaBytes,
                            verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: limits.ocrEnabled ? DMSOCR.priorityManual : nil,
-                           ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }), on: tx)
+                           ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }, folderID: params.folderID), on: tx)
             return doc
         }
     }
