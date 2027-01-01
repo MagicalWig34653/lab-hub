@@ -57,7 +57,7 @@ async function expectNoSeriousA11y(page: Page) {
 
 async function shots(page: Page, name: string, focus?: Locator) {
 	const dir = process.env.E2E_SCREENSHOT_DIR;
-	for (const [width, height] of [[1280, 860], [390, 844]] as const) {
+	for (const [width, height] of [[1280, 860], [820, 1100], [390, 844]] as const) {
 		await page.setViewportSize({ width, height });
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
