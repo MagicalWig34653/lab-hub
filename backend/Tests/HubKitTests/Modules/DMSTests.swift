@@ -571,7 +571,7 @@ final class DMSTests: DMSTestBase {
             "POST suggestions/{suggestion}/reject": .ok, "GET duplicates": .ok, "POST duplicates/{duplicate}/resolve": .ok,
             // WP-D4: Quellen; die Probe-Quelle ist ein Ordner (Verbindungstest nur für Mail: 409 test_not_supported)
             "GET sources": .ok, "POST sources": .created, "GET sources/{source}": .ok, "PATCH sources/{source}": .ok, "DELETE sources/{source}": .noContent,
-            "POST sources/{source}/run": .accepted, "POST sources/{source}/test": .conflict,
+            "POST sources/{source}/run": .accepted, "POST sources/{source}/test": .conflict, "POST sources/mail-folders": .unprocessableEntity,
             // WP-D6: Import-Laeufe (Probe-Lauf `queued`, ohne Bericht -> Bericht 404) und Notizen
             "POST imports": .accepted, "GET imports": .ok, "GET imports/{import}": .ok, "GET imports/{import}/report": .notFound, "POST imports/{import}/cancel": .ok,
             // WP-BR1: Scan-Aufträge; Probe-Auftrag wartet auf die nächste Seite, für das Anlegen gibt es keinen (Gerät frei)
@@ -950,6 +950,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSDocumentSource().revert(on: app1.db(.psql)) // WP-D9: Quelle, Indizes
         try await CreateDMSExtraction().revert(on: app1.db(.psql)) // WP-D7: Extraktion, Outbox, Quelle `extraction`
         try await CreateDMSImport().revert(on: app1.db(.psql))    // WP-D6: Laeufe, Idempotenz-Zuordnung, Befunde, Notizen
+        try await CreateDMSMailBodyRules().revert(on: app1.db(.psql))   // extends the mail sources
         try await CreateDMSSources().revert(on: app1.db(.psql))   // WP-D4: Quellen, Idempotenz- und Messdaten
         try await CreateDMSRevision().revert(on: app1.db(.psql))  // WP-D5: Spalten an dms_documents, Löschprotokoll, Kette, Läufe
         try await CreateDMSRules().revert(on: app1.db(.psql))    // WP-D3: verweist auf Dokumente und Ingest-Items
@@ -968,6 +969,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSRules().prepare(on: app1.db(.psql))
         try await CreateDMSRevision().prepare(on: app1.db(.psql))
         try await CreateDMSSources().prepare(on: app1.db(.psql))
+        try await CreateDMSMailBodyRules().prepare(on: app1.db(.psql))
         try await CreateDMSImport().prepare(on: app1.db(.psql))
         try await CreateDMSExtraction().prepare(on: app1.db(.psql))
         try await CreateDMSDocumentSource().prepare(on: app1.db(.psql))
