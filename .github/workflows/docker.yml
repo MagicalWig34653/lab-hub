@@ -12,7 +12,41 @@ permissions:
   contents: read
 
 jobs:
+  # The PWA is built once per run. Every image of every architecture gets these files: replicas on different architectures
+  # must answer with the same file names.
+  pwa-files:
+    name: Build the PWA files once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: pwa-files
+          build-args: BUILD_REVISION=${{ github.sha }}
+          # an attestation would be written next to the files and end up in the images
+          provenance: false
+          outputs: type=local,dest=${{ runner.temp }}/pwa-files
+      - name: Only the PWA was exported
+        run: |
+          test -f "$RUNNER_TEMP/pwa-files/index.html"
+          [ ! -e "$RUNNER_TEMP/pwa-files/provenance.json" ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pwa-files
+          path: ${{ runner.temp }}/pwa-files/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: pwa-files
     name: Bauen und prüfen (${{ matrix.platform }}, ${{ matrix.suite }})
     strategy:
       fail-fast: false
@@ -43,6 +77,10 @@ jobs:
           fetch-depth: 200
       - name: Änderungsliste fürs Image-Label (deploy/swarm/changes.sh zeigt sie vor dem Update)
         run: echo "CHANGES=$(scripts/image-changes.sh HEAD 80)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pwa-files
+          path: ${{ runner.temp }}/pwa-files
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Backend bauen (lokal laden für den Smoke-Test)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -51,10 +89,13 @@ jobs:
           file: Dockerfile
           platforms: ${{ matrix.platform }}
           build-args: BUILD_REVISION=${{ github.sha }}
+          build-contexts: pwa-files=${{ runner.temp }}/pwa-files
           load: true
           tags: labhub-ci:smoke
           cache-from: type=gha,scope=backend-${{ matrix.pair }}
           cache-to: ${{ matrix.suite == 'rest' && format('type=gha,mode=max,scope=backend-{0}', matrix.pair) || '' }}
+      - name: The image ships exactly the PWA files built once
+        run: scripts/check-pwa-files.sh "$RUNNER_TEMP/pwa-files" labhub-ci:smoke
       - name: Worker bauen (lokal laden für den Smoke-Test)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -210,6 +251,7 @@ jobs:
           file: Dockerfile
           platforms: ${{ matrix.platform }}
           build-args: BUILD_REVISION=${{ github.sha }}
+          build-contexts: pwa-files=${{ runner.temp }}/pwa-files
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
