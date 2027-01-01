@@ -90,14 +90,31 @@ test('a person uploads e-invoices of a supplier and reads them in the hub', asyn
 	const view = page.getByTestId('dms-einvoice');
 	await expect(view.getByTestId('dms-einvoice-payable')).toHaveText(/309,40\s€/);
 	await expect(view.getByTestId('dms-einvoice-head')).toContainText('NB-2026-0417');
-	await expect(view.getByTestId('dms-einvoice-head')).toContainText('3. Dez. 2026');
+	await expect(view.getByTestId('dms-einvoice-head')).toContainText('03.12.2026');
 	await expect(view.getByTestId('dms-einvoice-seller')).toContainText('Nordlicht Bürobedarf GmbH');
 	await expect(view.getByTestId('dms-einvoice-line')).toHaveCount(3);
-	await expect(view.getByTestId('dms-einvoice-line').first()).toContainText('20 Stück zu je 4,9 EUR');
+	await expect(view.getByTestId('dms-einvoice-line').first()).toContainText(/20 Stück zu je 4,90\s€/);
 	await expect(view.getByTestId('dms-einvoice-payment')).toContainText('DE02 1203 0000 0000 2020 51');
 	await expect(page.locator('[data-testid=dms-fact][data-type=iban]')).toContainText('Steht so in der E-Rechnung');
 	await expect(page.getByTestId('dms-preview')).toHaveCount(0);
 	await expectAccessible(page);
+
+	// While it loads, and when the server cannot answer: the page says so and offers another try.
+	let answer: () => void = () => {};
+	const held = new Promise<void>((done) => (answer = done));
+	await page.route('**/e-invoice', async (route) => {
+		await held;
+		await route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'x', status: 503, code: 'storage_unavailable' }) });
+	});
+	await page.reload();
+	await expect(view.getByTestId('dms-einvoice-loading')).toBeVisible();
+	await shots(page, 'loading');
+	answer();
+	await expect(view.getByTestId('dms-einvoice-error')).toBeVisible();
+	await shots(page, 'error');
+	await page.unroute('**/e-invoice');
+	await view.getByRole('button', { name: 'Erneut versuchen' }).click();
+	await expect(view.getByTestId('dms-einvoice-payable')).toBeVisible();
 
 	// The original comes back byte for byte; the embedded delivery note as the PDF it is.
 	const original = await page.request.get((await page.getByTestId('dms-download').getAttribute('href'))!);

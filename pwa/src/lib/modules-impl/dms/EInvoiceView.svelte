@@ -68,8 +68,7 @@
 		const q = formatDecimal(l.quantity, i18n.locale);
 		const unit = unitText(l.unit, tx);
 		if (!l.unit_price) return `${q} ${unit}`.trim();
-		// A unit price may have more than two decimals: shown exactly.
-		const price = `${formatDecimal(l.unit_price, i18n.locale)} ${invoice?.currency ?? ''}`.trim();
+		const price = formatMoney(l.unit_price, invoice?.currency, i18n.locale, 6);
 		if (l.price_quantity && Number(l.price_quantity) !== 1) return tx('dms.einvoice.eachPer', { quantity: q, unit, price, base: formatDecimal(l.price_quantity, i18n.locale) });
 		return tx('dms.einvoice.each', { quantity: q, unit, price });
 	}
