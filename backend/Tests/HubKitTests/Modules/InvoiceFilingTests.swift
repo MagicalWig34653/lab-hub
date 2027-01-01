@@ -1,0 +1,306 @@
+import XCTVapor
+import Fluent
+import SQLKit
+@testable import HubCore
+@testable import HubKit
+@testable import HubModuleDMS
+@testable import HubModuleInvoice
+
+// Card 87B0610A (WP-X1): a finished invoice or credit note lies in "docs" as an outgoing invoice. Synthetic documents only.
+// The renderer is the fixed-bytes fake of `InvoiceRenderTestBase`; database, worker loop, object store, sweep and routes are real.
+
+final class InvoiceFilingTests: InvoiceRenderTestBase {
+    override var testModules: [any HubModule] { [DMSModule(objectStore: ObjectStoreConfig(kind: .db), maxUploadBytes: 1_000_000), InvoiceModule()] }
+
+    // MARK: Helpers
+
+    func docs(_ s: Setup, _ on: Bool) async throws {
+        let r = try await call(app1, .PUT, "api/v1/tenants/\(s.w.tenantA)/modules/dms", json: ["enabled": on], token: s.w.alice.token)
+        XCTAssertEqual(r.status, .ok, "\(r.json)")
+    }
+
+    func dms(_ s: Setup, _ path: String) -> String { "api/v1/tenants/\(s.w.tenantA)/dms/documents" + path }
+
+    /// Renders everything that is queued.
+    func render(_ count: Int64) async throws {
+        try await withWorkers([makeWorker(app1, FakeRenderer())]) { try await jobsDone() == count }
+    }
+
+    /// One idle step of the worker that reads documents, exactly as the worker command picks it up.
+    func sweep(_ app: Application? = nil) async throws {
+        let sweep = DMSModule(objectStore: ObjectStoreConfig(kind: .db)).jobSweeps(environment: [:])["dms.ocr"]
+        try await sweep?((app ?? app1).db(.psql) as! any SQLDatabase)
+    }
+
+    func listed(_ s: Setup, token: String? = nil) async throws -> [[String: Any]] {
+        items(try await call(app2, .GET, dms(s, ""), token: token ?? s.w.alice.token))
+    }
+
+    func detail(_ s: Setup, _ id: String, token: String? = nil) async throws -> Resp {
+        try await call(app2, .GET, dms(s, "/" + id), token: token ?? s.w.alice.token)
+    }
+
+    func links(_ s: Setup, _ type: String, _ id: String, token: String? = nil) async throws -> Resp {
+        try await call(app2, .GET, "api/v1/tenants/\(s.w.tenantA)/links?type=\(type)&id=\(id)", token: token ?? s.w.alice.token)
+    }
+
+    /// A finished invoice that is already filed: (invoice, document in docs).
+    func filed(_ s: Setup) async throws -> (invoice: String, document: String) {
+        try await docs(s, true)
+        let id = try await finalDocument(s)
+        try await render(1)
+        try await sweep()
+        let list = try await listed(s)
+        XCTAssertEqual(list.count, 1, "the finished invoice is in docs")
+        return (id, try XCTUnwrap(list.first?["id"] as? String))
+    }
+
+    func same(_ a: Any?, _ b: String) -> Bool { (a as? String)?.lowercased() == b.lowercased() }
+
+    // MARK: Filing
+
+    func testFinishedInvoiceIsFiledWithCustomerNumberDateAndBothReferences() async throws {
+        let s = try await setup()
+        let (invoice, document) = try await filed(s)
+        let d = try await detail(s, document)
+        XCTAssertEqual(d.status, .ok)
+        XCTAssertEqual(d.json["title"] as? String, "Rechnung RE-0001")
+        XCTAssertEqual(d.json["doc_date"] as? String, "2026-11-23")
+        XCTAssertTrue(same(d.json["correspondent_id"], s.contact), "the customer is the correspondent")
+        XCTAssertEqual(d.json["status"] as? String, "archived", "nobody has to review an own invoice")
+        XCTAssertEqual(d.json["source"] as? String, "record")
+        let record = d.json["filed_record"] as? [String: Any]
+        XCTAssertEqual(record?["type"] as? String, "invoice.document")
+        XCTAssertTrue(same(record?["id"], invoice), "reference back to the invoice")
+        XCTAssertTrue(same(record?["id"], invoice))
+        try await aEq(try await value("SELECT t.name AS v FROM dms_documents d JOIN dms_document_types t ON t.id = d.document_type_id", as: String.self), "Ausgangsrechnung")
+
+        let onInvoice = items(try await links(s, "invoice.document", invoice)).filter { $0["to_type"] as? String == "dms.document" }
+        XCTAssertEqual(onInvoice.count, 1, "reference from the invoice to the document")
+        XCTAssertTrue(same(onInvoice.first?["to_id"], document))
+
+        // Exactly the file of the invoice, stored once.
+        let pdf = try await pdf(s, invoice)
+        let original = try await raw(app2, .GET, dms(s, "/\(document)/file"), token: s.w.alice.token)
+        XCTAssertEqual(original.status, .ok)
+        XCTAssertEqual(original.body, pdf.body)
+        try await aEq(try await count("files"), 1)
+        try await aEq(try await value("SELECT count(DISTINCT file_id)::bigint AS v FROM (SELECT file_id FROM invoice_render_states UNION ALL SELECT file_id FROM dms_document_files) f", as: Int64.self), 1)
+    }
+
+    func testCreditNoteIsFiledAndOtherKindsAndDraftsAreNot() async throws {
+        let s = try await setup()
+        try await docs(s, true)
+        let invoice = try await finalDocument(s)
+        let seriesID = try await value("SELECT id::text AS v FROM invoice_number_series LIMIT 1", as: String.self)
+        var types: [String: String] = [:]
+        for kind in ["credit_note", "quote"] {
+            let t = try await call(app1, .POST, base(s.w.tenantA) + "/document-types", json: ["code": kind, "name": kind, "kind": kind, "default_series_id": seriesID], token: s.w.alice.token)
+            XCTAssertEqual(t.status, .created, "\(t.json)")
+            types[kind] = t.json["id"] as? String
+        }
+        let note = try await call(app1, .POST, s.docs + "/\(invoice)/credit-note", json: ["document_type_id": types["credit_note"]!, "issue_date": "2026-11-24"], token: s.w.alice.token)
+        XCTAssertEqual(note.status, .created, "\(note.json)")
+        let noteFinal = try await finalize(s, note.json["id"] as! String)
+        XCTAssertEqual(noteFinal.status, .ok, "\(noteFinal.json)")
+        var quote = draftBody(s)
+        quote["document_type_id"] = types["quote"]!
+        let q = try await call(app1, .POST, s.docs, json: quote, token: s.w.alice.token)
+        XCTAssertEqual(q.status, .created, "\(q.json)")
+        try await finalize(s, q.json["id"] as! String)
+        _ = try await draft(s)
+        try await render(3)
+        try await sweep()
+        let titles = try await listed(s).compactMap { $0["title"] as? String }.sorted()
+        XCTAssertEqual(titles, ["Gutschrift RE-0002", "Rechnung RE-0001"])
+    }
+
+    // MARK: docs switched off, catching up
+
+    func testWithoutDocsNothingFailsAndSwitchingItOnCatchesUpOnce() async throws {
+        let s = try await setup()
+        for _ in 0..<3 { _ = try await finalDocument(s) }
+        try await render(3)
+        try await sweep()
+        try await aEq(try await count("dms_documents"), 0, "docs is off: nothing is filed")
+        try await aEq(try await count("jobs", where: "state = 'failed_permanent'"), 0)
+
+        try await docs(s, true)
+        // Two workers at once, then again: every invoice exactly once.
+        async let a: Void = sweep(app1)
+        async let b: Void = sweep(app2)
+        _ = try await (a, b)
+        try await sweep()
+        let titles = try await listed(s).compactMap { $0["title"] as? String }.sorted()
+        XCTAssertEqual(titles, ["Rechnung RE-0001", "Rechnung RE-0002", "Rechnung RE-0003"])
+        try await aEq(try await count("dms_document_types"), 1)
+
+        // Off and on again, and invoices finished in between.
+        try await docs(s, false)
+        _ = try await finalDocument(s)
+        try await render(4)
+        try await sweep()
+        try await aEq(try await count("dms_documents"), 3)
+        try await docs(s, true)
+        try await sweep(app2); try await sweep(app1)
+        try await aEq(try await count("dms_documents"), 4)
+        try await aEq(try await count("links", where: "from_type = 'invoice.document' AND to_type = 'dms.document'"), 4)
+    }
+
+    /// Somebody put the same PDF into docs by hand before: it becomes the filed document instead of a second one.
+    func testAlreadyUploadedPDFIsUsedInsteadOfADuplicate() async throws {
+        let s = try await setup()
+        let invoice = try await finalDocument(s)
+        try await render(1)
+        let bytes = try await pdf(s, invoice).body
+        try await docs(s, true)
+        let up = try await uploadPDF(s, bytes)
+        XCTAssertEqual(up.status, .created, "\(up.json)")
+        try await sweep()
+        let list = try await listed(s)
+        XCTAssertEqual(list.count, 1)
+        let d = try await detail(s, try XCTUnwrap(list.first?["id"] as? String))
+        XCTAssertTrue(same((d.json["filed_record"] as? [String: Any])?["id"], invoice))
+        XCTAssertTrue(same(d.json["correspondent_id"], s.contact))
+        XCTAssertNotNil(d.json["document_type_id"] as? String)
+    }
+
+    func uploadPDF(_ s: Setup, _ data: Data) async throws -> RenderResp {
+        var headers = HTTPHeaders([("Content-Type", "application/octet-stream"), ("Idempotency-Key", UUID().uuidString)])
+        headers.bearerAuthorization = BearerAuthorization(token: s.w.alice.token)
+        let box = UnsafeSendableBox<RenderResp?>(nil)
+        try await app1.test(.POST, "api/v1/tenants/\(s.w.tenantA)/dms/uploads", headers: headers, body: ByteBuffer(data: data)) { res async throws in
+            box.value = RenderResp(status: res.status, headers: res.headers, body: Data(buffer: res.body))
+        }
+        return box.value!
+    }
+
+    /// A renamed type stays the type; a customer that was merged in the meantime is found under the surviving contact.
+    func testRenamedTypeIsKeptAndMergedCustomerIsFollowed() async throws {
+        let s = try await setup()
+        _ = try await filed(s)
+        let typeID = try await value("SELECT id::text AS v FROM dms_document_types", as: String.self)
+        let renamed = try await call(app1, .PATCH, "api/v1/tenants/\(s.w.tenantA)/dms/types/\(typeID)", json: ["name": "Verkauf"], token: s.w.alice.token)
+        XCTAssertEqual(renamed.status, .ok, "\(renamed.json)")
+        _ = try await finalDocument(s)
+        try await render(2)
+        let target = try await call(app1, .POST, "api/v1/tenants/\(s.w.tenantA)/contacts", json: ["kind": "organization", "display_name": "Kunde Holding AG"], token: s.w.alice.token)
+        let targetID = target.json["id"] as! String
+        let merged = try await call(app1, .POST, "api/v1/tenants/\(s.w.tenantA)/contacts/\(targetID)/merge", json: ["source_id": s.contact], token: s.w.alice.token)
+        XCTAssertEqual(merged.status, .ok, "\(merged.json)")
+        try await sweep()
+        try await aEq(try await count("dms_document_types"), 1)
+        let list = try await listed(s)
+        XCTAssertEqual(list.count, 2)
+        for d in list {
+            XCTAssertTrue(same(d["document_type_id"], typeID))
+            XCTAssertTrue(same(d["correspondent_id"], targetID))
+        }
+    }
+
+    // MARK: Protection
+
+    func testFiledDocumentCanNotBeTrashedPurgedOrUnlinked() async throws {
+        let s = try await setup()
+        let (invoice, document) = try await filed(s)
+        let trash = try await call(app1, .POST, dms(s, "/\(document)/trash"), json: ["reason": "weg"], token: s.w.alice.token)
+        XCTAssertEqual(trash.status, .conflict)
+        XCTAssertEqual(trash.problemCode, "document_linked")
+        let bulk = try await call(app1, .POST, dms(s, "/bulk-trash"), json: ["reason": "weg", "documents": [["id": document]]], token: s.w.alice.token)
+        XCTAssertEqual(bulk.status, .ok, "\(bulk.json)")
+        XCTAssertEqual((bulk.json["results"] as? [[String: Any]])?.first?["status"] as? String, "linked")
+        let purge = try await call(app1, .POST, dms(s, "/\(document)/purge"), json: ["reason": "weg"], token: s.w.alice.token)
+        XCTAssertEqual(purge.status, .conflict)
+        let link = try XCTUnwrap(items(try await links(s, "invoice.document", invoice)).first?["id"] as? String)
+        let unlink = try await call(app1, .DELETE, "api/v1/tenants/\(s.w.tenantA)/links/\(link)", token: s.w.alice.token)
+        XCTAssertEqual(unlink.status, .conflict)
+        XCTAssertEqual(unlink.problemCode, "document_linked")
+        let d = try await detail(s, document)
+        XCTAssertNil(d.json["trashed_at"] as? String)
+        let still = items(try await links(s, "invoice.document", invoice))
+        XCTAssertEqual(still.count, 1)
+    }
+
+    // MARK: Rights
+
+    func testOtherCompaniesSeeNothingAndTheirDocsStayEmpty() async throws {
+        let s = try await setup()
+        let (invoice, document) = try await filed(s)
+        let tenantB = (try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweite Firma"], token: s.w.alice.token)).json["id"] as! String
+        let carol = try await addUser("owner", handle: "carol", tenant: tenantB, by: s.w.alice)
+        for module in ["dms", "invoice"] {
+            let r = try await call(app1, .PUT, "api/v1/tenants/\(tenantB)/modules/\(module)", json: ["enabled": true], token: carol.token)
+            XCTAssertEqual(r.status, .ok)
+        }
+        try await sweep()
+        XCTAssertEqual(items(try await call(app2, .GET, "api/v1/tenants/\(tenantB)/dms/documents", token: carol.token)).count, 0)
+        let foreign = try await call(app2, .GET, "api/v1/tenants/\(tenantB)/dms/documents/\(document)", token: carol.token)
+        XCTAssertEqual(foreign.status, .notFound)
+        let inA = try await detail(s, document, token: carol.token)
+        XCTAssertEqual(inA.status, .notFound)
+        XCTAssertEqual(items(try await call(app2, .GET, "api/v1/tenants/\(tenantB)/links?type=invoice.document&id=\(invoice)", token: carol.token)).count, 0)
+    }
+
+    /// Each side of the reference needs the rights of its own module, and disappears when that module is off.
+    func testReferenceFollowsTheRightsOfBothModules() async throws {
+        let s = try await setup()
+        let (invoice, document) = try await filed(s)
+        let viewer = try await addUser("customer_viewer", handle: "viewer", tenant: s.w.tenantA, by: s.w.alice)
+        for r in [try await detail(s, document, token: viewer.token), try await links(s, "invoice.document", invoice, token: viewer.token), try await links(s, "dms.document", document, token: viewer.token)] {
+            XCTAssertEqual(r.status, .forbidden, "\(r.json)")
+        }
+        try await docs(s, false)
+        XCTAssertEqual(items(try await links(s, "invoice.document", invoice)).count, 0, "docs off: no reference at the invoice")
+        try await docs(s, true)
+        try await setModule(s.w.tenantA, false, by: s.w.alice)
+        XCTAssertEqual(items(try await links(s, "dms.document", document)).filter { $0["from_type"] as? String == "invoice.document" }.count, 0, "invoices off: no reference at the document")
+        let kept = try await detail(s, document)
+        XCTAssertEqual(kept.status, .ok, "the document itself stays readable with the rights of docs")
+    }
+
+    /// An invoice in docs is read with the rights of docs. That opens nothing as long as every role that reads docs may read invoices, too.
+    func testEveryRoleThatReadsDocsMayReadInvoices() throws {
+        func roles(_ module: any HubModule, _ permission: String) throws -> Set<Role> { Set(try XCTUnwrap(module.permissions.first { $0.name == permission }).roles) }
+        XCTAssertTrue(try roles(DMSModule(objectStore: ObjectStoreConfig(kind: .db)), "dms.document.read").isSubset(of: try roles(InvoiceModule(), "invoice.document.read")))
+    }
+
+    // MARK: Agents
+
+    func testAgentsGetBothReferences() async throws {
+        let s = try await setup()
+        let (invoice, document) = try await filed(s)
+        func token(_ scopes: [String]) async throws -> String {
+            let r = try await call(app1, .POST, "api/v1/auth/api-tokens", json: ["name": "MCP Test", "scopes": scopes, "tenant_id": s.w.tenantA], token: s.w.alice.token)
+            XCTAssertEqual(r.status, .created, "\(r.json)")
+            return r.json["token"] as? String ?? ""
+        }
+        func tool(_ token: String, _ name: String, _ id: String) async throws -> [String: Any] {
+            let r = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": ["document_id": id]]], token: token)
+            return (r.json["result"] as? [String: Any])?["structuredContent"] as? [String: Any] ?? [:]
+        }
+        let both = try await token(["dms.read", "invoice.documents.read"])
+        let doc = try await tool(both, "dms_get_document", document)
+        XCTAssertTrue(same((doc["filed_record"] as? [String: Any])?["id"], invoice), "\(doc)")
+        let inv = try await tool(both, "invoice_get_document", invoice)
+        XCTAssertTrue(same(inv["filed_document_id"], document), "\(inv)")
+        let only = try await tool(try await token(["invoice.documents.read"]), "invoice_get_document", invoice)
+        XCTAssertNotNil(only["number"])
+        XCTAssertNil(only["filed_document_id"] as? String, "without the scope of docs the agent does not learn about the document")
+    }
+
+    // MARK: Existing databases
+
+    /// Invoices finished before the update are caught up, too.
+    func testMigrationTakesOverInvoicesThatAreAlreadyFinished() async throws {
+        let s = try await setup()
+        _ = try await finalDocument(s)
+        try await render(1)
+        let m = try XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_057_document_filing" }) as! any AsyncMigration
+        try await m.revert(on: app1.db(.psql))
+        try await db.raw("DELETE FROM document_filings").run()
+        try await m.prepare(on: app1.db(.psql))
+        try await docs(s, true)
+        try await sweep()
+        try await aEq(try await count("dms_documents"), 1)
+    }
+}
