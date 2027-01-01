@@ -7,7 +7,7 @@ import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card DA824314 against the REAL backend and worker (scripts/e2e-dms-source-stall.sh): a mail server that stops answering ends the run at the
 // deadline and the next run reads the mail box again; a worker killed on every attempt leaves no source without a next run. The mail server is
-// GreenMail behind a local relay that can go silent. Pictures (light/dark, 1280 and 390 px) go to E2E_SCREENSHOT_DIR when set.
+// GreenMail behind a local relay that can go silent. Pictures (light/dark, 1280, 820 and 390 px) go to E2E_SCREENSHOT_DIR when set.
 const { E2E_SETUP_TOKEN: setupToken, E2E_APP_BIN: appBin, E2E_IMAP_PORT: imapPort, E2E_RELAY_PORT: relayPort, E2E_MAIL_PASSWORD: mailPassword } = process.env;
 test.skip(!setupToken || !appBin || !imapPort || !relayPort || !mailPassword, 'needs a mail server, use scripts/e2e-dms-source-stall.sh');
 
@@ -49,7 +49,7 @@ test.afterAll(async () => {
 async function shots(page: Page, name: string) {
 	const dir = process.env.E2E_SCREENSHOT_DIR;
 	if (!dir) return;
-	for (const [width, height] of [[1280, 860], [390, 844]] as const) {
+	for (const [width, height] of [[1280, 860], [820, 1180], [390, 844]] as const) {
 		await page.setViewportSize({ width, height });
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
