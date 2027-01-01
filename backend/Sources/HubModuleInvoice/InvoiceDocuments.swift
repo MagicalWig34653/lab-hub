@@ -437,15 +437,16 @@ enum InvoiceDocuments {
     }
 
     static func delete(_ req: Request) async throws -> Response {
-        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
-        let id = try InvoiceValidation.id(req)
-        let match = try req.ifMatchRevision()
-        try await invoiceTransaction(req.db) { s in
-            try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
-            try await s.raw("DELETE FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
-            try await AuditLog.record(AuditEvent(action: "invoice.document.deleted", actor: actor, tenant: tenant, subjectType: "invoice.document", subjectID: id.uuidString, requestID: requestID), on: s)
-        }
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try req.ifMatchRevision()
+        try await invoiceTransaction(req.db) { s in try await delete(id, ifMatch: match, caller, on: s) }
         return Response(status: .noContent)
+    }
+
+    /// Only a draft can be deleted; the caller provides the transaction.
+    static func delete(_ id: UUID, ifMatch: Int?, _ caller: InvoiceCaller, on s: any SQLDatabase) async throws {
+        try await lockDraft(id, tenant: caller.tenant, ifMatch: ifMatch, on: s)
+        try await s.raw("DELETE FROM invoice_documents WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: id)").run()
+        try await caller.audit("invoice.document.deleted", "invoice.document", id, on: s)
     }
 
     // MARK: Summenvorschau (WP-F6b)

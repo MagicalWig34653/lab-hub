@@ -26,6 +26,7 @@ export type DmsDocumentSource = Schemas['DmsDocumentSource'];
 export type DmsCurrencyTotal = Schemas['DmsCurrencyTotal'];
 export type DmsStats = Schemas['DmsStats'];
 export type DmsSavedView = Schemas['DmsSavedView'];
+export type DmsFolder = Schemas['DmsFolder'];
 export type DmsSavedViewFilter = Schemas['DmsSavedViewFilter'];
 export type DmsBulkResult = Schemas['DmsBulkResult'];
 export type DmsBulkTarget = { id: string; rev: number };
@@ -449,6 +450,8 @@ export const dmsApi = {
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk`, { documents, ...changes }),
 	bulkTrash: (tenant: string, documents: DmsBulkTarget[], reason: string) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk-trash`, { documents, reason }),
+	/** Folder tree of the company, parents first. */
+	folders: (tenant: string) => request<{ items: DmsFolder[] }>('GET', `/tenants/${tenant}/dms/folders`),
 	/** WP-PA5: saved views of the signed-in user. */
 	views: (tenant: string) => request<{ items: DmsSavedView[] }>('GET', `/tenants/${tenant}/dms/views`),
 	createView: (tenant: string, name: string, filter: DmsSavedViewFilter) =>
@@ -721,6 +724,8 @@ export const invoiceApi = {
 	/** Replaces the given fields of a draft; `rev` goes into If-Match, a concurrent change answers 412. */
 	update: (tenant: string, id: string, patch: Partial<InvoiceDocumentInput>, rev?: number) =>
 		request<InvoiceDocument>('PATCH', `/tenants/${tenant}/invoice/documents/${id}`, patch, ifMatch(rev)),
+	/** Only a draft can be deleted; `rev` goes into If-Match, a concurrent change answers 412. */
+	removeDraft: (tenant: string, id: string, rev?: number) => request<void>('DELETE', `/tenants/${tenant}/invoice/documents/${id}`, undefined, ifMatch(rev)),
 	/** Totals of a draft with unsaved lines, calculated by the server like on save and finalize; writes nothing. */
 	calculate: (tenant: string, id: string, lines: InvoiceLineInput[]) =>
 		request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/${id}/calculate`, { lines }),
@@ -750,7 +755,7 @@ export const invoiceApi = {
 		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/credit-note`, { document_type_id: documentTypeId }, { 'Idempotency-Key': key }),
 	links: (tenant: string, id: string) => request<{ items: InvoiceDocumentLink[] }>('GET', `/tenants/${tenant}/invoice/documents/${id}/links`),
 	balance: (tenant: string, id: string) => request<InvoiceBalance>('GET', `/tenants/${tenant}/invoice/documents/${id}/balance`),
-	/** Payment and allocation in one step; the key makes a repeated request (weak network) one payment. */
+	/** Payment and allocation in one step, on a credit note a refund to the customer; the key makes a repeated request (weak network) one payment. */
 	recordPayment: (tenant: string, id: string, input: InvoiceRecordPaymentInput, key: string) =>
 		request<InvoiceBalance>('POST', `/tenants/${tenant}/invoice/documents/${id}/payments`, input, { 'Idempotency-Key': key }),
 	takeBackPayment: (tenant: string, id: string, payment: string) => request<InvoiceBalance>('DELETE', `/tenants/${tenant}/invoice/documents/${id}/payments/${payment}`),

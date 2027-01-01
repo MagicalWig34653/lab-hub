@@ -255,6 +255,32 @@ final class DMSImportExportTests: DMSImportTestBase {
         try await aEq(try await auditCount("dms.import.completed", tenant: w.tenantA), 1)
     }
 
+    /// AK-FO-5 (card 02AB965A): the import offers the same mapping; without the option everything lands in the inbox.
+    func testAKFO5_importFilesByTheMapping() async throws {
+        let w = try await world(), t = w.alice.token
+        try install(tenant: w.tenantA); try install(tenant: w.tenantA, as: "zweit")
+        let type = (try await call(app1, .POST, base(w.tenantA) + "/types", json: ["name": "Rechnung"], token: t)).json["id"] as? String ?? ""
+        let folder = (try await call(app1, .POST, base(w.tenantA) + "/folders", json: ["name": "Rechnungen"], token: t)).json["id"] as? String ?? ""
+        let put = try await call(app1, .PUT, base(w.tenantA) + "/folder-mapping", json: ["items": [["source_kind": "document_type", "source_id": type, "folder_id": folder]]], token: t)
+        XCTAssertEqual(put.status, .ok, "\(put.json)")
+        func run(_ mode: String, _ options: [String: Any]) async throws -> [String: Int] {
+            let r = try await startRun(w, mode: mode, options: options)
+            XCTAssertEqual(r.status, .accepted, "\(r.json)")
+            let id = r.json["id"] as? String ?? ""
+            try await finish(id)
+            return counts(try await call(app1, .GET, imports(w.tenantA) + "/\(id)/report", token: t).json)
+        }
+        let trial = try await run("dry_run", ["folders": true])
+        let real = try await run("import", ["folders": true])
+        let bills = try await count("dms_documents", where: "document_type_id = '\(type)'")
+        XCTAssertGreaterThan(bills, 0)
+        XCTAssertEqual(trial["documents_would_file"], Int(bills)); XCTAssertEqual(real["documents_filed"], Int(bills))
+        try await aEq(try await count("dms_documents", where: "folder_id = '\(folder)' AND document_type_id = '\(type)'"), bills)
+        try await aEq(try await count("dms_documents", where: "folder_id IS NOT NULL"), bills)
+        let bad = try await startRun(w, mode: "import", options: ["folders": "yes"])
+        XCTAssertEqual(bad.status, .unprocessableEntity)
+    }
+
     /// AK-D9: Fixture-Import vollstaendig (Zaehlungen, Hashes identisch, Beziehungen), ASN-Zaehler >= Maximum mit Audit; Wiederholung erzeugt keine Duplikate.
     func testAKD9_fullImportCountsHashesRelationsAndIdempotentRepeat() async throws {
         let w = try await world()

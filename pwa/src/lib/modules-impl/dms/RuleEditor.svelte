@@ -174,6 +174,7 @@
 					<span class="mb-1 block">{tx('dms.rule.cond.type')}</span>
 					<select class={selectClass} bind:value={condition.type} onchange={() => onTypeChange(index)} data-testid="rule-cond-type">
 						{#each CONDITION_TYPES as type (type)}<option value={type}>{conditionText(type)}</option>{/each}
+						{#if condition.type === 'correspondent_is'}<option value="correspondent_is">{conditionText('correspondent_is')}</option>{/if}
 					</select>
 				</label>
 				{#if condition.type === 'source_is'}
@@ -181,6 +182,13 @@
 						<span class="mb-1 block">{tx('dms.rule.cond.value')}</span>
 						<select class={selectClass} bind:value={condition.text} data-testid="rule-cond-value">
 							{#each SOURCES as source (source)}<option value={source}>{tx(SOURCE_TEXT[source])}</option>{/each}
+						</select>
+					</label>
+				{:else if condition.type === 'correspondent_is'}
+					<label class="block text-sm">
+						<span class="mb-1 block">{tx('dms.rule.cond.value')}</span>
+						<select class={selectClass} bind:value={condition.text} data-testid="rule-cond-value">
+							{#each masters.contacts as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 						</select>
 					</label>
 				{:else}
@@ -195,7 +203,7 @@
 						/>
 					</label>
 				{/if}
-				{#if condition.type === 'source_is'}
+				{#if condition.type === 'source_is' || condition.type === 'correspondent_is'}
 					<span></span>
 				{:else}
 					<label class="flex items-center gap-2 pb-1.5 text-sm">

@@ -10,7 +10,7 @@ enum DMSChangeFeed {
     static let feed = ChangeFeed(prefix: "d1", log: "dms_changes", counters: "dms_change_counters")
     /// Art -> Segment der Stammdatenroute (`DMSMasterSpec`).
     static let masterSegments = ["type": "types", "tag_group": "tag-groups", "tag": "tags", "storage_path": "storage-paths", "custom_field": "custom-fields"]
-    static let allKinds = ["document", "type", "tag_group", "tag", "storage_path", "custom_field"]
+    static let allKinds = ["document", "type", "tag_group", "tag", "storage_path", "custom_field", "folder"]
 
     static func retentionDays(_ environment: [String: String]) -> Int { ChangeFeed.retentionDays(environment["DMS_CHANGE_RETENTION_DAYS"]) }
 
@@ -44,6 +44,7 @@ enum DMSChangeFeed {
         if kind == "document" {
             return try await DMSDocuments.load(id, tenant: tenant, on: s).map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
         }
+        if kind == "folder" { return try await DMSFolders.feedRow(id, tenant: tenant, on: s) }
         guard let spec = DMSMasterSpec.all.first(where: { $0.segment == masterSegments[kind] }) else { return nil }
         return try await spec.row(id, tenant: tenant, on: s)
     }

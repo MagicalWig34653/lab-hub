@@ -149,6 +149,7 @@ for (const [device, viewport] of [
 
 		// credit note over a part: more than the invoice is refused in plain words
 		await page.getByTestId('invoice-credit').click();
+		await page.getByTestId('invoice-credit-dialog-confirm').click();
 		await expect(page.getByTestId('invoice-detail-title')).toHaveText('Gutschrift');
 		await expect(page.getByTestId('page-lead')).toHaveText('Entwurf zu Rechnung RE-0001, Beispiel Verlag GmbH');
 		await expect(page.getByTestId('invoice-credit-hint')).toContainText('ändere vorher die Mengen');
@@ -230,6 +231,7 @@ test('from an order: due date comes along, whole credit note closes the invoice,
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Rechnung RE-0001');
 	const invoice = page.url();
 	await page.getByTestId('invoice-credit').click();
+	await page.getByTestId('invoice-credit-dialog-confirm').click();
 	await page.getByTestId('invoice-finalize').click();
 	await expect(page.getByTestId('invoice-detail-title')).toHaveText('Gutschrift GS-0001');
 	await page.goto(invoice);
@@ -305,6 +307,7 @@ test('phone: a credit note that is too high says so where the button is', async 
 	await finalInvoice(page);
 	await page.setViewportSize({ width: 375, height: 667 });
 	await page.getByTestId('invoice-credit').click();
+	await page.getByTestId('invoice-credit-dialog-confirm').click();
 	await page.getByTestId('invoice-edit').click();
 	await page.getByTestId('invoice-line-quantity').fill('20');
 	await page.getByTestId('invoice-save').click();
@@ -411,9 +414,10 @@ test('taking a payment back, finalizing and crediting: a lost answer is said pla
 
 	await loseAnswer(page, '**/credit-note');
 	await page.getByTestId('invoice-credit').click();
-	await expect(page.getByTestId('error-banner')).toContainText('unklar');
+	await page.getByTestId('invoice-credit-dialog-confirm').click();
+	await expect(page.getByTestId('invoice-credit-dialog-error')).toContainText('unklar');
 	await page.unroute('**/credit-note');
-	await page.getByTestId('invoice-credit').click();
+	await page.getByTestId('invoice-credit-dialog-confirm').click();
 	await expect(page.getByTestId('invoice-credit-hint')).toBeVisible();
 
 	await page.route('**/finalize?*', (route) => route.abort('connectionreset'));
@@ -680,6 +684,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await pay(page);
 		await both('rechnung-bezahlt');
 		await page.getByTestId('invoice-credit').click();
+		await page.getByTestId('invoice-credit-dialog-confirm').click();
 		await expect(page.getByTestId('invoice-credit-hint')).toBeVisible();
 		await both('gutschrift-entwurf');
 		await page.getByTestId('invoice-edit').click();
@@ -751,6 +756,7 @@ for (const mode of ['light', 'dark'] as const) {
 
 		await page.setViewportSize({ width: 375, height: 667 });
 		await page.getByTestId('invoice-credit').click();
+		await page.getByTestId('invoice-credit-dialog-confirm').click();
 		await page.getByTestId('invoice-edit').click();
 		await page.getByTestId('invoice-line-quantity').fill('20');
 		await page.getByTestId('invoice-save').click();

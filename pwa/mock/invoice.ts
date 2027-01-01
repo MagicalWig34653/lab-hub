@@ -461,12 +461,28 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	}
 
 	/** Payments and credit notes of a final invoice (`GET documents/{id}/balance`). */
-	function balance(s: TenantState, doc: Doc) {
+	function balance(s: TenantState, doc: Doc): Record<string, unknown> & { total_balance: string; credited: string; payment_state: string } {
+		const entry = ({ key: _key, ...p }: Payment) => ({ ...p, confirmed_at: doc.created_at, confirmed_by: MOCK_ACTOR });
+		const refundsOf = (n: Doc) => (n.payments ?? []).map((p) => ({ ...entry(p), credit_note_id: n.id, credit_note_number: n.number }));
+		const sum = (list: Payment[] = []) => list.reduce((total, p) => total + cents(p.amount), 0);
+		if (doc.kind === 'credit_note') {
+			// what can still go back: the rest of the note, at most the credit the customer has on the invoice
+			const left = -cents(totals(doc).gross_total) - sum(doc.payments);
+			const invoice = s.docs.find((d) => d.id === doc.credit_of);
+			const refundable = Math.max(0, Math.min(left, invoice ? -cents(balance(s, invoice).total_balance) : left));
+			const state = refundable > 0 ? 'overpaid' : 'settled';
+			return {
+				document_id: doc.id, currency: doc.currency, gross_total: totals(doc).gross_total, paid: '0.00', skonto: '0.00', credited: '0.00', refunded: money(sum(doc.payments)),
+				open_balance: money(-left), total_balance: money(-refundable), payment_status: state, payment_state: state, skonto_terms: null,
+				allocations: [], refunds: refundsOf(doc), credit_notes: []
+			};
+		}
 		const notes = s.docs.filter((d) => d.credit_of === doc.id && d.status === 'final');
+		const refunded = notes.reduce((total, n) => total + sum(n.payments), 0);
 		const gross = cents(totals(doc).gross_total);
 		const paid = (doc.payments ?? []).reduce((sum, p) => sum + cents(p.amount), 0);
 		const credited = notes.reduce((sum, n) => sum - cents(totals(n).gross_total), 0);
-		const rest = gross - paid - credited;
+		const rest = gross - paid - credited + refunded;
 		const status = rest < 0 ? 'overpaid' : rest === 0 ? 'settled' : paid + credited > 0 ? 'partial' : 'open';
 		return {
 			document_id: doc.id,
@@ -475,13 +491,14 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			paid: money(paid),
 			skonto: '0.00',
 			credited: money(credited),
-			refunded: '0.00',
+			refunded: money(refunded),
 			open_balance: money(gross - paid),
 			total_balance: money(rest),
 			payment_status: status,
-			payment_state: rest > 0 && pastDue(doc) ? 'overdue' : status === 'settled' && paid === 0 ? 'credited' : status,
+			payment_state: rest > 0 && pastDue(doc) ? 'overdue' : status === 'settled' && paid === refunded ? 'credited' : status,
 			skonto_terms: null,
-			allocations: (doc.payments ?? []).map(({ key: _key, ...p }) => ({ ...p, skonto_amount: '0.00', overpayment: false, confirmed_at: doc.created_at, confirmed_by: MOCK_ACTOR })),
+			allocations: (doc.payments ?? []).map((p) => ({ ...entry(p), skonto_amount: '0.00', overpayment: false })),
+			refunds: notes.flatMap(refundsOf),
 			credit_notes: notes.map((n) => ({ id: n.id, number: n.number, gross_total: totals(n).gross_total }))
 		};
 	}
@@ -599,6 +616,17 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			ctx.send(200, view(s, doc, true));
 			return true;
 		}
+		if (ctx.method === 'DELETE' && id && !action) {
+			can('invoice.document.update');
+			const draft = s.docs.find((d) => d.id === id);
+			if (!draft) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			if (draft.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
+			const read = ctx.headers['if-match'];
+			if (read !== undefined && Number(read) !== (draft.rev ?? 1)) ctx.fail(412, 'precondition_failed', 'Inzwischen geaendert');
+			s.docs = s.docs.filter((d) => d !== draft);
+			ctx.send(204);
+			return true;
+		}
 		if (ctx.method === 'POST' && id === 'calculate' && !action) {
 			can('invoice.document.create');
 			ctx.send(200, calculated({ currency: String(senderView(sender).currency ?? 'EUR') } as Doc, ctx.json.lines as Doc['lines']));
@@ -696,14 +724,15 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (doc && ((ctx.method === 'GET' && action === 'balance') || action === 'payments')) {
 			can(ctx.method === 'GET' ? 'invoice.payment.read' : 'invoice.payment.write');
 			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
-			if (doc.kind !== 'invoice') return wrong('id', 'not_an_invoice');
+			if (doc.kind !== 'invoice' && doc.kind !== 'credit_note') return wrong('id', 'not_an_invoice');
 			doc.payments ??= [];
 			if (ctx.method === 'POST') {
 				const key = typeof ctx.headers['idempotency-key'] === 'string' ? ctx.headers['idempotency-key'] : null;
 				if (!key || !doc.payments.some((p) => p.key === key)) {
 					const amount = String(ctx.json.amount);
 					if (!/^\d{1,12}(\.\d{1,2})?$/.test(amount) || Number(amount) === 0) return wrong('amount', 'invalid');
-					if (cents(amount) > cents(balance(s, doc).total_balance)) return wrong('amount', 'exceeds_open_amount');
+					const left = cents(balance(s, doc).total_balance);
+					if (doc.kind === 'credit_note' ? cents(amount) > -left : cents(amount) > left) return wrong('amount', doc.kind === 'credit_note' ? 'exceeds_refundable' : 'exceeds_open_amount');
 					doc.payments.push({ id: randomUUID(), payment_id: randomUUID(), paid_on: String(ctx.json.paid_on), method: String(ctx.json.method ?? 'bank_transfer'), amount: money(cents(amount)), key });
 				}
 				ctx.send(201, balance(s, doc));
