@@ -16,10 +16,10 @@ describe('electronic invoices', () => {
 	});
 
 	it('names what a refused XML file is', () => {
-		const order = new ApiError(415, 'xml_not_invoice', 'x', undefined, [{ field: 'recognized', code: 'order' }]);
+		const order = new ApiError(415, 'xml_unsupported', 'x', undefined, [{ field: 'recognized', code: 'order' }]);
 		expect(classifyUploadError(order)).toBe('not_invoice');
 		expect(t(recognizedKey(order))).toBe('Bestellung');
-		expect(recognizedKey(new ApiError(415, 'xml_not_invoice'))).toBe('dms.einvoice.kind.other');
+		expect(recognizedKey(new ApiError(415, 'xml_unsupported'))).toBe('dms.einvoice.kind.other');
 		for (const [status, code] of [[422, 'xml_unsafe'], [422, 'xml_invalid'], [413, 'xml_too_large']] as const) expect(classifyUploadError(new ApiError(status, code))).toBe('xml');
 	});
 

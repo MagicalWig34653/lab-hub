@@ -116,7 +116,7 @@ public enum ProblemCatalog {
         "suggestion_decided": "Der Vorschlag wurde schon entschieden.",
         "suggestion_stale": "Der Vorschlag passt nicht mehr zum aktuellen Stand des Dokuments.",
         "unsupported_media_type": "Dieser Dateityp wird nicht unterstützt.",
-        "xml_not_invoice": "Diese XML-Datei ist keine Rechnung.",
+        "xml_unsupported": "Diese XML-Datei ist keine Rechnung.",
         "xml_unsafe": "Diese XML-Datei enthält Bestandteile, die in einer Rechnung nicht vorkommen und gefährlich sein können. Sie wurde nicht angenommen.",
         "xml_too_large": "Eine XML-Rechnung darf höchstens 30 MB groß sein.",
         "xml_invalid": "Diese XML-Datei ist beschädigt oder unvollständig und lässt sich nicht lesen.",

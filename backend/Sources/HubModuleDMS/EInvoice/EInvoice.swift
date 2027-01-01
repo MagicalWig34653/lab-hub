@@ -77,7 +77,7 @@ enum EInvoiceRejection: Error, Equatable {
 
     var hubError: HubError {
         switch self {
-        case .notAnInvoice(let code, let name): HubError(.unsupportedMediaType, "xml_not_invoice", detail: "Erkannt: \(name)", errors: [FieldError(field: "recognized", code: code)])
+        case .notAnInvoice(let code, let name): HubError(.unsupportedMediaType, "xml_unsupported", detail: "Erkannt: \(name)", errors: [FieldError(field: "recognized", code: code)])
         case .unsafe: HubError(.unprocessableEntity, "xml_unsafe")
         case .tooLarge: HubError(.payloadTooLarge, "xml_too_large")
         case .malformed: HubError(.unprocessableEntity, "xml_invalid")

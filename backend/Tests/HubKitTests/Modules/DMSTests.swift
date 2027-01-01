@@ -579,6 +579,7 @@ final class DMSTests: DMSTestBase {
             "POST scan/jobs/{job}/cancel": .ok,
             "GET documents/{document}/notes": .ok,
             // WP-D7: Probe-Dokument ohne Text -> Extraktion lesen 404, Neu-Lauf 409 (kein Text)
+            "GET documents/{document}/e-invoice": .notFound, "GET documents/{document}/e-invoice/attachments/{index}": .notFound,   // the probe document is no e-invoice
             "GET documents/{document}/extraction": .notFound, "POST documents/{document}/extraction/run": .conflict,
             // WP-PA5: Massenbearbeitung (Ergebnis je Dokument, Antwort 200), gespeicherte Ansichten; Löschen einer fremden/fehlenden Ansicht -> 404
             "POST documents/bulk": .ok, "POST documents/bulk-trash": .ok, "GET views": .ok, "POST views": .created, "DELETE views/{view}": .notFound,
@@ -691,7 +692,7 @@ final class DMSTests: DMSTestBase {
                     .replacingOccurrences(of: "{id}", with: typeID.uuidString).replacingOccurrences(of: "{run}", with: runID.uuidString).replacingOccurrences(of: "{export}", with: exportID.uuidString)
                     .replacingOccurrences(of: "{rule}", with: ruleID.uuidString).replacingOccurrences(of: "{source}", with: sourceID.uuidString).replacingOccurrences(of: "{import}", with: importID.uuidString)
                     .replacingOccurrences(of: "{suggestion}", with: suggestionID.uuidString).replacingOccurrences(of: "{duplicate}", with: duplicateID.uuidString)
-                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{view}", with: UUID().uuidString).replacingOccurrences(of: "{folder}", with: folderID.uuidString)
+                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{index}", with: "0").replacingOccurrences(of: "{view}", with: UUID().uuidString).replacingOccurrences(of: "{folder}", with: folderID.uuidString)
                 var body: Data?
                 var headers: [String: String] = [:]
                 switch key {

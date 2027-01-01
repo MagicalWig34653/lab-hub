@@ -1773,7 +1773,7 @@ paths:
         Query: filename, title, doc_date (yyyy-MM-dd), document_type_id, archive (true vergibt die ASN sofort). Idempotency-Key ist Pflicht;
         gleicher Key + gleicher Inhalt/Parameter liefert die gespeicherte Antwort, anderer Inhalt 422 idempotency_key_reused.
         Ein bereits vorhandenes Original im Mandanten wird nicht abgelehnt, sondern als duplicates gemeldet.
-        Zu gross 413 payload_too_large, unbekannter Typ 415 unsupported_media_type. XML wird nur als Rechnung angenommen (XRechnung UBL/CII): anderes XML 415 xml_not_invoice (errors: field recognized, code was
+        Zu gross 413 payload_too_large, unbekannter Typ 415 unsupported_media_type. XML wird nur als Rechnung angenommen (XRechnung UBL/CII): anderes XML 415 xml_unsupported (errors: field recognized, code was
         erkannt wurde), DTD, Entities oder zu tiefe Verschachtelung 422 xml_unsafe, ueber 30 MB 413 xml_too_large, beschaedigt 422 xml_invalid.
         Speicherquota je Mandant (Summe aller Dateien des Mandanten, Dedup zaehlt einmal; Betreiber-Einstellung DMS_TENANT_QUOTA_BYTES, Standard 1 TiB): ueberschreitet der Upload sie, 413 storage_quota_exceeded.
         Schlaegt ein Upload nach dem Speichern fehl (Validierung, Key-Konflikt, Quota), wird der Blob verworfen, sofern ihn kein Dokument referenziert. Trifft ein Upload gleichzeitig auf einen
@@ -7300,7 +7300,7 @@ components:
             - too_many_requests
             - unauthorized
             - unsupported_media_type
-            - xml_not_invoice
+            - xml_unsupported
             - xml_unsafe
             - xml_too_large
             - xml_invalid

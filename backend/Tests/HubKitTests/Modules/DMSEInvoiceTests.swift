@@ -156,7 +156,7 @@ final class DMSEInvoiceServiceTests: DMSEInvoiceTestBase {
         let deep = EInvoiceFixture.ubl(extra: String(repeating: "<cac:X>", count: 100) + String(repeating: "</cac:X>", count: 100))
         let order = Data("<Order xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Order-2\"/>".utf8)
         let share = try await shareToken(w), row = try await source(w)
-        for (name, data, status, code) in [("entity", entity, HTTPStatus.unprocessableEntity, "xml_unsafe"), ("deep", deep, .unprocessableEntity, "xml_unsafe"), ("order", order, .unsupportedMediaType, "xml_not_invoice"),
+        for (name, data, status, code) in [("entity", entity, HTTPStatus.unprocessableEntity, "xml_unsafe"), ("deep", deep, .unprocessableEntity, "xml_unsafe"), ("order", order, .unsupportedMediaType, "xml_unsupported"),
                                            ("damaged", EInvoiceFixture.ubl().dropLast(30), .unprocessableEntity, "xml_invalid")] {
             let up = try await upload(w.alice, w.tenantA, Data(data))
             XCTAssertEqual(up.status, status, name); XCTAssertEqual(up.problemCode, code, name)
