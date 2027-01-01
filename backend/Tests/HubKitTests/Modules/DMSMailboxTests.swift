@@ -247,7 +247,7 @@ final class DMSMailboxTests: DMSMailTestBase {
         let old = try await create(w, "mail34", [folder("INBOX")])
         try await db.raw("DELETE FROM jobs").run()
         try await db.raw("UPDATE dms_sources SET config = \(bind: "{\"host\":\"localhost\",\"port\":\(mail.port),\"username\":\"mail34\",\"mailbox\":\"INBOX\",\"interval_seconds\":60,\"include_body\":false,\"max_per_run\":50,\"keep_mail\":\"never\"}")::text::jsonb, scheduled_job_id = NULL").run()
-        try await call(app1, .POST, src(w.tenantA) + "/\(old)/run", token: w.alice.token).status == .ok ? () : XCTFail("run")
+        try await call(app1, .POST, src(w.tenantA) + "/\(old)/run", token: w.alice.token).status == .accepted ? () : XCTFail("run")
         try await poll(w, old)
         try await aEq(try await count("dms_documents"), 1)
         try await aEq(try await flags("mail34", "INBOX"), ["\\Seen"], "the old form still marks as read")

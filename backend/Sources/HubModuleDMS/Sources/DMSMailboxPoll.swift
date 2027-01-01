@@ -62,7 +62,7 @@ enum DMSMailboxPoll {
             for folder in config.folders {
                 try Task.checkCancellation()
                 do { if try await process(folder, session: session, context: context, tally: tally) { more = true } }
-                catch let e as IMAPError where [.mailbox, .searchNotSupported].contains(e) { tally.fail(e.code) }
+                catch let e as IMAPError where [.mailbox, .searchNotSupported, .protocolError].contains(e) { tally.fail(e.code) }
             }
             return more
         }
@@ -95,6 +95,10 @@ enum DMSMailboxPoll {
         let pending = forAttachments.union(textWanted).union(unchecked)
         let failedBefore = Set(try await s.raw("SELECT uid FROM dms_mail_log WHERE source_id = \(bind: context.source.id) AND mailbox = \(bind: wire) AND error IS NOT NULL").all()
             .map { UInt32(clamping: try $0.decode(column: "uid", as: Int64.self)) })
+        // errors of mails that have left the folder are history, not something to try again
+        for uid in failedBefore.subtracting(all) {
+            try await s.raw("DELETE FROM dms_mail_log WHERE source_id = \(bind: context.source.id) AND mailbox = \(bind: wire) AND uid = \(bind: Int64(uid)) AND error IS NOT NULL").run()
+        }
         // mails that failed before go last: they must not take every place of every run
         let ordered = pending.subtracting(failedBefore).sorted() + pending.intersection(failedBefore).sorted()
         var worked = 0
@@ -102,13 +106,26 @@ enum DMSMailboxPoll {
             try Task.checkCancellation()
             let attachments = forAttachments.contains(uid), check = unchecked.contains(uid)
             var text = textWanted.contains(uid)
+            // one mail the server cannot hand out is noted and tried again later; it must not stop the others
+            func broken(_ e: IMAPError) async throws {
+                tally.add("failed", 1); tally.fail(e.code)
+                try await log(uid, wire: wire, folder: folder, mail: nil, taken: Taken(), error: e.code, context: context)
+            }
             if !text, !check {
-                guard let found = try await session.structure(of: uid) else { continue }   // gone in the meantime
+                let found: (size: Int, parts: [MailPart])
+                do {
+                    guard let next = try await session.structure(of: uid) else { continue }   // gone in the meantime
+                    found = next
+                } catch let e as IMAPError where e == .protocolError { try await broken(e); continue }
                 if !MailPart.mayHold(found.parts, pdf: folder.pdf, images: folder.images) {
                     try await marks.done(uid, mailbox: lanes.mail, on: s); worked += 1; continue
                 }
             }
-            guard let size = try await session.size(of: uid) else { continue }
+            let size: Int
+            do {
+                guard let next = try await session.size(of: uid) else { continue }
+                size = next
+            } catch let e as IMAPError where e == .protocolError { try await broken(e); continue }
             tally.add("messages", 1)
             if size > context.maxBytes {
                 tally.add("skipped", 1); tally.fail("imap_message_too_large")
@@ -117,7 +134,7 @@ enum DMSMailboxPoll {
                 worked += 1; continue
             }
             let raw: Data
-            do { raw = try await session.fetch(uid) } catch let e as IMAPError where e == .protocolError { tally.add("failed", 1); tally.fail(e.code); continue }
+            do { raw = try await session.fetch(uid) } catch let e as IMAPError where e == .protocolError { try await broken(e); continue }
             let mail = MailParser.parse(raw)
             if check, DocumentExtractor.extract(ExtractionInput(text: mail.indexText, subject: mail.subject, sender: mail.from)).kind != .other { text = true }
             let taken = await take(mail, raw: raw, folder: folder, attachments: attachments, text: text, context: context)
@@ -141,7 +158,7 @@ enum DMSMailboxPoll {
             if taken.result.ingested > 0 || failedBefore.contains(uid) { try await log(uid, wire: wire, folder: folder, mail: mail, taken: taken, error: nil, context: context) }
             if attachments { try await marks.done(uid, mailbox: lanes.mail, on: s) }
             // the mark the hub sets itself must not count for the rule of this folder
-            if text || (folder.after == "flag" && folder.mail_pdf != "never") { try await marks.done(uid, mailbox: lanes.text, on: s) }
+            if text || (folder.after == "flag" && folder.mail_pdf != "never" && taken.result.ingested + taken.result.duplicates > 0) { try await marks.done(uid, mailbox: lanes.text, on: s) }
             if check { try await marks.done(uid, mailbox: lanes.checked, on: s) }
             worked += 1
         }
@@ -180,6 +197,9 @@ enum DMSMailboxPoll {
         if text {
             let body = mail.textBody?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             await taken.result.attempt {
+                // the poll before the folders kept some mails only as .eml: that document is this mail
+                if try await DMSSourceIngest.existingDocument(source: context.source, key: wholeKey, db: context.db) != nil,
+                   try await DMSSourceIngest.existingDocument(source: context.source, key: bodyKey, db: context.db) == nil { return .duplicate }
                 let pdf = MailBodyPDF.render(subject: mail.subject, from: mail.from, to: mail.to, date: mail.date, body: body)
                 let outcome = try await ingest(pdf, filename: "mail.pdf", title: title, key: bodyKey, origin: "mail:\(idRef)#body")
                 if case .ingested = outcome { taken.mailPDF = true }
@@ -223,9 +243,9 @@ enum DMSMailboxPoll {
     /// Attachments belong to the PDF of their mail (or to the stored mail), also when the mail brought them in from another folder before.
     private static func link(messageKey: String, idRef: String, bodyKey: String, wholeKey: String, context: Context) async throws {
         let source = context.source, db = context.db
-        var anchor = try await DMSSourceIngest.existingDocument(source: source, key: bodyKey, db: db)
-        if anchor == nil { anchor = try await DMSSourceIngest.existingDocument(source: source, key: wholeKey, db: db) }
-        guard let anchor else { return }
+        var found = try await DMSSourceIngest.existingDocument(source: source, key: bodyKey, db: db)
+        if found == nil { found = try await DMSSourceIngest.existingDocument(source: source, key: wholeKey, db: db) }
+        guard let anchor = found else { return }
         let rows = try await sql(db).raw("""
             SELECT DISTINCT i.document_id FROM dms_ingest_items i JOIN dms_source_items s ON s.document_id = i.document_id AND s.tenant_id = i.tenant_id
             WHERE i.tenant_id = \(bind: source.tenant) AND s.source_id = \(bind: source.id) AND i.source = 'mail' AND i.document_id <> \(bind: anchor)

@@ -68,7 +68,9 @@ struct MailPart: Sendable, Equatable {
 
     static func parts(_ structure: IMAPValue, depth: Int = 0) -> [MailPart] {
         let items = structure.items
-        guard let first = items.first, depth < 10 else { return [] }
+        guard let first = items.first else { return [] }
+        // Too deeply forwarded to look through: "*" makes the mail be loaded whole instead of being passed over.
+        guard depth < 10 else { return [MailPart(type: "*", subtype: "", name: nil, disposition: nil, hasContentID: false)] }
         if case .list = first { return items.prefix { if case .list = $0 { true } else { false } }.flatMap { parts($0, depth: depth + 1) } }
         guard items.count >= 7 else { return [] }
         let type = first.string?.lowercased() ?? "", subtype = items[1].string?.lowercased() ?? ""
@@ -85,7 +87,11 @@ struct MailPart: Sendable, Equatable {
     /// Whether a mail with these parts can give a document of the wanted kinds. The file type is checked again after loading.
     static func mayHold(_ parts: [MailPart], pdf: Bool, images: Bool) -> Bool {
         parts.contains { part in
+            if part.type == "*" { return true }
             if part.type == "image" { return images && !part.isEmbeddedPicture }
+            // pictures are often sent without their type; the content is looked at after loading
+            let pictureName = ["png", "jpg", "jpeg", "tif", "tiff", "webp"].contains { part.name?.lowercased().hasSuffix(".\($0)") == true }
+            if images, part.subtype == "octet-stream" || pictureName { return true }
             return pdf && !part.isText
         }
     }
