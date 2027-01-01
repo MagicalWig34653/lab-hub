@@ -27,7 +27,7 @@
 		open: 'invoice.pay.status.open',
 		draft: 'invoice.status.draft',
 		final: 'invoice.status.final',
-		paid: 'invoice.pay.status.paid',
+		paid: 'invoice.pay.status.settled',
 		cancelled: 'invoice.status.cancelled'
 	};
 	const list = new PagedList<InvoiceDocument>((query) => invoiceApi.table(tenantId, query));

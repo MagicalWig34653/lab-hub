@@ -128,8 +128,11 @@
 	const fieldClass = 'bg-card border-input h-11 w-full rounded-md border px-3 text-base sm:text-sm';
 </script>
 
+<!-- a turned phone or a resized window: the open panel moves with its button -->
+<svelte:window onresize={() => open && place()} />
+
 <div class="mb-3 flex flex-wrap items-center gap-2" data-testid={`${testid}-toolbar`}>
-	<Input type="search" class="bg-card min-h-11 min-w-48 flex-1 sm:max-w-md" bind:value={query} oninput={searchNow} placeholder={searchHint} aria-label={search} data-testid={`${testid}-search`} />
+	<Input type="search" class="bg-card min-h-11 min-w-48 flex-1 max-sm:basis-full sm:max-w-md" bind:value={query} oninput={searchNow} placeholder={searchHint} aria-label={search} data-testid={`${testid}-search`} />
 	{#if categories.length}
 		<Button type="button" variant="outline" class="min-h-11" aria-haspopup="dialog" onclick={(e: MouseEvent) => show('filter', e.currentTarget as HTMLButtonElement)} data-testid={`${testid}-filter`}>
 			<ListFilter class="size-4" aria-hidden="true" />

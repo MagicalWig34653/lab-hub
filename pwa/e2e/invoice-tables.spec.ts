@@ -30,6 +30,8 @@ async function view(page: Page, name: string) {
 			if (!shotDir) continue;
 			mkdirSync(shotDir, { recursive: true });
 			await page.mouse.move(0, 0);
+			const open = page.locator('dialog[open]');
+			if (await open.count()) await expect(open).toBeInViewport({ ratio: 1 });
 			await page.screenshot({ path: `${shotDir}/tabellen-${name}-${width}-${colorScheme}.png`, animations: 'disabled' });
 		}
 	}
@@ -111,6 +113,9 @@ test('real backend: documents, customers and articles are sorted and filtered ov
 	const panel = page.getByTestId('invoice-panel');
 	await panel.getByTestId('invoice-category-state').click();
 	await expect(panel.getByRole('checkbox', { name: /Überfällig/ })).toBeVisible();
+	// every state has its everyday word, no message key
+	await expect(panel.getByRole('checkbox', { name: /Bezahlt/ })).toBeVisible();
+	await expect(panel).not.toContainText('invoice.');
 	await view(page, 'belege-filterfenster');
 	await panel.getByRole('checkbox', { name: /Überfällig/ }).check();
 	await page.keyboard.press('Escape');
