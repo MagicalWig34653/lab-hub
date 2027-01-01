@@ -15,6 +15,7 @@ export const KIND_TEXT = {
 	date: 'dms.suggestion.kind.date',
 	title: 'dms.suggestion.kind.title',
 	path: 'dms.suggestion.kind.path',
+	folder: 'dms.suggestion.kind.folder',
 	amount: 'dms.suggestion.kind.amount',
 	note: 'dms.suggestion.kind.note'
 } as const;
@@ -31,6 +32,8 @@ export function suggestionValueText(s: Pick<DmsSuggestion, 'kind' | 'value'>, ma
 			return nameOf(masters.tags, v.tag_id) || shortId(v.tag_id);
 		case 'path':
 			return nameOf(masters.paths, v.storage_path_id) || shortId(v.storage_path_id);
+		case 'folder':
+			return nameOf(masters.folders ?? [], v.folder_id) || shortId(v.folder_id);
 		case 'date':
 			return formatDate(v.doc_date, locale) || (v.doc_date ?? '');
 		case 'title':
@@ -62,6 +65,8 @@ export function targetMissing(s: Pick<DmsSuggestion, 'kind' | 'value'>, masters:
 			return lacks(masters.tags, v.tag_id);
 		case 'path':
 			return lacks(masters.paths, v.storage_path_id);
+		case 'folder':
+			return lacks(masters.folders ?? [], v.folder_id);
 		default:
 			return false;
 	}

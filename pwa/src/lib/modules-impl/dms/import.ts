@@ -84,7 +84,9 @@ export function errorKeyFor(status: number, fields: { field: string; code: strin
 export const countKeys: Record<string, string> = {
 	documents_seen: 'dms.import.count.documents_seen',
 	documents_would_import: 'dms.import.count.documents_would_import',
+	documents_would_file: 'dms.import.count.documents_would_file',
 	documents_imported: 'dms.import.count.documents_imported',
+	documents_filed: 'dms.import.count.documents_filed',
 	documents_skipped_existing: 'dms.import.count.documents_skipped_existing',
 	documents_skipped: 'dms.import.count.documents_skipped',
 	documents_failed: 'dms.import.count.documents_failed',
