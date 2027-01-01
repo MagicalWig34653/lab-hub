@@ -35,8 +35,7 @@ enum Webhooks {
             target = try WebhookTarget.validate(url, policy: settings.policy)
             // Plain `http` is only for the own network, and for a name only DNS can tell. A name the hub cannot resolve is not shown to be local.
             if target.isPlain, settings.policy.scope == .localNetwork { _ = try await WebhookTarget.addresses(target, policy: settings.policy, resolver: settings.resolver) }
-        } catch NetworkTargetError.unresolvable { throw WebhookTarget.httpsRequired
-        } catch let error as NetworkTargetError { throw HubError.invalid("url", error.code) }
+        } catch let error as NetworkTargetError { throw error == .unresolvable ? WebhookTarget.httpsRequired : HubError.invalid("url", error.code) }
         let types = Array(Set(eventTypes ?? [])).sorted()
         guard !types.isEmpty else { throw HubError.invalid("event_types", "required") }
         guard types.allSatisfy(availableEvents.contains) else { throw HubError.invalid("event_types") }
