@@ -13,12 +13,18 @@ import HubCore
 // Nach dem Commit wird die Datei nach `processed/` verschoben, nicht verarbeitbare (Typ, Größe) nach `failed/`; Quota-/Datenbankfehler lassen sie liegen (nächster Lauf).
 // Absturz zwischen Commit und Verschieben: die Wiederholung findet den Idempotenz-Eintrag (Inhalts-Hash) und verschiebt nur noch.
 
+/// Filesystem access of the folder scan (`before` is the test seam for a hanging mount).
+struct DMSFolderIO: Sendable {
+    var timeout: Duration = .seconds(60)
+    var before: @Sendable (_ operation: String) -> Void = { _ in }
+}
+
 enum DMSFolderScan {
     static let kind = "dms.folder.scan"
     static let maxFilesPerRun = 100
     static let reserved: Set<String> = ["processed", "failed"]
 
-    static func handler(storeConfig: @escaping @Sendable () throws -> ObjectStoreConfig, root: String?, limits: DMSSourceLimits) -> JobHandler {
+    static func handler(storeConfig: @escaping @Sendable () throws -> ObjectStoreConfig, root: String?, limits: DMSSourceLimits, io: DMSFolderIO = DMSFolderIO()) -> JobHandler {
         return { job, s in
             guard let payload = try? JSONDecoder().decode(DMSSources.SourcePayload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }
             guard let db = s as? any Database else { throw PermanentJobError(code: "database_unavailable") }
@@ -30,7 +36,7 @@ enum DMSFolderScan {
             var failure: String?
             do {
                 guard let root, root.hasPrefix("/") else { throw ScanError("folder_root_missing") }
-                try await scan(source: source, config: config, root: root, limits: limits, objectStore: try storeConfig(), db: db, s: s, stats: &stats, requestID: "folder-\(job.id.uuidString.prefix(8).lowercased())")
+                try await scan(source: source, config: config, root: root, io: io, limits: limits, objectStore: try storeConfig(), db: db, s: s, stats: &stats, requestID: "folder-\(job.id.uuidString.prefix(8).lowercased())")
             } catch is CancellationError {
                 throw CancellationError()
             } catch let e as ScanError { failure = e.code
@@ -70,11 +76,12 @@ enum DMSFolderScan {
         return Measure(size: Int64(st.st_size), mtimeMicros: Int64(mtime.tv_sec) * 1_000_000 + Int64(mtime.tv_nsec) / 1000)
     }
 
-    private static func scan(source: DMSSourceRow, config: FolderSourceConfig, root: String, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database,
+    private static func scan(source: DMSSourceRow, config: FolderSourceConfig, root: String, io: DMSFolderIO, limits: DMSSourceLimits, objectStore: ObjectStoreConfig, db: any Database,
                              s: any SQLDatabase, stats: inout [String: Int], requestID: String) async throws {
         let tenant = source.tenant
         let limits = try await limits.resolved(tenant: tenant, on: s)
         guard let dir = resolve(root: root, tenant: tenant, path: config.path) else { throw ScanError("folder_not_found") }
+        io.before("list")
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { !$0.hasPrefix(".") && !reserved.contains($0) && $0.utf8.count <= 255 }.sorted()
         // Messungen von verschwundenen Dateien entfernen
         if names.isEmpty {
