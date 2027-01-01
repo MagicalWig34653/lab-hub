@@ -147,6 +147,7 @@ struct Feedback: Sendable {
     /// Adds the picture to the card of `receipt`. It is passed on and neither stored nor logged.
     func attach(_ file: Data, receipt: String, user: UUID, on db: any Database) async throws {
         guard let card = try? box?.open(receipt, aad: Self.receiptAAD(user)) else { throw HubError.invalid("receipt") }
+        guard file.count <= PNGImage.maxBytes else { throw HubError(.payloadTooLarge, "payload_too_large") }
         guard let png = PNGImage.cleaned(file) else { throw HubError.invalid("image") }
         try await count(Self.picturesPerHour, "feedback-picture:\(user.uuidString)", on: db)
         do { try await connection.attach(png, to: card, on: db) } catch let trouble as TodolinoTrouble {

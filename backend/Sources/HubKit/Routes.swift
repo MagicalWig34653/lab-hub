@@ -23,6 +23,7 @@ public func routes(_ app: Application) throws {
     registerBackupStatusRoute(app)  // Karte 2EB68EE8
     registerBackupSettingsRoutes(app)
     registerWebhookRoutes(app)  // WP-K7
+    registerFeedbackRoutes(app)  // card E0C68776
 }
 
 public struct Readiness: Sendable {
