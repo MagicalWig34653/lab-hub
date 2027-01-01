@@ -571,7 +571,7 @@ final class DMSTests: DMSTestBase {
             "POST suggestions/{suggestion}/reject": .ok, "GET duplicates": .ok, "POST duplicates/{duplicate}/resolve": .ok,
             // WP-D4: Quellen; die Probe-Quelle ist ein Ordner (Verbindungstest nur für Mail: 409 test_not_supported)
             "GET sources": .ok, "POST sources": .created, "GET sources/{source}": .ok, "PATCH sources/{source}": .ok, "DELETE sources/{source}": .noContent,
-            "POST sources/{source}/run": .accepted, "POST sources/{source}/test": .conflict, "POST sources/mail-folders": .unprocessableEntity,
+            "POST sources/{source}/run": .accepted, "POST sources/{source}/test": .conflict, "POST sources/mail-folders": .unprocessableEntity, "POST sources/mail-preview": .unprocessableEntity, "GET sources/{source}/mail-log": .ok,
             // WP-D6: Import-Laeufe (Probe-Lauf `queued`, ohne Bericht -> Bericht 404) und Notizen
             "POST imports": .accepted, "GET imports": .ok, "GET imports/{import}": .ok, "GET imports/{import}/report": .notFound, "POST imports/{import}/cancel": .ok,
             // WP-BR1: Scan-Aufträge; Probe-Auftrag wartet auf die nächste Seite, für das Anlegen gibt es keinen (Gerät frei)
