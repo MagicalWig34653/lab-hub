@@ -225,7 +225,7 @@ enum DMSMailPoll {
         var index = 0
         for attachment in mail.attachments {
             index += 1
-            if attachment.isInline, attachment.hasContentID { result.skipped += 1; continue }   // eingebettete Bilder (Signaturen, Logos)
+            if attachment.isInline, attachment.hasContentID, attachment.contentType.hasPrefix("image/") { result.skipped += 1; continue }   // eingebettete Bilder (Signaturen, Logos)
             let name = DMSSourceIngest.cleanName(attachment.filename)
             await result.attempt {
                 try await DMSSourceIngest.ingest(bytes: attachment.data, filename: name, title: DMSSourceIngest.title(fromFilename: name, fallback: "Mailanhang"),

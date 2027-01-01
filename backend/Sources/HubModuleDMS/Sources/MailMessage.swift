@@ -295,7 +295,7 @@ enum MailParser {
     }
 }
 
-/// Minimaler PDF-Schreiber für den Mailtext (Helvetica, WinAnsi/Latin-1, A4). Zeichen außerhalb von Latin-1 werden zu `?`.
+/// Minimaler PDF-Schreiber für den Mailtext (Helvetica, WinAnsi, A4). Zeichen außerhalb von WinAnsi werden zu `?`.
 enum MailBodyPDF {
     static let linesPerPage = 58, columns = 92, maxLines = 2000
 
@@ -349,6 +349,8 @@ enum MailBodyPDF {
             if v == 0x28 || v == 0x29 || v == 0x5C { out.append(0x5C); out.append(UInt8(v)) }
             else if v >= 32, v < 127 { out.append(UInt8(v)) }
             else if v >= 160, v <= 255 { out.append(Data(String(format: "\\%03o", v).utf8)) }
+            // WinAnsi puts €, dashes, typographic quotes etc. into 0x80–0x9F, which Latin-1 does not have.
+            else if v > 255, let byte = String(scalar).data(using: .windowsCP1252), byte.count == 1 { out.append(byte) }
             else { out.append(0x3F) }
         }
         return out
