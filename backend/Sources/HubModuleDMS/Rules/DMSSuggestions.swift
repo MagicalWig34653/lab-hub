@@ -118,6 +118,7 @@ enum DMSSuggestions {
             try await s.raw("""
                 UPDATE dms_suggestions SET state = 'accepted', decided_by = \(bind: actor), decided_at = now() WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
                 """).run()
+            try await DMSImportStatus.settle(document, tenant: tenant, on: s)
             try await AuditLog.record(AuditEvent(action: "dms.suggestion.accepted", actor: actor, tenant: tenant, subjectType: "dms.suggestion", subjectID: id.uuidString,
                                                  meta: ["kind": .safe(kind), "source": .safe(try row.decode(column: "source", as: String.self))], requestID: requestID), on: s)
             guard let out = try await load(id, tenant: tenant, on: s) else { throw DMSError.notFound }
@@ -127,9 +128,14 @@ enum DMSSuggestions {
 
     static func reject(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSSuggestionOut {
         try await dmsTransaction(db) { _, s in
+            // same lock order as `accept`: the document first
+            guard let pre = try await s.raw("SELECT document_id FROM dms_suggestions WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() else { throw DMSError.notFound }
+            let document = try pre.decode(column: "document_id", as: UUID.self)
+            _ = try await s.raw("SELECT 1 AS x FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first()
             guard let row = try await s.raw("SELECT kind, state FROM dms_suggestions WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw DMSError.notFound }
             guard try row.decode(column: "state", as: String.self) == "open" else { throw HubError(.conflict, decidedCode) }
             try await s.raw("UPDATE dms_suggestions SET state = 'rejected', decided_by = \(bind: actor), decided_at = now() WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
+            try await DMSImportStatus.settle(document, tenant: tenant, on: s)
             try await AuditLog.record(AuditEvent(action: "dms.suggestion.rejected", actor: actor, tenant: tenant, subjectType: "dms.suggestion", subjectID: id.uuidString,
                                                  meta: ["kind": .safe(try row.decode(column: "kind", as: String.self))], requestID: requestID), on: s)
             guard let out = try await load(id, tenant: tenant, on: s) else { throw DMSError.notFound }

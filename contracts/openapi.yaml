@@ -2769,6 +2769,51 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/search/selection:
+    get:
+      operationId: listDmsSearchSelection
+      summary: Alle Treffer einer Suche als Ziele der Sammelbearbeitung (Berechtigung dms.document.read)
+      description: |
+        Dieselben Filter wie GET search, ohne Seiten und ohne Obergrenze: id, rev und Titel je Treffer, neueste zuerst.
+        Damit meint "Alle auswaehlen" alle Treffer; documents/bulk und documents/bulk-trash nehmen die Ziele in Bloecken zu hoechstens 200.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
+        - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
+        - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen" }
+        - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
+        - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
+        - { name: kind_certain, in: query, schema: { type: boolean } }
+        - { name: currency, in: query, schema: { type: string, pattern: "^[A-Z]{3}$" } }
+        - { name: amount_min, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
+        - { name: amount_max, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
+        - { name: extracted_from, in: query, schema: { type: string, format: date } }
+        - { name: extracted_to, in: query, schema: { type: string, format: date } }
+        - { name: due_from, in: query, schema: { type: string, format: date } }
+        - { name: due_to, in: query, schema: { type: string, format: date } }
+        - { name: reference, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
+        - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Alle Treffer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DmsSelectionItem" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/documents/{document}/retention:
     get:
       operationId: getDmsDocumentRetention
@@ -6662,6 +6707,7 @@ components:
       properties:
         field: { type: string }
         code: { type: string }
+        max: { type: integer, description: "Ueberschrittene Grenze, wenn der Fehler eine nennt (z. B. too_many)" }
     Problem:
       type: object
       required: [type, title, status, code, request_id]
@@ -6884,7 +6930,7 @@ components:
         storage_path_id: { type: [string, "null"], format: uuid }
         correspondent_id: { type: [string, "null"], format: uuid, description: "Kontakt (Kern); ueber links kind correspondent" }
         asn: { type: [integer, "null"], format: int64, description: "Archivnummer je Mandant, unveraenderlich" }
-        status: { type: string, enum: [processing, needs_review, archived] }
+        status: { type: string, enum: [processing, needs_review, archived], description: "Aus einem Import uebernommene Dokumente sind archived (auch ohne asn), solange kein Vorschlag offen ist" }
         trashed_at: { type: [string, "null"], format: date-time }
         trash_reason: { type: [string, "null"] }
         created_by: { type: [string, "null"], format: uuid }
@@ -6900,6 +6946,27 @@ components:
         duplicates: { type: array, items: { type: string, format: uuid }, description: "Nur beim Upload: Dokumente mit gleichem Original" }
         ingest_item_id: { type: string, format: uuid, description: "Nur beim Upload: Eingangsvorgang; Fortschritt ueber GET .../documents/{document}/processing" }
         extraction: { $ref: "#/components/schemas/DmsExtraction", description: "WP-D7: Dokumentart und wichtigste Fakten; fehlt, solange nichts extrahiert wurde. In der Liste ohne facts/reasons/invoice." }
+        origin: { $ref: "#/components/schemas/DmsOrigin", description: "Herkunft (nur Einzelansicht)" }
+    DmsOrigin:
+      type: object
+      required: [kind, at]
+      description: Herkunft eines Dokuments. Nur gespeicherte Werte; was nie gespeichert wurde, fehlt.
+      properties:
+        kind: { $ref: "#/components/schemas/DmsDocumentSource" }
+        at: { type: string, format: date-time, description: Eingang in LAB hub }
+        by: { type: string, description: "Person, die hochgeladen oder importiert hat" }
+        file_name: { type: string, description: Dateiname des Originals }
+        paperless_id: { type: integer, format: int64, description: Dokumentnummer in Paperless }
+        mail_from: { type: string }
+        mail_subject: { type: string }
+        mail_date: { type: string, description: "Datumszeile der Mail, unveraendert" }
+    DmsSelectionItem:
+      type: object
+      required: [id, rev, title]
+      properties:
+        id: { type: string, format: uuid }
+        rev: { type: integer }
+        title: { type: string }
     # --- WP-D9 ---
     DmsDocumentSource:
       type: string
@@ -7013,7 +7080,7 @@ components:
       type: array
       minItems: 1
       maxItems: 200
-      description: Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal)
+      description: Ein Block Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal); groessere Mengen in mehreren Bloecken senden
       items:
         type: object
         required: [id, rev]

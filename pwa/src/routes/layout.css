@@ -747,6 +747,10 @@ input[type='checkbox']:not([role='switch']):indeterminate {
 		0 0,
 		100% 45%;
 }
+/* a long table ticks all its boxes at once: without motion, one animation per row is too much for the tab */
+table.many-rows input[type='checkbox'] {
+	transition: none;
+}
 input[type='checkbox']:disabled {
 	opacity: 0.5;
 }

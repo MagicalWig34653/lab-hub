@@ -53,6 +53,12 @@ struct DMSSearchPage: Content, Sendable {
     let facets: DMSFacets?
 }
 
+struct DMSSelectionItem: Content, Sendable {
+    let id: UUID
+    let rev: Int
+    let title: String
+}
+
 enum DMSSearch {
     static let maxQueryLength = 200, maxTags = 10, facetLimit = 20
     /// Schwelle für `word_similarity` (Tippfehler). 0,35 erfasst einen Buchstabendreher in Wörtern ab ca. sieben Zeichen (siehe ADR 0005).
@@ -238,6 +244,17 @@ enum DMSSearch {
             var facets: DMSFacets?
             if p.facets { facets = try await facetsSQL(hits: hits, tenant: p.tenant, on: s) }
             return DMSSearchPage(items: page.items, next_cursor: page.next_cursor, total: total, facets: facets)
+        }
+    }
+
+    /// Every match of the search as a target for the bulk edit (id, rev) with its title: "select all" means all matches, not the loaded page.
+    static func selection(_ p: Params, on db: any Database) async throws -> [DMSSelectionItem] {
+        try await db.transaction { tx in
+            let s = try sql(tx)
+            try await s.raw("SELECT set_config('pg_trgm.word_similarity_threshold', \(literal: trigramThreshold), true)").run()
+            return try await s.raw("WITH hits AS (\(hitsSQL(p))) SELECT d.id, d.rev, d.title FROM hits h JOIN dms_documents d ON d.id = h.id ORDER BY d.created_at DESC, d.id").all().map {
+                DMSSelectionItem(id: try $0.decode(column: "id", as: UUID.self), rev: Int(try $0.decode(column: "rev", as: Int32.self)), title: try $0.decode(column: "title", as: String.self))
+            }
         }
     }
 

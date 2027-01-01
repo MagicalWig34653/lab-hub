@@ -134,11 +134,12 @@ struct DMSBulkOut: Content, Sendable {
 }
 
 enum DMSBulk {
+    /// One block. The user has no upper limit: the web app sends as many blocks as the selection needs and shows the progress.
     static let maxDocuments = 200
 
     private static func checkTargets(_ documents: [DMSBulkTarget]) throws {
         guard !documents.isEmpty else { throw DMSError.invalid("documents", "required") }
-        guard documents.count <= maxDocuments else { throw DMSError.invalid("documents", "too_many") }
+        guard documents.count <= maxDocuments else { throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "documents", code: "too_many", max: maxDocuments)]) }
         guard Set(documents.map(\.id)).count == documents.count else { throw DMSError.invalid("documents", "duplicate") }
     }
 

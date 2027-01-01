@@ -22,7 +22,9 @@ public extension HubError {
 public struct FieldError: Content, Equatable {
     public let field: String
     public let code: String
-    public init(field: String, code: String) { self.field = field; self.code = code }
+    /// The limit that was exceeded (`too_many`, `too_long`), so that the message can name it.
+    public let max: Int?
+    public init(field: String, code: String, max: Int? = nil) { self.field = field; self.code = code; self.max = max }
 }
 
 /// RFC 9457 Problem Details plus `code`, `request_id`, `errors`. Schema: `contracts/openapi.yaml` (`Problem`).

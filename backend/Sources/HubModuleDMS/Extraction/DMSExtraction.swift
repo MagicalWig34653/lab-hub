@@ -298,6 +298,7 @@ enum DMSExtraction {
             guard let t = try await s.raw("SELECT text FROM dms_document_texts WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) ORDER BY version DESC LIMIT 1").first()
             else { throw HubError(.conflict, "conflict", detail: "no_text") }
             _ = try await run(document: document, tenant: tenant, text: try t.decode(column: "text", as: String.self), requestID: requestID, actor: actor, rerun: true, on: tx)
+            try await DMSImportStatus.settle(document, tenant: tenant, on: s)
             guard let f = try await loadFacts(document: document, tenant: tenant, on: s) else { throw DMSError.notFound }
             return out(f, detail: true)
         }
@@ -309,6 +310,7 @@ enum DMSTextStep {
     static func complete(item: UUID, document: UUID, tenant: UUID, text: String, requestID: String? = nil, on db: any Database) async throws {
         try await DMSClassify.run(item: item, document: document, tenant: tenant, text: text, requestID: requestID, on: db)
         try await DMSExtraction.run(document: document, tenant: tenant, text: text, requestID: requestID, ingestItem: item, on: db)
+        try await DMSImportStatus.settle(document, tenant: tenant, on: try sql(db))
     }
 }
 
