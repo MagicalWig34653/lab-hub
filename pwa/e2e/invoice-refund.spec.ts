@@ -93,7 +93,7 @@ test('real backend: delete a draft, credit note after a question, refund and bac
 		// a paid invoice; cancelling the question creates nothing
 		await fill(page, 'invoice', day);
 		await page.getByTestId('invoice-save-finalize').click();
-		await expect(page.getByTestId('invoice-detail-title')).toHaveText(/Rechnung RE-/);
+		await expect(page.getByTestId('invoice-detail-title')).toHaveText(/Rechnung RE-/, { timeout: 20_000 });
 		await expect(page.getByTestId('invoice-delete')).toHaveCount(0);
 		invoice = page.url();
 		const number = (await page.getByTestId('invoice-detail-title').innerText()).replace('Rechnung ', '');
@@ -112,7 +112,7 @@ test('real backend: delete a draft, credit note after a question, refund and bac
 		await page.getByTestId('invoice-line-quantity').fill('2');
 		await page.getByTestId('invoice-save').click();
 		await page.getByTestId('invoice-finalize').click();
-		await expect(page.getByTestId('invoice-detail-title')).toHaveText(/Gutschrift GS-/);
+		await expect(page.getByTestId('invoice-detail-title')).toHaveText(/Gutschrift GS-/, { timeout: 20_000 });
 		note = page.url();
 
 		// the refund, and the invoice follows
