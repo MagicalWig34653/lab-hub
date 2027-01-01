@@ -99,6 +99,23 @@ test('a person uploads e-invoices of a supplier and reads them in the hub', asyn
 	await expect(page.getByTestId('dms-preview')).toHaveCount(0);
 	await expectAccessible(page);
 
+	// While it loads, and when the server cannot answer: the page says so and offers another try.
+	let answer: () => void = () => {};
+	const held = new Promise<void>((done) => (answer = done));
+	await page.route('**/e-invoice', async (route) => {
+		await held;
+		await route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'x', status: 503, code: 'storage_unavailable' }) });
+	});
+	await page.reload();
+	await expect(view.getByTestId('dms-einvoice-loading')).toBeVisible();
+	await shots(page, 'loading');
+	answer();
+	await expect(view.getByTestId('dms-einvoice-error')).toBeVisible();
+	await shots(page, 'error');
+	await page.unroute('**/e-invoice');
+	await view.getByRole('button', { name: 'Erneut versuchen' }).click();
+	await expect(view.getByTestId('dms-einvoice-payable')).toBeVisible();
+
 	// The original comes back byte for byte; the embedded delivery note as the PDF it is.
 	const original = await page.request.get((await page.getByTestId('dms-download').getAttribute('href'))!);
 	expect((await original.body()).equals(invoice())).toBe(true);

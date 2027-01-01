@@ -116,9 +116,9 @@ final class DMSEInvoiceServiceTests: DMSEInvoiceTestBase {
     func testUploadedInvoiceIsReadableAndGivesReliableFacts() async throws {
         let w = try await world()
         let pdf = Data("%PDF-1.4 Lieferschein".utf8)
-        let up = try await upload(w.alice, w.tenantA, EInvoiceFixture.ubl(extra: EInvoiceFixture.attachment("../Liefer\"schein.pdf", mime: "text/html", pdf), lines: 3), query: "filename=rechnung.xml")
+        let up = try await upload(w.alice, w.tenantA, EInvoiceFixture.ubl(extra: EInvoiceFixture.attachment("../Liefer&quot;schein.pdf", mime: "text/html", pdf), lines: 3), query: "filename=rechnung.xml")
         XCTAssertEqual(up.status, .created, "\(up.json)")
-        let id = up.json["id"] as! String
+        let id = up.json["id"] as? String ?? ""
         try await aEq(try await scalar("SELECT state AS v FROM dms_ingest_items WHERE document_id = '\(id)'", as: String.self), "done")
         let r = try await einvoice(w, id)
         XCTAssertEqual(r.status, .ok, "\(r.json)")
@@ -175,7 +175,7 @@ final class DMSEInvoiceServiceTests: DMSEInvoiceTestBase {
         let missing = try await mcp(token, ["document_id": UUID().uuidString])
         XCTAssertTrue(missing.error)
         // An ordinary PDF is no e-invoice, and nobody can attach made-up invoice data to it.
-        let doc = try await newDoc(w.alice, w.tenantA, seed: "plain")["id"] as! String
+        let doc = try await newDoc(w.alice, w.tenantA, seed: "plain")["id"] as? String ?? ""
         try await aEq(try await einvoice(w, doc).status, .notFound)
         let fake = try await raw(app1, .POST, base(w.tenantA) + "/documents/\(doc)/derivatives", body: EInvoiceFixture.ubl(), token: w.alice.token, headers: ["Content-Type": "application/octet-stream", "Idempotency-Key": UUID().uuidString])
         XCTAssertEqual(fake.status, .unsupportedMediaType, "\(fake.json)")
@@ -184,8 +184,8 @@ final class DMSEInvoiceServiceTests: DMSEInvoiceTestBase {
 
     func testOtherTenantsAndRolesWithoutRightSeeNothing() async throws {
         let w = try await world()
-        let id = try await upload(w.alice, w.tenantA, EInvoiceFixture.ubl(extra: EInvoiceFixture.attachment("a.pdf", mime: "application/pdf", Data("%PDF-1.4".utf8)))).json["id"] as! String
-        let b = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Firma B"], token: w.alice.token).json["id"] as! String
+        let id = try await upload(w.alice, w.tenantA, EInvoiceFixture.ubl(extra: EInvoiceFixture.attachment("a.pdf", mime: "application/pdf", Data("%PDF-1.4".utf8)))).json["id"] as? String ?? ""
+        let b = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Firma B"], token: w.alice.token).json["id"] as? String ?? ""
         try await setModule(b, true, by: w.alice)
         try await aEq(try await einvoice(w, id, tenant: b).status, .notFound)
         try await aEq(try await einvoice(w, id, tenant: b, "/attachments/0").status, .notFound)
@@ -201,7 +201,7 @@ final class DMSEInvoiceServiceTests: DMSEInvoiceTestBase {
         let w = try await world()
         for (name, number, gross) in [("EN16931_Einfach", "471102", "529.87"), ("EN16931_Gutschrift", "471102", "529.87"), ("XRECHNUNG_Einfach", nil, nil), ("EN16931_Elektron", nil, nil)] as [(String, String?, String?)] {
             let data = try EInvoiceFixture.sample("zugferd/\(name).pdf")
-            let id = try await upload(w.alice, w.tenantA, data).json["id"] as! String
+            let id = try await upload(w.alice, w.tenantA, data).json["id"] as? String ?? ""
             let work = URL(fileURLWithPath: root).appendingPathComponent(name)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
             let input = work.appendingPathComponent("input.pdf")
@@ -229,7 +229,7 @@ final class DMSEInvoiceWorkerTests: DMSOCRTestBase {
     }
 
     private func run(_ w: World, _ seed: String, _ engine: Engine) async throws -> String {
-        let id = try await newDoc(w.alice, w.tenantA, seed: seed)["id"] as! String
+        let id = try await newDoc(w.alice, w.tenantA, seed: seed)["id"] as? String ?? ""
         let worker = makeWorker(engine)
         let task = Task { await worker.run() }
         try await waitFor("done") { try await self.itemState(id) == "done" }
