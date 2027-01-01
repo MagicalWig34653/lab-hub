@@ -7,7 +7,8 @@ import HubCore
 // Neue Dokumentarten brauchen nur einen weiteren `DocumentDetector`; Schema, API und Speicher bleiben unverändert (`kind` und `facts` sind generisch).
 
 enum DocumentKind: String, Sendable, CaseIterable, Codable {
-    case invoice, receipt, contract, letter, bankStatement = "bank_statement", insurance, taxNotice = "tax_notice", reminder, other
+    /// `creditNote` only comes from own finished records, the text recognition does not tell it apart from an invoice.
+    case invoice, creditNote = "credit_note", receipt, contract, letter, bankStatement = "bank_statement", insurance, taxNotice = "tax_notice", reminder, other
 }
 
 /// Fundstelle: UTF-16-Offset und Länge im Dokumenttext (wie die Regel-Treffer aus D3) plus gekürzter Ausschnitt.

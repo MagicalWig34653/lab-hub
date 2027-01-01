@@ -43,6 +43,21 @@ struct CreateDMSRecordFiling: AsyncMigration {
     }
 }
 
+/// Migration `dms_056_filing_kind`: credit notes filed before their kind was announced were stored as an invoice. Their fixed title says what they are;
+/// the kind itself reaches `document_filings` later, with the migration of the module that announces them.
+struct CorrectDMSFilingKind: AsyncMigration {
+    let name = "dms_056_filing_kind"
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["""
+            UPDATE dms_extractions x SET kind = 'credit_note', updated_at = now() FROM document_filings f JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
+            WHERE x.document_id = d.id AND x.tenant_id = d.tenant_id AND d.source = 'record' AND x.kind = 'invoice' AND f.title LIKE 'Gutschrift %'
+            """])
+    }
+
+    func revert(on db: any Database) async throws {}
+}
+
 /// The record a document was filed for. Its module decides who may open it.
 struct DMSFiledRecordOut: Content, Sendable, Equatable {
     let type: String
@@ -76,17 +91,18 @@ enum DMSRecordFiling {
     /// No due date: whether an own invoice is overdue is known where payments are kept; here it would stay overdue forever.
     static func facts(of document: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> ExtractionResult? {
         guard let r = try await s.raw("""
-            SELECT f.reference, CASE WHEN abs(f.amount) < 1e12 THEN f.amount END::text AS amount, f.currency, f.doc_date::text AS doc_date FROM document_filings f JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
+            SELECT f.kind, f.reference, CASE WHEN abs(f.amount) < 1e12 THEN f.amount END::text AS amount, f.currency, f.doc_date::text AS doc_date FROM document_filings f JOIN dms_documents d ON d.id = f.document_id AND d.tenant_id = f.tenant_id
             WHERE f.tenant_id = \(bind: tenant) AND f.document_id = \(bind: document) AND d.source = \(bind: DMSDocumentSource.record.rawValue) ORDER BY f.created_at, f.id LIMIT 1
             """).first() else { return nil }
         let known = "Aus dem Beleg übernommen"
+        let kind = try r.decode(column: "kind", as: String?.self).flatMap(DocumentKind.init(rawValue:)) ?? .invoice
         var facts: [ExtractedFact] = []
         for (type, column) in [(FactType.invoiceNumber, "reference"), (.date, "doc_date"), (.amountGross, "amount")] {
             guard let value = try r.decode(column: column, as: String?.self) else { continue }
             let currency = type == .amountGross ? try r.decode(column: "currency", as: String?.self) : nil
             facts.append(ExtractedFact(type, value: value, currency: currency, confidence: 1, reason: known, source: nil))
         }
-        return ExtractionResult(kind: .invoice, kindScore: 1, kindCertain: true, reasons: [known], scores: [], facts: facts)
+        return ExtractionResult(kind: kind, kindScore: 1, kindCertain: true, reasons: [known], scores: [], facts: facts)
     }
 
     private struct Filing: Sendable {
