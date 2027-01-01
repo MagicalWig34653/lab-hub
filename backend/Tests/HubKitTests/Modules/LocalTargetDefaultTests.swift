@@ -63,9 +63,12 @@ final class LocalTargetDefaultTests: XCTestCase {
     }
 
     func testAnExplicitFalseKeepsLocalDevicesBlocked() async {
+        var cases: [(ip: String, code: String)] = []
+        for ip in Self.local { cases.append((ip, "local_network_blocked")) }
+        for ip in Self.reserved { cases.append((ip, "target_not_allowed")) }
         for value in ["false", "False", " false ", "0", "no", "off"] {
             let dms = environment("DMS_ALLOW_INTERNAL_TARGETS", value), hook = environment("WEBHOOK_ALLOW_INTERNAL_TARGETS", value)
-            for (ip, code) in Self.local.map({ ($0, "local_network_blocked") }) + Self.reserved.map({ ($0, "target_not_allowed") }) {
+            for (ip, code) in cases {
                 let mail = await refusal(IMAPOptions.fromEnvironment(dms).targetPolicy, [ip]); XCTAssertEqual(mail, code, "mail \(ip)")
                 let paperless = await importRefusal(dms, [ip]); XCTAssertEqual(paperless, code, "import \(ip)")
                 XCTAssertEqual(importLiteralRefusal(dms, ip), code, "import literal \(ip)")

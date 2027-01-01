@@ -423,8 +423,8 @@ final class NetworkTargetTests: XCTestCase {
         XCTAssertNil(NetworkTarget.parseLiteral("imap.example.org"))
         for n in ["localhost", "LOCALHOST.", "x.localhost", "metadata.google.internal", "printer.local", "db.internal", "nas.lan"] { XCTAssertTrue(NetworkTarget.isInternalName(n), n) }
         XCTAssertFalse(NetworkTarget.isInternalName("imap.example.org"))
-        XCTAssertFalse(NetworkTargetPolicy().permits(host: "127.1")); XCTAssertFalse(NetworkTargetPolicy().permits(host: "2130706433")); XCTAssertFalse(NetworkTargetPolicy().permits(host: "::ffff:127.0.0.1"))
-        XCTAssertFalse(NetworkTargetPolicy().permits(host: "10.1.2.3")); XCTAssertFalse(NetworkTargetPolicy().permits(host: "fc00::1")); XCTAssertTrue(NetworkTargetPolicy().permits(host: "paperless.example.org"))
+        XCTAssertEqual(NetworkTargetPolicy().refusal(host: "127.1"), .notAllowed); XCTAssertEqual(NetworkTargetPolicy().refusal(host: "2130706433"), .notAllowed); XCTAssertEqual(NetworkTargetPolicy().refusal(host: "::ffff:127.0.0.1"), .notAllowed)
+        XCTAssertEqual(NetworkTargetPolicy().refusal(host: "10.1.2.3"), .localNetworkBlocked); XCTAssertEqual(NetworkTargetPolicy().refusal(host: "fc00::1"), .localNetworkBlocked); XCTAssertNil(NetworkTargetPolicy().refusal(host: "paperless.example.org"))
     }
 
     /// AK-H10-3: Auflösung — jede interne Adresse genügt zur Ablehnung (auch gemischt), DNS-Rebinding-Fall; mit Betreiber-Erlaubnis geht es durch; einheitlicher Code.
@@ -436,7 +436,7 @@ final class NetworkTargetTests: XCTestCase {
         XCTAssertEqual(ok, [v4(93, 184, 216, 34)])
         _ = try await NetworkTarget.resolve(host: "v6.example.org", policy: strict, resolver: r)
         for h in ["evil.example.org", "rebind.example.org", "127.0.0.1", "localhost", "10.1.1.1", "[::1]"] {
-            do { _ = try await NetworkTarget.resolve(host: h, policy: strict, resolver: r); XCTFail("\(h) muss gesperrt sein") } catch let e as NetworkTargetError { XCTAssertNotEqual(e, .unresolvable, h) }
+            do { _ = try await NetworkTarget.resolve(host: h, policy: strict, resolver: r); XCTFail("\(h) muss gesperrt sein") } catch let e as NetworkTargetError { XCTAssertEqual(e, h == "10.1.1.1" ? .localNetworkBlocked : .notAllowed, h) }
         }
         do { _ = try await NetworkTarget.resolve(host: "gone.example.org", policy: strict, resolver: r); XCTFail() } catch let e as NetworkTargetError { XCTAssertEqual(e, .unresolvable) }
         let open = NetworkTargetPolicy(scope: .everything)
