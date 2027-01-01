@@ -5,7 +5,7 @@ import NIOSSL
 import XCTest
 
 /// WP-H10 (Befund 8): minimaler feindlicher IMAP-Server (TLS, selbstsigniertes Zertifikat per `openssl`), synthetisch. Moduswerte: `normal`, `lines` (endlose untagged-Zeilen),
-/// `literals` (viele große Literale), `longline` (Zeile ohne Zeilenende).
+/// `literals` (viele große Literale), `longline` (Zeile ohne Zeilenende), `nokeywords` (no custom flags, odd folder list), `listflood` (endless folder list).
 final class HostileIMAPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var _mode = "normal"
@@ -82,12 +82,19 @@ final class HostileIMAPServer: @unchecked Sendable {
             case "CAPABILITY": send("* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n\(tag) OK done\r\n", context)
             case "AUTHENTICATE": awaitingAuth = tag; send("+ \r\n", context)
             case "LOGOUT": send("* BYE\r\n\(tag) OK bye\r\n", context)
+            case "LIST" where mode() == "nokeywords":
+                send("* LIST (\\HasNoChildren) \"/\" INBOX\r\n* LIST (\\Noselect) \"/\" \"Nur Ebene\"\r\n* LIST () \"/\" {10}\r\nMit \"Q\" \\x\r\n", context)
+                send("* LIST () NIL \"Entw&APw-rfe\"\r\n* LIST () \"/\" \"Kaputt&!!-\"\r\n* LIST () \"/\" \"A&-B\"\r\n* LIST () \"/\" \"Steuer&AAo-zeichen\"\r\n\(tag) OK done\r\n", context)
+            case "LIST" where mode() == "listflood":
+                for i in 0..<20_000 { send("* LIST () \"/\" \"Ordner \(i)\"\r\n", context) }
+                send("\(tag) OK done\r\n", context)
             case "SELECT":
                 switch mode() {
                 case "lines": for _ in 0..<5_000 { send("* 1 EXISTS\r\n", context) }
                 case "literals":
                     let block = String(repeating: "A", count: 900_000)
                     for _ in 0..<8 { send("* 1 FETCH (BODY[] {900000}\r\n\(block))\r\n", context) }
+                case "nokeywords": send("* FLAGS (\\Answered \\Flagged \\Deleted \\Seen)\r\n* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen)] limited\r\n* OK [UIDVALIDITY 7] ok\r\n", context)
                 case "longline": send(String(repeating: "x", count: 1_500_000), context)
                 default: send("* 1 EXISTS\r\n", context)
                 }
