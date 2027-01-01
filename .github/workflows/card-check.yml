@@ -1,0 +1,23 @@
+name: Card 72A50AE1 check
+on: { push: { branches: ["brain/e-invoice-intake-72a50ae1-red"] } }
+permissions: { contents: read }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    services: &svc
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: labhub, POSTGRES_PASSWORD: devtest-pw, POSTGRES_DB: labhub }
+        ports: ["127.0.0.1:15432:5432"]
+        options: --health-cmd "pg_isready -U labhub -d labhub" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker build -f Dockerfile.worker --target worker-test -t lab-hub-worker-test . > /dev/null
+      - run: scripts/fetch-einvoice-samples.sh "$RUNNER_TEMP/samples"
+      - name: Tests
+        run: |
+          docker run --rm --network host -e TEST_DB_PORT=15432 -e LH_EINVOICE_SAMPLES=/samples -v "$RUNNER_TEMP/samples:/samples:ro" -v "$PWD:/repo:ro" lab-hub-worker-test sh -c 'mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend && swift test --force-resolved-versions --scratch-path /build/scratch --filter "DMSEInvoiceIntakeTests" 2>&1' > "$RUNNER_TEMP/log" || status=$?
+          grep -E "error:|passed|failed|skipped|Executed" "$RUNNER_TEMP/log" | cut -c1-900 | tail -250
+          exit "${status:-0}"
