@@ -201,6 +201,7 @@ enum DMSExtraction {
     /// `rerun`: ausdrücklicher Neu-Lauf (zählt hoch); sonst Ingest. Gleicher Text + gleiche Version = gleiche Zeile, keine doppelten Vorschläge/Ereignisse.
     @discardableResult
     static func run(document: UUID, tenant: UUID, text: String, subject: String? = nil, requestID: String? = nil, ingestItem: UUID? = nil, actor: UUID? = nil, rerun: Bool = false,
+                    einvoice: EInvoice? = nil, unreadableEInvoice: Bool = false,
                     on db: any Database) async throws -> ExtractionResult {
         let s = try sql(db)
         guard let d = try await s.raw("""
@@ -213,7 +214,11 @@ enum DMSExtraction {
                          filename: try d.decode(column: "filename", as: String?.self), sender: try d.decode(column: "sender", as: String?.self),
                          trashed: try d.decode(column: "trashed_at", as: Date?.self) != nil)
         let known = try await DMSRecordFiling.facts(of: document, tenant: tenant, on: s)
-        let result = known ?? DocumentExtractor.extract(ExtractionInput(text: text, subject: subject, sender: row.sender, filename: row.filename))
+        var result = known ?? einvoice.map(DMSEInvoice.extraction) ?? DocumentExtractor.extract(ExtractionInput(text: text, subject: subject, sender: row.sender, filename: row.filename))
+        if known == nil, unreadableEInvoice {
+            result = ExtractionResult(kind: result.kind, kindScore: result.kindScore, kindCertain: result.kindCertain,
+                                      reasons: result.reasons + ["Die im PDF eingebettete E-Rechnung ließ sich nicht lesen. Die Angaben stammen aus dem Text des PDF"], scores: result.scores, facts: result.facts, timedOut: result.timedOut)
+        }
         let sum = summary(result)
         let textHash = SHA256.hash(data: Data(text.utf8)).hexString
         let scores = result.scores.map { ["kind": $0.kind.rawValue, "score": String($0.score)] }
@@ -292,13 +297,13 @@ enum DMSExtraction {
     // MARK: Neu-Lauf (Route)
 
     /// Wiederholt die Extraktion mit dem zuletzt gespeicherten Text. Papierkorb: 409; kein Text: 409 (`conflict`, Detail `no_text`); fremdes Dokument: 404.
-    static func rerun(document: UUID, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSExtractionOut {
+    static func rerun(document: UUID, tenant: UUID, actor: UUID, requestID: String, einvoice: EInvoice? = nil, on db: any Database) async throws -> DMSExtractionOut {
         try await dmsTransaction(db) { tx, s in
             guard let doc = try await s.raw("SELECT trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first() else { throw DMSError.notFound }
             if try doc.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
             guard let t = try await s.raw("SELECT text FROM dms_document_texts WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) ORDER BY version DESC LIMIT 1").first()
             else { throw HubError(.conflict, "conflict", detail: "no_text") }
-            _ = try await run(document: document, tenant: tenant, text: try t.decode(column: "text", as: String.self), requestID: requestID, actor: actor, rerun: true, on: tx)
+            _ = try await run(document: document, tenant: tenant, text: try t.decode(column: "text", as: String.self), requestID: requestID, actor: actor, rerun: true, einvoice: einvoice, on: tx)
             try await DMSImportStatus.settle(document, tenant: tenant, on: s)
             guard let f = try await loadFacts(document: document, tenant: tenant, on: s) else { throw DMSError.notFound }
             return out(f, detail: true)
@@ -308,11 +313,25 @@ enum DMSExtraction {
 
 /// Gemeinsamer Textschritt von OCR-Handler und Mail-Aufnahme: Klassifikation (D3), dann Extraktion (D7). Eine Stelle, damit beide Wege gleich laufen.
 enum DMSTextStep {
-    static func complete(item: UUID, document: UUID, tenant: UUID, text: String, requestID: String? = nil, on db: any Database) async throws {
+    /// Text known without a worker (mail, XML invoice): the whole chain from `hashed` to `done` in the transaction of the caller.
+    static func ingest(item: UUID, document: UUID, tenant: UUID, engine: String, text: String, einvoice: EInvoice? = nil, auditMeta: [String: AuditValue] = [:], requestID: String, on db: any Database) async throws {
+        let s = try sql(db)
+        try await DMSIngest.advance(item, tenant: tenant, to: .ocrQueued, on: s)
+        if !text.isEmpty { try await DMSTexts.add(document: document, tenant: tenant, engine: engine, lang: OCRToolEngine.detectLanguage(text), text: text, on: db) }
+        try await DMSIngest.advance(item, tenant: tenant, to: .ocrDone, on: s)
+        try await complete(item: item, document: document, tenant: tenant, text: text, einvoice: einvoice, requestID: requestID, on: db)
+        for next in [DMSIngest.State.classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: next, on: s) }
+        try await AuditLog.record(AuditEvent(action: "dms.ingest.text_done", actor: nil, tenant: tenant, subjectType: "dms.ingest_item", subjectID: item.uuidString,
+                                             meta: ["engine": .safe(engine), "characters": .number(Int64(text.count))].merging(auditMeta) { a, _ in a }, requestID: requestID), on: s)
+    }
+
+    /// `einvoice`: content of the invoice embedded in a PDF or of the XML itself; its values win over the text. Rules and contact match see both.
+    static func complete(item: UUID, document: UUID, tenant: UUID, text: String, einvoice: EInvoice? = nil, unreadableEInvoice: Bool = false, requestID: String? = nil, on db: any Database) async throws {
         // A filed record already carries what rules, contact matching and extraction would look for.
         if try await DMSRecordFiling.facts(of: document, tenant: tenant, on: try sql(db)) != nil { return }
-        try await DMSClassify.run(item: item, document: document, tenant: tenant, text: text, requestID: requestID, on: db)
-        try await DMSExtraction.run(document: document, tenant: tenant, text: text, requestID: requestID, ingestItem: item, on: db)
+        let structured = einvoice.map(DMSEInvoice.plainText)
+        try await DMSClassify.run(item: item, document: document, tenant: tenant, text: structured.map { $0 == text ? text : text + "\n" + $0 } ?? text, requestID: requestID, on: db)
+        try await DMSExtraction.run(document: document, tenant: tenant, text: text, requestID: requestID, ingestItem: item, einvoice: einvoice, unreadableEInvoice: unreadableEInvoice, on: db)
         try await DMSImportStatus.settle(document, tenant: tenant, on: try sql(db))
     }
 }

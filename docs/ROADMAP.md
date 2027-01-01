@@ -339,6 +339,8 @@ Grundlage und Reihenfolge: `docs/PAPERLESS-ABLOESUNG.md`. Private Bestandsdaten 
 
 *Status WP-PA5: umgesetzt. Backend `GET/POST dms/views`, `DELETE dms/views/{id}` (nur eigene Ansichten, Filter = Schlüssel der Übersichts-URL), `POST dms/documents/bulk` (Typ, Korrespondent, Tags hinzufügen/entfernen) und `POST dms/documents/bulk-trash`, je Dokument mit `rev` über den Einzelweg; Suchtreffer tragen `rev`. PWA: Ansichtsleiste über den Filtern, Auswahlkästchen und Bearbeitungsleiste in der Übersicht. Tests: `DMSViewsBulkTests` (AK-PA5-1/2), `views.test.ts`, Mock-E2E `e2e-mock/dms-views-bulk.spec.ts` (CI), echter E2E `e2e/dms-views-bulk.spec.ts` (AK-PA5-3, lokal mit echtem Backend, nicht in der CI). Offen: Teilen von Ansichten (Spalte `shared` aus dem Entwurf entfällt bis zum Bedarf).*
 
+**Karte 72A50AE1 E-Rechnungen von Lieferanten (M).** *Status: umgesetzt.* XRechnung (UBL, CII) und ZUGFeRD/Factur-X über Upload, Mail, Konsumordner und API, lesbare Ansicht, verlässliche Felder, Hinweis bei abweichendem PDF, MCP `dms_get_einvoice`. Einzelheiten: `MODUL-DMS.md` Abschnitt 11.
+
 **Karte 02AB965A Ordner (L).** *Status: Datenbank, Server und MCP umgesetzt.* Feste Ordner mit Unterordnern, automatische Ordner aus den gespeicherten Ansichten, Regeln „Absender → Ordner“, Bestand einmalig nach Tag, Typ, Speicherpfad oder Korrespondent ablegen mit Vorschau und Rückgängig, dieselbe Zuordnung beim Import, Ordner im Export (`docs/MODUL-DMS.md` 7.1). Offen: Oberfläche (Karte 62A39513).
 
 **WP-PA6 Lücken aus dem Probelauf (M–L).** Umfang erst nach PA3; je Lücke eigenes Akzeptanzkriterium.

@@ -9,11 +9,13 @@ import HubCore
 // WP-D2: Upload-Pfad. Der Request-Body wird gestreamt (kein Vollpuffern), der Typ per Magic Bytes bestimmt (nicht per Endung oder Content-Type),
 // das Größenlimit während des Streams durchgesetzt, der SHA-256 inkrementell vom ObjectStore berechnet. F-18: Upload immer über das Backend.
 
-/// Erlaubte Dateitypen (Erkennung am Dateianfang). Weitere Typen (Office, ZIP-Container, E-Rechnung-XML) folgen mit den jeweiligen WPs.
+/// Erlaubte Dateitypen (Erkennung am Dateianfang). Weitere Typen (Office, ZIP-Container) folgen mit den jeweiligen WPs.
 enum DMSFileKind: String, Sendable {
     case pdf, png, jpeg, tiff, webp
     /// WP-D7: nur aus dem Mail-Ingest (die Erkennung am Dateianfang liefert diese Arten nie): die Mail selbst (.eml) und ihr HTML-Teil als Derivat.
     case eml, html
+    /// Card 72A50AE1: XML. The beginning only says "maybe": it is taken only after `EInvoiceReader` has read it as an invoice.
+    case xml
 
     var mime: String {
         switch self {
@@ -24,6 +26,7 @@ enum DMSFileKind: String, Sendable {
         case .webp: "image/webp"
         case .eml: "message/rfc822"
         case .html: "text/html"
+        case .xml: DMSEInvoice.mime
         }
     }
     var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
@@ -38,7 +41,16 @@ enum DMSFileKind: String, Sendable {
         if starts([0xFF, 0xD8, 0xFF]) { return .jpeg }
         if starts([0x49, 0x49, 0x2A, 0x00]) || starts([0x4D, 0x4D, 0x00, 0x2A]) { return .tiff }
         if starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], at: 8) { return .webp }  // RIFF....WEBP
+        if looksLikeXML(b) { return .xml }
         return nil
+    }
+
+    /// `<` after an optional byte order mark (UTF-8, UTF-16) and white space.
+    private static func looksLikeXML(_ b: [UInt8]) -> Bool {
+        var rest = b[...]
+        if rest.starts(with: [0xEF, 0xBB, 0xBF]) { rest = rest.dropFirst(3) }
+        else if rest.starts(with: [0xFF, 0xFE]) || rest.starts(with: [0xFE, 0xFF]) { rest = rest.dropFirst(2) }
+        return rest.first { ![0x00, 0x09, 0x0A, 0x0D, 0x20].contains($0) } == 0x3C
     }
 }
 
@@ -175,13 +187,13 @@ enum DMSUpload {
         let requestID = req.requestId
         let tenant = context.tenantID
         let limits = try await module.limits(req)
-        return try await receive(req, module: module, limits: limits, key: headerKey, keyPrefix: "share:", requestHash: { requestHash(sha256: $0, params: params) }) { tx, kind, stored, store, config in
+        return try await receive(req, module: module, limits: limits, key: headerKey, keyPrefix: "share:", requestHash: { requestHash(sha256: $0, params: params) }) { tx, kind, einvoice, stored, store, config in
             let doc = try await DMSDocuments.create(
                 tenant: tenant, actor: actor, requestID: requestID,
                 doc: .init(title: params.title, docDate: params.docDate, typeID: params.typeID, originalName: params.originalName, archive: params.archive,
                            kind: kind, stored: stored, backend: store.kind, quotaBytes: limits.quotaBytes,
                            verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, ocrPriority: limits.ocrEnabled ? DMSOCR.priorityManual : nil,
-                           ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }, folderID: params.folderID), on: tx)
+                           ingestSource: shareToken == nil ? .upload : .shareExt, originRef: shareToken.map { "api_token:\($0.uuidString.lowercased())" }, folderID: params.folderID, einvoice: einvoice), on: tx)
             return doc
         }
     }
@@ -199,15 +211,17 @@ enum DMSUpload {
         let hash: @Sendable (String) -> String = { sha in
             SHA256.hash(data: Data("dms-derivative\n\(id.uuidString)\n\(sha)\n\(name ?? "")".utf8)).hexString
         }
-        return try await receive(req, module: module, limits: limits, key: key, keyPrefix: "", requestHash: hash) { tx, kind, stored, store, config in
-            try await DMSDocuments.addDerivative(id, tenant: tenant, actor: actor, requestID: requestID, name: name, kind: kind, stored: stored, backend: store.kind,
+        return try await receive(req, module: module, limits: limits, key: key, keyPrefix: "", requestHash: hash) { tx, kind, _, stored, store, config in
+            // An XML next to a document is read as the invoice embedded in it, so it must not come from outside.
+            guard kind != .xml else { throw HubError(.unsupportedMediaType, "unsupported_media_type") }
+            return try await DMSDocuments.addDerivative(id, tenant: tenant, actor: actor, requestID: requestID, name: name, kind: kind, stored: stored, backend: store.kind,
                                                  quotaBytes: limits.quotaBytes, verifyBlob: { s in try await config.makeStore(db: s).exists(stored.key) }, on: tx)
         }
     }
 
     /// Strom speichern, dann `write` idempotent in einer Transaktion; Antwort 201 mit dem Dokument. Ohne `key` gilt `keyPrefix` + Anfrage-Hash.
     private static func receive(_ req: Request, module: DMSModule, limits: DMSSourceLimits, key: String?, keyPrefix: String, requestHash: @escaping @Sendable (String) -> String,
-                                write: @escaping @Sendable (any Database, DMSFileKind, StoredObject, any ObjectStore, ObjectStoreConfig) async throws -> DMSDocumentOut) async throws -> Response {
+                                write: @escaping @Sendable (any Database, DMSFileKind, EInvoice?, StoredObject, any ObjectStore, ObjectStoreConfig) async throws -> DMSDocumentOut) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
         let config = try module.objectStore.get()
         let store = try config.makeStore(db: try sql(req.db))
@@ -218,7 +232,15 @@ enum DMSUpload {
             let used = try await usedBytes(tenant: tenant, on: s)
             if used + length > limits.quotaBytes { throw HubError(.payloadTooLarge, "storage_quota_exceeded") }
         }
-        let (kind, stream) = try await open(req, limit: limits.maxUploadBytes)
+        var (kind, stream) = try await open(req, limit: limits.maxUploadBytes)
+        var einvoice: EInvoice?
+        if kind == .xml {
+            // Read completely before anything is stored: only an invoice gets in.
+            let data = try await DMSEInvoice.collect(stream)
+            do { einvoice = try EInvoiceReader.read(data).invoice } catch { throw error.hubError }
+            stream = DMSSourceIngest.stream(data)
+        }
+        let (fileKind, invoice) = (kind, einvoice)
         let stored = try await store.put(tenant: tenant, stream: stream, expectedSHA256: nil)
         let result: StoredResponse
         do {
@@ -226,7 +248,7 @@ enum DMSUpload {
             result = try await IdempotencyService(s).executeAtomic(tenant: tenant, key: key ?? keyPrefix + hash, requestHash: hash) { s in
                 // `write` öffnet seine Transaktion auf derselben Verbindung (Fluent: verschachtelt = dieselbe), Dokument und `done` committen zusammen.
                 guard let tx = s as? any Database else { throw Abort(.internalServerError) }
-                let doc = try await write(tx, kind, stored, store, config)
+                let doc = try await write(tx, fileKind, invoice, stored, store, config)
                 return StoredResponse(status: 201, body: String(decoding: try JSONEncoder().encode(doc), as: UTF8.self))
             }
         } catch {
@@ -258,19 +280,25 @@ enum DMSDownload {
     }
 
     static func ext(for mime: String) -> String {
-        switch mime { case "application/pdf": "pdf"; case "image/png": "png"; case "image/jpeg": "jpg"; case "image/tiff": "tiff"; case "image/webp": "webp"; case "application/zip": "zip"; case "message/rfc822": "eml"; case "text/html": "html"; default: "bin" }
+        switch mime { case "application/pdf": "pdf"; case "image/png": "png"; case "image/jpeg": "jpg"; case "image/tiff": "tiff"; case "image/webp": "webp"; case "application/zip": "zip"; case "message/rfc822": "eml"; case "text/html": "html"; case DMSEInvoice.mime: "xml"; default: "bin" }
+    }
+
+    static func headers(mime: String, disposition: String) -> HTTPHeaders {
+        var headers = HTTPHeaders()
+        headers.replaceOrAdd(name: .contentType, value: mime.hasPrefix("text/") ? mime + "; charset=utf-8" : mime)
+        headers.replaceOrAdd(name: .contentDisposition, value: disposition)
+        headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        headers.replaceOrAdd(name: "Content-Security-Policy", value: "default-src 'none'; sandbox; frame-src 'none'; base-uri 'none'; form-action 'none'")
+        headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
+        return headers
     }
 
     static func response(file: DMSDocuments.StoredFile, tenant: UUID, store: any ObjectStore, inline: Bool) async throws -> Response {
         let key = try ObjectKey(tenantID: tenant, sha256: file.sha256)
         let stream: ByteStream
         do { stream = try await store.get(key) } catch ObjectStoreError.notFound { throw HubError(.notFound, "not_found") }
-        var headers = HTTPHeaders()
-        headers.replaceOrAdd(name: .contentType, value: file.mime.hasPrefix("text/") ? file.mime + "; charset=utf-8" : file.mime)
-        headers.replaceOrAdd(name: .contentDisposition, value: disposition(inline, title: file.title, ext: ext(for: file.mime)))
-        headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
-        headers.replaceOrAdd(name: "Content-Security-Policy", value: "default-src 'none'; sandbox; frame-src 'none'; base-uri 'none'; form-action 'none'")
-        headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
+        // XML is never shown as such: a browser would run its style sheets.
+        let headers = headers(mime: file.mime, disposition: disposition(inline && file.mime != DMSEInvoice.mime, title: file.title, ext: ext(for: file.mime)))
         let body = Response.Body(asyncStream: { writer in
             do {
                 for try await chunk in stream { try await writer.writeBuffer(chunk) }

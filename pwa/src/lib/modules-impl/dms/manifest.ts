@@ -1,6 +1,7 @@
 import FileText from '@lucide/svelte/icons/file-text';
 import type { ModuleManifest } from '#lib/modules/manifest';
 import { adminDe, adminEn } from './messages-admin';
+import { einvoiceDe, einvoiceEn } from './messages-einvoice';
 import { importDe, importEn } from './messages-import';
 import { overviewDe, overviewEn } from './messages-overview';
 import { scanDe, scanEn } from './messages-scan';
@@ -21,7 +22,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.noPermission': 'Für die Dokumente fehlt die Berechtigung.',
 
 			'dms.upload.title': 'Hochladen',
-			'dms.upload.hint': 'Dateien hierher ziehen oder auswählen (PDF, PNG, JPEG, TIFF, WebP).',
+			'dms.upload.hint': 'Dateien hierher ziehen oder auswählen (PDF, PNG, JPEG, TIFF, WebP oder XML-Rechnung).',
 			'dms.upload.choose': 'Dateien auswählen',
 			'dms.upload.state.waiting': 'Wartet auf Upload …',
 			'dms.upload.state.uploading': 'Wird hochgeladen … {percent} %',
@@ -30,7 +31,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.upload.state.done': 'Fertig.',
 			'dms.upload.state.duplicate': 'Duplikat: Ein Dokument mit identischem Inhalt existiert bereits. Die Datei wurde trotzdem gespeichert.',
 			'dms.upload.state.quarantine': 'Quarantäne: Die Verarbeitung ist dauerhaft fehlgeschlagen ({code}). Das Original bleibt erhalten.',
-			'dms.upload.error.unsupported': 'Dieser Dateityp wird nicht unterstützt. Erlaubt sind PDF, PNG, JPEG, TIFF und WebP.',
+			'dms.upload.error.unsupported': 'Dieser Dateityp wird nicht unterstützt. Erlaubt sind PDF, PNG, JPEG, TIFF, WebP und Rechnungen als XML.',
 			'dms.upload.error.tooLarge': 'Die Datei ist zu groß.',
 			'dms.upload.error.quota': 'Der Speicherplatz dieser Firma ist aufgebraucht. Bitte Dokumente endgültig entfernen oder den Betreiber um mehr Speicher bitten.',
 			'dms.upload.open': 'Öffnen',
@@ -116,7 +117,8 @@ export const dmsManifest: ModuleManifest = {
 			...sourcesDe,
 			...overviewDe,
 			...importDe,
-			...scanDe
+			...scanDe,
+			...einvoiceDe
 		},
 		en: {
 			'nav.dms': 'docs',
@@ -125,7 +127,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.noPermission': 'You lack the permission to view documents.',
 
 			'dms.upload.title': 'Upload',
-			'dms.upload.hint': 'Drop files here or choose them (PDF, PNG, JPEG, TIFF, WebP).',
+			'dms.upload.hint': 'Drop files here or choose them (PDF, PNG, JPEG, TIFF, WebP or XML invoice).',
 			'dms.upload.choose': 'Choose files',
 			'dms.upload.state.waiting': 'Waiting to upload …',
 			'dms.upload.state.uploading': 'Uploading … {percent} %',
@@ -134,7 +136,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.upload.state.done': 'Done.',
 			'dms.upload.state.duplicate': 'Duplicate: a document with identical content already exists. The file was stored anyway.',
 			'dms.upload.state.quarantine': 'Quarantine: processing failed permanently ({code}). The original is kept.',
-			'dms.upload.error.unsupported': 'This file type is not supported. Allowed: PDF, PNG, JPEG, TIFF and WebP.',
+			'dms.upload.error.unsupported': 'This file type is not supported. Allowed: PDF, PNG, JPEG, TIFF, WebP and invoices as XML.',
 			'dms.upload.error.tooLarge': 'The file is too large.',
 			'dms.upload.error.quota': 'This company has run out of storage. Remove documents permanently or ask the operator for more space.',
 			'dms.upload.open': 'Open',
@@ -220,7 +222,8 @@ export const dmsManifest: ModuleManifest = {
 			...sourcesEn,
 			...overviewEn,
 			...importEn,
-			...scanEn
+			...scanEn,
+			...einvoiceEn
 		}
 	}
 };

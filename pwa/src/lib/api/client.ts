@@ -19,6 +19,7 @@ export type DmsSearchHit = Schemas['DmsSearchHit'];
 export type DmsSearchPage = Schemas['DmsSearchPage'];
 export type DmsFacets = Schemas['DmsFacets'];
 export type DmsProcessing = Schemas['DmsProcessing'];
+export type DmsEInvoice = Schemas['DmsEInvoice'];
 export type DmsExtraction = Schemas['DmsExtraction'];
 export type DmsFact = Schemas['DmsFact'];
 export type DmsDocumentKind = Schemas['DmsDocumentKind'];
@@ -436,6 +437,10 @@ export const dmsApi = {
 	/** Document kind and facts (WP-D7); 404 while nothing was extracted. */
 	extraction: (tenant: string, id: string) => request<DmsExtraction>('GET', `/tenants/${tenant}/dms/documents/${id}/extraction`),
 	runExtraction: (tenant: string, id: string) => request<DmsExtraction>('POST', `/tenants/${tenant}/dms/documents/${id}/extraction/run`),
+	/** Readable content of an electronic invoice (card 72A50AE1); 404 when the document is none. */
+	einvoice: (tenant: string, id: string) => request<DmsEInvoice>('GET', `/tenants/${tenant}/dms/documents/${id}/e-invoice`),
+	einvoiceAttachmentUrl: (tenant: string, id: string, index: number, disposition: 'inline' | 'attachment') =>
+		withQuery(`${BASE}/tenants/${tenant}/dms/documents/${id}/e-invoice/attachments/${index}`, { disposition }),
 	retryProcessing: (tenant: string, id: string) => request<DmsProcessing>('POST', `/tenants/${tenant}/dms/documents/${id}/processing/retry`),
 	update: (tenant: string, id: string, patch: Record<string, unknown>, rev?: number) =>
 		request<DmsDocument>('PATCH', `/tenants/${tenant}/dms/documents/${id}`, patch, rev === undefined ? undefined : { 'If-Match': String(rev) }),
