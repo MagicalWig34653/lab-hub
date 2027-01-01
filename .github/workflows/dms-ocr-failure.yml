@@ -72,6 +72,21 @@ jobs:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-dms-views-bulk.sh
+      - name: E2E one kind field after the update (card C7552498)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-kinds
+        run: scripts/e2e-dms-kinds.sh
+      - name: Keep the kind field pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-kinds
+          path: ${{ runner.temp }}/shots-kinds/*.png
+          retention-days: 3
       - name: E2E mail intake, take in and delete a mail for good (card 8346CF56)
         if: success() || failure()
         timeout-minutes: 10
