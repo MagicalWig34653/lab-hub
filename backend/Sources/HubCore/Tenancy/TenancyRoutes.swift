@@ -5,14 +5,16 @@ import Foundation
 
 private struct CreateTenantBody: Content { let name: String? }
 private struct RoleBody: Content { let role: String? }
-private struct InvitationBody: Content { let role: String?; let expires_in_hours: Int? }
+private struct InvitationBody: Content { let handle: String?; let role: String?; let expires_in_hours: Int? }
 
 /// The one place that shows an invitation token (REST and MCP); without a public address there is no link.
 struct InvitationResponse: Content {
     let id, token, expires_at, role: String
     let link: String?
+    /// Only when the invitation was meant for an account.
+    let handle: String?
     init(_ i: AuthService.CreatedInvitation, role: Role, origin: String) {
-        id = i.id.uuidString; token = i.token; expires_at = iso(i.expiresAt); self.role = role.rawValue
+        id = i.id.uuidString; token = i.token; expires_at = iso(i.expiresAt); self.role = role.rawValue; handle = i.handle
         link = origin.isEmpty ? nil : "\(origin)/invite/\(i.token)"
     }
 }
@@ -35,10 +37,11 @@ package func registerTenancyRoutes(_ app: Application) {
         let list = try await TenancyService.memberships(of: try req.requireAuth().user.id, on: req.db)
         return try jsonResponse(["items": list.map { ["id": $0.tenantID.uuidString, "name": $0.name, "role": $0.role.rawValue] }])
     }
-    // Betreiber legen Mandanten an und werden deren Owner
-    api.grouped(RequireSession(operator: true)).post("tenants") { req async throws -> Response in
+    registerMyInvitationRoutes(normal)
+    // The operator at any time; everybody else the first own company (card 093FA4B6). Whoever creates it owns it alone.
+    normal.post("tenants") { req async throws -> Response in
         let name = (try? req.content.decode(CreateTenantBody.self))?.name ?? ""
-        let company = try await TenancyService.createTenant(name: name, owner: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
+        let company = try await TenancyService.foundCompany(name: name, by: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
         return try jsonResponse(["id": company.id.uuidString, "name": company.name, "role": Role.owner.rawValue], status: .created)
     }
 
@@ -79,10 +82,25 @@ package func registerTenancyRoutes(_ app: Application) {
             throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "expires_in_hours", code: "invalid")])
         }
         let service = try req.application.authService()
-        let inv = try await service.createInvitation(by: try req.requireAuth().user.id, tenant: try req.requireTenant().tenantID, role: role,
-                                                     ttlSeconds: body?.expires_in_hours.map { $0 * 3600 }, requestID: req.requestId, on: req.db)
+        let inv = try await TenancyService.invite(to: try req.requireTenant().tenantID, handle: body?.handle, role: role, ttlSeconds: body?.expires_in_hours.map { $0 * 3600 },
+                                                  by: try req.requireAuth().user.id, auth: service, requestID: req.requestId, on: req.db)
         let response = Response(status: .created)
         try response.content.encode(InvitationResponse(inv, role: role, origin: service.settings.origin))
         return response
+    }
+    tenant.on(.GET, "invitations", permission: "tenant.member.invite") { req async throws -> Response in
+        let response = Response()
+        try response.content.encode(["items": try await TenancyService.openInvitations(of: try req.requireTenant().tenantID, on: try sql(req.db))])
+        return response
+    }
+    tenant.on(.DELETE, "invitations", ":invitation", permission: "tenant.member.invite") { req async throws -> Response in
+        guard let id = req.parameters.get("invitation", as: UUID.self) else { throw HubError(.notFound, "not_found") }
+        try await TenancyService.withdrawInvitation(id, of: try req.requireTenant().tenantID, by: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
+        return Response(status: .noContent)
+    }
+    // Leaving needs no right beyond being a member.
+    tenant.on(.DELETE, "membership", permission: "tenant.tenant.read") { req async throws -> Response in
+        try await TenancyService.leave(tenant: try req.requireTenant().tenantID, user: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
+        return Response(status: .noContent)
     }
 }

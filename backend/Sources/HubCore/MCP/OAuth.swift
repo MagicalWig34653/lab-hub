@@ -75,7 +75,7 @@ enum OAuth {
     /// MCP scopes declared by modules or by the core.
     static func mcpScopes(_ registry: ModuleRegistry) -> [String] {
         Set(registry.modules.flatMap { m in m.mcpTools.map(\.scope).filter { m.tokenScopes.contains($0) } })
-            .union(SystemScope.all).union(WebhookPermission.all).sorted()
+            .union(SystemScope.all).union(TenantScope.all).sorted()
     }
 
     /// Module that declares the scope; `nil` for the scopes of the core.
@@ -238,17 +238,17 @@ enum OAuth {
         let redirect = URLComponents(string: try row.decode(column: "redirect_uri", as: String.self))
         let preselected = Set(try row.decode(column: "scopes", as: [String].self)), requested = try row.decode(column: "requested_scopes", as: [String].self)
         var offered = (requested.isEmpty ? mcpScopes(registry) : requested).filter { isOperator || !SystemScope.all.contains($0) }
-        // Where the person can grant each access: the module is effective in the company, webhook access needs the role there.
+        // Where the person can grant each access: the module is effective in the company, core access needs the role there.
         var tenants = [String: [String]]()
         for membership in try await TenancyService.memberships(of: user, on: db) {
             let effective = Set(try await ModuleService.statuses(registry, tenant: membership.tenantID, on: s).filter(\.effective).map(\.key))
-            let permissions = Permissions.of(membership.role)
+            let permissions = TenantScope.granted(to: membership.role)
             for scope in offered where !SystemScope.all.contains(scope) {
                 if owner(of: scope, registry).map(effective.contains) ?? permissions.contains(scope) { tenants[scope, default: []].append(membership.tenantID.uuidString) }
             }
         }
-        offered.removeAll { WebhookPermission.all.contains($0) && tenants[$0] == nil }
-        // Instance access, webhook access and every change require an explicit choice.
+        offered.removeAll { TenantScope.all.contains($0) && tenants[$0] == nil }
+        // Instance access, access to webhooks and members, and every change require an explicit choice.
         let harmless = preselectable(registry)
         let scopes: [[String: Any]] = offered.map { scope in
             ["name": scope, "selected": harmless.contains(scope) && preselected.contains(scope), "instance": SystemScope.all.contains(scope), "tenants": tenants[scope] ?? []]
@@ -259,9 +259,10 @@ enum OAuth {
     }
 
     /// Antwortet mit der Adresse, an die der Browser zum Client zurückgeleitet wird (Code oder `access_denied`).
-    static func decide(_ id: UUID, user: UUID, isOperator: Bool, approve: Bool, scopes: [String]?, tenant: UUID?, issuer: String, registry: ModuleRegistry, requestID: String,
+    static func decide(_ id: UUID, user: UUID, session: UUID, isOperator: Bool, approve: Bool, scopes: [String]?, tenant: UUID?, issuer: String, registry: ModuleRegistry, requestID: String,
                        on db: any Database) async throws -> String {
         try await inTransaction(db) { s in
+            try await holdSession(session, of: user, on: s)
             let row = try await bind(id, user: user, on: s)
             let redirect = try row.decode(column: "redirect_uri", as: String.self), state = try row.decode(column: "state", as: String?.self)
             let stateItem = state.map { [("state", $0)] } ?? []
@@ -273,7 +274,7 @@ enum OAuth {
                 guard !chosen.isEmpty, chosen.allSatisfy(allowed.contains) else { throw HubError.invalid("scopes") }
                 guard let tenant else { throw HubError.invalid("tenant_id") }
                 guard let role = try await TenancyService.role(of: user, in: tenant, on: s) else { throw HubError(.notFound, "not_found") }
-                guard WebhookPermission.all.intersection(chosen).isSubset(of: Permissions.of(role))
+                guard TenantScope.all.intersection(chosen).isSubset(of: TenantScope.granted(to: role))
                 else { throw HubError(.forbidden, "forbidden") }
                 // Every chosen scope needs its module in the company; the answer names what is missing.
                 let effective = Set(try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key))
@@ -614,7 +615,7 @@ package func registerOAuthRoutes(_ app: Application) {
         for key in body.keys where !["approve", "scopes", "tenant_id"].contains(key) { throw HubError.invalid(key, "unknown") }
         let tenant = (body["tenant_id"] as? String).flatMap(UUID.init(uuidString:))
         let user = try req.requireAuth().user
-        let location = try await OAuth.decide(id, user: user.id, isOperator: user.isOperator, approve: approve, scopes: body["scopes"] as? [String], tenant: tenant,
+        let location = try await OAuth.decide(id, user: user.id, session: try req.requireAuth().sessionID, isOperator: user.isOperator, approve: approve, scopes: body["scopes"] as? [String], tenant: tenant,
                                               issuer: try OAuth.issuer(req), registry: req.application.hubModules, requestID: req.requestId, on: req.db)
         return try jsonResponse(["redirect_to": location])
     }

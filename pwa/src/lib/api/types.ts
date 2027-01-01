@@ -356,6 +356,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/invitations/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a one-time link leads to, without using it (public, rate-limited)
+         * @description company: joins a company, with a new account or (signed in) with the existing one. account: first sign-in of an account the operator added. login: a further passkey for an existing account. Unknown, used, expired and withdrawn links answer 410 alike.
+         */
+        post: operations["lookupInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/register/verify": {
         parameters: {
             query?: never;
@@ -520,8 +540,8 @@ export interface paths {
         get: operations["listTenants"];
         put?: never;
         /**
-         * Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner.
-         * @description Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber seine eigene Mitgliedschaft beenden (DELETE members/{user} mit der eigenen ID) und sieht den Mandanten nicht mehr.
+         * Mandant anlegen; der Aufrufer wird Owner. Betreiber jederzeit, alle anderen nur ohne eigene Firma.
+         * @description Wer kein Betreiber ist, braucht may_create_company und darf noch zu keinem Mandanten gehören (sonst 403). Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber seine eigene Mitgliedschaft beenden (DELETE membership) und sieht den Mandanten nicht mehr.
          */
         post: operations["createTenant"];
         delete?: never;
@@ -585,7 +605,7 @@ export interface paths {
         patch: operations["changeMemberRole"];
         trace?: never;
     };
-    "/api/v1/tenants/{tenant}/invitations": {
+    "/api/v1/tenants/{tenant}/membership": {
         parameters: {
             query?: never;
             header?: never;
@@ -594,9 +614,47 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        post?: never;
+        /** End the own membership (every role); the last owner stays (409 last_owner) */
+        delete: operations["leaveTenant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invitations/{invitation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw an open invitation and its link (permission tenant.member.invite) */
+        delete: operations["withdrawInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open invitations of the company (permission tenant.member.invite)
+         * @description Never tells whether an account with the handle exists, or whether it declined.
+         */
+        get: operations["listInvitations"];
+        put?: never;
         /**
          * Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf.
+         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf. Mit handle findet ein vorhandenes Konto die Einladung nach der Anmeldung; die Antwort ist dieselbe, ob es das Konto gibt oder nicht, und enthält immer auch den Link. Eine offene Einladung für dieselbe Kennung wird ersetzt. Je Person höchstens 30 Einladungen je Stunde (429).
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -841,6 +899,167 @@ export interface paths {
          */
         put: operations["setTenantModule"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accounts of the installation (operator only); of companies only their number */
+        get: operations["listUsers"];
+        put?: never;
+        /** Add a person without a company (operator only); the one-time link appears only in this answer */
+        post: operations["addUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an account (operator only); name and handle stay on record for documents and logs
+         * @description Ends every access and all memberships. 409 like PATCH. The handle is not given out again.
+         */
+        delete: operations["deleteUser"];
+        options?: never;
+        head?: never;
+        /**
+         * Change name, own-company permission, block or operator right (operator only)
+         * @description disabled true ends all sessions, apps, tokens and AI connections at once. 409 last_operator, own_account, user_last_owner (detail names the companies, but only those the caller belongs to), account_pending, account_disabled.
+         */
+        patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/api/v1/operator/users/{user}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New one-time sign-in link (operator only); ends the sessions and apps of the person and an older link */
+        post: operations["createUserLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{user}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End all sessions, apps, tokens and AI connections of a person (operator only) */
+        post: operations["signOutUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/account-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the operator changed on the own account, newest first (at most five of a kind) */
+        get: operations["listAccountEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Companies that invite the own account */
+        get: operations["listMyInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join the company of a one-time link with the own account */
+        post: operations["joinByInvitationLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/{invitation}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept an invitation for the own account */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/{invitation}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline an invitation; the company is not told */
+        post: operations["declineInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4288,10 +4507,74 @@ export interface components {
             /** @description Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner */
             tenant_name?: string;
         };
+        ManagedUser: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            /** @description Missing until the person has set up the sign-in */
+            handle?: string;
+            /** @enum {string} */
+            state: "active" | "disabled" | "pending";
+            is_operator: boolean;
+            may_create_company: boolean;
+            company_count: number;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /**
+             * Format: date-time
+             * @description Set while a one-time link is open
+             */
+            link_expires_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AccountLink: {
+            /**
+             * Format: uuid
+             * @description The account
+             */
+            id: string;
+            token: string;
+            link?: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AccountEvent: {
+            /** @enum {string} */
+            action: "user.renamed" | "user.company_allowed" | "user.company_denied" | "user.operator_granted" | "user.operator_revoked" | "user.blocked" | "user.unblocked" | "user.login_link_created" | "user.login_link_used" | "user.signed_out";
+            /** Format: date-time */
+            at: string;
+        };
+        CompanyInvitation: {
+            /** Format: uuid */
+            id: string;
+            handle?: string;
+            role: components["schemas"]["Role"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        MyInvitation: {
+            /** Format: uuid */
+            id: string;
+            company: string;
+            role: components["schemas"]["Role"];
+            invited_by: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        TenantJoined: {
+            /** Format: uuid */
+            tenant_id: string;
+            name: string;
+            role: components["schemas"]["Role"];
+        };
+        /** @description handle and display_name are required for a new account and ignored for a link that adds a passkey to an existing one. */
         RegisterOptionsRequest: {
             invite_token: string;
-            handle: string;
-            display_name: string;
+            handle?: string;
+            display_name?: string;
         };
         RecoveryLoginRequest: {
             handle: string;
@@ -4305,6 +4588,8 @@ export interface components {
                 display_name: string;
                 /** @description Betreiber duerfen Mandanten anlegen (ersetzt is_admin aus WP-K1) */
                 is_operator: boolean;
+                /** @description May found an own company (POST tenants) while belonging to none */
+                may_create_company: boolean;
             };
             memberships: {
                 /** Format: uuid */
@@ -4381,7 +4666,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -5199,7 +5484,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -7527,6 +7812,43 @@ export interface operations {
             429: components["responses"]["Problem"];
         };
     };
+    lookupInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    invite_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Purpose of the link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        kind: "company" | "account" | "login";
+                        company?: string;
+                        role?: components["schemas"]["Role"];
+                        display_name?: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
+            410: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+        };
+    };
     registerVerify: {
         parameters: {
             query?: never;
@@ -7880,6 +8202,84 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    leaveTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Left */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    withdrawInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open invitations, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CompanyInvitation"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     createInvitation: {
         parameters: {
             query?: never;
@@ -7893,6 +8293,8 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
+                    /** @description Handle of an existing account */
+                    handle?: string;
                     role?: components["schemas"]["Role"];
                     expires_in_hours?: number;
                 };
@@ -7913,13 +8315,16 @@ export interface operations {
                         expires_at: string;
                         role: components["schemas"]["Role"];
                         link?: string;
+                        handle?: string;
                     };
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
         };
     };
     listWebhooks: {
@@ -8434,6 +8839,299 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accounts by name, without deleted ones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ManagedUser"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    addUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name: string;
+                    /** @default true */
+                    may_create_company?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Account with its link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLink"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name?: string;
+                    may_create_company?: boolean;
+                    disabled?: boolean;
+                    is_operator?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedUser"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createUserLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLink"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    signOutUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    listAccountEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AccountEvent"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    listMyInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open invitations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MyInvitation"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    joinByInvitationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    invite_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Joined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantJoined"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Joined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantJoined"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+        };
+    };
+    declineInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declined */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     getRecoveryCodeStatus: {
@@ -11215,7 +11913,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat
