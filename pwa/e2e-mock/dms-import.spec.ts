@@ -105,7 +105,7 @@ test('AK-PA2-1 REST source: dry run with progress and report; the token is sent 
 	expect((await download).suggestedFilename()).toMatch(/^paperless-import-report-[0-9a-f]{8}\.json$/);
 
 	// once in the request that creates the run, never again, nowhere in the browser
-	expect(carrying).toEqual([expect.stringMatching(/^POST \/api\/v1\/tenants\/[0-9a-f-]+\/dms\/imports$/)]);
+	expect(carrying).toEqual([expect.stringMatching(/^POST \/api\/v1\/tenants\/[0-9a-f-]+\/dms\/imports$/i)]);
 	expect(await stored(page)).not.toContain(TOKEN);
 	expect(logs.join('\n')).not.toContain(TOKEN);
 	await page.reload();

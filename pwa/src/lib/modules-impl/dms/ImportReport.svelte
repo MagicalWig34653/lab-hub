@@ -2,6 +2,7 @@
 	import { dmsImportApi, type DmsImport, type DmsImportReport } from '#lib/api/client';
 	import { i18n, tx } from '#lib/i18n/index.svelte';
 	import { importErrorKeys, refParts, reportCounts, reportFindings, reportHasData, stateKeys, targetKeys } from './import';
+	import { serverPath } from './sources';
 
 	let { tenant, run, report }: { tenant: string; run: DmsImport; report: DmsImportReport } = $props();
 
@@ -30,7 +31,7 @@
 	</div>
 
 	{#if report.error_code}
-		<p class="text-destructive text-sm" data-testid="import-report-error">{tx(importErrorKeys[report.error_code] ?? 'dms.import.error.import_failed')}</p>
+		<p class="text-destructive text-sm" data-testid="import-report-error">{tx(importErrorKeys[report.error_code] ?? 'dms.import.error.import_failed', { path: serverPath(tenant, run.config.path ?? '') ?? '' })}</p>
 	{/if}
 	{#if report.state === 'cancelled'}
 		<p class="panel text-sm" data-testid="import-cancelled-note">{tx('dms.import.report.cancelledNote')}</p>
