@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { ApiError, contactApi, type Contact } from '#lib/api/client';
+	import { isUnclear } from '#lib/api/create-once';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import LeaveGuard, { Leave } from '#lib/components/app/LeaveGuard.svelte';
 	import LoadError from '#lib/components/app/LoadError.svelte';
@@ -47,6 +48,8 @@
 	let deleting = $state(false);
 	let deleteBusy = $state(false);
 	let deleteError = $state<string | null>(null);
+	/** The answer to an earlier try got lost: the customer may be gone already. */
+	let deleteUnclear = false;
 	async function remove() {
 		deleteBusy = true;
 		deleteError = null;
@@ -56,9 +59,13 @@
 			else await contactApi.remove(tenantId, customerId!);
 			await toList({ kind: keeps ? 'removed' : 'deleted', name });
 		} catch (e) {
-			if (e instanceof ApiError && (e.status === 404 || e.code === 'contact_merged')) {
+			if (e instanceof ApiError && e.status === 404 && deleteUnclear && !keeps) await toList({ kind: 'deleted', name });
+			else if (e instanceof ApiError && (e.status === 404 || e.code === 'contact_merged')) {
 				deleting = false;
 				gone = true;
+			} else if (isUnclear(e)) {
+				deleteUnclear = true;
+				deleteError = tx(keeps ? 'invoice.customers.remove.unclear' : 'invoice.customers.delete.unclear', { name });
 			} else deleteError = errorMessage(e);
 		} finally {
 			deleteBusy = false;
