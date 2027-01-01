@@ -196,7 +196,7 @@ test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate na
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-problems')).toContainText('relativ');
 	await page.getByTestId('source-path').fill('scans/missing');
-	await expect(page.getByTestId('source-path-preview')).toContainText('scans/missing');
+	await expect(page.getByTestId('server-path')).toContainText('scans/missing');
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-saved')).toBeVisible();
@@ -372,7 +372,7 @@ test('AK-F5b-6 dashboard card "Verarbeitung" and the English UI of the new pages
 test('consume folder: the path is shown and copied exactly as the server searches it, and errors name it', async ({ page, context }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await bootstrap(page, context);
-	const tenant: string = (await (await page.request.get('/api/v1/tenants')).json()).items[0].tenant_id;
+	const tenant: string = (await (await page.request.get('/api/v1/tenants')).json()).items[0].id;
 	const path = `${tenant.toLowerCase()}/scans/missing`;
 
 	await page.getByTestId('dms-nav-sources').click();

@@ -196,7 +196,7 @@ test('AK-PA2-1 export directory, rejected requests and failed runs explain thems
 test('export directory: the path is shown and copied exactly as the server searches it, and errors name it', async ({ page, context }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await bootstrap(page, context);
-	const tenant: string = (await (await page.request.get('/api/v1/tenants')).json()).items[0].tenant_id;
+	const tenant: string = (await (await page.request.get('/api/v1/tenants')).json()).items[0].id;
 	const path = `${tenant.toLowerCase()}/paperless-export-missing`;
 
 	await openImport(page);
