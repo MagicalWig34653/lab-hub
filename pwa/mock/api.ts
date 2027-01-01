@@ -30,6 +30,12 @@ function saveBackupSettings(old: BackupSettings, body: Record<string, unknown>):
 }
 
 export const MOCK_SETUP_TOKEN = 'mock-setup-token';
+/** Consent request of a client that names no scope: it is offered everything the companies can grant (any other id asks for documents only). */
+export const MOCK_OPEN_REQUEST = '7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5';
+const DOCUMENT_SCOPES = ['dms.read', 'dms.suggest'];
+const OPEN_SCOPES = [
+	...DOCUMENT_SCOPES, 'invoice.customers.read', 'invoice.customers.write', 'invoice.documents.finalize', 'invoice.documents.read', 'invoice.items.read', 'invoice.items.write'
+];
 export const MOCK_INVITE_TOKEN = 'mock-invite-token';
 export const MOCK_RECOVERY_CODE = 'AAAA-BBBB-CCCC';
 
@@ -156,9 +162,11 @@ class ProblemError extends Error {
 	readonly status: number;
 	readonly code: string;
 	readonly title: string;
+	readonly errors?: { field: string; code: string }[];
 
-	constructor(status: number, code: string, title: string) {
+	constructor(status: number, code: string, title: string, errors?: { field: string; code: string }[]) {
 		super(code);
+		this.errors = errors;
 		this.status = status;
 		this.code = code;
 		this.title = title;
@@ -272,7 +280,8 @@ export function createMockApi(): MockApi {
 			title: error.title,
 			status: error.status,
 			code: error.code,
-			request_id: randomUUID()
+			request_id: randomUUID(),
+			...(error.errors ? { errors: error.errors } : {})
 		});
 	}
 
@@ -626,22 +635,32 @@ export function createMockApi(): MockApi {
 		if (parts[0] === 'auth' && parts[1] === 'oauth') {
 			const { user } = auth();
 			if (method === 'GET' && parts[2] === 'requests' && parts.length === 4) {
+				const open = parts[3] === MOCK_OPEN_REQUEST;
 				return send(res, 200, {
-					id: parts[3], client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
-					scopes: [
-						{ name: 'dms.read', selected: true, instance: false },
-						{ name: 'dms.suggest', selected: true, instance: false }
-					]
+					id: parts[3], client_name: open ? 'T3 Code' : 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
+					scopes: (open ? OPEN_SCOPES : DOCUMENT_SCOPES).map((name) => ({
+						name, selected: /\.(read|suggest)$/.test(name), instance: false,
+						tenants: tenants.filter((t) => t.roles.has(user.id) && moduleState(t, name.split('.')[0]).effective).map((t) => t.id)
+					}))
 				});
 			}
 			if (method === 'POST' && parts[2] === 'requests' && parts[4] === 'decision') {
 				const tenant = tenants.find((t) => t.id === body.tenant_id);
 				if (body.approve !== true) return send(res, 200, { redirect_to: 'https://client.example.org/callback?error=access_denied&state=st-1&iss=http%3A%2F%2Flocalhost' });
 				if (!tenant || !tenant.roles.has(user.id)) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
-				oauthGrants.unshift({ id: randomUUID(), client_name: 'Claude Code', tenant_id: tenant.id, tenant_name: tenant.name, scopes: (body.scopes as string[]) ?? [], created_at: new Date().toISOString(), last_used_at: null });
+				const off = ((body.scopes as string[]) ?? []).filter((name) => !moduleState(tenant, name.split('.')[0]).effective);
+				if (off.length) throw new ProblemError(404, 'module_disabled', 'Modul nicht aktiv', off.map((name) => ({ field: name, code: name.split('.')[0] })));
+				oauthGrants.unshift({ id: randomUUID(), client_name: parts[3] === MOCK_OPEN_REQUEST ? 'T3 Code' : 'Claude Code', tenant_id: tenant.id, tenant_name: tenant.name, scopes: (body.scopes as string[]) ?? [], created_at: new Date().toISOString(), last_used_at: null });
 				return send(res, 200, { redirect_to: 'https://client.example.org/callback?code=synthetic-code&state=st-1&iss=http%3A%2F%2Flocalhost' });
 			}
 			if (method === 'GET' && parts[2] === 'grants') return send(res, 200, { items: oauthGrants });
+			if (method === 'PATCH' && parts[2] === 'grants') {
+				const grant = oauthGrants.find((g) => g.id === parts[3]);
+				if (!grant) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+				grant.scopes = grant.scopes.filter((name) => !(body.withdraw_scopes as string[]).includes(name));
+				if (!grant.scopes.length) oauthGrants = oauthGrants.filter((g) => g !== grant);
+				return send(res, 200, { scopes: grant.scopes });
+			}
 			if (method === 'DELETE' && parts[2] === 'grants') {
 				oauthGrants = oauthGrants.filter((g) => g.id !== parts[3]);
 				return send(res, 204);

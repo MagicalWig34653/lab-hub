@@ -26,7 +26,7 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/auth/api-tokens", .normalSession), ("POST", "/api/v1/auth/api-tokens", .normalSession), ("DELETE", "/api/v1/auth/api-tokens/{token}", .normalSession),
         // Karte 7D0C2DE4: Zustimmung und Freigaben der KI-Clients (OAuth; nur Sitzung, Details in OAuthTests)
         ("GET", "/api/v1/auth/oauth/requests/{id}", .normalSession), ("POST", "/api/v1/auth/oauth/requests/{id}/decision", .normalSession),
-        ("GET", "/api/v1/auth/oauth/grants", .normalSession), ("DELETE", "/api/v1/auth/oauth/grants/{id}", .normalSession),
+        ("GET", "/api/v1/auth/oauth/grants", .normalSession), ("PATCH", "/api/v1/auth/oauth/grants/{id}", .normalSession), ("DELETE", "/api/v1/auth/oauth/grants/{id}", .normalSession),
         // WP-AB1: Geräteanmeldung der Modul-Apps (Code und Liste nur Sitzung, Tausch offen, `current` nur Gerätetoken; Details in DeviceLoginTests)
         ("POST", "/api/v1/auth/device-codes", .normalSession), ("GET", "/api/v1/auth/devices", .normalSession),
         ("DELETE", "/api/v1/auth/devices/{device}", .normalSession), ("POST", "/api/v1/auth/device-tokens", .open),

@@ -3,6 +3,7 @@
 #
 # Aufruf: deploy/restore.sh BACKUP_DIR --db NAME --objects ZIEL [--expect-manifest-hash HASH]
 #         deploy/restore.sh BACKUP_DIR --verify-only [--scratch-db NAME] [--expect-manifest-hash HASH]
+#         deploy/restore.sh BACKUP_DIR --space-only [--objects ZIEL]
 #   BACKUP_DIR              Verzeichnis einer Sicherung (db.dump, objects/, manifest.sha256, manifest.hash)
 #   --db NAME               Ziel-Datenbank: muss existieren und leer sein (keine Tabellen)
 #   --objects ZIEL          Ziel-Verzeichnis für den Dateisystem-Speicher: neu oder leer (entfällt, wenn die Sicherung keine Objekte hat)
@@ -10,6 +11,8 @@
 #                           und Aufräumen. Braucht das Recht CREATE DATABASE. Verändert nichts Bestehendes.
 #   --scratch-db NAME       Name der Wegwerf-Datenbank (Standard: <DB_NAME>_verify_<pid>); darf nicht existieren
 #   --expect-manifest-hash  erwarteter Manifest-Hash (Ausgabe von backup.sh), sonst nur Abgleich mit manifest.hash
+#   --space-only            nur prüfen, ob der Platz reicht (Platte der Datenbank und Ziel der Dateien); das prüft auch jeder andere Aufruf
+#                           vor dem ersten Schreiben. Zu wenig Platz: Exit 28, nichts verändert
 # Umgebung: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD oder DB_PASSWORD_FILE, optional LH_PG_CONTAINER, DB_NAME (nur Vorgabe für --scratch-db).
 # Ohne diese Angaben gilt die Swarm-Installation neben den Skripten (wie bei backup.sh).
 #
@@ -22,15 +25,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=deploy/backup-common.sh
 . "$HERE/backup-common.sh"
 
-BACKUP=""; TARGET_DB=""; TARGET_OBJ=""; VERIFY=0; SCRATCH=""; EXPECT=""
+BACKUP=""; TARGET_DB=""; TARGET_OBJ=""; VERIFY=0; SCRATCH=""; EXPECT=""; SPACE_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --db) TARGET_DB="${2:?Wert für --db fehlt}"; shift 2 ;;
     --objects) TARGET_OBJ="${2:?Wert für --objects fehlt}"; shift 2 ;;
     --verify-only) VERIFY=1; shift ;;
+    --space-only) SPACE_ONLY=1; shift ;;
     --scratch-db) SCRATCH="${2:?Wert für --scratch-db fehlt}"; shift 2 ;;
     --expect-manifest-hash) EXPECT="${2:?Wert für --expect-manifest-hash fehlt}"; shift 2 ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
     *) [ -z "$BACKUP" ] || { echo "Nur ein Sicherungsverzeichnis angeben" >&2; exit 64; }; BACKUP="$1"; shift ;;
   esac
@@ -40,11 +44,23 @@ done
 BACKUP="$(cd "$BACKUP" && pwd)"
 if [ "$VERIFY" -eq 1 ]; then
   { [ -z "$TARGET_DB" ] && [ -z "$TARGET_OBJ" ]; } || { echo "--verify-only nicht mit --db/--objects kombinieren" >&2; exit 64; }
-else
+elif [ "$SPACE_ONLY" -eq 0 ]; then
   [ -n "$TARGET_DB" ] || { echo "--db fehlt (siehe --help)" >&2; exit 64; }
 fi
 lh_install_detect "$HERE" || true
 lh_db_init
+
+# Database and files have to fit before anything is written. LH_DB_KB ("size journal"): known to the caller that just made
+# this backup; otherwise estimated from the dump.
+space_check() {
+  local db="${LH_DB_KB:-}" files=0 dir=""
+  [ -n "$db" ] || { db="$(lh_dump_kb "$BACKUP/db.dump")"; db="$db $(( db < 1048576 ? db : 1048576 ))"; }
+  if [ -d "$BACKUP/objects" ] && { [ "$VERIFY" -eq 1 ] || [ -n "$TARGET_OBJ" ]; }; then
+    files="$(lh_du_kb "$BACKUP/objects")"; dir="$(lh_existing "${TARGET_OBJ:-${TMPDIR:-/tmp}}")"
+  fi
+  lh_space "$dir" "$files" $(( ${db% *} + ${db#* } )) || { lh_no_space; exit "$LH_NO_SPACE"; }
+}
+if [ "$SPACE_ONLY" -eq 1 ]; then space_check; lh_info "Platz reicht: $(lh_size "$LH_FREE_KB") frei, $(lh_size "$LH_NEED_KB") nötig"; exit 0; fi
 
 # ---- 1. Sicherung prüfen -------------------------------------------------
 M="$BACKUP/manifest.sha256"
@@ -58,7 +74,7 @@ TMP_OBJ=""; DROP_DB=""
 cleanup() {
   rm -rf "$WORK"
   [ -z "$TMP_OBJ" ] || rm -rf "$TMP_OBJ"
-  if [ -n "$DROP_DB" ]; then lh_sql postgres "DROP DATABASE IF EXISTS $DROP_DB" > /dev/null 2>&1 || true; fi
+  if [ -n "$DROP_DB" ]; then lh_sql postgres "DROP DATABASE IF EXISTS $DROP_DB WITH (FORCE)" > /dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
@@ -80,6 +96,8 @@ done < "$M"
 LC_ALL=C sort "$WORK/listed" | diff -q - "$WORK/actual" > /dev/null || { echo "ABWEICHUNG: Dateien im Verzeichnis stimmen nicht mit dem Manifest überein" >&2; bad=1; }
 [ "$bad" -eq 0 ] || lh_die "Prüfung der Sicherung fehlgeschlagen, nichts wurde wiederhergestellt"
 lh_info "Sicherung geprüft: $count Dateien, Manifest-Hash $mh"
+
+space_check
 
 # ---- 2. Ziele bestimmen und prüfen ---------------------------------------
 if [ "$VERIFY" -eq 1 ]; then

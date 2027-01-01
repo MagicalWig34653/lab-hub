@@ -110,6 +110,8 @@ public struct MCPTool: Sendable {
     /// Modul- oder Kernberechtigung der Rolle des Token-Inhabers (wie bei der entsprechenden Route).
     public let permission: String
     public let readOnly: Bool
+    /// Only records a proposal that a person confirms in the app; nothing changes before that (consent preselection, card 825D5F5B).
+    let proposesOnly: Bool
     /// Ends something that cannot be taken back; clients ask the person before such a call.
     public let destructive: Bool
     let openWorld: Bool
@@ -117,10 +119,10 @@ public struct MCPTool: Sendable {
     public let inputSchema: String
     public let run: @Sendable (MCPContext, MCPArguments) async throws -> Data
     public init(name: String, title: String, description: String, scope: String, permission: String, readOnly: Bool,
-                destructive: Bool = false, openWorld: Bool = false, inputSchema: String,
+                proposesOnly: Bool = false, destructive: Bool = false, openWorld: Bool = false, inputSchema: String,
                 run: @escaping @Sendable (MCPContext, MCPArguments) async throws -> Data) {
         self.name = name; self.title = title; self.description = description; self.scope = scope; self.permission = permission
-        self.destructive = destructive; self.openWorld = openWorld
+        self.proposesOnly = proposesOnly; self.destructive = destructive; self.openWorld = openWorld
         self.readOnly = readOnly; self.inputSchema = inputSchema; self.run = run
     }
 }
