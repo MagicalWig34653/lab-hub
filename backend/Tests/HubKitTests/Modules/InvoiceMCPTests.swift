@@ -137,6 +137,12 @@ final class InvoiceMCPTests: InvoiceTestBase {
         XCTAssertNil(gone.code, "\(gone.value)")
         XCTAssertEqual(gone.value["result"] as? String, "deleted")
         try await aEq(try await call(app1, .GET, contacts(w.tenantA) + "/\(id)", token: w.alice.token).status, .notFound)
+        // Card 4251CA76: nothing of the customer is found any more, neither by asking for it nor in a list.
+        try await aEq(try await tool(t, "invoice_get_customer", ["customer_id": id]).code, "not_found")
+        for others in [false, true] {
+            try await aEq((try await tool(t, "invoice_list_customers", ["other_contacts": others]).value["items"] as? [[String: Any]])?.contains { $0["id"] as? String == id }, false)
+        }
+        try await aEq(try await scalar("SELECT display_name AS v FROM contacts WHERE id = '\(id)'", as: String.self), "Gelöschter Kontakt")
     }
 
     /// A contact from other sources becomes a customer without a second entry; further addresses, bank data and roles stay.

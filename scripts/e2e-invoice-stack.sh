@@ -67,7 +67,7 @@ with_worker() {
   docker run -d --name "$TAG-worker" --network "$TAG" "${DBENV[@]}" -e SECRET_KEY="$SECRET_KEY" --read-only --tmpfs /tmp \
     "$WORKER_IMAGE" worker --kinds invoice.render,invoice.preview >/dev/null
   cd "$ROOT/pwa"
-  env "$1=1" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
+  env "$1=1" E2E_INVOICE_DB_CONTAINER="$TAG-db" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
     npx playwright test -c playwright.stack.config.ts "$2" ||
     { docker logs --tail 40 "$TAG-worker"; exit 1; }
 }
