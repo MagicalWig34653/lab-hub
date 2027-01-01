@@ -46,8 +46,8 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
 
     /// Titles of the documents this source took in, sorted.
     func titles(_ id: String) async throws -> [String] {
-        try await db.raw("SELECT d.title FROM dms_source_items i JOIN dms_documents d ON d.id = i.document_id WHERE i.source_id = \(bind: UUID(uuidString: id)!) ORDER BY d.title").all()
-            .map { try $0.decode(column: "title", as: String.self) }
+        try await db.raw("SELECT d.title FROM dms_source_items i JOIN dms_documents d ON d.id = i.document_id WHERE i.source_id = \(bind: UUID(uuidString: id)!)").all()
+            .map { try $0.decode(column: "title", as: String.self) }.sorted()   // the order of the database depends on its locale
     }
 
     @discardableResult
