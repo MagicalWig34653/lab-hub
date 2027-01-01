@@ -28,7 +28,7 @@
 	const role = $derived(preview?.role ? t(`role.${preview.role}` as MessageKey) : '');
 
 	const title = $derived(
-		!preview ? t('invite.title') : preview.kind === 'company' ? t('invite.companyTitle', { company }) : preview.kind === 'account' ? t('invite.accountTitle', { name: person }) : t('invite.loginTitle')
+		!preview ? t('invite.title') : preview.kind === 'company' ? t('invite.companyTitle', { company }) : user ? t('users.linkFor', { name: person }) : preview.kind === 'account' ? t('invite.accountTitle', { name: person }) : t('invite.loginTitle')
 	);
 	const description = $derived(
 		!preview

@@ -256,6 +256,7 @@ test('refusals and failures name their reason', async ({ page, browser }) => {
 	// The link is for somebody else than the person signed in here.
 	await page.goto(link);
 	await expect(page.getByText('Dieser Link ist für Paula Muster. Du bist gerade als Robin Muster angemeldet.')).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Link für Paula Muster');
 	await pictures(page, '12-link-fremdes-konto');
 
 	const paula = await signIn(browser, link, 'paula');

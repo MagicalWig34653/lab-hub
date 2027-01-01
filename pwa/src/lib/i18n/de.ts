@@ -655,7 +655,7 @@ export const de = {
 	'users.linkNew': 'Gib den Link an die Person weiter. Damit wählt sie ihre Kennung und richtet ihre Anmeldung ein.',
 	'users.linkAgain': 'Gib den Link an die Person weiter. Damit legt sie auf ihrem Gerät einen neuen Passkey an.',
 	'users.loadFailed': 'Die Nutzer konnten nicht geladen werden.',
-	'users.onlyYou': 'Bisher gibt es nur dich. Füge Personen hinzu, die diese Installation mit benutzen sollen.',
+	'users.onlyYou': 'Bisher gibt es nur dich. Füge Personen hinzu, die diese Installation mitbenutzen sollen.',
 	'users.noHandle': 'noch keine Kennung',
 	'users.noOwnCompany': 'Darf keine eigene anlegen',
 	'users.noCompany': 'Keine Firma',
