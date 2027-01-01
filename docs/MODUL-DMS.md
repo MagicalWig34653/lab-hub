@@ -80,7 +80,7 @@ Berechtigungen (Namensraum `dms.*`): `document.read`, `document.create`, `docume
 ```
 Quelle ─► ingest_item(received) ─► Datei im ObjectStore (stored) ─► SHA-256, Duplikatprüfung (hashed)
       ─► Textextraktion/OCR-Job (text_extracted) ─► Klassifikation/Regeln (classified)
-      ─► needs_review | archived (ASN vergeben) ─► Event dms.document.received / archived
+      ─► needs_review | archived (ASN vergeben, oder Import ohne offenen Vorschlag) ─► Event dms.document.received / archived
 ```
 Zustände von `dms_ingest_items.state`: `received → stored → hashed → ocr_queued → ocr_done → classified → done`; Fehlerzustände `failed_retryable`, `failed_permanent` (Quarantäne mit `error_code`, sichtbar in der UI, manuell wiederholbar). Jeder Übergang ist idempotent (Schlüssel `(ingest_item, state)`).
 
@@ -112,6 +112,8 @@ Job `kind=dms.thumbnail`, Payload `{document_id, tenant_id}`. Eingereiht wird er
 - Zustand je Dokument in `dms_thumbnails`: `queued`, `done`, `unsupported` (keine PDF-Quelle, z. B. Mail), `failed` mit `error_code` (`thumbnail_timeout`, `thumbnail_failed`, `thumbnail_too_large`, `storage_quota_exceeded`, `source_missing`). Zeitlimit, Werkzeugfehler und Quota sind dauerhaft; ein nicht startendes Werkzeug wird bis zu dreimal versucht.
 - Auslieferung über `GET documents/{id}/file?role=thumbnail` mit `dms.document.read` (kein `download_original` nötig), fremder Mandant 404. Liste, Suche und Einzelansicht melden `has_thumbnail`.
 - **Nachlauf für den Bestand:** `App dms-thumbnails [--batch 200] [--limit N] [--retry-failed]` (im Backend- oder Worker-Container, z. B. `docker compose run --rm worker dms-thumbnails`). Er reiht nur Dokumente ohne Zeile in `dms_thumbnails` ein (nicht im Papierkorb), je Stapel eine Transaktion. Abbrechen und neu starten ist jederzeit möglich: ein abgebrochener Stapel wird zurückgerollt, der nächste Lauf macht beim Rest weiter; zwei gleichzeitige Läufe reihen jedes Dokument genau einmal ein. `--retry-failed` gibt gescheiterte Dokumente (z. B. nach Quota-Erhöhung) wieder frei. Erzeugt werden die Miniaturen vom Worker (`--kinds` enthält `dms.thumbnail`).
+
+- **Nach einem Import (Karte E48E431C):** Der Import reiht das Vorschaubild ein und erkennt Art und Angaben aus dem übernommenen Text. Was vor dieser Version importiert wurde, holt der Worker im Leerlauf von selbst nach (`DMSImportFollowUp`, Zustand in `dms_import_items.follow_up_state`, höchstens drei Versuche je Dokument).
 
 ### 5.3 Textextraktion und Normalisierung
 Text Unicode-normalisiert (NFC), Silbentrennung am Zeilenende optional bereinigt (Regel, abschaltbar), Sprache erkannt (Heuristik, F-07). Aus dem Text werden **Extraktionskandidaten** gebildet (Datum, IBAN, USt-ID, Beträge, Rechnungsnummer) mit Offset, als Vorschläge (`dms_suggestions kind=field`), nicht als Wahrheit.
@@ -213,6 +215,10 @@ Basis `/api/v1/tenants/{tenant}/dms` (Stil: `ARCHITEKTUR.md` Abschnitt 5). Entwu
 Die fünf Stammdatenlisten liefern jeweils bis zu 1000 Einträge. `has_more` ist `true`, wenn weitere Einträge zu derselben Anfrage passen (Karte 32A6A6AE).
 
 Events (veröffentlicht): `dms.document.received`, `dms.document.classified`, `dms.document.archived`, `dms.document.trashed`, `dms.document.purged`, `dms.ingest.failed`. Abonniert: `invoice.document.finalized` (Ausgangsrechnung archivieren, wenn eingeschaltet), `invoice.document.cancelled` (Verweis aktualisieren).
+
+**Sammelbearbeitung (Karte E48E431C).** `GET search/selection` liefert zu denselben Filtern wie die Suche alle Treffer mit `id`, `rev` und Titel. `POST documents/bulk` und `documents/bulk-trash` nehmen je Aufruf höchstens 200 Dokumente (Fehler `too_many` mit `max`); wer mehr bearbeitet, sendet mehrere Blöcke. Die Oberfläche tut das selbst und zeigt den Fortschritt.
+
+**Herkunft (Karte E48E431C).** Die Einzelansicht und MCP `dms_get_document` liefern `origin`: Art, Eingang, Dateiname und, soweit gespeichert, Nummer in Paperless, Absender, Betreff und Datum der Mail sowie die Person, die hochgeladen oder importiert hat.
 
 ## 10. Import aus Paperless-ngx (Migrationsweg)
 

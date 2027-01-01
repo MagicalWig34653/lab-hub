@@ -61,6 +61,7 @@ enum DMSDocuments {
     static func load(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> DMSDocumentOut? {
         guard let row = try await s.raw("SELECT \(unsafeRaw: columns), \(unsafeRaw: extractionColumns) FROM dms_documents d \(unsafeRaw: extractionJoin) WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id)").first() else { return nil }
         var out = try summary(row)
+        out.origin = try await DMSDocumentOrigin.load(id, tenant: tenant, on: s)
         if out.extraction != nil, let f = try await DMSExtraction.loadFacts(document: id, tenant: tenant, on: s) { out.extraction = DMSExtraction.out(f, detail: true) }
         out.tag_ids = try await s.raw("SELECT tag_id FROM dms_document_tags WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: id) ORDER BY tag_id").all()
             .map { try $0.decode(column: "tag_id", as: UUID.self) }
@@ -233,6 +234,9 @@ enum DMSDocuments {
         var ingestSource: DMSIngest.Source = .upload
         var originRef: String? = nil
         var sender: String? = nil
+        /// Card E48E431C: subject and date header of the mail, for `origin`.
+        var mailSubject: String? = nil
+        var mailDate: String? = nil
         /// WP-D9: Quelle des Dokuments; nil = aus `ingestSource` abgeleitet (der Paperless-Import setzt `.import`).
         var documentSource: DMSDocumentSource? = nil
     }
@@ -265,7 +269,7 @@ enum DMSDocuments {
             try await DMSDuplicates.detectHash(document: id, sha256: n.stored.key.sha256, tenant: tenant, on: s)   // WP-D3 Stufe 1
             var asn: Int64?
             // WP-O1: Eingangsvorgang; Upload hat Speichern und Hash synchron erledigt, weitere Schritte (OCR usw.) führen Worker aus.
-            let ingestID = try await DMSIngest.create(tenant: tenant, document: id, source: n.ingestSource, originRef: n.originRef, sender: n.sender, actor: actor, upTo: .hashed, on: s)
+            let ingestID = try await DMSIngest.create(tenant: tenant, document: id, source: n.ingestSource, originRef: n.originRef, sender: n.sender, mailSubject: n.mailSubject, mailDate: n.mailDate, actor: actor, upTo: .hashed, on: s)
             try await AuditLog.record(AuditEvent(action: "dms.ingest.received", actor: actor, tenant: tenant, subjectType: "dms.ingest_item", subjectID: ingestID.uuidString,
                                                  meta: ["source": .safe(n.ingestSource.rawValue)], requestID: requestID), on: s)
             if let priority = n.ocrPriority { try await DMSOCR.enqueue(item: ingestID, tenant: tenant, priority: priority, on: s) }

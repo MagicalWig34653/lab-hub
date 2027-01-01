@@ -318,7 +318,7 @@ final class DMSImportExportTests: DMSImportTestBase {
         XCTAssertEqual((d101["fields"] as? [String: Any])?["referenz"] as? String, "SR-2023-01")
         XCTAssertEqual((d102["fields"] as? [String: Any])?["faellig_am"] as? String, "2023-03-15")
         XCTAssertNil(d104["storage_path_id"] as? String, "nicht uebersetzbarer Pfad wird nicht gesetzt (im Bericht)")
-        XCTAssertNil(d109["asn"] as? Int); XCTAssertEqual(d109["status"] as? String, "needs_review")
+        XCTAssertNil(d109["asn"] as? Int); XCTAssertEqual(d109["status"] as? String, "archived", "no open suggestion, no archive number (card E48E431C)")
         XCTAssertEqual((d101["files"] as? [[String: Any]])?.count, 1)
         let notes = try await call(app1, .GET, base(w.tenantA) + "/documents/\(try await scalar("SELECT document_id::text AS v FROM dms_ingest_items WHERE origin_ref = 'paperless:103'", as: String.self))/notes", token: w.alice.token)
         XCTAssertEqual(items(notes).count, 2)
