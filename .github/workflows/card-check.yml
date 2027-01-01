@@ -18,7 +18,7 @@ jobs:
       - run: scripts/fetch-einvoice-samples.sh "$RUNNER_TEMP/samples"
       - name: Tests
         run: |
-          docker run --rm --network host -e TEST_DB_PORT=15432 -e LH_EINVOICE_SAMPLES=/samples -v "$RUNNER_TEMP/samples:/samples:ro" -v "$PWD:/repo:ro" lab-hub-worker-test sh -c 'mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend && swift test --force-resolved-versions --scratch-path /build/scratch --filter "EInvoice|MailParserTests|DMSMailInlineTests|MCPTests|OAuthTests|DMSFolderTests|ArchitectureTests|HubKitTests.DMSTests" 2>&1' > "$RUNNER_TEMP/log" || status=$?
+          docker run --rm --network host -e TEST_DB_PORT=15432 -e LH_EINVOICE_SAMPLES=/samples -v "$RUNNER_TEMP/samples:/samples:ro" -v "$PWD:/repo:ro" lab-hub-worker-test sh -c 'mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend && swift test --force-resolved-versions --scratch-path /build/scratch --filter "EInvoice|MailParserTests|DMSMailInlineTests|DMSMailTests|DMSMailBodyRuleTests|MCPTests|OAuthTests|DMSFolderTests|ArchitectureTests|HubKitTests.DMSTests" 2>&1' > "$RUNNER_TEMP/log" || status=$?
           grep -E "error:|passed|failed|skipped|Executed" "$RUNNER_TEMP/log" | cut -c1-900 | tail -250
           exit "${status:-0}"
   e2e:
