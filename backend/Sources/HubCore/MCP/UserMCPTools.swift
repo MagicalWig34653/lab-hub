@@ -69,8 +69,8 @@ func userMCPTools(auth: AuthService?) -> [MCPTool] {
                destructive: true, setBlocked(true)),
         onUser("user_unblock", "Unblock an account", "Lets the person sign in again. Ended sessions, apps and tokens stay ended.", setBlocked(false)),
         onUser("user_new_link", "Create a new sign-in link", "One-time link with which the person adds a new passkey. Ends all current sessions and apps of the person, who sees this in the own account. "
-               + "Show the link only to the person who asked.", destructive: true) { context, id in
-            try mcpResult(try await UserManagement.newLink(id, by: context.user, auth: try service(), requestID: context.requestID, on: context.db))
+               + "Show the link only to the person who asked. Links for operators are created in the app only.", destructive: true) { context, id in
+            try mcpResult(try await UserManagement.newLink(id, by: context.user, forOperators: false, auth: try service(), requestID: context.requestID, on: context.db))
         },
         onUser("user_sign_out", "Sign a person out everywhere", "Ends all sessions, apps, tokens and AI connections. The person can sign in again at once.", destructive: true) { context, id in
             try await UserManagement.signOut(id, by: context.user, requestID: context.requestID, on: context.db)

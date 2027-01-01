@@ -338,6 +338,12 @@ final class UserManagementTests: UserManagementTestBase, @unchecked Sendable {
         let id = try XCTUnwrap(mine.first?["id"] as? String)
         try await aEq(try await call(app1, .POST, "api/v1/me/invitations/\(id)/accept", token: paula.token).status, .ok)
         try await aEq(try await patch(lino.userID, ["disabled": true], by: paula).json["detail"] as? String, "Meine Firma")
+        // A blocked co-owner cannot sign in and does not count.
+        let jonas = try await person("jonas", by: lino)
+        try await db.raw("INSERT INTO memberships (tenant_id, user_id, role) VALUES (\(bind: UUID(uuidString: company)!), \(bind: UUID(uuidString: jonas.userID)!), 'owner')").run()
+        try await aEq(try await patch(jonas.userID, ["disabled": true], by: lino).status, .ok)
+        assertCode(try await patch(lino.userID, ["disabled": true], by: paula), .conflict, "user_last_owner")
+        assertCode(try await call(app1, .DELETE, "api/v1/tenants/\(company)/membership", token: lino.token), .conflict, "last_owner")
 
         // Both take the role from each other at the same moment: one operator is left.
         async let a = call(app1, .PATCH, "\(Self.users)/\(paula.userID)", json: ["is_operator": false], token: lino.token)

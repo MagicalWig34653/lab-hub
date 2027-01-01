@@ -208,6 +208,7 @@ enum UserManagement {
                 if isOperator {
                     if target.pending { throw HubError(.conflict, "account_pending") }
                     if target.disabled { throw HubError(.conflict, "account_disabled") }
+                    try await AuthService.voidAccountLinks(of: id, on: s)  // whoever holds an older link must not become operator with it
                 } else { try await requireAnotherOperator(than: target, actor: actor, on: s) }
                 try await s.raw("UPDATE users SET is_operator = \(bind: isOperator) WHERE id = \(bind: id)").run()
                 try await record(isOperator ? "user.operator_granted" : "user.operator_revoked", id, by: actor, requestID: requestID, on: s)
@@ -227,9 +228,11 @@ enum UserManagement {
     }
 
     /// Ends the sessions at once and voids an older link. The person adds a new passkey with it; the existing ones stay.
-    static func newLink(_ id: UUID, by actor: UUID, auth: AuthService, requestID: String, on db: any Database) async throws -> AccountLinkResponse {
+    /// `forOperators: false` (MCP) refuses operators: the link signs in as its account, so it would pass on the operator right.
+    static func newLink(_ id: UUID, by actor: UUID, forOperators: Bool = true, auth: AuthService, requestID: String, on db: any Database) async throws -> AccountLinkResponse {
         try await change(id, by: actor, on: db) { s, target in
             if id == actor { throw HubError(.conflict, "own_account") }
+            if target.isOperator, !forOperators { throw HubError(.forbidden, "forbidden") }
             if target.disabled { throw HubError(.conflict, "account_disabled") }
             try await endAccess(id, tokens: false, on: s)
             try await record("user.login_link_created", id, by: actor, requestID: requestID, on: s)
