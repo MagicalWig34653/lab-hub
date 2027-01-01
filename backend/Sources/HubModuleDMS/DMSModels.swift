@@ -52,6 +52,8 @@ struct DMSDocumentOut: Content, Sendable {
     var ingest_item_id: UUID?
     /// WP-D7: Dokumentart und wichtigste Fakten (Betrag, Währung, Datum, Fälligkeit, Referenz); in der Einzelansicht mit allen Fakten. Fehlt, solange nichts extrahiert wurde.
     var extraction: DMSExtractionOut?
+    /// Detail view only: where the document came from.
+    var origin: DMSOriginOut?
 }
 
 /// Wert eines benutzerdefinierten Feldes (JSON-Skalar).
