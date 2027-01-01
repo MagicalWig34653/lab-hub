@@ -86,9 +86,9 @@ test('real backend: articles in the interface and through MCP, one company only'
 	await shot(page, 'neu');
 	await page.getByTestId('item-save').click();
 	await expect(page.getByTestId('item-row')).toHaveCount(3);
-	await page.getByTestId('item-search').fill('dr-340');
+	await page.getByTestId('items-search').fill('dr-340');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
-	await page.getByTestId('item-search').fill('');
+	await page.getByTestId('items-search').fill('');
 	await expect(page.getByTestId('item-row')).toHaveCount(3);
 	await page.getByRole('link', { name: 'Arbeitsstunde Gestaltung bearbeiten' }).click();
 	await page.getByTestId('item-price').fill('85');

@@ -142,7 +142,7 @@
 	</div>
 {/if}
 
-{#if !empty || filter}
+{#if (!empty || filter) && !(error && !error.canRetry)}
 	<ListToolbar
 		{params}
 		{categories}
