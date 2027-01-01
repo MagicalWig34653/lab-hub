@@ -462,14 +462,15 @@ enum InvoicePayments {
         return try await balance(document, tenant: caller.tenant, on: s)
     }
 
-    /// Refunds on the credit notes that `notes` selects, as part of a balance.
+    /// Refunds on the credit notes that `notes` selects, as part of a balance. The inner aliases start with `r`: `notes` refers to the
+    /// document outside, and an inner table of the same name would hide it and list the refunds of every tenant.
     private static func refundsJSON(notes: String) -> String {
         """
-        coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(a.id::text), 'payment_id', upper(a.payment_id::text), 'paid_on', p.paid_on::text, 'method', p.method,
-            'amount', round(a.amount, 2)::text, 'credit_note_id', upper(n.id::text), 'credit_note_number', n.number, 'confirmed_at', a.confirmed_at,
-            'confirmed_by', upper(a.confirmed_by::text)) ORDER BY p.paid_on, a.confirmed_at, a.id)
-            FROM invoice_payment_allocations a JOIN invoice_payments p ON p.id = a.payment_id JOIN invoice_documents n ON n.id = a.document_id
-            WHERE a.revoked_at IS NULL AND a.document_id IN (\(notes))), '[]'::jsonb)
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(ra.id::text), 'payment_id', upper(ra.payment_id::text), 'paid_on', rp.paid_on::text, 'method', rp.method,
+            'amount', round(ra.amount, 2)::text, 'credit_note_id', upper(rn.id::text), 'credit_note_number', rn.number, 'confirmed_at', ra.confirmed_at,
+            'confirmed_by', upper(ra.confirmed_by::text)) ORDER BY rp.paid_on, ra.confirmed_at, ra.id)
+            FROM invoice_payment_allocations ra JOIN invoice_payments rp ON rp.id = ra.payment_id JOIN invoice_documents rn ON rn.id = ra.document_id AND rn.tenant_id = ra.tenant_id
+            WHERE ra.revoked_at IS NULL AND ra.document_id IN (\(notes))), '[]'::jsonb)
         """
     }
 

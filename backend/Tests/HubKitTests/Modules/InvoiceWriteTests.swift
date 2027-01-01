@@ -225,6 +225,9 @@ final class InvoiceWriteTests: InvoicePaymentTestBase, @unchecked Sendable {
         }
         let accountant = try await addUser("accountant", handle: "refund_accountant", tenant: s.w.tenantA, by: s.w.alice)
         try await aEq((try await pay(s, note, ["amount": "1", "paid_on": "2026-12-05"], token: accountant.token)).status, .created)
+        try await aEq((try await balance(s, note)["refunds"] as? [[String: Any]])?.count, 1)
+        let (_, untouched) = try await credited(s, paid: nil)
+        try await aEq((try await balance(s, untouched)["refunds"] as? [[String: Any]])?.count, 0, "only the refunds of this credit note")
         let other = (try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: s.token)).json["id"] as? String ?? ""
         let carol = try await addUser("owner", handle: "refund_carol", tenant: other, by: s.w.alice)
         try await setModule(other, true, by: carol)
