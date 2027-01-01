@@ -103,7 +103,7 @@ enum DMSEInvoice {
         if let payable = money(v.payable), payable != money(v.gross) { add(.amount, payable, currency: currency, "Zahlbetrag laut E-Rechnung") }
         if let iban = v.payments.lazy.compactMap(\.iban).map(ExtractionParsers.compact).first(where: ExtractionParsers.isValidIBAN) { add(.iban, iban) }
         if let vat = v.seller.vat_id.map(ExtractionParsers.compact), ExtractionParsers.isValidVATFormat(vat) { add(.vatID, vat) }
-        return ExtractionResult(kind: .invoice, kindScore: 1, kindCertain: true, reasons: ["Elektronische Rechnung (\(v.profile)): Die Angaben stammen aus den Rechnungsdaten, nicht aus der Texterkennung"], scores: [], facts: facts)
+        return ExtractionResult(kind: v.isCreditNote ? .creditNote : .invoice, kindScore: 1, kindCertain: true, reasons: ["Elektronische Rechnung (\(v.profile)): Die Angaben stammen aus den Rechnungsdaten, nicht aus der Texterkennung"], scores: [], facts: facts)
     }
 
     /// The invoice as text for the search, the rules and the contact match.

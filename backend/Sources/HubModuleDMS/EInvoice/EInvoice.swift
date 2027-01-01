@@ -44,6 +44,8 @@ struct EInvoice: Content, Sendable, Equatable {
     /// Readable name of the specification the file claims to follow, and its identifier.
     var profile: String, specification: String?
     var number: String?, type_code: String?, issue_date: String?, due_date: String?, currency: String?
+    /// Codes of UNTDID 1001 that EN 16931 counts as credit notes. 389 (issued by the customer) is an invoice.
+    var isCreditNote: Bool { ["81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "502", "503", "532"].contains(type_code) }
     var buyer_reference: String?
     var delivery_date: String?, period_start: String?, period_end: String?
     var notes: [String] = []

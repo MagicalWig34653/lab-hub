@@ -248,7 +248,7 @@ enum DMSExtraction {
 
     /// Dokumenttyp-Namen je Art (Code oder Name ohne Beachtung der Schreibweise). Ein fehlender Typ ergibt keinen Vorschlag; Stammdaten legt der Extraktor nie an.
     static let typeNames: [DocumentKind: [String]] = [
-        .invoice: ["invoice", "rechnung", "eingangsrechnung", "rechnungen"], .reminder: ["reminder", "mahnung", "zahlungserinnerung"], .receipt: ["receipt", "quittung", "kassenbon", "beleg"],
+        .invoice: ["invoice", "rechnung", "eingangsrechnung", "rechnungen"], .creditNote: ["credit_note", "gutschrift", "gutschriften"], .reminder: ["reminder", "mahnung", "zahlungserinnerung"], .receipt: ["receipt", "quittung", "kassenbon", "beleg"],
         .contract: ["contract", "vertrag"], .insurance: ["insurance", "versicherung"], .bankStatement: ["bank_statement", "kontoauszug"],
         .taxNotice: ["tax_notice", "steuerbescheid", "finanzamt"], .letter: ["letter", "brief", "behoerdenbrief", "behördenbrief"]]
 
@@ -275,8 +275,8 @@ enum DMSExtraction {
         if row.title == "Dokument" || row.title == stem.map({ $0.prefixScalars(300) }) {
             var title: String?
             var reason = ""
-            if r.kind == .invoice, let number = r.first(.invoiceNumber) {
-                title = ["Rechnung", r.first(.seller)?.value, number.value].compactMap { $0 }.joined(separator: " "); reason = "Titel aus Aussteller und Rechnungsnummer"
+            if r.kind == .invoice || r.kind == .creditNote, let number = r.first(.invoiceNumber) {
+                title = [r.kind == .invoice ? "Rechnung" : "Gutschrift", r.first(.seller)?.value, number.value].compactMap { $0 }.joined(separator: " "); reason = "Titel aus Aussteller und Rechnungsnummer"
             } else if let t = r.first(.title) { title = t.value; reason = "Titel aus dem Betreff" }
             if let title, let clean = try? DMSError.title(title.precomposedStringWithCanonicalMapping.prefixScalars(300)), clean != row.title {
                 list.append(C(kind: "title", value: ["title": clean], key: String(clean.prefix(400)), confidence: 0.6, reason: reason, evidence: ev))

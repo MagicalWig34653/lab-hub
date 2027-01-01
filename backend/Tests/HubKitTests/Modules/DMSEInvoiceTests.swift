@@ -26,6 +26,16 @@ final class EInvoiceReaderTests: XCTestCase {
         XCTAssertEqual(ubl.invoice.attachments.first?.filename, "Lieferschein.pdf"); XCTAssertEqual(ubl.attachment(ubl.invoice.attachments[0].index), Data("%PDF-1.4 x".utf8))
     }
 
+    /// A credit note of a supplier is filed as one, with the same facts.
+    func testCreditNoteIsNoInvoice() throws {
+        let invoice = try EInvoiceReader.read(EInvoiceFixture.ubl()).invoice
+        XCTAssertEqual(DMSEInvoice.extraction(invoice).kind, .invoice)
+        let xml = String(decoding: EInvoiceFixture.ubl(), as: UTF8.self).replacingOccurrences(of: "<cbc:InvoiceTypeCode>380<", with: "<cbc:InvoiceTypeCode>381<")
+        let credit = DMSEInvoice.extraction(try EInvoiceReader.read(Data(xml.utf8)).invoice)
+        XCTAssertEqual(credit.kind, .creditNote)
+        XCTAssertEqual(credit.first(.invoiceNumber)?.value, "RE-2026-0815")
+    }
+
     /// External entities, entity bombs, parameter entities, a style sheet and the same hidden in UTF-16: nothing with a DOCTYPE or an unknown entity gets through.
     func testDangerousXMLIsRejected() throws {
         let dtd = "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]>"
