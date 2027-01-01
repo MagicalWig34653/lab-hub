@@ -38,4 +38,4 @@ Jede Person kann 10 Rückmeldungen und 30 Bilder je Stunde senden.
 
 Der Hub zeichnet das Bild aus der Seite selbst. Der Browser fragt dafür nicht nach einer Erlaubnis. Die PDF-Vorschau eines Dokuments lässt sich so nicht abbilden; auf dem Bild steht dann ein beschriftetes Feld, und die Person kann ein eigenes Bildschirmfoto wählen oder einfügen.
 
-Stand der Probe (01.01.2027, Testfassungen der Browser): Chromium, Firefox und WebKit am Rechner sowie WebKit in iPhone-Größe zeichnen die Seite in Hell und Dunkel richtig. Kleine Abweichungen: Firefox ohne Pfeile in Auswahlfeldern, WebKit ohne Schatten.
+Stand der Probe (02.01.2027): Chromium, Firefox und WebKit am Rechner (Testfassungen der Browser) sowie Safari im iPhone-Simulator (iOS 27.3) zeichnen die Seite richtig. Kleine Abweichungen: Firefox ohne Pfeile in Auswahlfeldern, Safari ohne Schatten. Nicht geprüft: Safari am Mac, ein echtes iPhone und die ausgelieferten Fassungen von Chrome und Edge.
