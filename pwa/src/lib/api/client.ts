@@ -565,7 +565,14 @@ export interface DmsSourceTest {
 	unseen?: number;
 	error?: string;
 }
-export type DmsSourcePatch = Partial<Pick<DmsSourceInput, 'name' | 'config' | 'password' | 'enabled'>>;
+export type DmsSourcePatch = Partial<Pick<DmsSourceInput, 'name' | 'config' | 'password' | 'enabled' | 'include_existing_mails'>>;
+/** Folders of a mail server, and whether it keeps colours. Without `password` the stored one of `source` is used, for its own connection only. */
+export interface MailFolders {
+	ok: boolean;
+	folders?: { name: string; delimiter?: string | null }[];
+	colors?: boolean;
+	error?: string;
+}
 
 export const dmsSourcesApi = {
 	list: (tenant: string) => request<{ items: DmsSource[] }>('GET', `/tenants/${tenant}/dms/sources`),
@@ -573,6 +580,7 @@ export const dmsSourcesApi = {
 	update: (tenant: string, id: string, body: DmsSourcePatch) => request<DmsSource>('PATCH', `/tenants/${tenant}/dms/sources/${id}`, body),
 	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/sources/${id}`),
 	run: (tenant: string, id: string) => request<DmsSource>('POST', `/tenants/${tenant}/dms/sources/${id}/run`),
+	mailFolders: (tenant: string, body: { source?: string; host: string; port: number; username: string; password?: string }) => request<MailFolders>('POST', `/tenants/${tenant}/dms/sources/mail-folders`, body),
 	test: (tenant: string, id: string) => request<DmsSourceTest>('POST', `/tenants/${tenant}/dms/sources/${id}/test`)
 };
 

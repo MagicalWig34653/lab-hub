@@ -8,7 +8,7 @@ import HubCore
 // Expand only: both old values stay where they were, so the previous release keeps working after a rollback (removal not before the release after next).
 
 struct CreateDMSKinds: AsyncMigration {
-    let name = "dms_057_kinds"
+    let name = "dms_058_kinds"
     private static let kinds = "'invoice', 'receipt', 'contract', 'letter', 'bank_statement', 'insurance', 'tax_notice', 'reminder', 'other'"
 
     func prepare(on db: any Database) async throws {
