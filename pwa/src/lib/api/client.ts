@@ -98,6 +98,12 @@ export type TenantModules = JsonOf<Ops['listTenantModules']['responses'][200]>;
 export type TenantModuleItem = TenantModules['items'][number];
 export type NavigationEntry = TenantModules['navigation'][number];
 export type TenantModuleState = JsonOf<Ops['setTenantModule']['responses'][200]>;
+export type InvitationPreview = JsonOf<Ops['lookupInvitation']['responses'][200]>;
+export type ManagedUser = Schemas['ManagedUser'];
+export type AccountLink = Schemas['AccountLink'];
+export type AccountEvent = Schemas['AccountEvent'];
+export type MyInvitation = Schemas['MyInvitation'];
+export type CompanyInvitation = Schemas['CompanyInvitation'];
 export type InvitationCreated = JsonOf<Ops['createInvitation']['responses'][201]>;
 export type Webhook = Schemas['Webhook'];
 export type WebhookDelivery = Schemas['WebhookDelivery'];
@@ -158,6 +164,8 @@ export const authApi = {
 	bootstrapOptions: (body: Schemas['BootstrapOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/bootstrap/options', body),
 	bootstrapVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/bootstrap/verify', body),
+	/** What a one-time link leads to, without using it. */
+	lookupInvitation: (token: string) => request<InvitationPreview>('POST', '/auth/invitations/lookup', { invite_token: token }),
 	registerOptions: (body: Schemas['RegisterOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/register/options', body),
 	registerVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/register/verify', body),
@@ -194,6 +202,8 @@ export const meApi = {
 	revokePasskey: (id: string) => request<void>('DELETE', `/me/passkeys/${id}`),
 	recoveryCodeStatus: () => request<{ remaining: number }>('GET', '/me/recovery-codes'),
 	generateRecoveryCodes: () => request<{ codes: string[] }>('POST', '/me/recovery-codes'),
+	/** What the operator changed on the own account. */
+	accountEvents: () => request<{ items: AccountEvent[] }>('GET', '/me/account-events'),
 	// WP-ST7: accent colour of the own account
 	getPreferences: () => request<Preferences>('GET', '/me/preferences'),
 	updatePreferences: (body: Preferences) => request<Preferences>('PUT', '/me/preferences', body)
@@ -212,6 +222,25 @@ export const systemApi = {
 	runBackup: () => request<void>('POST', '/system/backup/run')
 };
 
+/** Accounts of the installation (card 093FA4B6): operator only. */
+export const usersApi = {
+	list: () => request<{ items: ManagedUser[] }>('GET', '/operator/users'),
+	add: (body: { display_name: string; may_create_company: boolean }) => request<AccountLink>('POST', '/operator/users', body),
+	update: (id: string, body: { display_name?: string; may_create_company?: boolean; disabled?: boolean; is_operator?: boolean }) =>
+		request<ManagedUser>('PATCH', `/operator/users/${id}`, body),
+	link: (id: string) => request<AccountLink>('POST', `/operator/users/${id}/link`),
+	signOut: (id: string) => request<void>('POST', `/operator/users/${id}/sign-out`),
+	remove: (id: string) => request<void>('DELETE', `/operator/users/${id}`)
+};
+
+/** Invitations for the own account. */
+export const invitationsApi = {
+	mine: () => request<{ items: MyInvitation[] }>('GET', '/me/invitations'),
+	join: (token: string) => request<Schemas['TenantJoined']>('POST', '/me/invitations/join', { invite_token: token }),
+	accept: (id: string) => request<Schemas['TenantJoined']>('POST', `/me/invitations/${id}/accept`),
+	decline: (id: string) => request<void>('POST', `/me/invitations/${id}/decline`)
+};
+
 /** Installation-wide module switch (K3); `setInstalled` is allowed for the operator only. */
 export const operatorApi = {
 	modules: () => request<{ items: InstalledModule[] }>('GET', '/modules'),
@@ -228,7 +257,7 @@ export const operatorApi = {
 /** Tenant-scoped routes (WP-K2/K3): the tenant id is always part of the path. */
 export const tenantApi = {
 	list: () => request<{ items: TenantMembership[] }>('GET', '/tenants'),
-	/** Operator only; the caller becomes the owner until they leave. */
+	/** The operator at any time, everybody else only without a company; the caller becomes the owner. */
 	create: (name: string) => request<TenantMembership>('POST', '/tenants', { name }),
 	get: (tenant: string) => request<TenantDetail>('GET', `/tenants/${tenant}`),
 	modules: (tenant: string) => request<TenantModules>('GET', `/tenants/${tenant}/modules`),
@@ -238,7 +267,11 @@ export const tenantApi = {
 	changeRole: (tenant: string, user: string, role: Role) =>
 		request<{ user_id: string; role: Role }>('PATCH', `/tenants/${tenant}/members/${user}`, { role }),
 	removeMember: (tenant: string, user: string) => request<void>('DELETE', `/tenants/${tenant}/members/${user}`),
-	invite: (tenant: string, body: { role?: Role; expires_in_hours?: number }) =>
+	/** Ends the own membership; the last owner stays. */
+	leave: (tenant: string) => request<void>('DELETE', `/tenants/${tenant}/membership`),
+	invitations: (tenant: string) => request<{ items: CompanyInvitation[] }>('GET', `/tenants/${tenant}/invitations`),
+	withdrawInvitation: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invitations/${id}`),
+	invite: (tenant: string, body: { handle?: string; role?: Role; expires_in_hours?: number }) =>
 		request<InvitationCreated>('POST', `/tenants/${tenant}/invitations`, body),
 	/** Document settings of the tenant (card 22D52A15): retention, upload size, text recognition; the quota is read-only. */
 	dmsSettings: (tenant: string) => request<DmsTenantSettings>('GET', `/tenants/${tenant}/dms/settings`),
