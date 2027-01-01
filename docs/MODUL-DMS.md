@@ -216,7 +216,7 @@ Die fünf Stammdatenlisten liefern jeweils bis zu 1000 Einträge. `has_more` ist
 
 Events (veröffentlicht): `dms.document.received`, `dms.document.classified`, `dms.document.archived`, `dms.document.trashed`, `dms.document.purged`, `dms.ingest.failed`. Abonniert: `invoice.document.finalized` (Ausgangsrechnung archivieren, wenn eingeschaltet), `invoice.document.cancelled` (Verweis aktualisieren).
 
-**Sammelbearbeitung (Karte E48E431C).** `GET search/selection` liefert zu denselben Filtern wie die Suche alle Treffer mit `id`, `rev` und Titel. `POST documents/bulk` und `documents/bulk-trash` nehmen je Aufruf höchstens 200 Dokumente (Fehler `too_many` mit `max`); wer mehr bearbeitet, sendet mehrere Blöcke. Die Oberfläche tut das selbst und zeigt den Fortschritt.
+**Sammelbearbeitung (Karte E48E431C).** `GET search/selection` liefert zu denselben Filtern wie die Suche alle Treffer mit `id`, `rev` und Titel. `POST documents/bulk` und `documents/bulk-trash` nehmen je Aufruf höchstens 200 Dokumente (Fehler `too_many` mit `max`); wer mehr bearbeitet, sendet mehrere Blöcke. Die Oberfläche tut das selbst und zeigt den Fortschritt. Ein Lauf lässt sich zwischen zwei Blöcken anhalten; Erledigtes bleibt, der Rest bleibt ausgewählt. Teilergebnis und Abbruch erscheinen als Warnung „Nicht alles erledigt“.
 
 **Herkunft (Karte E48E431C).** Die Einzelansicht und MCP `dms_get_document` liefern `origin`: Art, Eingang, Dateiname und, soweit gespeichert, Nummer in Paperless, Absender, Betreff und Datum der Mail sowie die Person, die hochgeladen oder importiert hat.
 

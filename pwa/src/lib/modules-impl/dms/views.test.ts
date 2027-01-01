@@ -95,4 +95,11 @@ describe('E48E431C: bulk edit in blocks', () => {
 		expect(r.rest).toHaveLength(151);
 		expect(r.error).toBeInstanceOf(Error);
 	});
+	it('stops between two blocks when asked to', async () => {
+		let done = 0;
+		const r = await runInBlocks(targets, async (b) => ok(b), (d) => (done = d), () => done >= 100);
+		expect(r.result.updated).toBe(100);
+		expect(r.rest).toHaveLength(151);
+		expect(r.error).toBeNull();
+	});
 });

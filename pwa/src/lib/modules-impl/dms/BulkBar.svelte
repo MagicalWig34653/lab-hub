@@ -7,7 +7,7 @@
 	import { formatNumber } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import type { Masters } from './masters';
-	import { bulkOutcome, bulkPayload, runInBlocks, skippedSummary, type BulkChoice } from './views';
+	import { BULK_BLOCK, bulkOutcome, bulkPayload, runInBlocks, skippedSummary, type BulkChoice } from './views';
 
 	/**
 	 * WP-PA5: bulk edit of the selected documents (type, correspondent, add/remove one tag) and bulk trash. Each document is sent with
@@ -38,6 +38,8 @@
 	let busy = $state(false);
 	/** Documents already processed and all documents of the current run. */
 	let progress = $state<{ done: number; total: number } | null>(null);
+	/** The person asked to stop: the block under way is finished, no further one is sent. */
+	let stopping = $state(false);
 	let error = $state<string | null>(null);
 	let trashOpen = $state(false);
 	let reason = $state('');
@@ -57,14 +59,15 @@
 
 	const n = (value: number) => formatNumber(value, i18n.locale);
 
-	function message(r: DmsBulkResult, kind: 'edit' | 'trash', targets: DmsSelectionItem[], error: unknown): string {
+	function message(r: DmsBulkResult, kind: 'edit' | 'trash', targets: DmsSelectionItem[], error: unknown, stopped: boolean): string {
 		const o = bulkOutcome(r);
-		if (o.skipped.length === 0 && !error) {
+		if (o.skipped.length === 0 && !error && !stopped) {
 			if (kind === 'trash') return tx(o.updated === 1 ? 'dms.bulk.trashedOne' : 'dms.bulk.trashedMany', { count: n(o.updated) });
 			return tx(o.updated === 1 ? 'dms.bulk.doneOne' : 'dms.bulk.doneMany', { count: n(o.updated) });
 		}
 		const parts = [tx(kind === 'trash' ? 'dms.bulk.partialTrash' : 'dms.bulk.partialEdit', { updated: n(o.updated), count: n(targets.length) })];
 		if (error) parts.push(tx('dms.bulk.aborted', { reason: errorMessage(error) }));
+		else if (stopped) parts.push(tx('dms.bulk.stopped'));
 		if (o.skipped.length > 0) {
 			const titles = new Map(targets.map((t) => [t.id, t.title]));
 			const names = skippedSummary(o.details, (id) => titles.get(id) ?? '', reasonOf, (more) => tx('dms.bulk.andMore', { count: n(more) }));
@@ -78,19 +81,21 @@
 	async function run(kind: 'edit' | 'trash', send: (block: { id: string; rev: number }[]) => Promise<DmsBulkResult>, complete: () => void): Promise<string | null> {
 		const targets = [...selected];
 		busy = running = true;
+		stopping = false;
 		progress = { done: 0, total: targets.length };
 		try {
 			const { result, rest, error } = await runInBlocks(
 				targets,
 				(block) => send(block.map(({ id, rev }) => ({ id, rev }))),
-				(done) => (progress = { done, total: targets.length })
+				(done) => (progress = { done, total: targets.length }),
+				() => stopping
 			);
 			if (error && result.results.length === 0) return errorMessage(error);
 			const left = [...bulkOutcome(result).skipped, ...rest.map((t) => t.id)];
 			// after a partial success the inputs stay as they are, so a new attempt needs no re-entering
 			if (left.length === 0) complete();
 			trashOpen = false;
-			ondone(left, message(result, kind, targets, error));
+			ondone(left, message(result, kind, targets, error, !error && rest.length > 0));
 			return null;
 		} finally {
 			busy = running = false;
@@ -122,8 +127,13 @@
 {#snippet progressLine()}
 	{#if progress && progress.total > 1}
 		<div class="space-y-1" data-testid="dms-bulk-progress">
-			<p class="text-sm">{tx('dms.bulk.progress', { done: n(progress.done), count: n(progress.total) })}</p>
-			<progress class="accent-ui-accent h-2 w-full" value={progress.done} max={progress.total} aria-label={tx('dms.bulk.progressLabel')}></progress>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<p class="text-sm">{tx('dms.bulk.progress', { done: n(progress.done), count: n(progress.total) })}</p>
+				{#if progress.total > BULK_BLOCK}
+					<Button type="button" variant="outline" size="sm" disabled={stopping} onclick={() => (stopping = true)} data-testid="dms-bulk-stop">{tx(stopping ? 'dms.bulk.stopping' : 'dms.bulk.stop')}</Button>
+				{/if}
+			</div>
+			<progress class="h-2 w-full" value={progress.done} max={progress.total} aria-label={tx('dms.bulk.progressLabel')}></progress>
 		</div>
 	{/if}
 {/snippet}
