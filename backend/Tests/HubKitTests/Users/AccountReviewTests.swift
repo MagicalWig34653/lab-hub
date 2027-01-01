@@ -113,4 +113,18 @@ final class AccountReviewTests: UserManagementTestBase, @unchecked Sendable {
         }
         assertCode(try XCTUnwrap(last), .tooManyRequests, "too_many_requests")
     }
+
+    func testBlockingIsRefusedWhenThePersonJoinsACompanyMeanwhile() async throws {
+        let lino = try await bootstrap(app1, VirtualAuthenticator(), handle: "lino")
+        let paula = try await person("paula", by: lino)
+        let (paulaID, linoID) = (try uuid(paula), try uuid(lino))
+        let reply = try await whileLocked("SELECT id FROM users WHERE id = \(bind: paulaID) FOR UPDATE", request: {
+            try await self.patch(paula.userID, ["disabled": true], by: lino)
+        }, meanwhile: { s in
+            try await s.raw("INSERT INTO memberships (tenant_id, user_id, role) SELECT tenant_id, \(bind: paulaID), 'owner' FROM memberships WHERE user_id = \(bind: linoID)").run()
+        })
+        assertCode(reply, .conflict, "conflict")
+        try await aEq(try await entry(paula.userID, by: lino)["state"] as? String, "active")
+        try await aEq(try await patch(paula.userID, ["disabled": true], by: lino).status, .ok, "trying again is enough")
+    }
 }

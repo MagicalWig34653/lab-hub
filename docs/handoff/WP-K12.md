@@ -22,6 +22,6 @@ Zweimal gelesen: von der bauenden Session und unabhängig davon ohne deren Ergeb
 | 5 | Viele andere Änderungen verdrängten den Hinweis auf einen Anmelde-Link im eigenen Konto | Höchstens fünf Einträge je Art; Unverändertes wird nicht protokolliert |
 | 6 | Eine zurückgezogene Einladung war einlösbar, wenn die Annahme schon wartete | Ablauf gegen die Uhrzeit statt gegen den Beginn der Transaktion |
 | 7 | Mit vielen eigenen Links ließen sich bis zu 600 Kennungen je Stunde prüfen | Grenze je einladender Person: 60 je Stunde |
-| 8 | Sperren und gleichzeitiger Beitritt zu einer weiteren Firma konnten diese ohne Inhaber lassen (Zeitfenster von Millisekunden, ohne eigenen Test) | Die Mitgliedschaften werden unter der Sperre erneut geprüft |
+| 8 | Sperren und gleichzeitiger Beitritt zu einer weiteren Firma konnten diese ohne Inhaber lassen (Zeitfenster von Millisekunden) | Die Mitgliedschaften werden unter der Sperre erneut geprüft |
 
 Bewusst so: Ein Betreiber kann für eine Person einen Anmelde-Link erstellen und ihn selbst öffnen. Das beendet deren Sitzungen, steht im Protokoll und in ihrem Konto. Wer über MCP einen Link erstellt und benutzt hat, behält den Passkey auch dann, wenn die Person später Betreiber wird; vor dem Erteilen des Rechts zeigt ihr Konto den Vorgang.
