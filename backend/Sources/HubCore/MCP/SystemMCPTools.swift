@@ -23,11 +23,12 @@ private struct BackupToolState: Encodable {
     let requested, running: Bool
     let last_excluded: [String]
     let upload: BackupUploadState
+    let space: BackupSpace?
 
     init(_ s: BackupStatusResponse) {
         state = s.state; failure = s.failure; interval_hours = s.interval_hours; last_success_at = s.last_success_at
         last_failure_at = s.last_failure_at; requested = s.requested; running = s.running; last_excluded = s.last_excluded
-        upload = s.upload
+        upload = s.upload; space = s.space
     }
 }
 
@@ -45,7 +46,7 @@ func systemMCPTools(intervalHours: Int?, auth: AuthService? = nil) -> [MCPTool] 
     }
     return [
         MCPTool(name: "backup_status", title: "Read the backup state",
-                description: "State of the instance backup: last checked backup, failures, a pending or running one and the copy to the target. It does not say where the target is.",
+                description: "State of the instance backup: last checked backup, failures, a pending or running one, too little disk space for it and the copy to the target. It does not say where the target is.",
                 scope: SystemScope.backupRead, permission: "", readOnly: true, inputSchema: schema) { context, arguments in
             try arguments.only([])
             return try await state(context)

@@ -6,8 +6,12 @@
 # also written into the database table backup_status, from which the app warns the operator.
 # The app can ask for a backup now (backup_status.requested_at) and, with BACKUP_USE_SETTINGS=1, chooses its content
 # (backup_settings.excluded). Jobs before an upgrade or node move leave that variable unset and always save everything.
+# Before every run it measures the free space at the target and on the disk of the database; with too little it does not start,
+# reports the numbers and tries again after BACKUP_RETRY_SECONDS. In between it measures every hour, so the app warns early.
+# A run that fails or is stopped leaves nothing half done behind; what a kill leaves is removed at the next start.
 # Environment: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD(_FILE), OBJECT_STORE_FS_PATH (only with files),
-# BACKUP_DIR (/backups), BACKUP_INTERVAL_HOURS (24), BACKUP_KEEP (14), BACKUP_ONCE=1 (one cycle, then exit; tests and jobs).
+# BACKUP_DIR (/backups), BACKUP_INTERVAL_HOURS (24), BACKUP_KEEP (14), BACKUP_ONCE=1 (one cycle, then exit; tests and jobs),
+# BACKUP_SPACE_ONLY=1 (only say whether there is room for a backup, then exit; exit code 28 when not).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../backup-common.sh
@@ -23,7 +27,21 @@ SCRATCH="$(printf '%.40s' "${DB_NAME:-labhub}")_verify_backup"
 
 say() { echo "[backup $(date -u +%H:%M:%SZ)] $*"; }
 nap() { sleep "$1" & wait $!; }
-trap 'exit 0' TERM INT
+# Runs a script in its own process group, so that stopping the service ends pg_dump and pg_restore as well.
+child=""
+run() { local rc=0; setsid "$@" & child=$!; wait "$child" || rc=$?; child=""; return "$rc"; }
+# What a run leaves half done: partial backup, work directory, database of the test restore.
+clean() {
+  rm -rf "${DIR:?}/.work"
+  find "$DIR" -mindepth 1 -maxdepth 1 -type d -name '*.neu' -exec rm -rf {} + 2> /dev/null
+  PGCONNECT_TIMEOUT=5 lh_sql postgres "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" > /dev/null 2>&1
+}
+stop() {
+  trap '' TERM INT
+  if [ -n "$child" ]; then say "stopped while a backup was running, cleaning up"; kill -KILL -- "-$child" 2> /dev/null; clean; report "running_since = NULL"; fi
+  exit 0
+}
+trap stop TERM INT
 
 # Names in DIR matching the pattern, oldest first.
 list() { find "$DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | grep -E "^$1\$" | LC_ALL=C sort; }
@@ -60,6 +78,8 @@ excluded() {
   lh_sql "$DB_NAME" "SELECT excluded FROM backup_settings" 2>/dev/null | tr -cd 'a-z,'
 }
 requested() { [ "$(lh_sql "$DB_NAME" "SELECT requested_at IS NOT NULL FROM backup_status" 2>/dev/null)" = t ]; }
+# The last run failed or was refused: it is made up for even if none is due yet. Success clears `failure`.
+owed() { [ "$(lh_sql "$DB_NAME" "SELECT failure IS NOT NULL FROM backup_status" 2>/dev/null)" = t ]; }
 # Sleeps up to $1 seconds, ending early when the app asks for a backup.
 pause() {
   local left="$1"
@@ -68,48 +88,93 @@ pause() {
     ! requested || return 0
   done
 }
-failed() { # backup|verify
-  report "last_failure_at = now(), failure = '$1'" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
+# In one step with the end of the run, so the app never shows a refused backup as running.
+failed() { # backup|verify|space
+  if [ "$1" = space ] && report "running_since = NULL, last_failure_at = now(), failure = 'space', space_low = false, $(space_columns)"; then return; fi
+  # A database from before the space columns still learns that the backup failed.
+  report "running_since = NULL, last_failure_at = now(), failure = '$([ "$1" = space ] && echo backup || echo "$1")'" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
+}
+space_columns() { echo "space_free_bytes = $LH_FREE_KB * 1024::bigint, space_needed_bytes = $LH_NEED_KB * 1024::bigint, space_place = nullif('$LH_PLACE', '')"; }
+# What a run takes at most, in KB: at the target the dump and the files, and the files once more for the test restore; on the
+# disk of the database the test restore. Sets TARGET_KB, COPY_KB (what stays at the target) and LH_DB_KB.
+run_needs() { # WITHOUT
+  local files=0
+  LH_DB_KB="$(lh_db_kb "$DB_NAME" "$1" 2> /dev/null)" || return 1
+  if [ -n "${OBJECT_STORE_FS_PATH:-}" ] && [[ ",$1," != *,files,* ]]; then files="$(lh_du_kb "$OBJECT_STORE_FS_PATH")"; fi
+  df -Pk "$DIR" > /dev/null 2>&1 || return 1
+  COPY_KB=$(( ${LH_DB_KB% *} * 6 / 5 + files )); TARGET_KB=$(( COPY_KB + files )); export LH_DB_KB
+}
+room() { lh_space "$DIR" "$TARGET_KB" $(( ${LH_DB_KB% *} + ${LH_DB_KB#* } )) "$@"; }
+# Early warning, before a run is refused: is there room for the next backup and one more (once the old ones are removed again:
+# a quarter on top) and for a database that has grown by a quarter?
+measure() {
+  local margin low=false
+  run_needs "$(excluded)" || return 1
+  margin="$COPY_KB"; [ "$(list "$STAMP" | wc -l)" -lt "$KEEP" ] || margin=$(( TARGET_KB / 4 ))
+  room "$margin" $(( ${LH_DB_KB% *} / 4 )) || low=true
+  report "space_low = $low, $(space_columns)" || true # database from before the columns
 }
 run_once() {
-  local name out without
+  local name out without rc=0
   report "requested_at = NULL, running_since = now()"
   without="$(excluded)"
+  clean
+  prune "$STAMP" "$KEEP"
+  if ! run_needs "$without"; then say "FEHLER: Größe der Datenbank oder Ziel nicht lesbar"; failed backup; return 1; fi
+  if ! room; then lh_no_space; failed space; return 1; fi
   name="$(date -u +%Y-%m-%d_%H%M%S)"
   while [ -e "$DIR/$name" ]; do sleep 1; name="$(date -u +%Y-%m-%d_%H%M%S)"; done
   out="$DIR/$name.neu"
-  rm -rf "${DIR:?}/.work"; mkdir -p "$DIR/.work"
-  find "$DIR" -mindepth 1 -maxdepth 1 -type d -name '*.neu' -exec rm -rf {} +
-  if ! bash "$HERE/backup.sh" --out "$out" ${without:+--without "$without"}; then say "ERROR: backup failed"; failed backup; return 1; fi
-  lh_sql postgres "DROP DATABASE IF EXISTS $SCRATCH" > /dev/null 2>&1
-  if ! TMPDIR="$DIR/.work" bash "$HERE/restore.sh" "$out" --verify-only --scratch-db "$SCRATCH"; then
+  mkdir -p "$DIR/.work"
+  run bash "$HERE/backup.sh" --out "$out" ${without:+--without "$without"} || rc=$?
+  if [ "$rc" != 0 ]; then
+    [ "$rc" != "$LH_NO_SPACE" ] || room
+    clean
+    if [ "$rc" = "$LH_NO_SPACE" ]; then failed space; else say "ERROR: backup failed"; failed backup; fi
+    return 1
+  fi
+  run env TMPDIR="$DIR/.work" bash "$HERE/restore.sh" "$out" --verify-only --scratch-db "$SCRATCH" || rc=$?
+  if [ "$rc" = "$LH_NO_SPACE" ]; then
+    room; clean; failed space # filled up while the dump was written
+    return 1
+  elif [ "$rc" != 0 ]; then
     mv "$out" "$DIR/$name.ungeprueft"; prune "$STAMP\\.ungeprueft" 1
+    clean
     say "FEHLER: Test-Restore fehlgeschlagen, $name.ungeprueft zählt nicht als Sicherung"
     failed verify
     return 1
   fi
-  rm -rf "${DIR:?}/.work"
   mv "$out" "$DIR/$name"
+  clean
   [ -z "$without" ] || printf '%s\n' "$without" > "$DIR/$name.without"
   say "Sicherung geprüft: $name"
-  report "last_success_at = now(), failure = NULL" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
+  report "running_since = NULL, last_success_at = now(), failure = NULL" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
   report_latest "$name"
   prune "$STAMP" "$KEEP"
 }
 
 lh_db_init
 mkdir -p "$DIR" && chmod 700 "$DIR"
+if [ "${BACKUP_SPACE_ONLY:-0}" = 1 ]; then
+  run_needs "" || lh_die "Größe der Datenbank nicht lesbar"
+  room || { lh_no_space; exit "$LH_NO_SPACE"; }
+  say "Platz reicht: $(lh_size "$LH_FREE_KB") frei, $(lh_size "$LH_NEED_KB") nötig"; exit 0
+fi
 say "Ziel $DIR, alle $(( INTERVAL / 3600 )) h, behält $KEEP geprüfte Sicherungen"
 waiting=0
 reported=0
+cleaned=0
+measured=""
 # A run killed half way must not show as running for ever.
 [ "${BACKUP_ONCE:-0}" = 1 ] || report "running_since = NULL"
 while :; do
   [ "$reported" = 1 ] || ! report_newest || reported=1
-  if due || requested; then
+  [ "$cleaned" = 1 ] || ! clean || cleaned=1
+  if due || requested || owed; then
     if database_has_tables; then
       waiting=0
       ok=0; run_once || ok=1
+      measured=""
       report "running_since = NULL"
       if [ "$ok" != 0 ]; then
         [ "${BACKUP_ONCE:-0}" != 1 ] || exit 1
@@ -120,6 +185,7 @@ while :; do
       waiting=1
     fi
   fi
+  if [ -z "$measured" ] || [ $(( SECONDS - measured )) -ge 3600 ]; then ! measure || measured="$SECONDS"; fi
   [ "${BACKUP_ONCE:-0}" != 1 ] || exit 0
   pause 60
 done

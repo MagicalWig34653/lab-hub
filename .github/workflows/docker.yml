@@ -87,6 +87,10 @@ jobs:
         if: matrix.suite == 'rest'
         timeout-minutes: 10
         run: scripts/test-backup-service.sh
+      - name: Backup and restore with too little disk space (small file systems, stopped and killed runs)
+        if: matrix.suite == 'rest'
+        timeout-minutes: 10
+        run: scripts/test-backup-space.sh
       - name: Smoke-Test Swarm (setup.sh, Migration, /ready, settings.sh, Update-Rollout)
         if: matrix.suite == 'swarm'
         timeout-minutes: 30

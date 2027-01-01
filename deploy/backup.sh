@@ -75,6 +75,16 @@ fi
 ok=0
 trap 'if [ "$ok" -ne 1 ]; then rm -rf "$OUT"; echo "FEHLER: Sicherung abgebrochen, unvollständiges Verzeichnis entfernt" >&2; fi' EXIT
 
+# Free space at the target (exit code 28). The dump of files that do not compress is a little larger than the database.
+files_kb=0
+if [ -n "$OBJECTS" ]; then files_kb="$(lh_du_kb "$OBJECTS")"
+elif [ -n "$FILES_FROM" ]; then files_kb="$(docker exec "$FILES_FROM" du -sk /var/lib/lab-hub/objects | awk '{ print $1 }')"; fi
+if db_kb="$(lh_db_kb "$DB_NAME" "$WITHOUT")"; then
+  lh_space "$OUT" $(( ${db_kb% *} * 6 / 5 + files_kb )) 0 || { lh_no_space; exit "$LH_NO_SPACE"; }
+else
+  lh_info "Hinweis: Größe der Datenbank nicht lesbar, der freie Platz wurde nicht geprüft"
+fi
+
 lh_info "1/3 Datenbank $DB_NAME sichern (pg_dump, konsistenter Snapshot)"
 lh_pg pg_dump -Fc --no-owner ${SKIP[@]+"${SKIP[@]}"} -d "$DB_NAME" > "$OUT/db.dump"
 [ -s "$OUT/db.dump" ] || lh_die "Dump ist leer"
