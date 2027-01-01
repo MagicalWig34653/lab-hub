@@ -212,7 +212,6 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await expect(page.getByTestId('dms-views-notice')).toHaveText('Ansicht „Stromrechnungen“ gelöscht.');
 	await page.reload();
 	await expect(page.getByTestId('dms-view')).toHaveText(['Nach Belegdatum']);
-	await context.close();
 
 	// 8. card E48E431C: 2,000 documents as one selection: tag on, tag off, trash
 	await page.setViewportSize({ width: 1280, height: 860 });
@@ -247,4 +246,5 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await expect(page.getByTestId('dms-bulk-notice')).toHaveText(`${all} Dokumente liegen jetzt im Papierkorb.`, { timeout: 120_000 });
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
 	await shots(page, 'alle-im-papierkorb');
+	await context.close();
 });
