@@ -3976,8 +3976,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Saldo einer finalisierten Rechnung (Berechtigung invoice.payment.read)
-         * @description Nur finalisierte Rechnungen (sonst 409 document_not_final bzw. 422 not_an_invoice). open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab.
+         * Saldo einer finalisierten Rechnung oder Gutschrift (Berechtigung invoice.payment.read)
+         * @description Nur finalisierte Rechnungen und Gutschriften (sonst 409 document_not_final bzw. 422 not_an_invoice). Bei einer Gutschrift ist total_balance das Guthaben, das noch an den Kunden zurueckgezahlt werden kann (negativ): hoechstens der Rest der Gutschrift und hoechstens das Guthaben an der Rechnung. open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab.
          */
         get: operations["getInvoiceBalance"];
         put?: never;
@@ -3998,8 +3998,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Zahlung an einer finalisierten Rechnung eintragen (Berechtigung invoice.payment.write)
-         * @description Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key.
+         * Zahlung an einer finalisierten Rechnung oder Rueckzahlung an einer finalisierten Gutschrift eintragen (Berechtigung invoice.payment.write)
+         * @description An einer Gutschrift entsteht eine Rueckzahlung an den Kunden (direction=out), hoechstens das Guthaben aus total_balance (sonst 422 exceeds_refundable), ohne overpayment. Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key.
          */
         post: operations["recordInvoicePayment"];
         delete?: never;
@@ -4019,8 +4019,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Zahlung von einer Rechnung zuruecknehmen (Berechtigung invoice.payment.write)
-         * @description Nimmt die Zuordnung zurueck. Galt die Zahlung nur dieser Rechnung, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo.
+         * Zahlung von einer Rechnung oder Rueckzahlung von einer Gutschrift zuruecknehmen (Berechtigung invoice.payment.write)
+         * @description Nimmt die Zuordnung zurueck. Galt die Zahlung nur diesem Beleg, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo.
          */
         delete: operations["takeBackInvoicePayment"];
         options?: never;
@@ -6814,7 +6814,7 @@ export interface components {
             /** @enum {string} */
             payment_status: "open" | "partial" | "settled" | "overpaid";
             /**
-             * @description Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben.
+             * @description Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben (nichts gezahlt oder alles zurueckgezahlt).
              * @enum {string}
              */
             payment_state: "open" | "partial" | "settled" | "credited" | "overpaid" | "overdue";
@@ -6838,6 +6838,25 @@ export interface components {
                 amount: string;
                 skonto_amount: string;
                 overpayment: boolean;
+                /** Format: date-time */
+                confirmed_at: string;
+                /** Format: uuid */
+                confirmed_by: string;
+            }[];
+            /** @description Rueckzahlungen an den Kunden: an der Rechnung die ihrer Gutschriften, an einer Gutschrift ihre eigenen */
+            refunds: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                payment_id: string;
+                /** Format: date */
+                paid_on: string;
+                /** @enum {string} */
+                method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
+                amount: string;
+                /** Format: uuid */
+                credit_note_id: string;
+                credit_note_number: string;
                 /** Format: date-time */
                 confirmed_at: string;
                 /** Format: uuid */
