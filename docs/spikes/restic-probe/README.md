@@ -1,5 +1,9 @@
 # Probe: restic für die LAB-hub-Sicherung (Karte 79785115, 01.01.2027)
 
+Grundlage (vor der Probe gelesen): beide Kommentare der Karte (01.01., 12:52 und 13:01 Ortszeit: Probenkatalog, Linos Ja zu
+restic nach guter Probe) und in der Brain-Übergabe die HITL-Einträge 12:53 und 13:02 vom 01.01. (kein eigenes Löschen am Ziel
+bauen, erst proben; Seite heißt weiter „Sicherung“).
+
 ## Ergebnis
 
 **Empfehlung: umstellen auf restic.** Sicherung, Zurückspielen (über das vorhandene `deploy/restore.sh`), gestaffelte
@@ -9,6 +13,12 @@ von 30 Vollkopien. Vier Punkte muss der Umbau mitbringen (unten „Bedingungen�
 Probelauf: `probe.py` in diesem Ordner (Aufruf steht oben in der Datei). restic 0.20.0, PostgreSQL 17, SFTP über `sshd`,
 S3 über `rclone serve s3`, alles auf 127.0.0.1 mit erfundenen Daten: 150 000 Textzeilen und 200 MB Zufallsbytes als
 Dokumente (schlechtester Fall, wie Scans und PDF), je Sicherung 2 MB neue Dateien, 300 neue und etwa 200 geänderte Zeilen.
+
+Kurz je Punkt (Einzelheiten unten):
+
+- Aufbewahrung 7 Tage alle, 1 Monat täglich, 1 Jahr monatlich: von 203 Sicherungen über 500 Tage bleiben 62, 141 fallen weg; Aufräumen 1 s, Prüfung ohne Fehler.
+- Zurückspielen: mit richtigem Passwort identisch (SFTP und S3); mit falschem (Code 12) oder ohne (Code 1) wird nichts geschrieben.
+- Abbruch mittendrin (Sicherung und Aufräumen): Bestand bleibt heil, eine Sperre bleibt hängen, `restic unlock` löst sie.
 
 ## Platzbedarf am Ziel
 
