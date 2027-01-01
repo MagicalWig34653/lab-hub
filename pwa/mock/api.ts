@@ -1,3 +1,4 @@
+import { createMockFeedback } from './feedback';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createDmsMock, type SeedExtraction } from './dms.ts';
@@ -180,6 +181,7 @@ export function createMockApi(): MockApi {
 	const uninstalled = new Set<string>();
 	/** Test switch: what GET /system/backup answers. */
 	let backup: Record<string, unknown> = { state: 'off' };
+	const feedback = createMockFeedback();
 	const noBackupTarget = () => ({ exclude: [] as string[], target: 'none', secret_set: false }) as BackupSettings;
 	let backupSettings = noBackupTarget();
 	let sessions = new Map<string, MockSession>();
@@ -205,6 +207,7 @@ export function createMockApi(): MockApi {
 		oauthGrants = [];
 		users = [];
 		backup = { state: 'off' };
+		feedback.reset();
 		backupSettings = noBackupTarget();
 		uninstalled.clear();
 		sessions = new Map();
@@ -678,6 +681,13 @@ export function createMockApi(): MockApi {
 			return send(res, result.status, result.body);
 		}
 
+		if (path.startsWith('/api/v1/feedback') || path.startsWith('/api/v1/system/feedback')) {
+			const answer = feedback.handle(method, path, query, body, raw, String(req.headers['x-feedback-receipt'] ?? ''), auth().user);
+			if (!answer) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			if (answer.code) throw new ProblemError(answer.status, answer.code, 'Rückmeldung', answer.errors);
+			return send(res, answer.status, answer.body);
+		}
+
 		// Card 2EB68EE8: state of the scheduled backup (operator only)
 		if (method === 'GET' && path === '/api/v1/system/backup') {
 			const { user } = auth();
@@ -1011,6 +1021,10 @@ export function createMockApi(): MockApi {
 				// Test helper: no sender data stored; the document detail names it before finalize (acceptance round 2, N6).
 				invoice.noSender();
 				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/feedback' && req.method === 'POST') {
+				send(res, 200, feedback.control(JSON.parse((await readRaw(req)).toString('utf8') || '{}')));
 				return true;
 			}
 			if (path === '/api/__mock/backup' && req.method === 'POST') {

@@ -968,6 +968,172 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/feedback:
+    get:
+      operationId: previewFeedback
+      summary: Was eine Rückmeldung von dieser Seite mitschickt
+      description: "`ready` ist false, solange keine Rückmeldung möglich ist (keine Verbindung oder kein Projekt); dann zeigt die Oberfläche keinen Knopf. Die Adresse wird nur einem festen Seitennamen zugeordnet und nirgends gespeichert."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: page, in: query, required: true, schema: { type: string, maxLength: 2000 } }
+        - { name: width, in: query, required: true, schema: { type: integer } }
+        - { name: height, in: query, required: true, schema: { type: integer } }
+        - { name: theme, in: query, required: true, schema: { type: string, enum: [light, dark] } }
+      responses:
+        "200":
+          description: Zeilen, wie sie auf der Karte stehen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedbackPreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: sendFeedback
+      summary: Rückmeldung senden; sie wird eine Karte in Todolino
+      description: "Höchstens 10 je Stunde und Person (429). 503 feedback_unavailable: nicht verbunden; 503 feedback_ended: Verbindung abgelaufen; 503 todolino_unreachable: sicher nicht angekommen; 503 feedback_unclear: unklar, ob sie angekommen ist."
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message, page, width, height, theme, device]
+              properties:
+                message: { type: string, minLength: 1, maxLength: 4000 }
+                page: { type: string, maxLength: 2000 }
+                width: { type: integer }
+                height: { type: integer }
+                theme: { type: string, enum: [light, dark] }
+                device: { type: boolean, description: "Gerät und Bildschirm mitschicken" }
+      responses:
+        "201":
+          description: Karte angelegt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [receipt]
+                properties:
+                  receipt: { type: string, description: "Nur für diese Person und diese Karte, zum Nachreichen des Bildes" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/feedback/image:
+    put:
+      operationId: attachFeedbackImage
+      summary: Bild an die eben angelegte Karte hängen
+      description: "Nur PNG bis 5 MB. Metadaten werden entfernt, das Bild wird weder gespeichert noch protokolliert. Schlägt es fehl (503 feedback_image_failed), lässt es sich mit demselben Beleg erneut senden, ohne zweite Karte."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: X-Feedback-Receipt, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: Bild liegt an der Karte }
+        "401": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/feedback:
+    get:
+      operationId: getFeedbackConnection
+      summary: Verbindung zu Todolino (nur Betreiber)
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Stand der Verbindung, ohne Schlüssel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedbackStatus" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: disconnectFeedback
+      summary: Verbindung zu Todolino trennen (nur Betreiber)
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "204": { description: Getrennt, Schlüssel gelöscht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/feedback/connect:
+    post:
+      operationId: connectFeedback
+      summary: Anmeldung bei Todolino beginnen (nur Betreiber)
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string, maxLength: 300 }
+      responses:
+        "200":
+          description: Dorthin geht der Browser, um es in Todolino zu erlauben
+          content:
+            application/json:
+              schema: { type: object, required: [url], properties: { url: { type: string } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/feedback/finish:
+    post:
+      operationId: finishFeedbackConnection
+      summary: Nach der Erlaubnis in Todolino abschließen (nur Betreiber)
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code: { type: string }
+                state: { type: string }
+      responses:
+        "200":
+          description: Stand der Verbindung, ohne Schlüssel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedbackStatus" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/system/feedback/project:
+    put:
+      operationId: chooseFeedbackProject
+      summary: Projekt für die Karten wählen (nur Betreiber)
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        "200":
+          description: Stand der Verbindung, ohne Schlüssel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedbackStatus" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/modules:
     get:
       operationId: listModules
@@ -3671,7 +3837,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, account.feedback.send, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -6785,6 +6951,35 @@ components:
         user: { type: string }
         path: { type: string }
         auth: { type: string, enum: [password, key] }
+    FeedbackLine:
+      type: object
+      required: [key, value]
+      properties:
+        key: { type: string, enum: [from, page, version, device, screen] }
+        value: { type: string }
+    FeedbackPreview:
+      type: object
+      required: [ready, basic, device]
+      properties:
+        ready: { type: boolean }
+        basic: { type: array, items: { $ref: "#/components/schemas/FeedbackLine" } }
+        device: { type: array, items: { $ref: "#/components/schemas/FeedbackLine" } }
+    FeedbackProject:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    FeedbackStatus:
+      type: object
+      required: [connected, projects, ended, unreachable]
+      properties:
+        connected: { type: boolean }
+        address: { type: string }
+        project: { $ref: "#/components/schemas/FeedbackProject" }
+        projects: { type: array, items: { $ref: "#/components/schemas/FeedbackProject" } }
+        ended: { type: boolean, description: "Todolino nimmt den Schlüssel nicht mehr an; neu verbinden" }
+        unreachable: { type: boolean }
     BackupSettings:
       type: object
       required: [exclude, target, secret_set]
@@ -8056,7 +8251,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, account.feedback.send, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }

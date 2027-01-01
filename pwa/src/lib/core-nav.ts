@@ -1,5 +1,6 @@
 import Building2 from '@lucide/svelte/icons/building-2';
 import FileText from '@lucide/svelte/icons/file-text';
+import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 import HardDriveDownload from '@lucide/svelte/icons/hard-drive-download';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Monitor from '@lucide/svelte/icons/monitor';
@@ -17,7 +18,7 @@ import type { SidebarGroup, SidebarItem } from '#lib/modules/sidebar';
 export const coreStart: SidebarItem = { id: 'core.dashboard', path: '/dashboard', labelKey: 'nav.dashboard', icon: LayoutDashboard, testId: 'nav-dashboard' };
 
 /** `isOperator`: the operator also reaches the module page without a tenant permission (installation switch, WP-ST5) and,
- *  alone, the accounts (card 093FA4B6) and the backup page (card 2EB68EE8: a backup holds the whole installation). */
+ *  alone, the accounts (card 093FA4B6) and the backup page (card 2EB68EE8: a backup holds the whole installation) and where feedback goes (card E0C68776). */
 export function coreSettings(can: (permission: string) => boolean, isOperator = false): SidebarGroup {
 	const defs = [
 		{ id: 'profile', labelKey: 'settings.profile', icon: UserRound },
@@ -31,7 +32,8 @@ export function coreSettings(can: (permission: string) => boolean, isOperator = 
 		{ id: 'members', labelKey: 'settings.members', icon: Users, permission: 'tenant.member.read' },
 		{ id: 'webhooks', labelKey: 'settings.webhooks', icon: Plug, permission: 'tenant.webhook.read' },
 		{ id: 'users', labelKey: 'settings.users', icon: UserCog, operatorOnly: true },
-		{ id: 'backup', labelKey: 'settings.backup', icon: HardDriveDownload, operatorOnly: true }
+		{ id: 'backup', labelKey: 'settings.backup', icon: HardDriveDownload, operatorOnly: true },
+		{ id: 'feedback', labelKey: 'settings.feedback', icon: MessageSquareText, operatorOnly: true }
 	] as const;
 	return {
 		id: 'settings',
