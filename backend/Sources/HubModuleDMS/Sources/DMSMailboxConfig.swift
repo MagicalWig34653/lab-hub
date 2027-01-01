@@ -118,7 +118,7 @@ struct MailDay {
 
 /// Marks of a folder live in the tables of the mail rules (card 2769FC47), one list per kind of work; the log names what came in last.
 struct CreateDMSMailFolders: AsyncMigration {
-    let name = "dms_058_mail_folders"
+    let name = "dms_059_mail_folders"
     func prepare(on db: any Database) async throws {
         try await run(db, [
             // a list is a folder name plus what it is about, so longer than a folder name

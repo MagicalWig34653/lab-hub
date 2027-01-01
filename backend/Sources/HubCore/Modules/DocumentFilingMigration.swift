@@ -43,3 +43,15 @@ struct CreateDocumentFilings: AsyncMigration {
 
     func revert(on db: any Database) async throws { try await run(db, ["DROP TRIGGER links_keep_filing ON links", "DROP FUNCTION links_keep_filing()", "DROP TABLE document_filings"]) }
 }
+
+/// The kind of the record as its module calls it, so that the archive can tell apart records of one category. Empty for records announced without one.
+/// Expand-only (one nullable column).
+struct AddDocumentFilingKind: AsyncMigration {
+    let name = "035_document_filing_kind"
+
+    func prepare(on db: any Database) async throws {
+        try await run(db, ["ALTER TABLE document_filings ADD COLUMN kind text CHECK (kind ~ '^[a-z][a-z0-9_]{0,39}$')"])
+    }
+
+    func revert(on db: any Database) async throws { try await run(db, ["ALTER TABLE document_filings DROP COLUMN kind"]) }
+}
