@@ -56,7 +56,7 @@ enum DMSMCP {
             return try mcpResult(MCPSearchResult(items: items, next_cursor: result.next_cursor))
         },
         MCPTool(name: "dms_get_document", title: "Get document metadata",
-                description: "Metadata of one document: title, dates, type, tags, custom fields, files, extracted values. The OCR text is separate (dms_get_document_text).",
+                description: "Metadata of one document: title, dates, type, tags, custom fields, files, extracted values, origin (Paperless number, mail sender and subject, file name, person, date). The OCR text is separate (dms_get_document_text).",
                 scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{"document_id":{"type":"string","format":"uuid"}}}
                 """) { ctx, a in
@@ -106,7 +106,7 @@ enum DMSMCP {
                 description: "Adds a proposal to the clarification queue (source \"ai\"). It changes nothing until a person confirms it in LAB hub. "
                     + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, path {storage_path_id}, date {doc_date: YYYY-MM-DD}, title {title}, amount {field: code of a decimal custom field, amount: \"123.45\"}, note {body: text up to 2000 characters}. "
                     + "Use ids from the hub; proposing the same value twice returns the existing proposal.",
-                scope: suggestScope, permission: "dms.document.update", readOnly: false, inputSchema: """
+                scope: suggestScope, permission: "dms.document.update", readOnly: false, proposesOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","kind","value","reason"],"properties":{
                 "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path","amount","note"]},
                 "value":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":2},
@@ -203,6 +203,7 @@ extension DMSSuggestions {
             let id: UUID
             if let inserted {
                 id = try inserted.decode(column: "id", as: UUID.self)
+                try await DMSImportStatus.settle(document, tenant: tenant, on: s)
                 try await AuditLog.record(AuditEvent(action: "dms.suggestion.created", actor: actor, tenant: tenant, subjectType: "dms.suggestion", subjectID: id.uuidString,
                                                      meta: ["kind": .safe(kind), "source": .safe("ai")], requestID: requestID), on: s)
             } else {

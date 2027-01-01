@@ -5,7 +5,7 @@
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
-	import { formatDateTime } from '#lib/format';
+	import { formatDateTime, formatNumber } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 
 	let { tenant }: { tenant: string } = $props();
@@ -36,6 +36,9 @@
 
 	let runs = $state<DmsIntegrityRun[]>([]);
 	let selectedId = $state<string | null>(null);
+	/** The report names every finding; the table shows them step by step. */
+	const FINDINGS_STEP = 100;
+	let findingsShown = $state(FINDINGS_STEP);
 	let loading = $state(true);
 	let starting = $state(false);
 	let error = $state<string | null>(null);
@@ -211,7 +214,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each selected.report.findings as f, i (i)}
+							{#each selected.report.findings.slice(0, findingsShown) as f, i (i)}
 								<tr class="border-b" data-testid="integrity-finding">
 									<td data-label={tx('dms.integrity.f.document')} class="py-1 pr-3"><a class="underline-offset-2 hover:underline" href={`/dms/${f.document_id}`}>{f.document_id.slice(0, 8)}</a></td>
 									<td data-label={tx('dms.integrity.f.role')} class="py-1 pr-3">{f.role}</td>
@@ -221,6 +224,13 @@
 						</tbody>
 					</table>
 				</div>
+				{#if selected.report.findings.length > findingsShown}
+					<p class="mt-3 text-center">
+						<Button type="button" variant="outline" onclick={() => (findingsShown += FINDINGS_STEP)} data-testid="integrity-more">
+							{tx('dms.integrity.more', { shown: formatNumber(findingsShown, i18n.locale), count: formatNumber(selected.report.findings.length, i18n.locale) })}
+						</Button>
+					</p>
+				{/if}
 			{/if}
 		</section>
 	{/if}

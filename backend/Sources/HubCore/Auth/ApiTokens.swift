@@ -111,7 +111,7 @@ enum ApiTokens {
     }
 
     /// Erstellt ein Token; der Klartext steht nur in dieser Antwort. `scopes`: die von den installierten Modulen deklarierten Scopes.
-    static func create(user: UUID, body: [String: Any], scopes: Set<String>, requestID: String, on db: any Database) async throws -> Out {
+    static func create(user: UUID, session: UUID, body: [String: Any], scopes: Set<String>, requestID: String, on db: any Database) async throws -> Out {
         for key in body.keys where !["name", "scopes", "expires_in_days", "tenant_id"].contains(key) { throw HubError.invalid(key, "unknown") }
         guard let name = (body["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), (1...80).contains(name.count),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw HubError.invalid("name") }
@@ -123,14 +123,15 @@ enum ApiTokens {
             days = d
         } else { days = defaultDays }
         let tenant = try await bindingTenant(user: user, body: body, on: db)
-        let webhookScopes = WebhookPermission.all.intersection(requested)
-        if !webhookScopes.isEmpty {
+        let tenantScopes = TenantScope.all.intersection(requested)
+        if !tenantScopes.isEmpty {
             guard let role = try await TenancyService.role(of: user, in: tenant, on: db),
-                  webhookScopes.isSubset(of: Permissions.of(role)) else { throw HubError.invalid("scopes", "unknown_scope") }
+                  tenantScopes.isSubset(of: TenantScope.granted(to: role)) else { throw HubError.invalid("scopes", "unknown_scope") }
         }
         let token = newToken()
         let scopeList = Array(Set(requested)).sorted()
         return try await inTransaction(db) { s in
+            try await holdSession(session, of: user, on: s)
             guard let row = try await s.raw("""
                 INSERT INTO api_tokens (user_id, tenant_id, name, token_hash, scopes, expires_at)
                 VALUES (\(bind: user), \(bind: tenant), \(bind: name), \(bind: AuthSecrets.hash(token)), \(bind: scopeList)::text[], now() + (\(bind: days)::bigint * interval '1 day'))
@@ -177,8 +178,9 @@ enum ApiTokens {
 }
 
 /// Live check for the MCP tools that need the instance operator; `AuthUser.isOperator` stays false for every token.
-func isInstanceOperator(_ user: UUID, on db: any Database) async throws -> Bool {
-    try await sql(db).raw("SELECT 1 AS ok FROM users WHERE id = \(bind: user) AND is_operator AND disabled_at IS NULL").first() != nil
+func isInstanceOperator(_ user: UUID, on db: any Database) async throws -> Bool { try await isInstanceOperator(user, on: sql(db)) }
+func isInstanceOperator(_ user: UUID, on s: any SQLDatabase) async throws -> Bool {
+    try await s.raw("SELECT 1 AS ok FROM users WHERE id = \(bind: user) AND is_operator AND disabled_at IS NULL").first() != nil
 }
 
 /// Guard für Modulrouten, die ein API-Token mit Scope akzeptieren. Reihenfolge wie `ModuleGuard`: ungültiges Token 401; Token an anderen Mandanten gebunden, kein Mitglied oder
@@ -219,8 +221,8 @@ package func registerApiTokenRoutes(_ app: Application) {
         // The system scopes (backup over MCP) are for the instance operator only.
         let scopes = req.application.hubModules.tokenScopes
             .union(user.isOperator ? SystemScope.all : [])
-            .union(WebhookPermission.all)
-        let created = try await ApiTokens.create(user: user.id, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
+            .union(TenantScope.all)
+        let created = try await ApiTokens.create(user: user.id, session: try req.requireAuth().sessionID, body: body, scopes: scopes, requestID: req.requestId, on: req.db)
         return try jsonResponse(try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)), status: .created)
     }
     api.delete(":token") { req async throws -> Response in

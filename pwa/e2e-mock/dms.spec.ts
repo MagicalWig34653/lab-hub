@@ -211,7 +211,7 @@ test('AK-F4-3 keyboard: one tab stop, arrows/J/K/Home/End, Enter opens, "/" focu
 	expect((await request.post('/api/__mock/dms/seed', { data: { count: 30 } })).status()).toBe(204);
 	await page.reload();
 	await expect(page.getByTestId('dms-row')).toHaveCount(25);
-	await expect(page.getByTestId('dms-count')).toContainText('25 Dokumente');
+	await expect(page.getByTestId('dms-count')).toContainText('25 von 30 Dokumenten');
 
 	const links = page.locator('a[data-row-link]');
 	await expect(page.locator('a[data-row-link][tabindex="0"]')).toHaveCount(1);

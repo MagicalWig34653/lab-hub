@@ -93,18 +93,22 @@ final class H10HardeningTests: XCTestCase {
 
     /// AK-H10-3: Paperless-Ziel: alle Schreibweisen interner Adressen werden schon beim Parsen abgelehnt, mit Betreiber-Erlaubnis nicht.
     func testAKH10_3_paperlessRejectsInternalNotations() throws {
-        for h in ["https://127.1", "https://2130706433", "https://0x7f000001", "https://[::ffff:127.0.0.1]", "https://10.1.2.3", "https://172.16.5.5", "https://192.168.0.10",
-                  "https://169.254.169.254", "https://[fc00::1]", "https://[fe80::1]", "https://100.64.0.1", "https://printer.local", "https://localhost:8443"] {
-            XCTAssertThrowsError(try endpoint(h), h) { XCTAssertEqual(($0 as? ImportError)?.code, "host_not_allowed", h) }
+        for h in ["https://127.1", "https://2130706433", "https://0x7f000001", "https://[::ffff:127.0.0.1]",
+                  "https://169.254.169.254", "https://[fe80::1]", "https://localhost:8443"] {
+            XCTAssertThrowsError(try endpoint(h), h) { XCTAssertEqual(($0 as? ImportError)?.code, "target_not_allowed", h) }
+        }
+        for h in ["https://10.1.2.3", "https://172.16.5.5", "https://192.168.0.10", "https://[fc00::1]", "https://100.64.0.1", "https://printer.local"] {
+            XCTAssertThrowsError(try endpoint(h), h) { XCTAssertEqual(($0 as? ImportError)?.code, "local_network_blocked", h) }
         }
         XCTAssertNoThrow(try endpoint("https://paperless.example.org"))
-        var op = PaperlessEndpoint.Policy(); op.allowInternalTargets = true
+        var op = PaperlessEndpoint.Policy(); op.operatorTargets.scope = .everything
         XCTAssertNoThrow(try endpoint("https://10.1.2.3", op))
-        XCTAssertTrue(PaperlessEndpoint.Policy.fromEnvironment(["DMS_ALLOW_INTERNAL_TARGETS": "true"]).allowInternal)
-        XCTAssertFalse(PaperlessEndpoint.Policy.fromEnvironment([:]).allowInternal)
+        XCTAssertEqual(PaperlessEndpoint.Policy.fromEnvironment(["DMS_ALLOW_INTERNAL_TARGETS": "true"]).targets.scope, .everything)
+        XCTAssertEqual(PaperlessEndpoint.Policy.fromEnvironment([:]).targets.scope, .localNetwork)
+        XCTAssertEqual(PaperlessEndpoint.Policy.fromEnvironment(["DMS_IMPORT_INSECURE_DEV": "true"]).targets.scope, .everything)
     }
 
-    /// AK-H10-3: Vor dem Lauf wird aufgelöst: zeigt ein harmlos aussehender Name (DNS-Rebinding) auf eine interne Adresse, scheitert der Lauf mit `host_not_allowed`;
+    /// AK-H10-3: Vor dem Lauf wird aufgelöst: zeigt ein harmlos aussehender Name (DNS-Rebinding) auf eine interne Adresse, scheitert der Lauf mit `target_not_allowed`;
     /// bei öffentlicher Adresse wird genau diese IP für den Connect geliefert (kein zweiter Lookup).
     func testAKH10_3_paperlessResolvesAndPinsVerifiedAddress() async throws {
         var policy = PaperlessEndpoint.Policy()
@@ -114,12 +118,12 @@ final class H10HardeningTests: XCTestCase {
         XCTAssertEqual(pinned, "93.184.216.34")
         for evil in [[NetworkTarget.IP.v4([127, 0, 0, 1])], [.v4([93, 184, 216, 34]), .v4([169, 254, 169, 254])], [.v6([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 0, 0, 1])]] {
             policy.resolver = { _ in evil }
-            do { _ = try await PaperlessEndpoint.vetTarget(e, policy: policy); XCTFail("\(evil)") } catch let err as ImportError { XCTAssertEqual(err.code, "host_not_allowed") }
+            do { _ = try await PaperlessEndpoint.vetTarget(e, policy: policy); XCTFail("\(evil)") } catch let err as ImportError { XCTAssertEqual(err.code, evil.count == 1 && NetworkTarget.isLocalNetwork(evil[0]) ? "local_network_blocked" : "target_not_allowed") }
         }
         policy.resolver = { _ in [] }
         do { _ = try await PaperlessEndpoint.vetTarget(e, policy: policy); XCTFail() } catch let err as ImportError { XCTAssertEqual(err.code, "source_unreachable") }
         // Betreiber erlaubt interne Ziele
-        policy.allowInternalTargets = true; policy.resolver = { _ in [.v4([10, 0, 0, 5])] }
+        policy.operatorTargets.scope = .everything; policy.resolver = { _ in [.v4([10, 0, 0, 5])] }
         let internalPinned = try await PaperlessEndpoint.vetTarget(e, policy: policy)
         XCTAssertEqual(internalPinned, "10.0.0.5")
         // IP-Literal: nichts umzulenken

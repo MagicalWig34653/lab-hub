@@ -10,7 +10,8 @@ import Crypto
 // AK-OA-1 Metadaten und 401 mit resource_metadata   AK-OA-2 Ablauf Registrierung, Code mit PKCE, Token, Refresh-Rotation, `/mcp` mit Zugriffstoken
 // AK-OA-3 Ablehnungen (Redirect, PKCE, Verifier, Wiederverwendung)   AK-OA-4 Scopes, Mandant, Widerruf, Zugriffstoken nur für `/mcp`
 // AK-OA-5 Aufräumen (Karte 6B2C6C64): Clients ohne Freigabe nach 30 Tagen, abgelaufene Anfragen, Codes und Token
-final class OAuthTests: DMSTestBase {
+/// The OAuth steps of a client, shared by the test classes of the flow.
+class OAuthTestBase: DMSTestBase {
     let redirect = "https://client.example.org/callback"
     var origin: String { "http://localhost:18080" }
 
@@ -98,7 +99,9 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(t.status, .ok, "\(t.json)")
         return Connected(client: client, access: t.json["access_token"] as? String ?? "", refresh: t.json["refresh_token"] as? String ?? "", pkce: p)
     }
+}
 
+final class OAuthTests: OAuthTestBase {
     // MARK: AK-OA-1 Metadaten
 
     func testAKOA1_metadataAndChallenge() async throws {
@@ -107,7 +110,8 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
         XCTAssertEqual(pr.json["scopes_supported"] as? [String], [
-            "backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest", "tenant.webhook.manage", "tenant.webhook.read"
+            "account.invitation.answer", "backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest", "tenant.member.invite", "tenant.member.read",
+            "tenant.webhook.manage", "tenant.webhook.read", "user.manage", "user.read"
         ])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")
         XCTAssertEqual(plain.json["resource"] as? String, origin + "/mcp")
@@ -280,7 +284,7 @@ final class OAuthTests: DMSTestBase {
             eq(system.compactMap { $0["selected"] as? Bool }, [false, false])
             eq(system.compactMap { $0["instance"] as? Bool }, [true, true])
             // Acceptance finding: the PWA words every access itself, so no tool titles or flags travel along.
-            eq(offered.map { $0.keys.sorted() }, offered.map { _ in ["instance", "name", "selected"] })
+            eq(offered.map { $0.keys.sorted() }, offered.map { _ in ["instance", "name", "selected", "tenants"] })
         }
         let other = try await consent(bob, scope: "backup.run dms.read")
         eq(other.scopes.compactMap { $0["name"] as? String }, ["dms.read"])

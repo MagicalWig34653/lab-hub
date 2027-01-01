@@ -1,0 +1,47 @@
+{
+ "seconds": 70.0,
+ "tree": [
+  {
+   "name": "Arbeit",
+   "unterordner": [
+    "Vertr\u00e4ge & Zeugnisse",
+    "Lohn & Abrechnungen",
+    "Weiterbildung & Sonstiges"
+   ]
+  },
+  {
+   "name": "Steuern",
+   "unterordner": []
+  },
+  {
+   "name": "Gesundheit",
+   "unterordner": [
+    "Befunde & Arztbriefe",
+    "Rechnungen & Quittungen"
+   ]
+  },
+  {
+   "name": "Versicherung",
+   "unterordner": []
+  },
+  {
+   "name": "Wohnen",
+   "unterordner": [
+    "Mietvertrag & Verwaltung",
+    "Nebenkosten & Energie"
+   ]
+  },
+  {
+   "name": "Auto",
+   "unterordner": []
+  },
+  {
+   "name": "Eink\u00e4ufe & Haushalt",
+   "unterordner": []
+  },
+  {
+   "name": "Sonstiges",
+   "unterordner": []
+  }
+ ]
+}

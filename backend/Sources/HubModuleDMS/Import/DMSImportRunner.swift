@@ -13,7 +13,6 @@ import HubCore
 final class DMSImportRunner: @unchecked Sendable {
     struct Cancelled: Error {}
     static let pageSize = 100
-    static let maxFindings = 20_000
 
     struct FieldDef: Sendable { let id: UUID; let hubType: String; let options: [PLOption] }
 
@@ -37,7 +36,6 @@ final class DMSImportRunner: @unchecked Sendable {
     private var maxASN: Int64 = 0
     private var processed = 0
     private var total: Int?
-    private var findingsWritten = 0
 
     init(run: DMSImport.RunRow, source: any PaperlessSource, config: ObjectStoreConfig, limits: DMSSourceLimits, db: any Database, s: any SQLDatabase, requestID: String,
          afterDocument: (@Sendable (Int) async throws -> Void)?) {
@@ -48,8 +46,6 @@ final class DMSImportRunner: @unchecked Sendable {
 
     func finding(_ code: String, _ ref: String, _ detail: String? = nil) async throws {
         count("findings_\(code)")
-        guard findingsWritten < Self.maxFindings else { return }
-        findingsWritten += 1
         try await s.raw("""
             INSERT INTO dms_import_findings (tenant_id, run_id, code, ref, detail) VALUES (\(bind: tenant), \(bind: run.id), \(bind: code), \(bind: String(ref.prefix(100))), \(bind: detail.map { String($0.prefix(300)) }))
             ON CONFLICT DO NOTHING
@@ -383,7 +379,7 @@ final class DMSImportRunner: @unchecked Sendable {
                                quotaBytes: self.limits.quotaBytes, verifyBlob: { t in try await config.makeStore(db: t).exists(stored.key) },
                                ocrPriority: ocrPriority, ingestSource: .api, originRef: "paperless:\(doc.id)", sender: nil, documentSource: .import), on: tx)
                 let id = out.id
-                try await t.raw("UPDATE dms_import_items SET target_id = \(bind: id) WHERE tenant_id = \(bind: tenant) AND source_key = \(bind: self.key) AND kind = 'document' AND ext_id = \(bind: doc.id)").run()
+                try await t.raw("UPDATE dms_import_items SET target_id = \(bind: id), follow_up_state = 'done' WHERE tenant_id = \(bind: tenant) AND source_key = \(bind: self.key) AND kind = 'document' AND ext_id = \(bind: doc.id)").run()
                 // Archivnummer (Kollision zwischen Prüfung und Schreiben: ohne Nummer weiter), Eingangsdatum, Speicherpfad
                 var asnApplied = asnFinal
                 if let a = asnApplied, try await t.raw("SELECT 1 AS x FROM dms_documents WHERE tenant_id = \(bind: tenant) AND asn = \(bind: a)").first() != nil { asnApplied = nil }
@@ -423,8 +419,13 @@ final class DMSImportRunner: @unchecked Sendable {
                         """).run()
                 }
                 // Ingest-Vorgang: mit übernommenem Text ist er fertig (kein OCR, keine Regeln: die Metadaten stammen aus der Quelle); ohne Text läuft OCR (Option)
+                // Card E48E431C: kind, amount and due date are recognised from the imported text, and the thumbnail is queued. With OCR both follow there.
                 if ocrPriority == nil, let item = out.ingest_item_id {
-                    for st in [DMSIngest.State.ocrQueued, .ocrDone, .classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: st, on: t) }
+                    for st in [DMSIngest.State.ocrQueued, .ocrDone] { try await DMSIngest.advance(item, tenant: tenant, to: st, on: t) }
+                    if !text.isEmpty { try await DMSExtraction.run(document: id, tenant: tenant, text: text, requestID: requestID, ingestItem: item, on: tx) }
+                    for st in [DMSIngest.State.classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: st, on: t) }
+                    try await DMSThumbnail.enqueue(document: id, tenant: tenant, on: t)
+                    try await DMSImportStatus.settle(id, tenant: tenant, on: t)
                 }
                 return id
             }

@@ -308,7 +308,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | @polka/url | 1.0.0-next.29 | MIT |
 | @redocly/ajv | 8.11.2 | MIT |
 | @redocly/config | 0.22.0 | MIT |
-| @redocly/openapi-core | 1.34.24 | MIT |
+| @redocly/openapi-core | 1.34.25 | MIT |
 | @rolldown/binding-android-arm-eabi | 1.2.19 | MIT |
 | @rolldown/binding-android-arm64 | 1.2.19 | MIT |
 | @rolldown/binding-darwin-arm64 | 1.2.19 | MIT |
@@ -416,7 +416,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | jiti | 2.7.0 | MIT |
 | js-levenshtein | 1.1.6 | MIT |
 | js-tokens | 4.0.0 | MIT |
-| js-yaml | 4.3.2 | MIT |
+| js-yaml | 4.3.3 | MIT |
 | jsdom | 30.1.3 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | lightningcss | 1.33.0 | MPL-2.0 |

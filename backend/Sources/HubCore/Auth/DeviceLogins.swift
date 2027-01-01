@@ -91,7 +91,7 @@ enum DeviceLogins {
 
     /// Stellt mit der Sitzung des Nutzers einen Einmalcode aus. Reihenfolge der Fehler: Eingaben 422, kein Mitglied 404 `not_found`,
     /// Modul im Mandanten nicht wirksam 404 `module_disabled`.
-    static func createCode(user: UUID, body: [String: Any], registry: ModuleRegistry, requestID: String, on db: any Database) async throws -> Code {
+    static func createCode(user: UUID, session: UUID, body: [String: Any], registry: ModuleRegistry, requestID: String, on db: any Database) async throws -> Code {
         let allowed = ["module", "tenant_id", "code_challenge", "code_challenge_method", "redirect_uri", "device_name", "state"]
         for key in body.keys.sorted() where !allowed.contains(key) { throw HubError.invalid(key, "unknown") }
         guard let module = body["module"] as? String, registry.module(module) != nil else { throw HubError.invalid("module") }
@@ -114,6 +114,7 @@ enum DeviceLogins {
         }
         let code = AuthSecrets.token()
         let expiresAt: Date = try await inTransaction(db) { s in
+            try await holdSession(session, of: user, on: s)
             // Aufräumen: alte, nie eingelöste Codes (eingelöste bleiben als Herkunft ihres Tokens).
             try await s.raw("""
                 DELETE FROM device_auth_codes c WHERE c.expires_at < now() - interval '1 day'
@@ -264,7 +265,7 @@ package func registerDeviceLoginRoutes(_ app: Application) {
     let session = v1.grouped(SessionMiddleware()).grouped(RequireSession()).grouped("auth")
     session.post("device-codes") { req async throws -> Response in
         guard let buffer = req.body.data, let body = StrictJSON.object(Data(buffer: buffer)) else { throw HubError.invalid("body") }
-        let code = try await DeviceLogins.createCode(user: try req.requireAuth().user.id, body: body, registry: req.application.hubModules,
+        let code = try await DeviceLogins.createCode(user: try req.requireAuth().user.id, session: try req.requireAuth().sessionID, body: body, registry: req.application.hubModules,
                                                      requestID: req.requestId, on: req.db)
         return try jsonResponse(["code": code.code, "expires_at": iso(code.expiresAt), "redirect_to": code.redirectTo], status: .created)
     }

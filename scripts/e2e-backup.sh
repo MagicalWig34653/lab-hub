@@ -26,6 +26,7 @@ cleanup() {
   [ -z "$serve_pid" ] || kill "$serve_pid" 2>/dev/null || true
   [ -z "$upload_pid" ] || kill "$upload_pid" 2>/dev/null || true
   docker rm -f -v "$ID-service" "$ID-db" >/dev/null 2>&1 || true
+  docker volume rm "$ID-data" >/dev/null 2>&1 || true
   bash "$ROOT/scripts/test-sftp-server.sh" stop "$ID-sftp" >/dev/null 2>&1 || true
   bash "$ROOT/scripts/test-s3-server.sh" stop "$ID-s3" >/dev/null 2>&1 || true
   rm -rf "$W"
@@ -36,7 +37,9 @@ export DB_HOST=127.0.0.1 DB_PORT DB_NAME=labhub DB_USER=labhub DB_PASSWORD=test-
 export SETUP_TOKEN="e2e-setup-$$" PUBLIC_URL="http://localhost:$UI_PORT" WEBAUTHN_RP_ID=localhost
 export SECRET_KEY="e2e-only-secret-key-0123456789abcdef" BACKUP_INTERVAL_HOURS=24 BACKUP_DIR="$W/backups"
 
-docker run -d --name "$ID-db" -p "127.0.0.1:$DB_PORT:5432" -e POSTGRES_USER=labhub -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=labhub "$PG" >/dev/null
+# The database lives on its own small disk (1.6 GB in memory), so the test can fill it (card 7DBE565C).
+docker volume create --driver local --opt type=tmpfs --opt device=tmpfs --opt o=size=1600m "$ID-data" >/dev/null
+docker run -d --name "$ID-db" -v "$ID-data:/var/lib/postgresql/data" -p "127.0.0.1:$DB_PORT:5432" -e POSTGRES_USER=labhub -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=labhub "$PG" >/dev/null
 for _ in $(seq 60); do docker exec "$ID-db" pg_isready -h 127.0.0.1 -U labhub >/dev/null 2>&1 && break; sleep 1; done
 eval "$(bash scripts/test-sftp-server.sh start "$ID-sftp" "$SFTP_PORT")"
 eval "$(bash scripts/test-s3-server.sh start "$ID-s3" "$S3_PORT")"
@@ -57,7 +60,7 @@ cp deploy/swarm/secrets.sh "$W/lh/swarm/"
 docker run -d --name "$ID-service" --user "$(id -u):$(id -g)" --network "container:$ID-db" --read-only --tmpfs /tmp \
   -v "$W/lh:/lh:ro" -v "$W/backups:/backups" \
   -e DB_HOST=127.0.0.1 -e DB_PORT=5432 -e DB_NAME=labhub -e DB_USER=labhub -e DB_PASSWORD=test-only \
-  -e BACKUP_USE_SETTINGS=1 -e BACKUP_INTERVAL_HOURS=24 "$PG" bash /lh/backup-service.sh >/dev/null
+  -e BACKUP_USE_SETTINGS=1 -e BACKUP_INTERVAL_HOURS=24 -e BACKUP_RETRY_SECONDS=15 "$PG" bash /lh/backup-service.sh >/dev/null
 
 "$APP" backup-upload >"$W/upload.log" 2>&1 &
 upload_pid=$!

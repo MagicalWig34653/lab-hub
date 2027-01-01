@@ -1417,10 +1417,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40redocly/openapi-core@1.34.24",
+      "bom-ref": "pkg:npm/%40redocly/openapi-core@1.34.25",
       "name": "@redocly/openapi-core",
-      "version": "1.34.24",
-      "purl": "pkg:npm/%40redocly/openapi-core@1.34.24",
+      "version": "1.34.25",
+      "purl": "pkg:npm/%40redocly/openapi-core@1.34.25",
       "licenses": [
         {
           "license": {
@@ -1431,7 +1431,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "8c314cbb8ce2ac554e17d9c45824f7d6cececf35619316646f894edf266191d3d700eb292e8d74103f6d855826ea0b48d1d2414cb6be98d3f4218799a5549818"
+          "content": "7f85f4e3962f33e1f6abb0b7cb27b2352c415ed022a6a0343d50f3b55e7f4e005322bbe2d87c07c590785cad7d62e73eaba569931e3b7a314d3831a649deb7d6"
         }
       ],
       "properties": [
@@ -5083,10 +5083,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/js-yaml@4.3.2",
+      "bom-ref": "pkg:npm/js-yaml@4.3.3",
       "name": "js-yaml",
-      "version": "4.3.2",
-      "purl": "pkg:npm/js-yaml@4.3.2",
+      "version": "4.3.3",
+      "purl": "pkg:npm/js-yaml@4.3.3",
       "licenses": [
         {
           "license": {
@@ -5097,7 +5097,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "48534ebd227e0e07fff409fdd38631f828129483c2908a5aa38aa8e7596979edb94c845e8dd1f7ae1478119306a0dc77fd33f73bec335ae893165e2ca9b96dcc"
+          "content": "05af2a0ac357c6f7e7189c84c5bab0b2d9f9205c2af170b61e4cd69896acb6d0f2d01fb00cf859e827f0712a5251c8230a189cf1504f406d32ba6161a1f4f4ad"
         }
       ],
       "properties": [

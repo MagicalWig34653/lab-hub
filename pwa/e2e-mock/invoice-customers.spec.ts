@@ -109,10 +109,11 @@ test('customers: empty page, first customer with checks, list, change, delete fo
 	// delete: asks with the consequence, "Abbrechen" is the safe start
 	await row.filter({ hasText: 'Kim Muster' }).getByTestId('customer-edit').click();
 	await page.getByTestId('customer-delete').click();
-	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Das lässt sich nicht rückgängig machen.');
+	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Seine Daten bleiben vorerst gespeichert.');
+	await expect(page.getByTestId('customer-delete-dialog-confirm')).toHaveText('Aus der Liste entfernen');
 	await expect(page.getByTestId('customer-delete-dialog-cancel')).toBeFocused();
 	await page.getByTestId('customer-delete-dialog-confirm').click();
-	await expect(page.getByTestId('customers-notice')).toHaveText('Kim Muster ist gelöscht.');
+	await expect(page.getByTestId('customers-notice')).toHaveText('Kim Muster steht nicht mehr in der Kundenliste.');
 	await expect(row).toHaveCount(1);
 
 	// a customer who is also a supplier only leaves the customers, the contact stays

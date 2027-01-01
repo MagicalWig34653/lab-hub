@@ -45,7 +45,7 @@ enum DMSMailPoll {
             do { password = try box.open(sealed, tenant: tenant, source: source.id) } catch { throw IMAPError(code: "secret_unreadable") }
             let objectStore = try storeConfig()
             // WP-H10: die Betreiber-Allowlist gilt auch im Worker (nicht nur beim Speichern); Port- und Zielprüfung macht `IMAPClient.withSession` vor dem Connect.
-            guard DMSSources.hostAllowed(config.host) else { throw IMAPError.targetNotAllowed }
+            guard DMSSources.hostAllowed(config.host) else { throw IMAPError.hostNotAllowed }
             try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
                 try await session.select(config.mailbox)
                 let uids = try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains)
@@ -87,6 +87,7 @@ enum DMSMailPoll {
         let mail = MailParser.parse(raw)
         let messageKey = mail.messageID ?? "nomsgid:" + DMSSourceIngest.itemKey(String(decoding: raw.prefix(4096), as: UTF8.self), "\(raw.count)")
         let idRef = String(messageKey.prefix(300))
+        let header = DMSSourceIngest.MailHeader(subject: mail.subject, date: mail.date)
         var result = MessageResult()
         func note(_ outcome: SourceIngestOutcome) {
             switch outcome {
@@ -110,7 +111,7 @@ enum DMSMailPoll {
             await attempt {
                 let htmlData = mail.htmlBody.map { Data($0.utf8) }
                 let outcome = try await DMSSourceIngest.ingest(bytes: raw, filename: subjectName, title: String((mail.subject?.isEmpty == false ? mail.subject! : "Mail").prefix(300)),
-                                                               itemKey: { _ in eml }, sender: mail.from, originRef: "mail:\(idRef)", source: source, ingestSource: .mail, limits: limits,
+                                                               itemKey: { _ in eml }, sender: mail.from, header: header, originRef: "mail:\(idRef)", source: source, ingestSource: .mail, limits: limits,
                                                                config: objectStore, requestID: requestID, kind: .eml, mail: .init(text: indexText, html: htmlData), db: db)
                 if case .ingested(let id) = outcome { mailDocument = id }
                 return outcome
@@ -126,7 +127,7 @@ enum DMSMailPoll {
             let name = DMSSourceIngest.cleanName(attachment.filename)
             await attempt {
                 try await DMSSourceIngest.ingest(bytes: attachment.data, filename: name, title: DMSSourceIngest.title(fromFilename: name, fallback: "Mailanhang"),
-                                                 itemKey: { DMSSourceIngest.itemKey("mail", messageKey, $0) }, sender: mail.from, originRef: "mail:\(idRef)#\(index)",
+                                                 itemKey: { DMSSourceIngest.itemKey("mail", messageKey, $0) }, sender: mail.from, header: header, originRef: "mail:\(idRef)#\(index)",
                                                  source: source, ingestSource: .mail, limits: limits, config: objectStore, requestID: requestID,
                                                  afterCreate: linkTarget.map { mailID in { @Sendable attachmentID, tx in
                                                      // Verknüpfung Anhang -> Mail (Art `mail_attachment`), Quelle `system`; in der Transaktion der Aufnahme
@@ -139,7 +140,7 @@ enum DMSMailPoll {
             let pdf = MailBodyPDF.render(subject: mail.subject, from: mail.from, date: mail.date, body: body)
             await attempt {
                 try await DMSSourceIngest.ingest(bytes: pdf, filename: "mail.pdf", title: String((mail.subject?.isEmpty == false ? mail.subject! : "Mail").prefix(300)),
-                                                 itemKey: { _ in DMSSourceIngest.itemKey("mailbody", messageKey) }, sender: mail.from, originRef: "mail:\(idRef)#body",
+                                                 itemKey: { _ in DMSSourceIngest.itemKey("mailbody", messageKey) }, sender: mail.from, header: header, originRef: "mail:\(idRef)#body",
                                                  source: source, ingestSource: .mail, limits: limits, config: objectStore, requestID: requestID, db: db)
             }
         }

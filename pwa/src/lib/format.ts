@@ -54,3 +54,6 @@ export function formatBytes(bytes: number, locale: Locale): string {
 	}
 	return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
 }
+
+/** A count with the thousands separator of the UI language. */
+export const formatNumber = (value: number, locale: Locale): string => new Intl.NumberFormat(locale).format(value);

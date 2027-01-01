@@ -37,7 +37,6 @@ struct DMSIntegrityOut: Content, Sendable {
 enum DMSIntegrity {
     static let kind = "dms.verify"
     static let maxAttempts = 3
-    static let maxFindings = 500
 
     private struct Payload: Codable { let run_id: UUID; let tenant_id: UUID }
 
@@ -101,12 +100,11 @@ enum DMSIntegrity {
             """).first() != nil else { return }   // abgeschlossen oder unbekannt: nichts tun
 
         var findings: [DMSIntegrityReport.Finding] = []
-        var truncated = false, checked = 0, bad = 0
+        var checked = 0, bad = 0
         var orphans: DMSOrphanSweep.Result?
         func note(_ file: UUID, _ problem: String) async throws {
             bad += 1
             for r in try await s.raw("SELECT document_id, role FROM dms_document_files WHERE tenant_id = \(bind: tenant) AND file_id = \(bind: file) ORDER BY created_at, id").all() {
-                if findings.count >= maxFindings { truncated = true; return }
                 findings.append(.init(document_id: try r.decode(column: "document_id", as: UUID.self), role: try r.decode(column: "role", as: String.self), problem: problem))
             }
         }
@@ -146,7 +144,8 @@ enum DMSIntegrity {
             throw error
         }
         let chain = try await DMSAuditChain.verify(tenant: tenant, on: s)
-        let report = DMSIntegrityReport(findings: findings, truncated: truncated,
+        let report = DMSIntegrityReport(findings: findings, truncated: false,   // only older reports were cut
+                                       
                                         chain: .init(entries: chain.entries, ok: chain.ok, problem: chain.problem, broken_at_seq: chain.brokenAtSeq, head: chain.head),
                                         orphans: orphans)
         let json = String(decoding: try { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; return try e.encode(report) }(), as: UTF8.self)

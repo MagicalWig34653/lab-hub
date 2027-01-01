@@ -59,7 +59,7 @@ final class GreenMail: @unchecked Sendable {
 
     func waitUntilReady() async throws {
         var options = IMAPOptions(); options.verifyCertificate = false; options.sessionTimeout = .seconds(10)
-        options.targetPolicy = NetworkTargetPolicy(allowInternal: true); options.allowedPorts = [port]   // WP-H10: GreenMail läuft auf localhost, ausdrücklich erlaubt
+        options.targetPolicy = NetworkTargetPolicy(scope: .everything); options.allowedPorts = [port]   // WP-H10: GreenMail läuft auf localhost, ausdrücklich erlaubt
         let end = Date().addingTimeInterval(90)
         while Date() < end {
             do { try await IMAPClient.withSession(host: "127.0.0.1", port: port, user: "mail6", password: d4Canary, options: options) { _ in () }; return }
@@ -73,7 +73,7 @@ final class DMSMailTests: DMSSourceTestBase {
     var mail: GreenMail!
     var insecure: IMAPOptions {
         var o = IMAPOptions(); o.verifyCertificate = false; o.sessionTimeout = .seconds(30)
-        o.targetPolicy = NetworkTargetPolicy(allowInternal: true); o.allowedPorts = [mail.port]   // WP-H10: Testserver auf localhost ausdrücklich erlaubt
+        o.targetPolicy = NetworkTargetPolicy(scope: .everything); o.allowedPorts = [mail.port]   // WP-H10: Testserver auf localhost ausdrücklich erlaubt
         return o
     }
 
@@ -423,8 +423,8 @@ final class NetworkTargetTests: XCTestCase {
         XCTAssertNil(NetworkTarget.parseLiteral("imap.example.org"))
         for n in ["localhost", "LOCALHOST.", "x.localhost", "metadata.google.internal", "printer.local", "db.internal", "nas.lan"] { XCTAssertTrue(NetworkTarget.isInternalName(n), n) }
         XCTAssertFalse(NetworkTarget.isInternalName("imap.example.org"))
-        XCTAssertTrue(PaperlessEndpoint.isInternal("127.1")); XCTAssertTrue(PaperlessEndpoint.isInternal("2130706433")); XCTAssertTrue(PaperlessEndpoint.isInternal("::ffff:127.0.0.1"))
-        XCTAssertTrue(PaperlessEndpoint.isInternal("10.1.2.3")); XCTAssertTrue(PaperlessEndpoint.isInternal("fc00::1")); XCTAssertFalse(PaperlessEndpoint.isInternal("paperless.example.org"))
+        XCTAssertEqual(NetworkTargetPolicy().refusal(host: "127.1"), .notAllowed); XCTAssertEqual(NetworkTargetPolicy().refusal(host: "2130706433"), .notAllowed); XCTAssertEqual(NetworkTargetPolicy().refusal(host: "::ffff:127.0.0.1"), .notAllowed)
+        XCTAssertEqual(NetworkTargetPolicy().refusal(host: "10.1.2.3"), .localNetworkBlocked); XCTAssertEqual(NetworkTargetPolicy().refusal(host: "fc00::1"), .localNetworkBlocked); XCTAssertNil(NetworkTargetPolicy().refusal(host: "paperless.example.org"))
     }
 
     /// AK-H10-3: Auflösung — jede interne Adresse genügt zur Ablehnung (auch gemischt), DNS-Rebinding-Fall; mit Betreiber-Erlaubnis geht es durch; einheitlicher Code.
@@ -436,16 +436,16 @@ final class NetworkTargetTests: XCTestCase {
         XCTAssertEqual(ok, [v4(93, 184, 216, 34)])
         _ = try await NetworkTarget.resolve(host: "v6.example.org", policy: strict, resolver: r)
         for h in ["evil.example.org", "rebind.example.org", "127.0.0.1", "localhost", "10.1.1.1", "[::1]"] {
-            do { _ = try await NetworkTarget.resolve(host: h, policy: strict, resolver: r); XCTFail("\(h) muss gesperrt sein") } catch let e as NetworkTargetError { XCTAssertEqual(e, .notAllowed, h) }
+            do { _ = try await NetworkTarget.resolve(host: h, policy: strict, resolver: r); XCTFail("\(h) muss gesperrt sein") } catch let e as NetworkTargetError { XCTAssertEqual(e, h == "10.1.1.1" ? .localNetworkBlocked : .notAllowed, h) }
         }
         do { _ = try await NetworkTarget.resolve(host: "gone.example.org", policy: strict, resolver: r); XCTFail() } catch let e as NetworkTargetError { XCTAssertEqual(e, .unresolvable) }
-        let open = NetworkTargetPolicy(allowInternal: true)
+        let open = NetworkTargetPolicy(scope: .everything)
         let evil = try await NetworkTarget.resolve(host: "evil.example.org", policy: open, resolver: r)
         XCTAssertEqual(evil.count, 2)
         _ = try await NetworkTarget.resolve(host: "127.0.0.1", policy: open, resolver: r)
-        XCTAssertFalse(NetworkTargetPolicy.fromEnvironment([:]).allowInternal)
-        XCTAssertTrue(NetworkTargetPolicy.fromEnvironment(["DMS_ALLOW_INTERNAL_TARGETS": "true"]).allowInternal)
-        XCTAssertFalse(NetworkTargetPolicy.fromEnvironment(["DMS_ALLOW_INTERNAL_TARGETS": "1"]).allowInternal, "nur ausdrücklich \"true\"")
+        XCTAssertEqual(NetworkTargetPolicy.fromEnvironment([:]).scope, .localNetwork)
+        XCTAssertEqual(NetworkTargetPolicy.fromEnvironment(["DMS_ALLOW_INTERNAL_TARGETS": "true"]).scope, .everything)
+        XCTAssertEqual(NetworkTargetPolicy.fromEnvironment(["DMS_ALLOW_INTERNAL_TARGETS": "1"]).scope, .localNetwork, "only the exact \"true\" opens the server itself")
     }
 
     /// AK-H10-3: Der IMAP-Client prüft Ziel und Port vor dem Connect — auch interne Ziele mit offenem und geschlossenem Port liefern denselben Code (kein Port-Orakel).
@@ -454,14 +454,16 @@ final class NetworkTargetTests: XCTestCase {
             let l = try ServerSocketProbe(); return l.closedPort
         }()
         let options = IMAPOptions()   // Standard: intern gesperrt, nur 993
-        for (host, port) in [("127.0.0.1", 993), ("127.0.0.1", closed), ("127.0.0.1", 22), ("localhost", 993), ("10.0.0.1", 993), ("169.254.169.254", 80), ("[::1]", 993), ("2130706433", 993)] {
+        for (host, port) in [("127.0.0.1", 993), ("localhost", 993), ("10.0.0.1", 993), ("169.254.169.254", 993), ("[::1]", 993), ("2130706433", 993)] {
             do { try await IMAPClient.withSession(host: host, port: port, user: "u", password: "p", options: options) { _ in () }; XCTFail("\(host):\(port)") }
-            catch let e as IMAPError { XCTAssertEqual(e.code, "target_not_allowed", "\(host):\(port)") }
+            catch let e as IMAPError { XCTAssertEqual(e.code, host == "10.0.0.1" ? "local_network_blocked" : "target_not_allowed", "\(host):\(port)") }
         }
-        // öffentliches Ziel, aber Port nicht in der Liste: ebenfalls derselbe Code, ohne dass verbunden wird
+        // A port outside the list has its own code (card 7B6E2581), the same for every host and whether the port is open or closed: nothing is connected.
         var pub = IMAPOptions(); pub.resolver = { _ in [.v4([93, 184, 216, 34])] }
-        do { try await IMAPClient.withSession(host: "imap.example.org", port: 25, user: "u", password: "p", options: pub) { _ in () }; XCTFail() }
-        catch let e as IMAPError { XCTAssertEqual(e.code, "target_not_allowed") }
+        for (host, port) in [("imap.example.org", 25), ("127.0.0.1", closed), ("127.0.0.1", 22), ("169.254.169.254", 80)] {
+            do { try await IMAPClient.withSession(host: host, port: port, user: "u", password: "p", options: pub) { _ in () }; XCTFail("\(host):\(port)") }
+            catch let e as IMAPError { XCTAssertEqual(e.code, "port_not_allowed", "\(host):\(port)") }
+        }
         XCTAssertEqual(IMAPOptions.allowedPorts([:]), [993])
         XCTAssertEqual(IMAPOptions.allowedPorts(["DMS_MAIL_PORT_ALLOWLIST": "143, 1993,abc,0,70000"]), [993, 143, 1993])
     }
@@ -485,7 +487,7 @@ final class NetworkTargetTests: XCTestCase {
         XCTAssertEqual(code(lit, env: ["DMS_ALLOW_INTERNAL_TARGETS": "true"])?.1, "ip_literal_not_allowed", "auch mit Betreiber-Erlaubnis: nur DNS-Namen")
         for h in ["localhost", "foo.localhost", "nas.local", "metadata.google.internal"] {
             var c = base; c["host"] = h
-            XCTAssertEqual(code(c)?.1, "target_not_allowed", h)
+            XCTAssertEqual(code(c, env: ["DMS_ALLOW_INTERNAL_TARGETS": "false"])?.1, h == "nas.local" ? "local_network_blocked" : "target_not_allowed", h)
             XCTAssertNil(code(c, env: ["DMS_ALLOW_INTERNAL_TARGETS": "true"]), "\(h) mit Betreiber-Erlaubnis")
         }
         var p = base; p["port"] = 25
@@ -501,7 +503,7 @@ final class NetworkTargetTests: XCTestCase {
         guard let server = try await HostileIMAPServer.make() else { throw XCTSkip("openssl nicht verfügbar: Test des feindlichen IMAP-Servers übersprungen") }
         defer { Task { await server.stop() } }
         var o = IMAPOptions(); o.verifyCertificate = false; o.sessionTimeout = .seconds(20)
-        o.targetPolicy = NetworkTargetPolicy(allowInternal: true); o.allowedPorts = [server.port]
+        o.targetPolicy = NetworkTargetPolicy(scope: .everything); o.allowedPorts = [server.port]
         o.maxResponseLines = 500; o.maxMessageBytes = 1024 * 1024; o.maxResponseBytes = 4 * 1024 * 1024
         for mode in ["lines", "literals", "longline"] {
             server.mode = mode

@@ -128,7 +128,7 @@ test('AK-PA5-2 finding 2: after a partial success the skipped document is named 
 	await changeBehindTheBack(page, page.getByTestId('dms-row').filter({ hasText: 'Rechnung Alpha' }));
 	await page.getByTestId('dms-bulk-apply').click();
 	await expect(page.getByTestId('dms-bulk-notice')).toContainText('1 von 2 geändert. Übersprungen: „Rechnung Alpha“ (inzwischen geändert).');
-	await expect(page.getByTestId('dms-bulk-notice')).toContainText('Es bleibt ausgewählt, Ihre Eingaben bleiben stehen.');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('Es bleibt ausgewählt, deine Eingaben bleiben stehen.');
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('1 ausgewählt');
 	await expect(page.getByTestId('dms-bulk-type')).toHaveValue(/\S/);
 	await expect(page.getByTestId('dms-bulk-type').locator('option:checked')).toHaveText('Rechnung');

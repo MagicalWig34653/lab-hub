@@ -38,7 +38,8 @@ class SessionStore {
 		this.apply(await authApi.bootstrapVerify({ challenge_id, credential }));
 	}
 
-	async acceptInvitation(input: { invite_token: string; handle: string; display_name: string }) {
+	/** Without handle and name the link adds a passkey to an existing account. */
+	async acceptInvitation(input: { invite_token: string; handle?: string; display_name?: string }) {
 		const { challenge_id, public_key } = await authApi.registerOptions(input);
 		const credential = await createPasskey(public_key);
 		this.apply(await authApi.registerVerify({ challenge_id, credential }));

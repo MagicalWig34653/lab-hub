@@ -77,9 +77,20 @@ export const tx = (key: string, params?: Record<string, string | number>) => i18
 
 export const t = (key: MessageKey, params?: Record<string, string | number>) => i18n.t(key, params);
 
+/** The reasons the server gave for refusing an input, each once; codes without a text of their own are left out. */
+function fieldReasons(error: ApiError): string {
+	const texts = error.fieldErrors.map(({ code, max }) => {
+		const withMax = `error.field.${code}_max`;
+		if (max !== undefined && i18n.has(withMax)) return i18n.t(withMax, { max });
+		const plain = `error.field.${code}`;
+		return i18n.has(plain) ? i18n.t(plain) : '';
+	});
+	return [...new Set(texts.filter(Boolean))].join(' ');
+}
+
 function apiErrorText(error: ApiError): string {
 	const byCode = `error.${error.code}`;
-	if (i18n.has(byCode)) return i18n.t(byCode);
+	if (i18n.has(byCode)) return [i18n.t(byCode), error.code === 'validation_failed' ? fieldReasons(error) : ''].filter(Boolean).join(' ');
 	const byStatus = `error.status_${error.status}`;
 	if (i18n.has(byStatus)) return i18n.t(byStatus);
 	return i18n.t('error.generic');

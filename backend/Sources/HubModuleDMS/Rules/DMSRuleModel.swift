@@ -238,7 +238,6 @@ enum RuleValidation {
     /// Prüft die Aktionen ohne Datenbank; Verweise (Typ, Tag, Pfad, Kontakt) prüft der Dienst gegen den Mandanten.
     static func validate(_ a: RuleActions) throws {
         guard !a.isEmpty else { throw DMSError.invalid("actions", "required") }
-        if let tags = a.tag_ids { guard tags.count <= 20 else { throw DMSError.invalid("actions.tag_ids", "too_many") } }
         if let d = a.doc_date, d != "extracted" { _ = try DMSError.date(d, "actions.doc_date") }
         if let t = a.title_template {
             guard !t.isEmpty, t.count <= 300 else { throw DMSError.invalid("actions.title_template") }

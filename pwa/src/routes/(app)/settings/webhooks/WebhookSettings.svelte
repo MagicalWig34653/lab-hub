@@ -98,6 +98,7 @@
 			if (field?.code === 'secret_key_missing') createError = t('webhooks.keyMissing');
 			else if (field?.code === 'https_required') addressError = t('webhooks.httpsRequired');
 			else if (field?.code === 'target_not_allowed') addressError = t('webhooks.addressBlocked');
+			else if (field?.code === 'local_network_blocked') addressError = t('webhooks.localNetworkBlocked');
 			else if (field) addressError = t('webhooks.addressInvalid');
 			else if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
 				createError = t('webhooks.createUncertain');

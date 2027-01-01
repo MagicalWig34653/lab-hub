@@ -11,7 +11,7 @@ const B = '22222222-2222-2222-2222-222222222222';
 
 function signIn() {
 	session.apply({
-		user: { id: 'u', handle: 'ada', display_name: 'Ada', is_operator: false },
+		user: { id: 'u', handle: 'ada', display_name: 'Ada', is_operator: false, may_create_company: true },
 		memberships: [
 			{ tenant_id: A, name: 'A', role: 'owner' },
 			{ tenant_id: B, name: 'B', role: 'member' }
