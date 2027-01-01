@@ -28,6 +28,8 @@ struct DMSDocumentOut: Content, Sendable {
     let received_at: String
     let document_type_id: UUID?
     let storage_path_id: UUID?
+    /// Card 02AB965A: the one folder of the document; missing = inbox.
+    let folder_id: UUID?
     let correspondent_id: UUID?
     let asn: Int64?
     let status: String
@@ -73,23 +75,25 @@ enum DMSFieldValue: Codable, Sendable, Equatable {
     }
 }
 
-/// Metadaten ändern (nur gesetzte Felder). `null` löscht `doc_date`, Typ, Pfad und Korrespondent; `tag_ids` ersetzt die Zuordnung vollständig.
+/// Metadaten ändern (nur gesetzte Felder). `null` löscht `doc_date`, Typ, Pfad und Korrespondent und legt das Dokument zurück in den Eingang (`folder_id`); `tag_ids` ersetzt die Zuordnung vollständig.
 /// `fields` setzt Werte je Feldcode (`null` entfernt den Wert).
 struct DMSDocumentPatch: Decodable, Sendable {
     var title: String?
     var doc_date: String?
     var document_type_id: UUID?
     var storage_path_id: UUID?
+    var folder_id: UUID?
     var correspondent_id: UUID?
     var tag_ids: [UUID]?
     var fields: [String: DMSFieldValue?]?
     private(set) var present: Set<String> = []
 
-    private enum Keys: String, CodingKey { case title, doc_date, document_type_id, storage_path_id, correspondent_id, tag_ids, fields }
+    private enum Keys: String, CodingKey { case title, doc_date, document_type_id, storage_path_id, folder_id, correspondent_id, tag_ids, fields }
     /// Leere Änderung für die Massenbearbeitung (WP-PA5), danach je Feld `set`.
     init() {}
     mutating func set(document_type_id v: UUID?) { document_type_id = v; present.insert("document_type_id") }
     mutating func set(correspondent_id v: UUID?) { correspondent_id = v; present.insert("correspondent_id") }
+    mutating func set(folder_id v: UUID?) { folder_id = v; present.insert("folder_id") }
     mutating func set(tag_ids v: [UUID]) { tag_ids = v; present.insert("tag_ids") }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -98,6 +102,7 @@ struct DMSDocumentPatch: Decodable, Sendable {
         doc_date = try c.decodeIfPresent(String.self, forKey: .doc_date)
         document_type_id = try c.decodeIfPresent(UUID.self, forKey: .document_type_id)
         storage_path_id = try c.decodeIfPresent(UUID.self, forKey: .storage_path_id)
+        folder_id = try c.decodeIfPresent(UUID.self, forKey: .folder_id)
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)
         tag_ids = try c.decodeIfPresent([UUID].self, forKey: .tag_ids)
         fields = try c.decodeIfPresent([String: DMSFieldValue?].self, forKey: .fields)

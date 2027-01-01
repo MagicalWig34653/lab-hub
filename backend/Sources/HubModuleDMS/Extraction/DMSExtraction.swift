@@ -352,6 +352,7 @@ enum DMSExtractionQuery {
             guard raw == "true" || raw == "false" else { throw DMSError.invalid("has_open_suggestions") }
             f.hasOpenSuggestions = raw == "true"
         }
+        f.folder = try DMSFolderFilter.parse(req.query["folder_id"], subfolders: req.query["subfolders"])
         if let sort: String = req.query["sort"], !(allowRelevance && sort == "relevance") {
             guard ["created_at", "amount", "extracted_date", "due_date"].contains(sort) else { throw DMSError.invalid("sort") }
             f.sort = sort

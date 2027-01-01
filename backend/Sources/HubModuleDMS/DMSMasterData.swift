@@ -170,7 +170,7 @@ struct DMSMasterSpec: Sendable {
     /// IDs wie überall in der API in der Schreibweise von `UUID.uuidString` (Großbuchstaben); die Datenbank liefert Kleinbuchstaben.
     static func canonical(_ row: String) -> String {
         guard var object = (try? JSONSerialization.jsonObject(with: Data(row.utf8))) as? [String: Any] else { return row }
-        for key in ["id", "group_id"] { if let v = object[key] as? String { object[key] = v.uppercased() } }
+        for key in ["id", "group_id", "parent_id"] { if let v = object[key] as? String { object[key] = v.uppercased() } }
         return String(decoding: (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data(row.utf8), as: UTF8.self)
     }
 

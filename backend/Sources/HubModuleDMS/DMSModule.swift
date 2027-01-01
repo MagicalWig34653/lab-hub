@@ -47,6 +47,8 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.document.download_original", roles: [.accountant, .member, .taxAdvisor]),
          PermissionDefinition("dms.tag.manage", roles: [.accountant]),
          PermissionDefinition("dms.master.manage", roles: [.accountant]),
+         // Card 02AB965A: changing the tree and filing the existing documents; filing single documents is `dms.document.update`
+         PermissionDefinition("dms.folder.manage", roles: [.accountant]),
          // WP-D5: endgültiges Löschen nur Owner (Standardrollen MODUL-DMS 3); Frist/Sperre und Prüfung: Buchhaltung; Export auch Steuerberater (Prüfzugriff)
          PermissionDefinition("dms.document.purge"),
          PermissionDefinition("dms.document.retention", roles: [.accountant]),
@@ -225,6 +227,9 @@ public struct DMSModule: HubModule {
         routes.on(.GET, "search", "selection", permission: "dms.document.read") { req in
             try dmsJSON(["items": try await DMSSearch.selection(try DMSSearch.parse(req, tenant: try req.requireTenant().tenantID), on: req.db)])
         }
+
+        // Folders, automatic folders, filing existing documents (card 02AB965A)
+        registerFolderRoutes(routes)
 
         // Regeln, Vorschläge, Duplikate (WP-D3)
         registerRuleRoutes(routes)
