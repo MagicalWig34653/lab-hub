@@ -194,8 +194,15 @@ final class InvoiceMCPTests: InvoiceTestBase {
         XCTAssertEqual(page.json["iban"] as? String, "DE89370400440532013000")
         XCTAssertEqual(page.json["payment_term_days"] as? Int, 30)
         XCTAssertEqual(page.json["require_einvoice"] as? Bool, false)
-        for arguments in [["iban": "DE89370400440532013001"], ["payment_term_days": 366], ["require_einvoice": true]] as [[String: Any]] {
+        for arguments in [["iban": "DE89370400440532013001"], ["payment_term_days": 366], ["require_einvoice": "yes"]] as [[String: Any]] {
             try await aEq(try await tool(t, "invoice_update_sender", arguments).code, "invalid_arguments", "\(arguments)")
+        }
+        // Agents switch the e-invoice requirement both ways, like the sender page does.
+        for on in [true, false] {
+            let switched = try await tool(t, "invoice_update_sender", ["require_einvoice": on])
+            XCTAssertNil(switched.code, "\(switched.value)")
+            let settings = try await call(app2, .GET, base(w.tenantA) + "/settings", token: w.alice.token)
+            XCTAssertEqual(settings.json["require_einvoice"] as? Bool, on)
         }
     }
 

@@ -181,7 +181,7 @@ enum InvoiceMCP {
         },
         MCPTool(name: "invoice_update_sender", title: "Change the sender data",
                 description: "Changes only the given fields; an empty text clears a field. The first save needs sender_name. Applies to documents finalized from now on. "
-                    + "require_einvoice can only be switched off (false): while it is on, no invoice without a complete e-invoice can be finalized.",
+                    + "require_einvoice switches the e-invoice requirement on or off: while it is on, no invoice or credit note without a complete e-invoice can be finalized.",
                 scope: writeSender, permission: "invoice.master.manage", readOnly: false, inputSchema: """
                 {"type":"object","additionalProperties":false,"properties":{"sender_name":{"type":"string","maxLength":200,"description":"Company name."},"sender_addition":{"type":"string","maxLength":200,"description":"Second line under the name, e.g. the trade."},"street":{"type":"string","maxLength":200},
                 "postal_code":{"type":"string","maxLength":20},"city":{"type":"string","maxLength":100},"country":{"type":"string","description":"ISO 3166-1 alpha-2, e.g. DE."},
@@ -190,17 +190,14 @@ enum InvoiceMCP {
                 "currency":{"type":"string","description":"ISO 4217, e.g. EUR."},"abbreviation":{"type":"string","description":"1 to 10 letters or digits for document numbers."},
                 "payment_term_days":{"type":"integer","minimum":0,"maximum":365,"description":"Payment term for new invoices in days, 0: due at once."},
                 "header_text":{"type":"string","maxLength":2000,"description":"Text above the lines a new invoice starts with."},"footer_text":{"type":"string","maxLength":2000,"description":"Text below the totals a new invoice starts with."},
-                "require_einvoice":{"type":"boolean","enum":[false]}}}
+                "require_einvoice":{"type":"boolean","description":"Only finalize invoices and credit notes that produce an e-invoice."}}}
                 """) { ctx, a in
             try a.only(Set(senderFields).union(["require_einvoice", "payment_term_days", "header_text", "footer_text"]))
             var body: [String: InvoiceJSON] = [:]
             for key in senderFields { if let v = try a.string(key, max: 400, min: 0) { body[key] = v.isEmpty ? .null : .string(v) } }
             for key in ["header_text", "footer_text"] { if let v = try a.string(key, max: 2000, min: 0) { body[key] = v.isEmpty ? .null : .string(v) } }
             if let days = try a.int("payment_term_days", in: 0...365) { body["payment_term_days"] = .int(days) }
-            if let duty = try a.bool("require_einvoice") {
-                guard !duty else { throw InvoiceError.invalid("require_einvoice") }
-                body["require_einvoice"] = .bool(false)
-            }
+            if let duty = try a.bool("require_einvoice") { body["require_einvoice"] = .bool(duty) }
             return Data(try await InvoiceSettings.write(body, partial: true, tenant: ctx.tenant, actor: ctx.user, requestID: ctx.requestID, on: ctx.db).utf8)
         }
     ]
