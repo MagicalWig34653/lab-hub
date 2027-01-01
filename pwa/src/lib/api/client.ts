@@ -187,6 +187,8 @@ export const oauthApi = {
 	request: (id: string) => request<OAuthConsent>('GET', `/auth/oauth/requests/${id}`),
 	decide: (id: string, body: { approve: boolean; tenant_id?: string; scopes?: string[] }) => request<{ redirect_to: string }>('POST', `/auth/oauth/requests/${id}/decision`, body),
 	grants: () => request<{ items: OAuthGrant[] }>('GET', '/auth/oauth/grants'),
+	/** Only takes rights away; the answer lists what is left (nothing left = the connection has ended). */
+	withdrawScopes: (id: string, scopes: string[]) => request<{ scopes: string[] }>('PATCH', `/auth/oauth/grants/${id}`, { withdraw_scopes: scopes }),
 	revokeGrant: (id: string) => request<void>('DELETE', `/auth/oauth/grants/${id}`)
 };
 

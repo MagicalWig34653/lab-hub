@@ -10,7 +10,7 @@
 #   --skip-backup   do not save the current state first (only when it is broken or empty)
 #   --yes           do not ask for confirmation
 #
-# Order: stop the application, back up the current state, check the hashes of the backup, restore it into a fresh database
+# Order: check the free space, stop the application, back up the current state, check the hashes of the backup, restore it into a fresh database
 # (new volume), switch over, migrate to the running version, start. If anything fails before the switch, the old state keeps
 # running. The old volume stays. Files are only added, never removed. With OBJECT_STORE=s3 the bucket is not part of a
 # backup: it has to be there (docs/ANLEITUNG-S3.md). SECRET_KEY must be the one the backup was made with.
@@ -130,14 +130,27 @@ exit "$rc"
 RESTORE
 }
 db_fill() { # IMAGE
-  local key args=()
-  backup_configs_ensure || return 1
-  while read -r key _; do args+=(--config "source=${BACKUP_CONFIG_PREFIX}_$key,target=$(backup_path "$key")"); done < <(backup_files)
+  local args=()
+  db_script_args || return 1
+  args=("${DB_SCRIPT_ARGS[@]}")
   if [ -n "$BACKUP_OBJECTS_PATH" ]; then
     args+=(--mount "$(db_mount "${OBJECT_STORE_SOURCE:-labhub-objects}" "$BACKUP_OBJECTS_PATH")" --env "OBJECTS=$BACKUP_OBJECTS_PATH")
   fi
   db_job dbrestore "$1" "$(restore_script)" "${args[@]}" --mount "$MOUNT" --constraint "$BACKUP_CONSTRAINT" \
     --env RESTORE_DIR="$DIR" --env DB_HOST=db-next --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" \
+    --env DB_PASSWORD_FILE=/run/secrets/db_password
+}
+# Before anything is stopped: does the backup fit next to the running database, and its files into their place?
+db_fill_space() {
+  local args=() objects=""
+  db_script_args || return 1
+  args=("${DB_SCRIPT_ARGS[@]}")
+  if [ -n "$BACKUP_OBJECTS_PATH" ]; then
+    args+=(--mount "$(db_mount "${OBJECT_STORE_SOURCE:-labhub-objects}" "$BACKUP_OBJECTS_PATH"),readonly")
+    objects="--objects $BACKUP_OBJECTS_PATH"
+  fi
+  db_job restorespace "postgres:$PG_MAJOR" "exec bash /lh/restore.sh '$DIR' --space-only $objects" "${args[@]}" --mount "$MOUNT" \
+    --constraint "$BACKUP_CONSTRAINT" --env DB_HOST="${DB_HOST:-db}" --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" \
     --env DB_PASSWORD_FILE=/run/secrets/db_password
 }
 # In a sub-shell: the values set here must not reach the deploy below. BACKUP_KEEP: the backup before the restore must not

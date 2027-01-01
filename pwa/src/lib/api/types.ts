@@ -180,7 +180,7 @@ export interface paths {
         put?: never;
         /**
          * Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
-         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled; errors nennt je betroffenem Scope das Modul: field = Scope, code = Modul). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
          */
         post: operations["decideOauthRequest"];
         delete?: never;
@@ -220,7 +220,11 @@ export interface paths {
         delete: operations["revokeOauthGrant"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Einzelne Rechte eines verbundenen KI-Clients entziehen; wirkt sofort, auch auf ausgestellte Token
+         * @description Nur mit Sitzung und nur zum Entziehen; weitere Rechte gibt es nur ueber neues Verbinden. Scopes, die der Client nicht hat, werden uebergangen. Bleibt kein Recht uebrig, ist die Freigabe widerrufen (scopes ist dann leer).
+         */
+        patch: operations["narrowOauthGrant"];
         trace?: never;
     };
     "/mcp": {
@@ -4132,7 +4136,10 @@ export interface components {
             expires_at: string;
             scopes: {
                 name: string;
+                /** @description Ticked in advance: only access that reads or proposes; anything that changes data is chosen by the person. */
                 selected: boolean;
+                /** @description Companies of the person that can grant this access (module effective there); empty for instance-wide access. */
+                tenants: string[];
                 /** @description Instance-wide access of the operator (backup), not limited to the tenant; never preselected. */
                 instance: boolean;
             }[];
@@ -7277,6 +7284,39 @@ export interface operations {
             404: components["responses"]["Problem"];
         };
     };
+    narrowOauthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    withdraw_scopes: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Verbleibende Rechte */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scopes: string[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getMcp: {
         parameters: {
             query?: never;
@@ -8025,10 +8065,10 @@ export interface operations {
                         /** @enum {string} */
                         state: "off" | "ok" | "failed" | "overdue";
                         /**
-                         * @description Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel.
+                         * @description Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel.
                          * @enum {string}
                          */
-                        failure?: "backup" | "verify" | "upload";
+                        failure?: "backup" | "verify" | "space" | "upload";
                         interval_hours?: number;
                         /** Format: date-time */
                         last_success_at?: string;
@@ -8054,6 +8094,23 @@ export interface operations {
                              * @description Zeit der Kopie (done) oder des Fehlschlags (failed).
                              */
                             at?: string;
+                        };
+                        /** @description Nur wenn der Platz auf dem Server nicht reicht (short: die letzte Sicherung wurde nicht begonnen) oder knapp wird (low). Gemeint ist die Platte, auf der am meisten fehlt. */
+                        space?: {
+                            /** @enum {string} */
+                            state: "short" | "low";
+                            /**
+                             * @description Ordner der Sicherungen, Platte der Datenbank oder beides auf einer Platte.
+                             * @enum {string}
+                             */
+                            place: "target" | "database" | "shared";
+                            /** Format: int64 */
+                            free_bytes: number;
+                            /**
+                             * Format: int64
+                             * @description Für eine Sicherung nötig, bei low so viel, wie frei sein sollte.
+                             */
+                            needed_bytes: number;
                         };
                     };
                 };
