@@ -81,6 +81,8 @@ extension DMSModule {
             guard let source = try await DMSSources.row(try sourceID(req), tenant: tenant, on: s) else { throw DMSError.notFound }
             guard source.kind == .mail else { throw HubError(.conflict, "conflict", detail: "test_not_supported") }
             let config = try source.decode(MailServer.self)
+            // A mailbox with folders has no filters of its own: the test counts what is unread in the inbox.
+            let legacy = MailboxConfig.of(source.configJSON) == nil ? try source.decode(MailSourceConfig.self) : nil
             let imap = IMAPOptions.forRequest()
             var result: [String: DMSFieldValue] = [:]
             do {
@@ -90,8 +92,8 @@ extension DMSModule {
                 do { password = try box.open(sealed, tenant: tenant, source: source.id) } catch { throw IMAPError(code: "secret_unreadable") }
                 guard DMSSources.hostAllowed(config.host) else { throw IMAPError.hostNotAllowed }
                 let unseen: Int = try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
-                    try await session.select(config.mailbox ?? "INBOX")
-                    return try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains).count
+                    try await session.select(legacy?.mailbox ?? "INBOX")
+                    return try await session.searchUnseen(from: legacy?.sender_contains, subject: legacy?.subject_contains).count
                 }
                 result = ["ok": .bool(true), "unseen": .int(Int64(unseen))]
             } catch let e as IMAPError {
