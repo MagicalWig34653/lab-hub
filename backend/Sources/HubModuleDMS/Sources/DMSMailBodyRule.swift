@@ -142,7 +142,7 @@ struct MailFolder: Codable, Sendable, Equatable { let name: String; let delimite
 // MARK: What a source already knows
 
 struct CreateDMSMailBodyRules: AsyncMigration {
-    let name = "dms_056_mail_body_rules"
+    let name = "dms_057_mail_body_rules"
     func prepare(on db: any Database) async throws {
         try await run(db, [
             // epoch: counts up when a rule starts anew; baseline: mails that matched before saving stay out

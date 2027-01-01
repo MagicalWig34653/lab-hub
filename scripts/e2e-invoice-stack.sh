@@ -74,7 +74,7 @@ with_worker() {
 }
 if [ -n "$WORKER_IMAGE" ]; then
   with_worker E2E_INVOICE_EDITOR e2e/invoice-editor.spec.ts
-  with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
+  WORKER_KINDS=invoice.render,invoice.preview,dms.ocr with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
   # Card L-637B: quote, order, delivery note and invoice with their PDFs; an order without a quote invoiced directly
   with_worker E2E_INVOICE_ORDER e2e/invoice-order.spec.ts
   # Card 87A186A3: the XRechnungen downloaded in the interface (invoice and credit note, desktop and phone) must pass the official validator

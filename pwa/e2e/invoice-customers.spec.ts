@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { chooseCustomer } from './choose-customer';
+import { textPdf } from './scan-pdf';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 0CED3CEF against the REAL backend and worker: a fresh tenant reaches a finalized invoice with number and PDF through the
@@ -173,7 +174,7 @@ test('real backend: sender data and customer through the interface, then an invo
 			return { status: answer.status, body: await answer.json() };
 		}, [path, JSON.stringify(body), session.csrf_token, token] as const);
 	const tenant = session.memberships[0].tenant_id;
-	const created = await send('/api/v1/auth/api-tokens', { name: 'Assistent', scopes: ['invoice.customers.read', 'invoice.customers.write'], tenant_id: tenant });
+	const created = await send('/api/v1/auth/api-tokens', { name: 'Assistent', scopes: ['invoice.customers.read', 'invoice.customers.write', 'dms.read'], tenant_id: tenant });
 	expect(created.status, JSON.stringify(created.body)).toBe(201);
 	const mcp = async (name: string, args: unknown) => {
 		const answer = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, created.body.token);
@@ -193,10 +194,33 @@ test('real backend: sender data and customer through the interface, then an invo
 	expect((await send(`/api/v1/tenants/${tenant}/contacts/${id[0].id}/merge`, { source_id: twin.body.id })).status).toBe(200);
 	for (const text of ['Zaunhof', 'DE987654321', 'Altbach', 'DE89370400440532013000']) expect(dump().includes(text), `${text} is stored before`).toBe(true);
 
+	// a document with the VAT ID of this customer: the hub suggests filing it there and says why
+	await page.goto('/settings/modules');
+	await page.getByTestId('module-toggle-dms').click();
+	await expect(page.getByTestId('nav-dms')).toBeVisible();
+	await page.goto('/dms');
+	await page.getByTestId('dms-file-input').setInputFiles({ name: 'lieferschein.pdf', mimeType: 'application/pdf', buffer: textPdf(['Lieferschein Musterware', 'USt-IdNr. DE 987 654 321']) });
+	const inbox = async () => JSON.stringify((await mcp('dms_list_inbox', {})).structuredContent);
+	await expect.poll(inbox, { timeout: 60_000 }).toContain('DE987654321');
+	await page.goto('/dms/review');
+	await expect(page.getByTestId('review-list')).toContainText('DE987654321');
+	await shots(page, 'kunde-vorschlag-vorher');
+
+	await page.goto('/invoice/customers');
 	await page.getByTestId('customer-row').filter({ hasText: 'Zaunhof' }).getByTestId('customer-edit').click();
 	await page.getByTestId('customer-delete').click();
 	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Alle Angaben zu diesem Kunden werden entfernt.');
 	await shots(page, 'kunde-loeschen', true);
+	// the server deletes, its answer gets lost: the dialog says that it is unclear, the second try ends like the first one should have
+	await page.route('**/contacts/*', async (route) => {
+		if (route.request().method() !== 'DELETE') return route.fallback();
+		expect((await route.fetch()).ok()).toBe(true);
+		await route.abort('connectionreset');
+	});
+	await page.getByTestId('customer-delete-dialog-confirm').click();
+	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Ob Zaunhof GmbH gelöscht wurde, ist unklar.');
+	await shots(page, 'kunde-loeschen-unklar', true);
+	await page.unroute('**/contacts/*');
 	await page.getByTestId('customer-delete-dialog-confirm').click();
 	await expect(page.getByTestId('customers-notice')).toHaveText('Zaunhof GmbH ist gelöscht.');
 	await expect(page.getByTestId('customer-row')).toHaveCount(1);
@@ -211,7 +235,13 @@ test('real backend: sender data and customer through the interface, then an invo
 		for (const other_contacts of [false, true]) expect((await mcp('invoice_list_customers', { query, other_contacts })).structuredContent.items).toEqual([]);
 	}
 	expect((await mcp('invoice_get_customer', { customer_id: id[0].id })).isError).toBe(true);
-	const left = dump();
+	expect(await inbox()).not.toMatch(/DE987654321|contact_match/);
+	await page.goto('/dms/review');
+	await expect(page.getByTestId('review-title')).toBeVisible();
+	await expect(page.getByText(/DE987654321|Zaunhof/)).toHaveCount(0);
+	await shots(page, 'kunde-vorschlag-danach');
+	// what the document itself says stays with the document
+	const left = dump().replace(/^COPY public\.dms_extractions [\s\S]*?^\\\.$/m, '');
 	for (const text of [/zaunhof/i, /DE987654321/, /altbach/i, /DE89370400440532013000/]) expect(text.test(left), `${text} is still stored`).toBe(false);
 	expect(left).toContain('Gelöschter Kontakt');
 
