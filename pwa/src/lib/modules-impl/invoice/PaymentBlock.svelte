@@ -13,20 +13,27 @@
 	import { fromCents, paymentEffect, toCents, todayIso } from './documents';
 	import { notSaved } from './form-errors';
 
-	/** What is still open on a final invoice, its payments and credit notes; enter a payment and take one back (card 87A186A3). */
-	let { tenant, balance = $bindable() }: { tenant: string; balance: InvoiceBalance } = $props();
+	/** What is still open on a final invoice, its payments and credit notes; enter a payment and take one back (card 87A186A3).
+	 * `refund`: the same on a final credit note, for money paid back to the customer (card 4FFFA48B). */
+	let { tenant, balance = $bindable(), refund = false }: { tenant: string; balance: InvoiceBalance; refund?: boolean } = $props();
+	type Entry = InvoiceBalance['allocations'][number] | InvoiceBalance['refunds'][number];
+	/** The words that differ between a payment and a refund. */
+	const say = (key: string, params?: Record<string, string>) => tx(`invoice.${refund ? 'refund' : 'pay'}.${key}`, params);
 
 	const METHODS = ['bank_transfer', 'cash', 'card', 'direct_debit', 'other'] as const;
 	const money = (value: string) => formatMoney(value, balance.currency, i18n.locale);
 	const day = (value: string) => formatDate(value, i18n.locale);
-	const entryText = (entry: InvoiceBalance['allocations'][number]) => tx('invoice.pay.entry', { date: day(entry.paid_on), method: tx(`invoice.pay.method.${entry.method}`) });
+	const entryText = (entry: Entry) => tx('invoice.pay.entry', { date: day(entry.paid_on), method: tx(`invoice.pay.method.${entry.method}`) });
 	const uid = $props.id();
 
 	const payState = $derived(balance.payment_state);
 	const mayWrite = $derived(workspace.can('invoice.payment.write'));
 	/** What is left after payments and credit notes. */
-	const open = $derived(balance.total_balance);
-	const hasEntries = $derived(balance.allocations.length > 0 || balance.credit_notes.length > 0);
+	const left = $derived(balance.total_balance);
+	/** What can be entered here: the open amount of the invoice, or the credit that can go back to the customer. */
+	const open = $derived(refund ? fromCents(Math.max(0, -toCents(left))) : left);
+	const entries = $derived<Entry[]>(refund ? balance.refunds : balance.allocations);
+	const hasEntries = $derived(entries.length > 0 || balance.credit_notes.length > 0);
 	let said = $state<string | null>(null);
 
 	// ---- enter a payment ----
@@ -65,7 +72,7 @@
 			busy = true;
 			if (await refresh()) {
 				unclear = false;
-				said = tx('invoice.pay.checked');
+				said = say('checked');
 			}
 			busy = false;
 		}
@@ -82,14 +89,14 @@
 			balance = await invoiceApi.recordPayment(tenant, balance.document_id, { amount: effect!.amount, paid_on: paidOn, method }, key);
 			unclear = false;
 			entering = false;
-			said = tx('invoice.pay.saved');
+			said = say('saved');
 		} catch (e) {
 			unclear = isUnclear(e);
 			// answered, so nothing was stored: the next try is a new one
 			if (!unclear) key = crypto.randomUUID();
-			if (unclear) failure = tx('invoice.pay.unclear');
-			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'exceeds_open_amount')) {
-				failure = tx('invoice.pay.changed');
+			if (unclear) failure = say('unclear');
+			else if (e instanceof ApiError && e.fieldErrors.some((f) => f.code === 'exceeds_open_amount' || f.code === 'exceeds_refundable')) {
+				failure = say('changed');
 				await refresh();
 			} else failure = notSaved(e);
 		} finally {
@@ -106,7 +113,7 @@
 	}
 
 	// ---- take a payment back ----
-	let taking = $state<InvoiceBalance['allocations'][number] | null>(null);
+	let taking = $state<Entry | null>(null);
 	let takeBusy = $state(false);
 	let takeError = $state<string | null>(null);
 	async function takeBack() {
@@ -115,13 +122,13 @@
 		try {
 			balance = await invoiceApi.takeBackPayment(tenant, balance.document_id, taking!.payment_id);
 			taking = null;
-			said = tx('invoice.pay.taken');
+			said = say('taken');
 		} catch (e) {
 			// gone already: an earlier try whose answer got lost, or somebody else took it back
 			if (e instanceof ApiError && e.status === 404 && (await refresh())) {
 				taking = null;
-				said = tx('invoice.pay.taken');
-			} else takeError = isUnclear(e) ? tx('invoice.pay.takeUnclear') : errorMessage(e);
+				said = say('taken');
+			} else takeError = isUnclear(e) ? say('takeUnclear') : errorMessage(e);
 		} finally {
 			takeBusy = false;
 		}
@@ -129,26 +136,32 @@
 </script>
 
 <section class="panel space-y-4" aria-labelledby={`${uid}-title`} data-testid="invoice-payments">
-	<h2 id={`${uid}-title`} class="sr-only">{tx('invoice.pay.title')}</h2>
+	<h2 id={`${uid}-title`} class="sr-only">{say('title')}</h2>
 	<div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
 		<div aria-live="polite">
-			{#if payState === 'settled' || payState === 'credited'}
+			{#if refund && toCents(open) === 0}
+				<p class="text-xl font-semibold" data-testid="invoice-open-amount">{tx(entries.length > 0 ? 'invoice.refund.settled' : 'invoice.refund.nothing')}</p>
+				{#if entries.length === 0}<p class="text-muted-foreground mt-1 max-w-xl text-sm">{tx('invoice.refund.nothingText')}</p>{/if}
+			{:else if payState === 'settled' || payState === 'credited'}
 				<p class="text-xl font-semibold" data-testid="invoice-open-amount">{tx(`invoice.pay.${payState}`)}</p>
 			{:else}
 				<p class="text-muted-foreground text-sm">{tx(payState === 'overpaid' ? 'invoice.pay.overpaid' : 'invoice.pay.open')}</p>
-				<p class="text-3xl font-semibold tabular-nums" data-testid="invoice-open-amount">{money(open.replace('-', ''))}</p>
+				<p class="text-3xl font-semibold tabular-nums" data-testid="invoice-open-amount">{money(left.replace('-', ''))}</p>
 			{/if}
 		</div>
 		{#if mayWrite && toCents(open) > 0}
-			<Button type="button" class="max-sm:w-full" onclick={start} data-testid="invoice-pay-add">{tx('invoice.pay.add')}</Button>
+			<Button type="button" class="max-sm:w-full" onclick={start} data-testid="invoice-pay-add">{say('add')}</Button>
 		{:else if !mayWrite && toCents(open) > 0}
-			<p class="text-muted-foreground text-sm" data-testid="invoice-pay-who">{tx('invoice.pay.who')}</p>
+			<p class="text-muted-foreground text-sm" data-testid="invoice-pay-who">{say('who')}</p>
 		{/if}
 	</div>
 	{#if said}<p role="status" class="text-sm font-medium" data-testid="invoice-pay-said">{said}</p>{/if}
+	{#if !refund && mayWrite && payState === 'overpaid' && balance.credit_notes.length > 0}
+		<p class="text-muted-foreground text-sm" data-testid="invoice-refund-where">{tx('invoice.refund.where')}</p>
+	{/if}
 	{#if hasEntries}
 		<ul class="divide-y border-t text-sm" data-testid="invoice-pay-entries">
-			{#each balance.allocations as entry (entry.id)}
+			{#each entries as entry (entry.id)}
 				<li class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2" data-testid="invoice-pay-entry">
 					<!-- no shrinking below the words: on a narrow phone the amount and the button move to the next line -->
 					<span class="grow">{entryText(entry)}</span>
@@ -158,7 +171,7 @@
 							type="button"
 							variant="outline"
 							class="ml-auto"
-							aria-label={tx('invoice.pay.takeBackLabel', { date: day(entry.paid_on), amount: money(entry.amount) })}
+							aria-label={say('takeBackLabel', { date: day(entry.paid_on), amount: money(entry.amount) })}
 							onclick={() => {
 								takeError = null;
 								said = null;
@@ -175,11 +188,17 @@
 					<span class="tabular-nums">{money(note.gross_total.replace('-', ''))}</span>
 				</li>
 			{/each}
+			{#each refund ? [] : balance.refunds as entry (entry.id)}
+				<li class="flex min-h-12 items-center gap-3 py-2" data-testid="invoice-pay-refund">
+					<a class="text-ui-accent-ink min-w-0 flex-1 underline-offset-2 hover:underline" href={`/invoice/${entry.credit_note_id}`}>{tx('invoice.refund.ofNote', { number: entry.credit_note_number, entry: entryText(entry) })}</a>
+					<span class="tabular-nums">{money(entry.amount)}</span>
+				</li>
+			{/each}
 		</ul>
 	{/if}
 </section>
 
-<Sheet open={entering} title={tx('invoice.pay.add')} dirty={entering && !unclear && typed !== initial} {busy} testid="payment-sheet" onclose={close}>
+<Sheet open={entering} title={say('add')} dirty={entering && !unclear && typed !== initial} {busy} testid="payment-sheet" onclose={close}>
 	<form class="space-y-4" onsubmit={save} novalidate data-testid="payment-form">
 		<ErrorBanner message={failure} />
 		<fieldset class="space-y-4" disabled={unclear}>
@@ -197,15 +216,15 @@
 					{#if !effect}
 						{#if !submitted}{tx('invoice.pay.enterAmount')}{/if}
 					{:else if effect.rest < 0}
-						{tx('invoice.pay.tooMuch', { amount: money(fromCents(-effect.rest)) })}
+						{say('tooMuch', { amount: money(fromCents(-effect.rest)) })}
 					{:else if effect.rest === 0}
-						{tx('invoice.pay.done')}
+						{say('done')}
 					{:else}
-						{tx('invoice.pay.rest', { amount: money(fromCents(effect.rest)) })}
+						{say('rest', { amount: money(fromCents(effect.rest)) })}
 					{/if}
 				</p>
 			</div>
-			<FormField id={`${uid}-date`} label={tx('invoice.pay.date')} error={submitted && !dateValid ? tx('invoice.pay.dateMissing') : undefined}>
+			<FormField id={`${uid}-date`} label={say('date')} error={submitted && !dateValid ? say('dateMissing') : undefined}>
 				{#snippet children({ id, invalid, describedby })}
 					<Input {id} type="date" bind:value={paidOn} aria-invalid={invalid} aria-describedby={describedby} data-testid="payment-date" />
 				{/snippet}
@@ -224,7 +243,7 @@
 
 <ConfirmDialog
 	open={taking !== null}
-	title={tx('invoice.pay.takeBackTitle')}
+	title={say('takeBackTitle')}
 	confirmLabel={tx('invoice.pay.takeBack')}
 	busy={takeBusy}
 	error={takeError}
@@ -233,5 +252,5 @@
 	onconfirm={takeBack}
 	oncancel={() => (taking = null)}
 >
-	{#if taking}<p>{tx('invoice.pay.takeBackText', { date: day(taking.paid_on), amount: money(taking.amount) })}</p>{/if}
+	{#if taking}<p>{say('takeBackText', { date: day(taking.paid_on), amount: money(taking.amount) })}</p>{/if}
 </ConfirmDialog>

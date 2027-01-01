@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DmsRule } from '#lib/api/client';
 import type { Masters } from './masters';
+import { folderPaths } from './masters';
 import { draftFromRule, draftToInput, emptyDraft, validateDraft } from './rule-draft';
 import { sameId, suggestionValueText, targetMissing } from './suggestion';
 
@@ -111,5 +112,30 @@ describe('WP-F5 rule draft', () => {
 		const back = draftToInput(draft);
 		expect(back.actions).toEqual({ document_type_id: TYPE, tag_ids: ['aaaaaaaa-0000-4000-8000-000000000002'], doc_date: '2026-05-06' });
 		expect(back.enabled).toBe(false);
+	});
+
+	it('keeps a folder target and a sender condition it does not offer itself', () => {
+		const contact = 'bbbbbbbb-0000-4000-8000-000000000009', folder = 'cccccccc-0000-4000-8000-000000000001';
+		const rule = {
+			name: 'Regel',
+			priority: 0,
+			enabled: true,
+			mode: 'suggest',
+			confidence: 0.8,
+			conditions: { conditions: [{ type: 'correspondent_is', value: contact }] },
+			actions: { folder_id: folder }
+		} as DmsRule;
+		const back = draftToInput(draftFromRule(rule, masters));
+		expect(back.actions).toEqual({ folder_id: folder });
+		expect(back.conditions?.conditions).toEqual([{ type: 'correspondent_is', value: contact, case_sensitive: false }]);
+	});
+
+	it('names the folder of a proposal by its path', () => {
+		const folders = folderPaths([
+			{ id: 'A1', name: 'Arzt' },
+			{ id: 'B1', name: 'Zahnarzt', parent_id: 'A1' }
+		]);
+		expect(suggestionValueText({ kind: 'folder', value: { folder_id: 'b1' } }, { ...masters, folders }, 'de')).toBe('Arzt / Zahnarzt');
+		expect(targetMissing({ kind: 'folder', value: { folder_id: 'c1' } }, { ...masters, folders })).toBe(true);
 	});
 });

@@ -44,11 +44,12 @@ enum DMSImport {
         if let k = Set(body.keys).subtracting(["source", "mode", "options"]).sorted().first { throw DMSError.invalid(k, "unknown_field") }
         guard let mode = body["mode"] as? String, ["dry_run", "import"].contains(mode) else { throw DMSError.invalid("mode", body["mode"] == nil ? "required" : "invalid") }
         guard let source = body["source"] as? [String: Any] else { throw DMSError.invalid("source", "required") }
-        var options: [String: Any] = ["ocr": true]
+        var options: [String: Any] = ["ocr": true, "folders": false]
         if let o = body["options"] {
             guard let od = o as? [String: Any] else { throw DMSError.invalid("options") }
-            if let k = Set(od.keys).subtracting(["ocr"]).sorted().first { throw DMSError.invalid("options.\(k)", "unknown_field") }
+            if let k = Set(od.keys).subtracting(["ocr", "folders"]).sorted().first { throw DMSError.invalid("options.\(k)", "unknown_field") }
             if let ocr = od["ocr"] { guard let b = ocr as? Bool else { throw DMSError.invalid("options.ocr") }; options["ocr"] = b }
+            if let folders = od["folders"] { guard let b = folders as? Bool else { throw DMSError.invalid("options.folders") }; options["folders"] = b }
         }
         let id = UUID()
         var sourceKind: String, sourceKey: String, config: [String: String], sealed: String?
@@ -175,6 +176,8 @@ enum DMSImport {
 
     struct RunRow: Sendable {
         let id: UUID, tenant: UUID, sourceKind: String, sourceKey: String, config: [String: String], secretEnc: String?, mode: String, ocr: Bool, requestedBy: UUID
+        /// Card 02AB965A: file new documents by the confirmed mapping.
+        var folders = false
     }
 
     private static func process(job: ClaimedJob, payload: Payload, storeConfig: () throws -> ObjectStoreConfig, box: SecretBox?, root: String?, tempRoot: String,
@@ -183,12 +186,12 @@ enum DMSImport {
         // Übernehmen: nur ein Lauf in `queued`/`running` (abgebrochene, fertige oder fremde Läufe: nichts tun). Ein zweiter Worker kommt nur nach Lease-Ablauf hierher.
         guard let row = try await s.raw("""
             UPDATE dms_imports SET state = 'running', started_at = COALESCE(started_at, now()) WHERE tenant_id = \(bind: tenant) AND id = \(bind: payload.import_id) AND state IN ('queued', 'running')
-            RETURNING source_kind, source_key, config::text AS config, secret_enc, mode, (options->>'ocr')::boolean AS ocr, requested_by
+            RETURNING source_kind, source_key, config::text AS config, secret_enc, mode, (options->>'ocr')::boolean AS ocr, (options->>'folders')::boolean AS folders, requested_by
             """).first() else { return }
         let run = RunRow(id: payload.import_id, tenant: tenant, sourceKind: try row.decode(column: "source_kind", as: String.self), sourceKey: try row.decode(column: "source_key", as: String.self),
                          config: (try? JSONDecoder().decode([String: String].self, from: Data(try row.decode(column: "config", as: String.self).utf8))) ?? [:],
                          secretEnc: try row.decode(column: "secret_enc", as: String?.self), mode: try row.decode(column: "mode", as: String.self),
-                         ocr: try row.decode(column: "ocr", as: Bool?.self) ?? true, requestedBy: try row.decode(column: "requested_by", as: UUID.self))
+                         ocr: try row.decode(column: "ocr", as: Bool?.self) ?? true, requestedBy: try row.decode(column: "requested_by", as: UUID.self), folders: try row.decode(column: "folders", as: Bool?.self) ?? false)
         guard try await DMSSources.dmsActive(tenant: tenant, on: s) else { try await DMSImportRunner.finish(run, state: "failed", code: "module_disabled", runner: nil, db: db, s: s); return }
 
         var client: HTTPClient?

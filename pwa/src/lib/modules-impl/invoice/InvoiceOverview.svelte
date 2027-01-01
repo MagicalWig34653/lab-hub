@@ -3,6 +3,7 @@
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { ApiError, invoiceApi, type InvoiceDocument, type InvoiceDocumentType, type OpenItemFilter } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
+	import { page } from '$app/state';
 	import { formatDate, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -65,6 +66,10 @@
 		{/if}
 	{/snippet}
 </PageHeader>
+
+{#if (page.state as { draftDeleted?: boolean }).draftDeleted}
+	<p role="status" class="mb-3 text-sm font-medium" data-testid="invoice-draft-deleted">{tx('invoice.delete.done')}</p>
+{/if}
 
 {#if needsSetup && !error}
 	<div class="panel mb-5 flex flex-wrap items-center justify-between gap-3" data-testid="invoice-setup-callout">
