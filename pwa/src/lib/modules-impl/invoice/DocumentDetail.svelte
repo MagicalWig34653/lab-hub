@@ -162,6 +162,10 @@
 
 	/** An invoice is open, paid, credited …; a credit note is only finished. */
 	const payState = $derived(final && doc?.kind === 'invoice' ? balance?.payment_state : null);
+	/** What a question names: kind and number, customer, amount. */
+	const whichText = $derived(
+		doc ? [`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim(), contactName, formatMoney(doc.gross_total.replace('-', ''), doc.currency, i18n.locale)].filter(Boolean).join(', ') : ''
+	);
 	const stateKey = $derived(doc ? orderStateKey(doc) : null);
 	const targets = $derived(doc && doc.status === 'final' ? (CONVERSIONS[doc.kind] ?? []) : []);
 	/** What usually follows a finished document; that button stands out. */
@@ -353,11 +357,7 @@
 
 <!-- the document a question is about: kind, customer and amount -->
 {#snippet which()}
-	{#if doc}
-		<p class="font-semibold break-words" data-testid="invoice-which">
-			{[`${tx(`invoice.kind.${doc.kind}`)} ${doc.number ?? ''}`.trim(), contactName, formatMoney(doc.gross_total.replace('-', ''), doc.currency, i18n.locale)].filter(Boolean).join(', ')}
-		</p>
-	{/if}
+	<p class="font-semibold break-words" data-testid="invoice-which">{whichText}</p>
 {/snippet}
 
 {#if doc}
