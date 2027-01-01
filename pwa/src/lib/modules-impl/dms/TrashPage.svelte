@@ -16,6 +16,7 @@
 
 	const canPurge = $derived(workspace.can(P.documentPurge));
 	const canRetention = $derived(workspace.can(P.documentRetention));
+	const canTypes = $derived(workspace.can(P.masterManage));
 
 	const blockerText = {
 		document_not_trashed: 'dms.trash.blocker.document_not_trashed',
@@ -34,6 +35,9 @@
 	let nextCursor = $state<string | null>(null);
 	let retention = $state<Record<string, DmsRetention>>({});
 	let log = $state<DmsDeletionLogEntry[]>([]);
+	/** The running period comes from the document type or the default, so another type can change it (a manual extension cannot be shortened). */
+	const periodByType = (r?: DmsRetention) => !!r && r.retention_source !== 'manual' && r.blockers.includes('retention_not_expired');
+	const showTypeHint = $derived(docs.some((d) => periodByType(retention[d.id])));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let notice = $state<string | null>(null);
@@ -168,6 +172,12 @@
 {:else if docs.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="trash-empty">{tx('dms.list.trashEmpty')}</p>
 {:else}
+	{#if showTypeHint}
+		<p class="mb-3 text-sm" data-testid="trash-type-hint">
+			{tx('dms.trash.typeHint')}
+			{#if canTypes}<a class="underline underline-offset-2" href="/dms/masters" data-testid="trash-type-link">{tx('dms.trash.typeHintLink')}</a>{/if}
+		</p>
+	{/if}
 	<ul class="space-y-3" data-testid="trash-list">
 		{#each docs as doc (doc.id)}
 			{@const r = retention[doc.id]}
@@ -204,7 +214,13 @@
 								{tx('dms.trash.canPurge')}
 							{:else}
 								<ul class="list-disc pl-4">
-									{#each r.blockers as b (b)}<li>{tx(blockerText[b])}</li>{/each}
+									{#each r.blockers as b (b)}
+										<li>
+											{tx(blockerText[b])}
+											{#if b === 'retention_not_expired' && periodByType(r)}{tx('dms.trash.retentionByType')}{/if}
+											{#if b === 'document_linked' && doc.source === 'mail'}{tx('dms.trash.mailParts')}{/if}
+										</li>
+									{/each}
 								</ul>
 							{/if}
 						</dd>
