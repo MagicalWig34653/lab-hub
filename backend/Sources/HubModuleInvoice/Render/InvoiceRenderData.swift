@@ -45,7 +45,8 @@ struct InvoiceRenderData: Encodable, Sendable {
     struct Prepared: Sendable { let data: InvoiceRenderData; let createdAt: Int }
     /// WP-R6d: Parameter des Layouts für die Vorlage (fertige Zeichenketten, Platzhalter schon ersetzt). Fehlt er, rendert das Standardlayout wie in R6b.
     struct Layout: Encodable, Sendable {
-        struct Logo: Encodable, Sendable { let file: String; let width: Int; let align: String }
+        /// `beside`: next to the letterhead (logo of the standard layout); missing for layouts made with parameters, whose data stay as they were.
+        struct Logo: Encodable, Sendable { let file: String; let width: Int; let align: String; var beside: Bool? }
         let font: String, accent: String, text: String
         /// WP-R6: Standardlayout (`InvoiceLayoutParams.bases`).
         var base = "standard"
@@ -219,7 +220,7 @@ struct InvoiceRenderData: Encodable, Sendable {
                           "sender": data.senderName, "recipient": data.recipientLines.first ?? ""]
             var l = Layout(font: params.font, accent: params.accent, text: params.text)
             l.base = params.base
-            if let logo = params.logo, let file = layout?.logoFileName { l.logo = .init(file: file, width: logo.widthMM, align: logo.align) }
+            if let logo = params.logo, let file = layout?.logoFileName { l.logo = .init(file: file, width: logo.widthMM, align: logo.align, beside: layout?.logoBeside == true ? true : nil) }
             l.headerText = params.headerText.map { InvoiceLayoutParams.fill($0, values) }
             l.footerText = params.footerText.map { InvoiceLayoutParams.fill($0, values) }
             data.layout = l

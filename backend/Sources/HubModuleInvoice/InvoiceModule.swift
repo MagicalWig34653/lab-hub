@@ -59,7 +59,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts(), CreateInvoiceStandardLogo()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -131,6 +131,10 @@ public struct InvoiceModule: HubModule {
         // Layouts imported from a `.taxlayout` file, fonts of the tenant, default for invoices, preview with invented data
         let layouts = layoutService
         routes.on(.POST, "layouts", "import", permission: "invoice.master.manage", body: .collect(maxSize: "21mb")) { req in try await InvoiceLayouts.importFile(req, layouts) }
+        // Logo on the standard layout (card 1EC875E5)
+        routes.on(.GET, "layouts", "standard", permission: "invoice.master.read") { req in try await InvoiceLayouts.getStandard(req) }
+        routes.on(.PATCH, "layouts", "standard", permission: "invoice.master.manage", body: .collect(maxSize: "16kb")) { req in try await InvoiceLayouts.updateStandard(req, layouts) }
+        routes.on(.POST, "layouts", "standard", "preview", permission: "invoice.master.read") { req in try await InvoiceLayouts.previewStandard(req, layouts) }
         routes.on(.GET, "layouts", "fonts", permission: "invoice.master.read") { req in try await InvoiceLayouts.listFonts(req, layouts) }
         routes.on(.POST, "layouts", "fonts", permission: "invoice.master.manage", body: .collect(maxSize: "6mb")) { req in try await InvoiceLayouts.uploadFont(req, layouts) }
         routes.on(.DELETE, "layouts", "fonts", ":sha256", permission: "invoice.master.manage") { req in try await InvoiceLayouts.deleteFont(req, layouts) }
