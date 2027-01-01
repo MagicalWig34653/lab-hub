@@ -229,7 +229,8 @@ export const systemApi = {
 /** Accounts of the installation (card 093FA4B6): operator only. */
 export const usersApi = {
 	list: () => request<{ items: ManagedUser[] }>('GET', '/operator/users'),
-	add: (body: { display_name: string; may_create_company: boolean }) => request<AccountLink>('POST', '/operator/users', body),
+	/** `id`: the same request under the same id adds nobody twice, see `CreateOnce`. */
+	add: (body: { display_name: string; may_create_company: boolean }, id: string) => request<AccountLink>('POST', '/operator/users', { id, ...body }),
 	update: (id: string, body: { display_name?: string; may_create_company?: boolean; disabled?: boolean; is_operator?: boolean }) =>
 		request<ManagedUser>('PATCH', `/operator/users/${id}`, body),
 	link: (id: string) => request<AccountLink>('POST', `/operator/users/${id}/link`),

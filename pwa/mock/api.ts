@@ -735,7 +735,7 @@ export function createMockApi(): MockApi {
 			const now = () => new Date().toISOString();
 			const info = (u: MockUser) => ({
 				id: u.id, display_name: u.display_name, handle: u.handle || undefined, state: u.disabled ? 'disabled' : u.handle ? 'active' : 'pending', is_operator: u.is_operator,
-				may_create_company: u.may_create_company, company_count: membershipsOf(u).length, last_seen_at: u.lastSeen, created_at: now(),
+				may_create_company: u.may_create_company, company_count: membershipsOf(u).length, last_seen_at: u.lastSeen, signed_in: [...sessions.values()].some((s) => s.userId === u.id), created_at: now(),
 				link_expires_at: [...invitations.values()].some((i) => i.userId === u.id && !i.used) ? new Date(Date.now() + 7 * 86400_000).toISOString() : undefined
 			});
 			const newLink = (u: MockUser) => {
@@ -751,8 +751,14 @@ export function createMockApi(): MockApi {
 			if (parts.length === 2 && method === 'POST') {
 				const name = String(body.display_name ?? '').trim();
 				if (!name || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
+				const known = users.find((u) => body.id && u.id === body.id);
+				if (known) {
+					if (known.handle || known.disabled || known.display_name !== name || known.may_create_company !== (body.may_create_company !== false)) throw new ProblemError(409, 'conflict', 'Konflikt');
+					return send(res, 201, newLink(known));
+				}
 				const added = newUser(`pending-${randomUUID()}`, name, false);
 				added.handle = '';
+				if (body.id) added.id = String(body.id);
 				added.may_create_company = body.may_create_company !== false;
 				return send(res, 201, newLink(added));
 			}

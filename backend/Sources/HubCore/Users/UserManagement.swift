@@ -44,6 +44,8 @@ struct ManagedUser: Content {
     let may_create_company: Bool
     let company_count: Int
     let last_seen_at: String?
+    /// Whether a browser session or an app of the person is still valid; the last activity alone does not tell.
+    let signed_in: Bool
     /// Set while a one-time link is still open.
     let link_expires_at: String?
     let created_at: String
@@ -98,6 +100,8 @@ enum UserManagement {
             SELECT u.id, u.display_name, u.handle, u.is_operator, u.may_create_company, u.disabled_at IS NOT NULL AS disabled, u.created_at,
               (SELECT count(*)::bigint FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = u.id AND t.disabled_at IS NULL) AS companies,
               (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS seen,
+              (EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > now())
+                OR EXISTS (SELECT 1 FROM device_tokens d WHERE d.user_id = u.id AND d.revoked_at IS NULL AND d.expires_at > now())) AS signed_in,
               (SELECT max(i.expires_at) FROM invitations i WHERE i.user_id = u.id AND i.tenant_id IS NULL AND i.used_at IS NULL AND i.expires_at > now()) AS link
             FROM users u WHERE u.deleted_at IS NULL AND (\(bind: id)::uuid IS NULL OR u.id = \(bind: id)::uuid)
             ORDER BY lower(u.display_name), u.id
@@ -108,7 +112,8 @@ enum UserManagement {
                                state: state, is_operator: try r.decode(column: "is_operator", as: Bool.self),
                                may_create_company: try r.decode(column: "may_create_company", as: Bool.self),
                                company_count: Int(try r.decode(column: "companies", as: Int64.self)),
-                               last_seen_at: try r.decode(column: "seen", as: Date?.self).map(iso), link_expires_at: try r.decode(column: "link", as: Date?.self).map(iso),
+                               last_seen_at: try r.decode(column: "seen", as: Date?.self).map(iso), signed_in: try r.decode(column: "signed_in", as: Bool.self),
+                               link_expires_at: try r.decode(column: "link", as: Date?.self).map(iso),
                                created_at: iso(try r.decode(column: "created_at", as: Date.self)))
         }
     }
@@ -188,13 +193,21 @@ enum UserManagement {
         for statement in statements { try await s.raw(statement).run() }
     }
 
-    static func add(name: String, mayCreateCompany: Bool, by actor: UUID, auth: AuthService, requestID: String, on db: any Database) async throws -> AccountLinkResponse {
-        try await inTransaction(db) { s in
+    /// `id`, chosen by the caller, makes a second try safe when the answer got lost: the same account, and a fresh link that ends the first one.
+    static func add(id: UUID? = nil, name: String, mayCreateCompany: Bool, by actor: UUID, auth: AuthService, requestID: String, on db: any Database) async throws -> AccountLinkResponse {
+        let id = id ?? UUID()
+        let added = try await inTransaction(db) { s -> AccountLinkResponse? in
             guard try await isInstanceOperator(actor, on: s) else { throw HubError(.forbidden, "forbidden") }
-            guard let row = try await s.raw("INSERT INTO users (display_name, may_create_company) VALUES (\(bind: name), \(bind: mayCreateCompany)) RETURNING id").first()
-            else { throw Abort(.internalServerError) }
-            let id = try row.decode(column: "id", as: UUID.self)
+            guard try await s.raw("""
+                INSERT INTO users (id, display_name, may_create_company) VALUES (\(bind: id), \(bind: name), \(bind: mayCreateCompany)) ON CONFLICT (id) DO NOTHING RETURNING id
+                """).first() != nil else { return nil }
             try await record("user.created", id, by: actor, requestID: requestID, on: s)
+            return AccountLinkResponse(user: id, try await auth.createAccountLink(for: id, by: actor, on: s), origin: auth.settings.origin)
+        }
+        if let added { return added }
+        return try await change(id, by: actor, on: db) { s, target in
+            guard target.pending, !target.disabled, target.name == name, target.mayCreateCompany == mayCreateCompany else { throw HubError(.conflict, "conflict") }
+            try await record("user.login_link_created", id, by: actor, requestID: requestID, on: s)
             return AccountLinkResponse(user: id, try await auth.createAccountLink(for: id, by: actor, on: s), origin: auth.settings.origin)
         }
     }
@@ -298,10 +311,12 @@ package func registerUserRoutes(_ app: Application) {
     users.get { req async throws -> [String: [ManagedUser]] in ["items": try await UserManagement.list(on: try sql(req.db))] }
     users.on(.POST) { req async throws -> Response in
         let b = try body(req)
-        for key in b.keys.sorted() where !["display_name", "may_create_company"].contains(key) { throw HubError.invalid(key, "unknown") }
+        for key in b.keys.sorted() where !["id", "display_name", "may_create_company"].contains(key) { throw HubError.invalid(key, "unknown") }
         let allowed = b["may_create_company"] ?? true
         guard let allowed = allowed as? Bool else { throw HubError.invalid("may_create_company") }
-        return try created(try await UserManagement.add(name: try UserManagement.name(b["display_name"]), mayCreateCompany: allowed, by: try req.requireAuth().user.id,
+        let id = (b["id"] as? String).flatMap(UUID.init(uuidString:))
+        guard b["id"] == nil || id != nil else { throw HubError.invalid("id") }
+        return try created(try await UserManagement.add(id: id, name: try UserManagement.name(b["display_name"]), mayCreateCompany: allowed, by: try req.requireAuth().user.id,
                                                         auth: try req.application.authService(), requestID: req.requestId, on: req.db))
     }
     users.patch(":user") { req async throws -> ManagedUser in

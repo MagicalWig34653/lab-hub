@@ -52,7 +52,20 @@ test('the operator adds Paula, she founds her own company and invites him with h
 	await lino.goto('/settings/users');
 	await lino.getByTestId('users-add').click();
 	await lino.getByTestId('users-name').fill('Paula Muster');
+	// The first answer gets lost after the server has added her: the second try finds the same account.
+	let lost = 0;
+	await lino.route('**/api/v1/operator/users', async (route) => {
+		if (route.request().method() !== 'POST' || lost++) return route.fallback();
+		expect((await route.fetch()).status()).toBe(201);
+		await route.abort('connectionreset');
+	});
 	await lino.getByTestId('users-create').click();
+	await expect(lino.getByTestId('error-banner')).toContainText('Ob Paula Muster angelegt wurde, ist unklar.');
+	await expect(row(lino, 'Paula Muster')).toHaveCount(1);
+	await shot(lino, '1a-antwort-verloren');
+	await lino.getByTestId('users-create').click();
+	await expect(lino.getByTestId('invite-result')).toBeVisible();
+	await expect(row(lino, 'Paula Muster')).toHaveCount(1);
 	await expect(row(lino, 'Paula Muster').getByTestId('user-state')).toHaveText('Link noch offen');
 	await shot(lino, '1-betreiber-fuegt-paula-hinzu');
 	const paula = await openLink(browser, await lino.getByTestId('invite-link').innerText(), 'paula');
@@ -117,6 +130,8 @@ test('the operator adds Paula, she founds her own company and invites him with h
 	await lino.getByTestId('user-actions-link').click();
 	await lino.getByTestId('user-dialog-confirm').click();
 	const again = await lino.getByTestId('invite-link').innerText();
+	await expect(row(lino, 'Paula Muster').getByTestId('user-state')).toHaveText(/^abgemeldet, zuletzt (heute|gestern)$/);
+	await shot(lino, '7a-nach-neuem-link');
 	await paula.goto('/dashboard');
 	await expect(paula).toHaveURL(/\/login/);
 	await paula.goto(again);
@@ -131,6 +146,16 @@ test('the operator adds Paula, she founds her own company and invites him with h
 	await expect(device.getByTestId('account-events')).toContainText('Neuer Anmelde-Link erzeugt, alle Sitzungen beendet');
 	await expect(device.getByTestId('passkey-list').getByRole('listitem')).toHaveCount(2);
 	await shot(device, '8-paula-sieht-den-vorgang');
+
+	// 7. Signed in again, then signed out everywhere: her row follows.
+	await lino.goto('/settings/users');
+	await expect(row(lino, 'Paula Muster').getByTestId('user-state')).toHaveText('gerade aktiv');
+	await row(lino, 'Paula Muster').getByTestId('user-actions').click();
+	await lino.getByTestId('user-actions-signOut').click();
+	await lino.getByTestId('user-dialog-confirm').click();
+	await expect(lino.getByTestId('users-done')).toHaveText('Paula Muster ist überall abgemeldet.');
+	await expect(row(lino, 'Paula Muster').getByTestId('user-state')).toHaveText(/^abgemeldet, zuletzt (heute|gestern)$/);
+	await shot(lino, '9-nach-ueberall-abmelden');
 	await other.close();
 	await paula.context().close();
 });

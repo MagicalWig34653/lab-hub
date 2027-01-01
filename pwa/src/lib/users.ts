@@ -9,10 +9,10 @@ const ACTIVE_MS = 5 * 60_000;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /** "active just now", "last active yesterday", else the date. */
-export function lastSeen(value: string | undefined, now: Date, locale: Locale, text: Text): string {
+export function lastSeen(value: string | undefined, now: Date, locale: Locale, text: Text, active = true): string {
 	const date = value ? new Date(value) : null;
 	if (!date || Number.isNaN(date.getTime())) return text('users.neverSeen');
-	if (now.getTime() - date.getTime() < ACTIVE_MS) return text('users.seenNow');
+	if (active && now.getTime() - date.getTime() < ACTIVE_MS) return text('users.seenNow');
 	const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
 	if (days <= 0) return text('users.seenToday');
 	if (days === 1) return text('users.seenYesterday');
@@ -27,6 +27,7 @@ export function companyCount(count: number, text: Text): string {
 export function stateText(user: ManagedUser, now: Date, locale: Locale, text: Text): string {
 	if (user.state === 'disabled') return text('users.blocked');
 	if (user.state === 'pending') return text(user.link_expires_at ? 'users.linkOpen' : 'users.linkExpired');
-	const seen = lastSeen(user.last_seen_at, now, locale, text);
+	// Signed out a moment ago is not active: then the last activity says only the day.
+	const seen = user.signed_in ? lastSeen(user.last_seen_at, now, locale, text) : user.last_seen_at ? text('users.signedOut', { seen: lastSeen(user.last_seen_at, now, locale, text, false) }) : text('users.neverSeen');
 	return user.is_operator ? text('users.operatorState', { seen }) : seen;
 }

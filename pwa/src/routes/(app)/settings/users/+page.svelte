@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { ApiError, usersApi, type AccountLink, type ManagedUser } from '#lib/api/client';
+	import { CreateOnce, isUnclear } from '#lib/api/create-once';
 	import ActionMenu, { type MenuAction } from '#lib/components/app/ActionMenu.svelte';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
@@ -33,6 +34,13 @@
 	let nameError = $state(false);
 	let addBusy = $state(false);
 	let addError = $state<string | null>(null);
+	// After a lost answer the second try gets the same account; what was corrected in between goes into it.
+	const newCreation = () =>
+		new CreateOnce<Parameters<typeof usersApi.add>[0], AccountLink>(usersApi.add, async (created, input) => {
+			await usersApi.update(created.id, input);
+			return created;
+		});
+	let creation = newCreation();
 	let nameInput = $state<HTMLInputElement | null>(null);
 
 	let step = $state<{ kind: Step; user: ManagedUser } | null>(null);
@@ -71,7 +79,7 @@
 		addBusy = true;
 		addError = null;
 		try {
-			showLink(await usersApi.add({ display_name: wanted, may_create_company: mayCreate }), wanted, t('users.linkNew'));
+			showLink(await creation.run({ display_name: wanted, may_create_company: mayCreate }), wanted, t('users.linkNew'));
 			name = '';
 			mayCreate = true;
 			adding = false;
@@ -79,7 +87,10 @@
 			showTop();
 		} catch (e) {
 			if (e instanceof ApiError && e.fieldErrors.some((f) => f.field === 'display_name')) nameError = true;
-			else addError = errorMessage(e);
+			else if (isUnclear(e)) {
+				addError = t('users.addUnclear', { name: wanted });
+				void load();
+			} else addError = errorMessage(e);
 		} finally {
 			addBusy = false;
 		}
@@ -187,10 +198,11 @@
 					{#if !adding}
 						<Button
 							onclick={() => {
+								creation = newCreation();
 								adding = true;
 								addError = null;
 							}}
-							data-testid="users-add">{t('users.add')}</Button>
+							class="h-auto min-h-10 max-w-full whitespace-normal" data-testid="users-add">{t('users.add')}</Button>
 					{/if}
 				</div>
 			</Card.Header>

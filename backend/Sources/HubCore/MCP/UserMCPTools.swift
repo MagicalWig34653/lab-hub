@@ -28,6 +28,7 @@ func userMCPTools(auth: AuthService?) -> [MCPTool] {
     }
     let userID = #""user_id":{"type":"string","format":"uuid"}"#
     let name = #""display_name":{"type":"string","minLength":1,"maxLength":80}"#
+    let newID = #""id":{"type":"string","format":"uuid","description":"Chosen by you. Send the same one again if the answer got lost: nobody is added twice, and the new link replaces the first"}"#
     let allowed = #""may_create_company":{"type":"boolean","description":"Whether the person may found an own company while belonging to none"}"#
     /// Tools with the account as their only argument.
     func onUser(_ tool: String, _ title: String, _ description: String, destructive: Bool = false,
@@ -50,9 +51,9 @@ func userMCPTools(auth: AuthService?) -> [MCPTool] {
         },
         MCPTool(name: "user_add", title: "Add a person",
                 description: "Adds an account without a company and returns a one-time link with which the person sets up the sign-in. Show the link only to the person who asked.",
-                scope: SystemScope.userManage, permission: "", readOnly: false, inputSchema: schema("\(name),\(allowed)", required: ["display_name"])) { context, arguments in
-            try arguments.only(["display_name", "may_create_company"])
-            return try mcpResult(try await UserManagement.add(name: try UserManagement.name(try arguments.requiredString("display_name", max: 80)),
+                scope: SystemScope.userManage, permission: "", readOnly: false, inputSchema: schema("\(newID),\(name),\(allowed)", required: ["display_name"])) { context, arguments in
+            try arguments.only(["id", "display_name", "may_create_company"])
+            return try mcpResult(try await UserManagement.add(id: try arguments.uuid("id"), name: try UserManagement.name(try arguments.requiredString("display_name", max: 80)),
                                                               mayCreateCompany: try arguments.bool("may_create_company") ?? true, by: context.user, auth: try service(),
                                                               requestID: context.requestID, on: context.db))
         },

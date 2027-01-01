@@ -200,6 +200,8 @@ test('every action on an account says what it does before and what it did afterw
 	await expect(dialog).toContainText('enden sofort');
 	await confirm.click();
 	await expect(done).toHaveText('Jonas Neu ist überall abgemeldet.');
+	await expect(row(page, 'Jonas Neu').getByTestId('user-state')).toHaveText('abgemeldet, zuletzt heute');
+	await pictures(page, '14-nach-abmelden');
 	await jonas.goto('/dashboard');
 	await expect(jonas).toHaveURL(/\/login/);
 
@@ -207,6 +209,8 @@ test('every action on an account says what it does before and what it did afterw
 	await expect(dialog).toContainText('sieht den Vorgang im eigenen Konto');
 	await confirm.click();
 	await expect(page.getByTestId('invite-result')).toContainText('Link für Jonas Neu');
+	await expect(row(page, 'Jonas Neu').getByTestId('user-state')).toHaveText('abgemeldet, zuletzt heute');
+	await pictures(page, '15-nach-neuem-link');
 	await jonas.goto(await page.getByTestId('invite-link').innerText());
 	await expect(jonas.getByRole('heading', { level: 1 })).toHaveText('Neuen Passkey anlegen');
 	await expect(jonas.getByLabel('Kennung')).toHaveCount(0);
@@ -303,4 +307,42 @@ test('refusals and failures name their reason', async ({ page, browser }) => {
 	await paula.goto('/settings/users');
 	await expect(paula.getByTestId('users-forbidden')).toBeVisible();
 	await paula.context().close();
+});
+
+test('an answer that gets lost while adding never adds the person twice', async ({ page }) => {
+	await bootstrap(page);
+	await page.goto('/settings/users');
+	let lost = 0;
+	await page.route('**/api/v1/operator/users', async (route) => {
+		if (route.request().method() !== 'POST' || lost++) return route.fallback();
+		await route.fetch(); // the server adds the person, only the answer does not arrive
+		await route.abort('connectionreset');
+	});
+	await page.getByTestId('users-add').click();
+	await page.getByTestId('users-name').fill('Paula Muster');
+	await page.getByTestId('users-create').click();
+	const form = page.getByTestId('users-form');
+	await expect(form.getByTestId('error-banner')).toContainText('Ob Paula Muster angelegt wurde, ist unklar.');
+	await expect(form.getByTestId('error-banner')).toContainText('noch einmal auf „Link erzeugen“');
+	await expect(row(page, 'Paula Muster')).toHaveCount(1);
+	await pictures(page, '16-antwort-verloren');
+
+	await page.getByTestId('users-create').click();
+	await expect(page.getByTestId('invite-result')).toContainText('Link für Paula Muster');
+	await expect(row(page, 'Paula Muster')).toHaveCount(1);
+	await expect(form).toHaveCount(0);
+	await pictures(page, '17-zweiter-versuch');
+
+	// The next person is somebody new, even with the same name.
+	await add(page, 'Paula Muster');
+	await expect(row(page, 'Paula Muster')).toHaveCount(2);
+});
+
+test('with doubled letters on a phone the button stays inside its card', async ({ page }) => {
+	await bootstrap(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/settings/users');
+	await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+	const inside = await page.getByTestId('users-add').evaluate((b) => b.getBoundingClientRect().right <= b.closest('[data-slot="card"]')!.getBoundingClientRect().right);
+	expect(inside).toBe(true);
 });
