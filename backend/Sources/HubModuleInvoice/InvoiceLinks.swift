@@ -172,7 +172,7 @@ enum InvoiceLinks {
         let body = try InvoiceValidation.body(req)
         let out: String = try await invoiceTransaction(req.db) { s in
             try await requireDocument(id, tenant: tenant, on: s)
-            if let first = Set(body.keys).subtracting(["target_id"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
+            try InvoiceValidation.onlyKeys(body, ["target_id"])
             guard case .string(let raw)? = body["target_id"] else { throw InvoiceError.invalid("target_id", "required") }
             guard let target = UUID(uuidString: raw), target != id else { throw InvoiceError.invalid("target_id") }
             guard try await s.raw("SELECT 1 AS x FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: target)").first() != nil

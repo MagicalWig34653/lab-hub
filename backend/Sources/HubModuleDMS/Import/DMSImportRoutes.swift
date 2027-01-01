@@ -11,12 +11,6 @@ private func importID(_ req: Request) throws -> UUID {
     return id
 }
 
-private func importJSON(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Response {
-    var headers = HTTPHeaders()
-    headers.contentType = .json
-    return Response(status: status, headers: headers, body: .init(data: try JSONEncoder().encode(body)))
-}
-
 struct DMSNoteOut: Content, Sendable {
     let id: UUID
     let body: String
@@ -30,15 +24,15 @@ extension DMSModule {
         let box = module.secretBox, policy = module.importPolicy
         routes.on(.POST, "imports", permission: "dms.import.manage") { req in
             guard let buffer = req.body.data, let object = StrictJSON.object(Data(buffer: buffer)) else { throw DMSError.invalid("body") }
-            return try importJSON(try await DMSImport.enqueue(object, tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId,
+            return try dmsJSON(try await DMSImport.enqueue(object, tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId,
                                                               box: box, policy: policy, on: req.db), status: .accepted)
         }
         routes.on(.GET, "imports", permission: "dms.import.read") { req in
-            try importJSON(["items": try await DMSImport.list(tenant: try req.requireTenant().tenantID, on: try sql(req.db))])
+            try dmsJSON(["items": try await DMSImport.list(tenant: try req.requireTenant().tenantID, on: try sql(req.db))])
         }
         routes.on(.GET, "imports", ":import", permission: "dms.import.read") { req in
             guard let out = try await DMSImport.load(try importID(req), tenant: try req.requireTenant().tenantID, on: try sql(req.db)) else { throw DMSError.notFound }
-            return try importJSON(out)
+            return try dmsJSON(out)
         }
         // Bericht (JSON-Datei): erst nach Ende des Laufs vorhanden (404 davor)
         routes.on(.GET, "imports", ":import", "report", permission: "dms.import.read") { req in
@@ -52,7 +46,7 @@ extension DMSModule {
             return Response(status: .ok, headers: headers, body: .init(string: report))
         }
         routes.on(.POST, "imports", ":import", "cancel", permission: "dms.import.manage") { req in
-            try importJSON(try await DMSImport.cancel(try importID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db))
+            try dmsJSON(try await DMSImport.cancel(try importID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db))
         }
         // Notizen eines Dokuments (aus dem Import; es gibt noch keine Schreibroute)
         routes.on(.GET, "documents", ":document", "notes", permission: "dms.document.read") { req in
@@ -66,7 +60,7 @@ extension DMSModule {
                 DMSNoteOut(id: try $0.decode(column: "id", as: UUID.self), body: try $0.decode(column: "body", as: String.self), noted_at: try $0.decode(column: "noted_at", as: Date?.self).map(iso),
                            origin: try $0.decode(column: "origin", as: String?.self), created_at: iso(try $0.decode(column: "created_at", as: Date.self)))
             }
-            return try importJSON(["items": items])
+            return try dmsJSON(["items": items])
         }
     }
 }

@@ -294,13 +294,6 @@ enum InvoiceDocuments {
         if let ifMatch, ifMatch != Int(try row.decode(column: "rev", as: Int32.self)) { throw HubError(.preconditionFailed, "precondition_failed") }
     }
 
-    /// `If-Match` trägt die zuletzt gelesene Revision (`rev`), mit oder ohne Anführungszeichen; fehlt der Kopf, gilt die bisherige Schreibweise ohne Prüfung.
-    private static func ifMatch(_ req: Request) throws -> Int? {
-        guard let raw = req.headers.first(name: .ifMatch) else { return nil }
-        guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw InvoiceError.invalid("If-Match") }
-        return rev
-    }
-
     // MARK: Routen
 
     static func list(_ req: Request) async throws -> Response {
@@ -407,7 +400,7 @@ enum InvoiceDocuments {
     }
 
     static func update(_ req: Request) async throws -> Response {
-        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try ifMatch(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try req.ifMatchRevision()
         let body = try InvoiceValidation.body(req)
         let kids = try children(req, body)
         return invoiceJSONResponse(try await invoiceTransaction(req.db) { s in try await modify(id, body, kids, ifMatch: match, caller, on: s) }, status: .ok)
@@ -446,7 +439,7 @@ enum InvoiceDocuments {
     static func delete(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
-        let match = try ifMatch(req)
+        let match = try req.ifMatchRevision()
         try await invoiceTransaction(req.db) { s in
             try await lockDraft(id, tenant: tenant, ifMatch: match, on: s)
             try await s.raw("DELETE FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run()
@@ -486,7 +479,7 @@ enum InvoiceDocuments {
     private static func calculate(_ req: Request, draft id: UUID?) async throws -> Response {
         let tenant = try req.requireTenant().tenantID
         let body = try InvoiceValidation.body(req)
-        if let first = Set(body.keys).subtracting(["lines"]).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
+        try InvoiceValidation.onlyKeys(body, ["lines"])
         let kids = try children(req, body)
         let s = try sql(req.db)
         let currency: String
@@ -544,7 +537,7 @@ enum InvoiceDocuments {
     /// Finalisiert einen Entwurf: Vorbedingungen prüfen, Nummer aus dem Hub-Zähler, Absender/Empfänger einfrieren, Hash, Status. Alles in einer Transaktion
     /// (mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel). Jeder Fehler rollt auch den Zähler zurück.
     static func finalize(_ req: Request) async throws -> Response {
-        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try ifMatch(req)
+        let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), match = try req.ifMatchRevision()
         let allowWithoutEInvoice: Bool
         if let value: String = req.query["allow_without_einvoice"] {
             guard let allowed = Bool(value) else { throw InvoiceError.invalid("allow_without_einvoice") }
