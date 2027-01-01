@@ -104,8 +104,8 @@ enum InvoicePreviewJob {
             let version: UUID?
             if let chosenLayout {
                 guard let v = try await InvoiceLayouts.latestVersion(layout: chosenLayout, tenant: tenant, on: s) else { throw InvoiceError.invalid("layout_id", "not_found") }
-                if try doc.decode(column: "kind", as: String.self) != "invoice", try await InvoiceLayouts.isPositional(chosenLayout, tenant: tenant, on: s) {
-                    throw InvoiceError.invalid("layout_id", "invoice_only")
+                if let only = try await InvoiceLayouts.onlyKind(chosenLayout, tenant: tenant, on: s), try doc.decode(column: "kind", as: String.self) != only {
+                    throw InvoiceError.invalid("layout_id", "kind_mismatch")
                 }
                 version = v
             } else {
