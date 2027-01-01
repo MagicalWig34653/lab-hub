@@ -116,8 +116,15 @@ enum DMSRules {
     static func requireRefs(_ a: RuleActions, tenant: UUID, on s: any SQLDatabase) async throws {
         if let id = a.document_type_id { try await DMSDocuments.requireRef("dms_document_types", id, tenant: tenant, field: "actions.document_type_id", on: s) }
         if let id = a.storage_path_id { try await DMSDocuments.requireRef("dms_storage_paths", id, tenant: tenant, field: "actions.storage_path_id", on: s) }
+        if let id = a.folder_id { try await DMSDocuments.requireRef("dms_folders", id, tenant: tenant, field: "actions.folder_id", on: s) }
         for id in a.tag_ids ?? [] { try await DMSDocuments.requireRef("dms_tags", id, tenant: tenant, field: "actions.tag_ids", on: s) }
         if let id = a.correspondent_id, !(try await ContactService.exists(id, tenant: tenant, on: s)) { throw DMSError.invalid("actions.correspondent_id", "unknown") }
+    }
+
+    static func requireRefs(_ c: RuleConditions, tenant: UUID, on s: any SQLDatabase) async throws {
+        for (i, condition) in c.conditions.enumerated() where condition.type == "correspondent_is" {
+            guard let id = condition.value.flatMap(UUID.init(uuidString:)), try await ContactService.exists(id, tenant: tenant, on: s) else { throw DMSError.invalid("conditions.conditions[\(i)].value", "unknown") }
+        }
     }
 
     private static func normalized(_ c: RuleConditions) -> RuleConditions {
@@ -143,7 +150,7 @@ enum DMSRules {
         let conditions = normalized(c), actions = normalized(a)
         let enabled = body.enabled ?? true
         return try await dmsTransaction(db) { _, s in
-            try await requireRefs(actions, tenant: tenant, on: s)
+            try await requireRefs(conditions, tenant: tenant, on: s); try await requireRefs(actions, tenant: tenant, on: s)
             try await requireFreeName(name, tenant: tenant, except: nil, on: s)
             guard let row = try await s.raw("""
                 INSERT INTO dms_rules (tenant_id, name, priority, enabled, mode, confidence, conditions, actions, created_by)
@@ -176,6 +183,7 @@ enum DMSRules {
         return try await dmsTransaction(db) { _, s in
             guard let cur = try await s.raw("SELECT mode, confidence::float8 AS confidence, conditions::text AS conditions, actions::text AS actions FROM dms_rules WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND deleted_at IS NULL FOR UPDATE").first()
             else { throw DMSError.notFound }
+            if let conditions { try await requireRefs(conditions, tenant: tenant, on: s) }
             if let actions { try await requireRefs(actions, tenant: tenant, on: s) }
             if let name { try await requireFreeName(name, tenant: tenant, except: id, on: s) }
             let curConditions = try decode(RuleConditions.self, try cur.decode(column: "conditions", as: String.self))
@@ -230,14 +238,14 @@ enum DMSRules {
             guard let c = draft.conditions else { throw DMSError.invalid("conditions", "required") }
             guard let a = draft.actions else { throw DMSError.invalid("actions", "required") }
             try RuleValidation.validate(c); try RuleValidation.validate(a)
-            try await requireRefs(a, tenant: tenant, on: s)
+            try await requireRefs(normalized(c), tenant: tenant, on: s); try await requireRefs(a, tenant: tenant, on: s)
             rule = RuleDefinition(id: UUID(), name: draft.name ?? "Entwurf", priority: 0, mode: try RuleValidation.validate(mode: draft.mode), confidence: try RuleValidation.validate(confidence: draft.confidence),
                                   version: 1, conditions: normalized(c), actions: normalized(a))
         }
         let n = limit ?? previewDefaultLimit
         guard (1...previewMaxLimit).contains(n) else { throw DMSError.invalid("limit") }
         let rows = try await s.raw("""
-            SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id,
+            SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id, d.folder_id,
               (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
                  AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
               COALESCE((SELECT array_agg(t.tag_id) FROM dms_document_tags t WHERE t.document_id = d.id), ARRAY[]::uuid[]) AS tag_ids,
@@ -247,6 +255,7 @@ enum DMSRules {
               (SELECT i.sender FROM dms_ingest_items i WHERE i.document_id = d.id ORDER BY i.created_at, i.id LIMIT 1) AS sender
             FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL ORDER BY d.created_at DESC, d.id DESC LIMIT \(bind: n)
             """).all()
+        let names = try await DMSClassify.correspondentNames([rule], tenant: tenant, on: s), keys = names.isEmpty ? [] : try await ContactService.matchKeys(tenant: tenant, on: s)
         let deadline = Date().addingTimeInterval(previewBudget)
         var items: [DMSRulePreviewOut.Item] = []
         var checked = 0, matched = 0, timedOut = 0
@@ -256,9 +265,11 @@ enum DMSRules {
             checked += 1
             let state = DocumentState(title: try row.decode(column: "title", as: String.self), docDate: try row.decode(column: "doc_date", as: String?.self),
                                       typeID: try row.decode(column: "document_type_id", as: UUID?.self), pathID: try row.decode(column: "storage_path_id", as: UUID?.self),
-                                      correspondentID: try row.decode(column: "correspondent_id", as: UUID?.self), tagIDs: Set(try row.decode(column: "tag_ids", as: [UUID].self)))
-            let context = RuleContext(text: try row.decode(column: "text", as: String?.self) ?? "", filename: try row.decode(column: "filename", as: String?.self),
-                                      source: try row.decode(column: "source", as: String.self), sender: try row.decode(column: "sender", as: String?.self), current: state)
+                                      folderID: try row.decode(column: "folder_id", as: UUID?.self), correspondentID: try row.decode(column: "correspondent_id", as: UUID?.self), tagIDs: Set(try row.decode(column: "tag_ids", as: [UUID].self)))
+            let text = try row.decode(column: "text", as: String?.self) ?? ""
+            let context = RuleContext(text: text, filename: try row.decode(column: "filename", as: String?.self),
+                                      source: try row.decode(column: "source", as: String.self), sender: try row.decode(column: "sender", as: String?.self), current: state,
+                                      correspondent: DMSClassify.correspondent(state.correspondentID, text: text, keys: keys, names: names))
             switch DMSRuleEngine.evaluate(rule, context: context) {
             case .timedOut: timedOut += 1
             case .noMatch: break

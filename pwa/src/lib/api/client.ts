@@ -26,6 +26,7 @@ export type DmsDocumentSource = Schemas['DmsDocumentSource'];
 export type DmsCurrencyTotal = Schemas['DmsCurrencyTotal'];
 export type DmsStats = Schemas['DmsStats'];
 export type DmsSavedView = Schemas['DmsSavedView'];
+export type DmsFolder = Schemas['DmsFolder'];
 export type DmsSavedViewFilter = Schemas['DmsSavedViewFilter'];
 export type DmsBulkResult = Schemas['DmsBulkResult'];
 export type DmsBulkTarget = { id: string; rev: number };
@@ -449,6 +450,8 @@ export const dmsApi = {
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk`, { documents, ...changes }),
 	bulkTrash: (tenant: string, documents: DmsBulkTarget[], reason: string) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk-trash`, { documents, reason }),
+	/** Folder tree of the company, parents first. */
+	folders: (tenant: string) => request<{ items: DmsFolder[] }>('GET', `/tenants/${tenant}/dms/folders`),
 	/** WP-PA5: saved views of the signed-in user. */
 	views: (tenant: string) => request<{ items: DmsSavedView[] }>('GET', `/tenants/${tenant}/dms/views`),
 	createView: (tenant: string, name: string, filter: DmsSavedViewFilter) =>
