@@ -41,7 +41,6 @@ enum DMSExport {
     static let kind = "dms.export"
     static let advisorKind = "dms.advisor_export"
     static let maxAttempts = 3
-    static let maxDocuments = 20_000
     static let format = "labhub-dms-export/1"
 
     private struct Supplement: Decodable { let report_files: [String: Data]? }
@@ -54,7 +53,7 @@ enum DMSExport {
         var p = params
         p.advisor_year = reportYear
         if let ids = p.document_ids {
-            guard (!ids.isEmpty || reportYear != nil), ids.count <= maxDocuments else { throw DMSError.invalid("document_ids") }
+            guard !ids.isEmpty || reportYear != nil else { throw DMSError.invalid("document_ids") }
             p.document_ids = Array(Set(ids)).sorted { $0.uuidString < $1.uuidString }
         }
         if let d = p.date_from { p.date_from = try DMSError.date(d, "date_from") }
@@ -164,10 +163,9 @@ enum DMSExport {
               AND (\(bind: params.document_type_id)::uuid IS NULL OR d.document_type_id = \(bind: params.document_type_id)::uuid)
               AND (\(bind: params.date_from)::text IS NULL OR COALESCE(d.doc_date, (d.received_at AT TIME ZONE 'UTC')::date) >= \(bind: params.date_from)::text::date)
               AND (\(bind: params.date_to)::text IS NULL OR COALESCE(d.doc_date, (d.received_at AT TIME ZONE 'UTC')::date) <= \(bind: params.date_to)::text::date)
-            ORDER BY d.asn NULLS LAST, d.created_at, d.id LIMIT \(bind: maxDocuments + 1)
+            ORDER BY d.asn NULLS LAST, d.created_at, d.id
             """).all().map { DocRow(id: try $0.decode(column: "id", as: UUID.self), title: try $0.decode(column: "title", as: String.self), docDate: try $0.decode(column: "doc_date", as: String?.self),
                                     typeName: try $0.decode(column: "type_name", as: String?.self), asn: try $0.decode(column: "asn", as: Int64?.self)) }
-        if docs.count > maxDocuments { try await fail(id, tenant: tenant, code: "export_too_large", on: s); throw PermanentJobError(code: "export_too_large") }
 
         let workDir = URL(fileURLWithPath: tempRoot, isDirectory: true).appendingPathComponent("lh-export-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

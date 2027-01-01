@@ -220,6 +220,22 @@ Events (veröffentlicht): `dms.document.received`, `dms.document.classified`, `d
 
 **Herkunft (Karte E48E431C).** Die Einzelansicht und MCP `dms_get_document` liefern `origin`: Art, Eingang, Dateiname und, soweit gespeichert, Nummer in Paperless, Absender, Betreff und Datum der Mail sowie die Person, die hochgeladen oder importiert hat.
 
+### 9.1 Mengengrenzen (Karte E48E431C)
+Weggefallen sind die willkürlichen Grenzen: 200 Dokumente je Sammelbearbeitung (die Oberfläche sendet Blöcke), 200 wirksame Regeln, 200 Regeln in der Liste, 20 Tags je Regel, 10 Tags im Filter, 500 Funde je Integritätsprüfung, 100 Einträge im Löschprotokoll (jetzt seitenweise), 20.000 Dokumente und 65.535 Dateien oder 4 GiB je Export (ZIP64), 20.000 Funde im Import-Bericht.
+
+Diese Grenzen bleiben, und die Meldung oder die Seite nennt sie:
+
+| Grenze | Warum |
+|---|---|
+| 200 Dokumente je einzelnem Schnittstellen-Aufruf | hält Datenbank-Transaktionen kurz; für Nutzer unsichtbar |
+| 20 Bedingungen je Regel, 200 Zeichen je Regex | begrenzt die Rechenzeit je Dokument; weitere Bedingungen in eine zweite Regel |
+| 50 Quellen je Firma | jede Quelle hält eine Verbindung zum Postfach oder Ordner offen |
+| 500 Seiten je Scan | begrenzt den Speicher beim Zusammensetzen |
+| 20 mögliche Duplikate je Dokument | Vorschlagsliste mit den ähnlichsten zuerst, kein Bestand |
+| 20 häufigste Werte je Filterleiste der Suche | Schnellauswahl; die vollständige Liste steht unter „Weitere Filter“ |
+| 4 GiB je einzelner Datei im Export | größer als jeder erlaubte Upload |
+| Dateigröße, Mail-Zerlegung, Textlängen, Anmeldeversuche | Schutz vor Überlast und Missbrauch |
+
 ## 10. Import aus Paperless-ngx (Migrationsweg)
 
 Umgesetzt in WP-D6 (Handoff `docs/handoff/WP-D6.md`). Quelle ist ein **Export des Kunden** (Verzeichnis von `document_exporter`: `manifest.json` + Dateien) **oder** die REST-API einer Instanz (nur GET, Token); niemals deren Datenbank. Entwicklung und Tests ausschließlich mit synthetischer Fixture (`backend/Tests/Fixtures/paperless-synthetic/`, per `generate.py` selbst erzeugt, 10 erfundene Dokumente) und einem Mock-API-Server. Das Manifest-/API-Format ist aus der Funktionsbeschreibung abgeleitet und **gegen eine echte Instanz noch nicht verifiziert** (nur bekannte Felder werden gelesen, Unbekanntes wird übersprungen). Paperless ist GPL-3.0: kein Code, keine Texte, keine Testdaten übernommen.

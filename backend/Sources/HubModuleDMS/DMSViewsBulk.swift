@@ -59,7 +59,9 @@ enum DMSSavedViews {
         for (key, value) in raw {
             guard filterKeys.contains(key) else { throw DMSError.invalid("filter.\(key)", "unknown_field") }
             guard case .string(let text) = value else { throw DMSError.invalid("filter.\(key)", "wrong_type") }
-            guard text.count <= 500 else { throw DMSError.invalid("filter.\(key)", "too_long") }
+            // The tags are a list of ids; the length only keeps the address of the view usable.
+            let most = key == "tags" ? 8_000 : 500
+            guard text.count <= most else { throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "filter.\(key)", code: "too_long", max: most)]) }
             filter[key] = text
         }
         let json = String(decoding: try JSONEncoder().encode(filter), as: UTF8.self)

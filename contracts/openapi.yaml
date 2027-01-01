@@ -2451,7 +2451,7 @@ paths:
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
-        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen" }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
         - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
         - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
@@ -2494,7 +2494,7 @@ paths:
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
-        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen" }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
         - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
         - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
@@ -2584,10 +2584,12 @@ paths:
   /api/v1/tenants/{tenant}/dms/deletion-log:
     get:
       operationId: listDmsDeletionLog
-      summary: Loeschprotokoll, neueste 100 Eintraege (Berechtigung dms.document.trash)
+      summary: Loeschprotokoll, neueste zuerst, seitenweise (Berechtigung dms.document.trash)
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
       responses:
         "200":
           description: Eintraege
@@ -2598,6 +2600,7 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/DmsDeletionLogEntry" } }
+                  next_cursor: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -6703,7 +6706,7 @@ components:
         q: { type: string, maxLength: 500 }
         type: { type: string, maxLength: 500 }
         corr: { type: string, maxLength: 500 }
-        tags: { type: string, maxLength: 500 }
+        tags: { type: string, maxLength: 8000 }
         from: { type: string, maxLength: 500 }
         to: { type: string, maxLength: 500 }
         trash: { type: string, maxLength: 500 }
@@ -6919,7 +6922,7 @@ components:
     DmsExportParams:
       type: object
       properties:
-        document_ids: { type: array, items: { type: string, format: uuid }, maxItems: 20000, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
+        document_ids: { type: array, items: { type: string, format: uuid }, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
         date_from: { type: string, format: date }
         date_to: { type: string, format: date }
         document_type_id: { type: string, format: uuid }
@@ -6969,7 +6972,7 @@ components:
       properties:
         correspondent_id: { type: string, format: uuid }
         document_type_id: { type: string, format: uuid }
-        tag_ids: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        tag_ids: { type: array, items: { type: string, format: uuid } }
         storage_path_id: { type: string, format: uuid }
         doc_date: { type: string, description: "extracted (erstes gueltiges Datum im Text) oder yyyy-MM-dd" }
         title_template: { type: string, maxLength: 300, description: "Platzhalter {filename}, {match}, {date}" }

@@ -236,7 +236,7 @@ enum DMSSources {
         do {
             return try await dmsTransaction(db) { _, s in
                 let count = try await s.raw("SELECT count(*)::bigint AS n FROM dms_sources WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "n", as: Int64.self) ?? 0
-                guard count < Int64(maxPerTenant) else { throw HubError(.conflict, "conflict", detail: "source_limit") }
+                guard count < Int64(maxPerTenant) else { throw HubError(.conflict, "conflict", detail: "source_limit", errors: [FieldError(field: "sources", code: "source_limit", max: maxPerTenant)]) }
                 let secret = try password.map { try box!.seal($0, tenant: tenant, source: id) }
                 try await s.raw("""
                     INSERT INTO dms_sources (id, tenant_id, kind, name, config, secret_enc, enabled, created_by)

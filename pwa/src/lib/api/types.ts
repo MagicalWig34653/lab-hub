@@ -1757,7 +1757,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Loeschprotokoll, neueste 100 Eintraege (Berechtigung dms.document.trash) */
+        /** Loeschprotokoll, neueste zuerst, seitenweise (Berechtigung dms.document.trash) */
         get: operations["listDmsDeletionLog"];
         put?: never;
         post?: never;
@@ -10341,7 +10341,7 @@ export interface operations {
                 document_type_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
-                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen */
+                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
                 tag_id?: string;
                 /** @description doc_date >= (inklusive) */
                 date_from?: string;
@@ -10397,7 +10397,7 @@ export interface operations {
                 document_type_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
-                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen */
+                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
                 tag_id?: string;
                 /** @description doc_date >= (inklusive) */
                 date_from?: string;
@@ -10536,7 +10536,11 @@ export interface operations {
     };
     listDmsDeletionLog: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaker Cursor aus next_cursor der vorigen Seite. */
+                cursor?: components["parameters"]["Cursor"];
+            };
             header?: never;
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
@@ -10554,6 +10558,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["DmsDeletionLogEntry"][];
+                        next_cursor?: string | null;
                     };
                 };
             };

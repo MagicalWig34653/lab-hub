@@ -255,7 +255,7 @@ public struct DMSModule: HubModule {
                                               defaultYears: years, config: try module.objectStore.get(), db: req.db, logger: req.logger))
         }
         routes.on(.GET, "deletion-log", permission: "dms.document.trash") { req in
-            try dmsJSON(["items": try await DMSRetention.log(tenant: try req.requireTenant().tenantID, on: try sql(req.db))])
+            try dmsJSON(try await DMSRetention.log(tenant: try req.requireTenant().tenantID, page: try HubPageRequest(req), on: try sql(req.db)))
         }
         routes.on(.POST, "integrity-runs", permission: "dms.integrity.run") { req in
             try dmsJSON(try await DMSIntegrity.enqueue(tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db), status: .accepted)
