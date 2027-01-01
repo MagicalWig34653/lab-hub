@@ -238,6 +238,8 @@ enum InvoiceReportCalculator {
         "Nicht enthalten: degressive AfA und Sonderabschreibungen (§ 7g EStG) sowie der Restbuchwert beim Abgang eines Anlageguts. Diese Fälle außerhalb des Hubs berücksichtigen."
     ]
 
+    static let accrualCreditNoteHint = "Gutschriften stehen im Zeitraum der ursprünglichen Leistung. Bei einem späteren Nachlass oder einer Rückzahlung gehört die Minderung in den Zeitraum dieser Änderung (§ 17 UStG). Bitte vor der Voranmeldung prüfen."
+
     static func cents(_ v: Decimal) -> Decimal { InvoiceRounding.default.apply(v) }
     private static func fmt(_ v: Decimal) -> String { InvoiceDecimal.string(v, scale: 2) }
     private static func rateText(_ v: Decimal) -> String { "\(v)" }

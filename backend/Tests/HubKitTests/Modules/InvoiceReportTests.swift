@@ -8,6 +8,8 @@ import SQLKit
 /// WP-R7: Ausgaben (CRUD) und Berichte EÜR/USt über HTTP gegen echtes Postgres (zwei Instanzen). Nur synthetische Daten.
 final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
 
+    static let creditNoteHint = "Gutschriften stehen im Zeitraum der ursprünglichen Leistung. Bei einem späteren Nachlass oder einer Rückzahlung gehört die Minderung in den Zeitraum dieser Änderung (§ 17 UStG). Bitte vor der Voranmeldung prüfen."
+
     var expenses: (Setup) -> String { { $0.base + "/expenses" } }
 
     func expense(_ s: Setup, _ gross: String, rate: String = "19", date: String = "2026-03-11", paid: String? = "2026-03-12", category: String = "office",
@@ -65,6 +67,21 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         XCTAssertEqual(num(february.json["output_tax"]), dec("38"))
         let comparison = try await report(s, "vat?period=2026-01&basis=accrual")
         XCTAssertEqual(num(comparison.json["output_tax"]), dec("38"))
+
+        // The credit note period hint applies to accrual taxation only, and not to the income report.
+        func hints(_ r: Resp) -> Int { (r.json["notes"] as? [String] ?? []).filter { $0 == Self.creditNoteHint }.count }
+        XCTAssertEqual(hints(december), 1)
+        XCTAssertEqual((december.json["notes"] as? [String])?.first, Self.creditNoteHint)
+        XCTAssertEqual(hints(comparison), 1)
+        XCTAssertEqual(hints(january), 0)
+        try await aEq(hints(try await report(s, "euer?year=2026")), 0)
+        var headers = HTTPHeaders()
+        headers.bearerAuthorization = BearerAuthorization(token: s.token)
+        for (path, expected) in [("vat?period=2025-12", true), ("vat?period=2026-01", false)] {
+            try await app2.test(.GET, s.base + "/reports/" + path + "&format=csv", headers: headers) { response async throws in
+                XCTAssertEqual(String(decoding: response.body.readableBytesView, as: UTF8.self).contains(Self.creditNoteHint), expected, path)
+            }
+        }
 
         let member = try await addUser("member", handle: "report-member", tenant: s.w.tenantA, by: s.w.alice)
         try await aEq((try await call(app2, .PUT, settings, json: ["vat_basis": "accrual"], token: member.token)).status, .forbidden)
@@ -223,7 +240,11 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         try await aEq((try await call(app1, .POST, s.base + "/reports/euer/pdf?year=2026", token: viewer.token)).status, .forbidden)
         try await aEq((try await call(app2, .GET, path, token: viewer.token)).status, .forbidden)
 
-        _ = try await taxedInvoice(s, net: "100", rate: "19")
+        let invoiceID = try await taxedInvoice(s, net: "100", rate: "19")
+        let credit = try await creditNote(s, invoiceID)
+        let creditID = try XCTUnwrap(credit.json["id"] as? String, "\(credit.json)")
+        try await aEq((try await finalize(s, creditID)).status, .ok)
+        _ = try await taxedInvoice(s, net: "250", rate: "19", date: "2026-04-02")
         let vat = try await call(app2, .POST, s.base + "/reports/vat/pdf?period=2026", token: s.token)
         XCTAssertEqual(vat.status, .accepted)
         let vatID = try XCTUnwrap(vat.json["id"] as? String)
@@ -252,7 +273,7 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
         var headers = HTTPHeaders()
         headers.bearerAuthorization = BearerAuthorization(token: s.token)
         let reports = [(path, "Einnahmenüberschussrechnung", "23.80", "euer-report.pdf"),
-                       (s.base + "/reports/pdf/" + vatID, "Umsatzsteuerbericht", "19.00", "ust-report.pdf")]
+                       (s.base + "/reports/pdf/" + vatID, "Umsatzsteuerbericht", "47.50", "ust-report.pdf")]
         for (download, title, amount, filename) in reports {
             try await app2.test(.GET, download, headers: headers) { response async throws in
                 XCTAssertEqual(response.status, .ok)
@@ -271,6 +292,8 @@ final class InvoiceReportTests: InvoicePaymentTestBase, @unchecked Sendable {
                 XCTAssertEqual(result.exitCode, 0)
                 XCTAssertTrue(result.stdout.contains(title))
                 XCTAssertTrue(result.stdout.contains(amount))
+                let flat = result.stdout.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                XCTAssertEqual(flat.contains(Self.creditNoteHint), title == "Umsatzsteuerbericht", title)
             }
         }
     }
