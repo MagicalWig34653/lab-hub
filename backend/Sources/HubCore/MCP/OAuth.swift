@@ -238,32 +238,20 @@ enum OAuth {
         let redirect = URLComponents(string: try row.decode(column: "redirect_uri", as: String.self))
         let preselected = Set(try row.decode(column: "scopes", as: [String].self)), requested = try row.decode(column: "requested_scopes", as: [String].self)
         var offered = (requested.isEmpty ? mcpScopes(registry) : requested).filter { isOperator || !SystemScope.all.contains($0) }
-<<<<<<< HEAD
-        if !TenantScope.all.isDisjoint(with: offered) {
-            let memberships = try await TenancyService.memberships(of: user, on: db)
-            let permissions = Set(memberships.flatMap { TenantScope.granted(to: $0.role) })
-            offered.removeAll { TenantScope.all.contains($0) && !permissions.contains($0) }
-        }
-        // Access to the instance, webhooks and members requires an explicit choice.
-        let scopes: [[String: Any]] = offered.map { scope in
-            let instance = SystemScope.all.contains(scope)
-            return ["name": scope, "selected": !instance && !TenantScope.all.contains(scope) && preselected.contains(scope), "instance": instance]
-=======
-        // Where the person can grant each access: the module is effective in the company, webhook access needs the role there.
+        // Where the person can grant each access: the module is effective in the company, core access needs the role there.
         var tenants = [String: [String]]()
         for membership in try await TenancyService.memberships(of: user, on: db) {
             let effective = Set(try await ModuleService.statuses(registry, tenant: membership.tenantID, on: s).filter(\.effective).map(\.key))
-            let permissions = Permissions.of(membership.role)
+            let permissions = TenantScope.granted(to: membership.role)
             for scope in offered where !SystemScope.all.contains(scope) {
                 if owner(of: scope, registry).map(effective.contains) ?? permissions.contains(scope) { tenants[scope, default: []].append(membership.tenantID.uuidString) }
             }
         }
-        offered.removeAll { WebhookPermission.all.contains($0) && tenants[$0] == nil }
-        // Instance access, webhook access and every change require an explicit choice.
+        offered.removeAll { TenantScope.all.contains($0) && tenants[$0] == nil }
+        // Instance access, access to webhooks and members, and every change require an explicit choice.
         let harmless = preselectable(registry)
         let scopes: [[String: Any]] = offered.map { scope in
             ["name": scope, "selected": harmless.contains(scope) && preselected.contains(scope), "instance": SystemScope.all.contains(scope), "tenants": tenants[scope] ?? []]
->>>>>>> origin/main
         }
         return ["id": id.uuidString, "client_name": try row.decode(column: "name", as: String.self),
                 "redirect_host": (redirect?.host ?? "") + (redirect?.port.map { ":\($0)" } ?? ""), "scopes": scopes,
@@ -288,19 +276,10 @@ enum OAuth {
                 guard let role = try await TenancyService.role(of: user, in: tenant, on: s) else { throw HubError(.notFound, "not_found") }
                 guard TenantScope.all.intersection(chosen).isSubset(of: TenantScope.granted(to: role))
                 else { throw HubError(.forbidden, "forbidden") }
-<<<<<<< HEAD
-                // Jeder gewählte Scope braucht sein Modul im Mandanten.
-                let effective = try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key)
-                let coreScopes = TenantScope.all.union(SystemScope.all)
-                guard chosen.allSatisfy({ scope in coreScopes.contains(scope) || registry.modules.contains { $0.tokenScopes.contains(scope) && effective.contains($0.key) } }) else {
-                    throw HubError(.notFound, "module_disabled")
-                }
-=======
                 // Every chosen scope needs its module in the company; the answer names what is missing.
                 let effective = Set(try await ModuleService.statuses(registry, tenant: tenant, on: s).filter(\.effective).map(\.key))
                 let disabled = chosen.compactMap { scope in owner(of: scope, registry).flatMap { effective.contains($0) ? nil : FieldError(field: scope, code: $0) } }
                 guard disabled.isEmpty else { throw HubError(.notFound, "module_disabled", errors: disabled) }
->>>>>>> origin/main
                 tenantID = tenant
             }
             guard let consumed = try await s.raw("UPDATE oauth_requests SET decided_at = now() WHERE id = \(bind: id) AND decided_at IS NULL AND expires_at > now() RETURNING id").first(),

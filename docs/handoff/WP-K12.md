@@ -7,7 +7,7 @@ Stand 2027-01-01. Server und MCP: PR #152. Oberfläche: PR #155.
 - Betreiber: Nutzer hinzufügen (Einmal-Link, ohne Firma), umbenennen, neuer Anmelde-Link, überall abmelden, eigene Firma erlauben, sperren, Betreiberrecht, löschen.
 - Jede Person: ohne Firma eine eigene anlegen, Einladungen annehmen oder ablehnen, eine Firma verlassen, sehen, was der Betreiber am eigenen Konto geändert hat.
 - Inhaber: vorhandene Konten per Kennung einladen, offene Einladungen sehen und zurückziehen.
-- Einstieg im Code: `HubCore/Users/UserManagement.swift`, `HubCore/Tenancy/CompanyInvitations.swift`, `HubCore/MCP/UserMCPTools.swift`; Migration `031_user_management`.
+- Einstieg im Code: `HubCore/Users/UserManagement.swift`, `HubCore/Tenancy/CompanyInvitations.swift`, `HubCore/MCP/UserMCPTools.swift`; Migration `032_user_management`.
 
 ## Sicherheitsprüfung
 

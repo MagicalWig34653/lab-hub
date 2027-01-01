@@ -9,7 +9,7 @@ import Vapor
 /// Expand-only. An account may exist before its first sign-in (`handle` is empty until then). An invitation with `user_id`
 /// belongs to that account: without a tenant it is the account's own sign-in link, with a tenant an invitation into the company.
 struct CreateUserManagement: AsyncMigration {
-    let name = "031_user_management"
+    let name = "032_user_management"
     func prepare(on db: any Database) async throws {
         try await run(db, [
             "ALTER TABLE users ALTER COLUMN handle DROP NOT NULL",

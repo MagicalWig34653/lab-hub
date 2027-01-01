@@ -358,7 +358,7 @@ final class UserManagementTests: UserManagementTestBase, @unchecked Sendable {
     func testMigrationRevertsAndRunsAgain() async throws {
         let lino = try await bootstrap(app1, VirtualAuthenticator(), handle: "lino")
         _ = try await addPerson("Noch offen", by: lino)
-        XCTAssertEqual(CreateUserManagement().name, "031_user_management")
+        XCTAssertEqual(CreateUserManagement().name, "032_user_management")
         try await CreateUserManagement().revert(on: app1.db(.psql))
         try await aEq(try await scalar("SELECT count(*)::bigint AS v FROM users", as: Int64.self), 1, "an account without handle cannot exist before")
         try await CreateUserManagement().prepare(on: app1.db(.psql))
