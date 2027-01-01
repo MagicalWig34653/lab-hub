@@ -83,7 +83,6 @@ struct ReceiptDetector: DocumentDetector {
     private static let subtotal = Rx("zwischensumme|subtotal|teilsumme")
     private static let taxLine = Rx("(?:(?:mwst|ust|steuer|vat|tax|mw\\.?st\\.?)\\s{0,3})?(?:[A-D]\\s{1,3})?(7|19)(?:[,.]0{1,2})?\\s?%")
     private static let change = Rx("(?<![\\p{L}])(?:rückgeld|wechselgeld|change(?:\\s{1,3}due)?|cash\\s{1,3}tendered|gegeben)(?![\\p{L}])")
-    private static let payLabel = Rx("(?:zahlart|zahlungsart|bezahlt\\s{1,3}mit|payment(?:\\s{1,3}method)?|paid\\s{1,3}by|tender)\\s{0,3}[:|]?")
     private static let tse = Rx("(?<![\\p{L}])(?:tse|seriennummer\\s{1,3}kasse|kassen-?seriennummer|kassenid|kasse\\s{1,3}\\d|kassierer|bediener|filiale|terminal-?id|trace-?nr)(?![\\p{L}])")
     private static let thanks = Rx("vielen\\s{1,3}dank\\s{1,3}für\\s{1,3}ihren\\s{1,3}(?:einkauf|besuch)|danke\\s{1,3}für\\s{1,3}ihren\\s{1,3}einkauf|thank\\s{1,3}you\\s{1,3}for\\s{1,3}(?:shopping|your\\s{1,3}purchase|your\\s{1,3}visit)|bis\\s{1,3}bald")
     private static let itemLine = Rx("^[ \\t]{0,3}(?:\\d+\\s?x?\\s?)?[\\p{L}][^\\n]{1,40}?\\s{1,3}\\d{1,4}[,.]\\d{2}\\s?(?:€|EUR|[A-D])?[ \\t]{0,3}$", multiline: true)
