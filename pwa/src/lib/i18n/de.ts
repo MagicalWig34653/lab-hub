@@ -653,6 +653,21 @@ export const de = {
 	'error.tenant_required': 'Es ist keine Firma ausgewählt.',
 	'error.too_many_requests': 'Zu viele Anfragen. Bitte warte einen Moment.',
 	'error.unauthorized': 'Nicht angemeldet.',
+	'error.field.required': 'Eine Pflichtangabe fehlt.',
+	'error.field.too_long': 'Ein Text ist zu lang.',
+	'error.field.too_many': 'Es sind zu viele Einträge auf einmal.',
+	'error.field.too_many_max': 'Es sind zu viele Einträge auf einmal, höchstens {max} sind möglich.',
+	'error.field.duplicate': 'Ein Eintrag kommt doppelt vor.',
+	'error.field.taken': 'Dieser Name ist schon vergeben.',
+	'error.field.unknown': 'Ein ausgewählter Eintrag ist nicht mehr vorhanden.',
+	'error.field.unknown_target': 'Das ausgewählte Ziel ist nicht mehr vorhanden.',
+	'error.field.overlaps_add': 'Dasselbe Tag soll hinzugefügt und entfernt werden.',
+	'error.field.exclusive_group': 'Aus einer Tag-Gruppe ist nur ein Tag möglich.',
+	'error.field.tag_group_exclusive': 'Aus einer Tag-Gruppe ist nur ein Tag möglich.',
+	'error.field.invalid_amount': 'Ein Betrag ist nicht lesbar.',
+	'error.field.https_required': 'Die Adresse muss mit https beginnen.',
+	'error.field.disabled_by_operator': 'Der Betreiber hat das abgeschaltet.',
+	'error.field.exceeds_operator_limit': 'Der Wert liegt über der Grenze des Betreibers.',
 	'error.validation_failed': 'Die Eingabe ist ungültig.'
 };
 

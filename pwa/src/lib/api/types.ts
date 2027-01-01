@@ -1682,6 +1682,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/search/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alle Treffer einer Suche als Ziele der Sammelbearbeitung (Berechtigung dms.document.read)
+         * @description Dieselben Filter wie GET search, ohne Seiten und ohne Obergrenze: id, rev und Titel je Treffer, neueste zuerst.
+         *     Damit meint "Alle auswaehlen" alle Treffer; documents/bulk und documents/bulk-trash nehmen die Ziele in Bloecken zu hoechstens 200.
+         */
+        get: operations["listDmsSearchSelection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/documents/{document}/retention": {
         parameters: {
             query?: never;
@@ -4347,6 +4368,8 @@ export interface components {
         FieldError: {
             field: string;
             code: string;
+            /** @description Ueberschrittene Grenze, wenn der Fehler eine nennt (z. B. too_many) */
+            max?: number;
         };
         Problem: {
             /** Format: uri */
@@ -4505,7 +4528,10 @@ export interface components {
              * @description Archivnummer je Mandant, unveraenderlich
              */
             asn?: number | null;
-            /** @enum {string} */
+            /**
+             * @description Aus einem Import uebernommene Dokumente sind archived (auch ohne asn), solange kein Vorschlag offen ist
+             * @enum {string}
+             */
             status: "processing" | "needs_review" | "archived";
             /** Format: date-time */
             trashed_at?: string | null;
@@ -4540,6 +4566,36 @@ export interface components {
             ingest_item_id?: string;
             /** @description WP-D7: Dokumentart und wichtigste Fakten; fehlt, solange nichts extrahiert wurde. In der Liste ohne facts/reasons/invoice. */
             extraction?: components["schemas"]["DmsExtraction"];
+            /** @description Herkunft (nur Einzelansicht) */
+            origin?: components["schemas"]["DmsOrigin"];
+        };
+        /** @description Herkunft eines Dokuments. Nur gespeicherte Werte; was nie gespeichert wurde, fehlt. */
+        DmsOrigin: {
+            kind: components["schemas"]["DmsDocumentSource"];
+            /**
+             * Format: date-time
+             * @description Eingang in LAB hub
+             */
+            at: string;
+            /** @description Person, die hochgeladen oder importiert hat */
+            by?: string;
+            /** @description Dateiname des Originals */
+            file_name?: string;
+            /**
+             * Format: int64
+             * @description Dokumentnummer in Paperless
+             */
+            paperless_id?: number;
+            mail_from?: string;
+            mail_subject?: string;
+            /** @description Datumszeile der Mail, unveraendert */
+            mail_date?: string;
+        };
+        DmsSelectionItem: {
+            /** Format: uuid */
+            id: string;
+            rev: number;
+            title: string;
         };
         /**
          * @description upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, unknown = Bestand ohne erkennbare Herkunft
@@ -4654,7 +4710,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal) */
+        /** @description Ein Block Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal); groessere Mengen in mehreren Bloecken senden */
         DmsBulkTargets: {
             /** Format: uuid */
             id: string;
@@ -10322,6 +10378,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DmsSearchPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsSearchSelection: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff */
+                q?: string;
+                /** @description false schaltet den Tippfehler-Fallback ab */
+                fuzzy?: boolean;
+                document_type_id?: string;
+                storage_path_id?: string;
+                correspondent_id?: string;
+                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen */
+                tag_id?: string;
+                /** @description doc_date >= (inklusive) */
+                date_from?: string;
+                /** @description doc_date <= (inklusive) */
+                date_to?: string;
+                kind?: components["schemas"]["DmsDocumentKind"];
+                kind_certain?: boolean;
+                currency?: string;
+                amount_min?: string;
+                amount_max?: string;
+                extracted_from?: string;
+                extracted_to?: string;
+                due_from?: string;
+                due_to?: string;
+                reference?: string;
+                source?: components["schemas"]["DmsDocumentSource"];
+                has_open_suggestions?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alle Treffer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsSelectionItem"][];
+                    };
                 };
             };
             400: components["responses"]["Problem"];

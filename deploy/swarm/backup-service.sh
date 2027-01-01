@@ -88,10 +88,11 @@ pause() {
     ! requested || return 0
   done
 }
+# In one step with the end of the run, so the app never shows a refused backup as running.
 failed() { # backup|verify|space
-  if [ "$1" = space ] && report "last_failure_at = now(), failure = 'space', space_low = false, $(space_columns)"; then return; fi
+  if [ "$1" = space ] && report "running_since = NULL, last_failure_at = now(), failure = 'space', space_low = false, $(space_columns)"; then return; fi
   # A database from before the space columns still learns that the backup failed.
-  report "last_failure_at = now(), failure = '$([ "$1" = space ] && echo backup || echo "$1")'" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
+  report "running_since = NULL, last_failure_at = now(), failure = '$([ "$1" = space ] && echo backup || echo "$1")'" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
 }
 space_columns() { echo "space_free_bytes = $LH_FREE_KB * 1024::bigint, space_needed_bytes = $LH_NEED_KB * 1024::bigint, space_place = nullif('$LH_PLACE', '')"; }
 # What a run takes at most, in KB: at the target the dump and the files, and the files once more for the test restore; on the
@@ -147,7 +148,7 @@ run_once() {
   clean
   [ -z "$without" ] || printf '%s\n' "$without" > "$DIR/$name.without"
   say "Sicherung geprüft: $name"
-  report "last_success_at = now(), failure = NULL" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
+  report "running_since = NULL, last_success_at = now(), failure = NULL" || say "Hinweis: Stand nicht in der Datenbank vermerkt"
   report_latest "$name"
   prune "$STAMP" "$KEEP"
 }

@@ -1,0 +1,9 @@
+{
+ "0 examples+hints, timing only": {
+  "load_average": 231,
+  "peak_ram_gb": 1.29,
+  "sample": 12,
+  "seconds_per_doc": 1.943,
+  "threads": 10
+ }
+}

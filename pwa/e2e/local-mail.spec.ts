@@ -22,6 +22,8 @@ async function pictures(page: Page, name: string) {
 		await page.setViewportSize({ width, height });
 		for (const colorScheme of ['light', 'dark'] as const) {
 			await page.emulateMedia({ colorScheme });
+			// The sticky header would cover a message that was scrolled into view.
+			await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 0); });
 			await page.waitForTimeout(600); // colours fade
 			await page.screenshot({ path: `${dir}/local-mail-${name}-${width}-${colorScheme}.png`, fullPage: true });
 		}

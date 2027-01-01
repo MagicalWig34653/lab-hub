@@ -56,7 +56,7 @@ enum DMSMCP {
             return try mcpResult(MCPSearchResult(items: items, next_cursor: result.next_cursor))
         },
         MCPTool(name: "dms_get_document", title: "Get document metadata",
-                description: "Metadata of one document: title, dates, type, tags, custom fields, files, extracted values. The OCR text is separate (dms_get_document_text).",
+                description: "Metadata of one document: title, dates, type, tags, custom fields, files, extracted values, origin (Paperless number, mail sender and subject, file name, person, date). The OCR text is separate (dms_get_document_text).",
                 scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{"document_id":{"type":"string","format":"uuid"}}}
                 """) { ctx, a in
@@ -203,6 +203,7 @@ extension DMSSuggestions {
             let id: UUID
             if let inserted {
                 id = try inserted.decode(column: "id", as: UUID.self)
+                try await DMSImportStatus.settle(document, tenant: tenant, on: s)
                 try await AuditLog.record(AuditEvent(action: "dms.suggestion.created", actor: actor, tenant: tenant, subjectType: "dms.suggestion", subjectID: id.uuidString,
                                                      meta: ["kind": .safe(kind), "source": .safe("ai")], requestID: requestID), on: s)
             } else {

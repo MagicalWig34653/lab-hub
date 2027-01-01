@@ -15,6 +15,7 @@
 	import LinksPanel from './LinksPanel.svelte';
 	import NotesPanel from './NotesPanel.svelte';
 	import { loadMasters, type Masters } from './masters';
+	import { originLines } from './origin';
 	import { P } from './permissions';
 	import { isProcessingOver, isQuarantined } from './upload.svelte';
 
@@ -390,6 +391,14 @@
 				<dd data-testid="dms-detail-asn">{doc.asn ?? '–'}</dd>
 				<dt class="text-muted-foreground">{tx('dms.field.received')}</dt>
 				<dd>{formatDateTime(doc.received_at, i18n.locale)}</dd>
+				{#if doc.origin}
+					<dt class="text-muted-foreground">{tx('dms.origin.title')}</dt>
+					<dd class="wrap-anywhere" data-testid="dms-detail-origin">
+						{#each originLines(doc.origin, i18n.locale) as line (line.key)}
+							<span class="block">{tx(line.key, line.params)}</span>
+						{/each}
+					</dd>
+				{/if}
 				{#if original}
 					<dt class="text-muted-foreground">{tx('dms.field.file')}</dt>
 					<dd class="flex flex-wrap gap-x-3 break-all">
@@ -489,10 +498,10 @@
 			<h2 class="mt-8 mb-2 panel-title">{tx('dms.actions.title')}</h2>
 			<ErrorBanner message={actionError} />
 			<div class="space-y-3">
-				{#if canUpdate && !trashed && doc.status !== 'archived'}
+				{#if canUpdate && !trashed && doc.asn == null}
 					<div>
 						<Button type="button" variant="outline" disabled={acting} onclick={() => act(() => dmsApi.archive(tenantId, documentId))} data-testid="dms-archive">
-							{tx('dms.actions.archive')}
+							{tx(doc.status === 'archived' ? 'dms.actions.assignAsn' : 'dms.actions.archive')}
 						</Button>
 						<p class="text-muted-foreground mt-1 text-xs">{tx('dms.actions.archiveHint')}</p>
 					</div>
