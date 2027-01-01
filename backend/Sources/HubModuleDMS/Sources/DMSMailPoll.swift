@@ -46,17 +46,24 @@ enum DMSMailPoll {
             let objectStore = try storeConfig()
             // WP-H10: die Betreiber-Allowlist gilt auch im Worker (nicht nur beim Speichern); Port- und Zielprüfung macht `IMAPClient.withSession` vor dem Connect.
             guard DMSSources.hostAllowed(config.host) else { throw IMAPError.hostNotAllowed }
+            // The rule looks before any mail moves: afterwards the inbox would be empty for it. It has a session of its own, because an answer that breaks it off must not stop the attachments.
+            var looked: (unseen: Set<UInt32>, folders: [RuleFolder])?
+            if let rule = config.body_rule, !rule.conditions.isEmpty {
+                do {
+                    looked = try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
+                        try await session.select(config.mailbox, readOnly: true)
+                        let unseen = Set(try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains))
+                        return (unseen, try await applyRule(rule, source: source, config: config, session: session, tally: tally, db: db))
+                    }
+                } catch let e as IMAPError where [.protocolError, .responseTooLarge, .tooLarge].contains(e) { tally.fail(e.code) }
+            }
+            let found = looked?.folders ?? [], seenByRule = looked?.unseen
             try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
                 try await session.select(config.mailbox)
-                let uids = try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains)
-                // The rule looks before any mail moves: afterwards the inbox would be empty for it.
+                // A mail that came after the rule had looked waits for the next run.
+                let uids = try await session.searchUnseen(from: config.sender_contains, subject: config.subject_contains).filter { seenByRule?.contains($0) ?? true }
                 let inbox = MailBodyRule.normalized(config.mailbox)
                 let requestID = "mail-\(job.id.uuidString.prefix(8).lowercased())"
-                var found: [RuleFolder] = []
-                if let rule = config.body_rule, !rule.conditions.isEmpty {
-                    found = try await applyRule(rule, source: source, config: config, session: session, tally: tally, db: db)
-                    try await session.select(config.mailbox)
-                }
                 let progress = MailRuleProgress(source: source)
                 for uid in uids.prefix(config.max_per_run) {
                     try Task.checkCancellation()
@@ -76,9 +83,10 @@ enum DMSMailPoll {
                     try await settle(uid, session, config)
                 }
                 // Everything else the rule found, read or not. Unread mails of the inbox wait for their turn above.
+                // Drawn at random: mails that fail again and again must not take every place of every run.
                 var left = config.max_per_run
                 for folder in found {
-                    let todo = folder.pending.subtracting(folder.mailbox == inbox ? uids : []).sorted().prefix(left)
+                    let todo = folder.pending.subtracting(folder.mailbox == inbox ? uids : []).shuffled().prefix(left).sorted()
                     guard !todo.isEmpty else { continue }
                     left -= todo.count
                     try await session.select(folder.mailbox, readOnly: true)
@@ -87,7 +95,8 @@ enum DMSMailPoll {
                         guard let size = try await session.size(of: uid) else { continue }   // gone in the meantime
                         tally.add("messages", 1)
                         if size > imap.maxMessageBytes { tally.add("skipped", 1); try await progress.done(uid, mailbox: folder.mailbox, on: s); continue }
-                        let raw = try await session.fetch(uid)
+                        let raw: Data
+                        do { raw = try await session.fetch(uid) } catch let e as IMAPError where e == .protocolError { tally.add("failed", 1); tally.fail(e.code); continue }
                         let result = try await processBody(raw: raw, source: source, limits: limits, objectStore: objectStore, db: db, requestID: requestID)
                         tally.add("ingested", result.ingested); tally.add("duplicates", result.duplicates); tally.add("skipped", result.skipped); tally.add("failed", result.failed)
                         if result.failed == 0 { try await progress.done(uid, mailbox: folder.mailbox, on: s) } else { tally.fail(result.errorCode ?? "ingest_failed") }
@@ -123,7 +132,10 @@ enum DMSMailPoll {
         for scope in rule.scopes(own: [config.mailbox] + [config.processed_mailbox].compactMap { $0 }.filter { !$0.isEmpty }) {
             do { try await session.select(scope.mailbox, readOnly: true) }
             catch let e as IMAPError where e == .mailbox { tally.fail(scope.named ? "rule_folder_not_found" : IMAPError.mailbox.code); continue }
-            let matches = try await session.matches(scope, all: rule.match == "all", from: config.sender_contains, subject: config.subject_contains)
+            let matches: Set<UInt32>
+            do { matches = try await session.matches(scope, all: rule.match == "all", from: config.sender_contains, subject: config.subject_contains) }
+            catch let e as IMAPError where e == .searchNotSupported { tally.fail(e.code); continue }
+            guard MailRuleProgress.fits(matches.count, after: found.reduce(0) { $0 + $1.matches.count }) else { tally.fail("rule_too_many_mails"); continue }
             let (pending, existing) = try await progress.open(mailbox: scope.mailbox, validity: session.uidValidity.flatMap(Int64.init) ?? 0, matches: matches, on: db)
             if existing > 0 { tally.add("existing", existing) }
             found.append(RuleFolder(mailbox: scope.mailbox, matches: matches, pending: pending))
@@ -191,6 +203,7 @@ enum DMSMailPoll {
         let wanted = mode == "always" || (mode == "relevant" && DocumentExtractor.extract(ExtractionInput(text: indexText, subject: mail.subject, sender: mail.from)).kind != .other)
         let keep = wanted && !hasText
         var mailDocument: UUID?
+        var wholeFailed = false
         if keep {
             let eml = wholeMailKey(messageKey)
             let subjectName = DMSSourceIngest.cleanName(mail.subject.map { String($0.prefix(100)) + ".eml" }) ?? "mail.eml"
@@ -202,6 +215,7 @@ enum DMSMailPoll {
                 if case .ingested(let id) = outcome { mailDocument = id }
                 return outcome
             }
+            wholeFailed = result.failed > 0
             if mailDocument == nil { mailDocument = try? await DMSSourceIngest.existingDocument(source: source, key: eml, db: db) }   // Wiederholung: Mail-Dokument gibt es schon
         }
         let linkTarget = mailDocument
@@ -222,7 +236,8 @@ enum DMSMailPoll {
                                                  } }, db: db)
             }
         }
-        if body ?? config.include_body, !keep { try await ingestBody(mail, into: &result, source: source, limits: limits, objectStore: objectStore, db: db, requestID: requestID) }
+        // A whole mail that failed is tried again; one that may not be stored (upload limit) leaves its text.
+        if body ?? config.include_body, mailDocument == nil, !wholeFailed { try await ingestBody(mail, into: &result, source: source, limits: limits, objectStore: objectStore, db: db, requestID: requestID) }
         return result
     }
 

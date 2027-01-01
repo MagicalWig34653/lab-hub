@@ -342,6 +342,99 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
         let flood = try await call(app1, .POST, src(w.tenantA) + "/mail-folders", json: body, token: w.alice.token)
         XCTAssertEqual(flood.json["error"] as? String, "imap_response_too_large", "\(flood.json)")
     }
+
+    // MARK: Findings of the security review
+
+    /// Local server under the control of the test, as the only permitted mail server.
+    private func hostile(_ mode: String, mail data: Data = Data()) async throws -> HostileIMAPServer {
+        guard let server = try await HostileIMAPServer.make() else { throw XCTSkip("openssl missing") }
+        addTeardownBlock { await server.stop() }
+        setenv("DMS_MAIL_PORT_ALLOWLIST", String(server.port), 1)
+        server.mode = mode; server.inboxMail = data
+        return server
+    }
+
+    private func options(_ server: HostileIMAPServer) -> IMAPOptions { var o = insecure; o.allowedPorts = [server.port]; return o }
+
+    private func pollHostile(_ w: World, _ id: String, _ server: HostileIMAPServer, limits l: DMSSourceLimits? = nil, error: String?) async throws {
+        let before = try await runs(id)
+        try await db.raw("UPDATE jobs SET run_at = now() WHERE state = 'queued' AND payload LIKE '%\(unsafeRaw: id.uppercased())%'").run()
+        let handler = DMSMailPoll.handler(storeConfig: { ObjectStoreConfig(kind: .db) }, box: SecretBox(secretKey: d4Key), imap: options(server), limits: l ?? limits())
+        let one = JobWorker(db: db, kinds: [DMSMailPoll.kind], handlers: [DMSMailPoll.kind: handler], leaseSeconds: 30, pollInterval: .milliseconds(100), logger: LogCapture().logger())
+        try await runWorker(one, until: "run \(before + 1)") { try await self.runs(id) > before }
+        let source = try await call(app1, .GET, src(w.tenantA) + "/\(id)", token: w.alice.token)
+        XCTAssertEqual(source.json["last_error"] as? String, error)
+    }
+
+    /// Characters that grow in upper case must not shift the position the client reads from: that ended the whole process.
+    func testAnswerWithGrowingCharactersDoesNotEndTheProcess() async throws {
+        let server = try await hostile("expanding")
+        let (validity, size) = try await IMAPClient.withSession(host: "127.0.0.1", port: server.port, user: "u", password: "p", options: options(server)) { s in
+            try await s.select("INBOX")
+            return (s.uidValidity, try await s.size(of: 1))
+        }
+        XCTAssertEqual(validity, "1"); XCTAssertEqual(size, 5)
+    }
+
+    /// The folder list runs in the web process: one answer must stay small.
+    func testFolderListAnswersStaySmall() async throws {
+        let w = try await world()
+        let server = try await hostile("hugename")
+        let body: [String: Any] = ["host": "localhost", "port": server.port, "username": "u", "password": d4Canary]
+        let huge = try await call(app1, .POST, src(w.tenantA) + "/mail-folders", json: body, token: w.alice.token)
+        XCTAssertEqual(huge.json["error"] as? String, "imap_message_too_large", "\(huge.json)")
+        server.mode = "hugedelimiter"
+        let odd = try await call(app1, .POST, src(w.tenantA) + "/mail-folders", json: body, token: w.alice.token)
+        XCTAssertEqual(odd.json["ok"] as? Bool, true)
+        let folders = try XCTUnwrap(odd.json["folders"] as? [[String: Any]])
+        XCTAssertEqual(folders.compactMap { $0["name"] as? String }, ["Belege"])
+        XCTAssertNil(folders.first?["delimiter"] as? String)
+    }
+
+    /// A rule the server cannot search for must not stop the attachments.
+    func testFailingRuleSearchDoesNotStopTheIntake() async throws {
+        let w = try await world()
+        for (mode, error) in [("searchrefused", "imap_search_not_supported"), ("searchlong", "imap_protocol_error")] {
+            let server = try await hostile(mode, mail: message(subject: "Mit Anlage", id: mode, attachments: [("\(mode).pdf", "application/pdf", pdf(mode))]))
+            let id = try await create(w, "u", rule: rule("any", [("subject", "Anlage")]), existing: true, extra: ["port": server.port])
+            try await pollHostile(w, id, server, error: error)
+            try await aEq(try await titles(id), [mode], mode)
+        }
+    }
+
+    /// A mail the server cannot hand out must not hold up the others, not even with one mail per run.
+    func testUnreadableMailDoesNotBlockTheOthers() async throws {
+        let w = try await world()
+        let server = try await hostile("fetchrefused", mail: text("Zweite Mail", "z2"))
+        let id = try await create(w, "u", rule: rule("any", [("flag", "any")]), existing: true, extra: ["port": server.port])
+        try await pollHostile(w, id, server, error: "imap_protocol_error")
+        try await aEq(try await titles(id), ["Zweite Mail"])
+        let single = try await create(w, "u", rule: rule("any", [("flag", "any")]), existing: true, extra: ["port": server.port, "max_per_run": 1])
+        for _ in 0..<30 where try await titles(single).isEmpty {
+            try await db.raw("UPDATE jobs SET run_at = now() WHERE state = 'queued' AND payload LIKE '%\(unsafeRaw: single.uppercased())%'").run()
+            let before = try await runs(single)
+            let handler = DMSMailPoll.handler(storeConfig: { ObjectStoreConfig(kind: .db) }, box: SecretBox(secretKey: d4Key), imap: options(server), limits: limits())
+            try await runWorker(JobWorker(db: db, kinds: [DMSMailPoll.kind], handlers: [DMSMailPoll.kind: handler], leaseSeconds: 30, pollInterval: .milliseconds(100), logger: LogCapture().logger()),
+                                until: "next run") { try await self.runs(single) > before }
+        }
+        try await aEq(try await titles(single), ["Zweite Mail"])
+    }
+
+    /// The whole mail is over the upload limit: its text still comes in.
+    func testTextComesInWhenTheWholeMailIsTooLarge() async throws {
+        let w = try await world()
+        let server = try await hostile("normal", mail: message(subject: "Zu gross", id: "big", attachments: [("gross.bin", "application/pdf", Data(repeating: 0x41, count: 20_000))]))
+        let id = try await create(w, "u", rule: nil, extra: ["port": server.port, "include_body": true, "keep_mail": "always"])
+        var small = limits(); small.maxUploadBytes = 10_000
+        try await pollHostile(w, id, server, limits: small, error: nil)
+        try await aEq(try await titles(id), ["Zu gross"])
+    }
+
+    /// The marks of one source have an upper end; beyond it the source says so.
+    func testRuleWithFarTooManyMailsSaysSo() {
+        XCTAssertTrue(MailRuleProgress.fits(150_000, after: 50_000))
+        XCTAssertFalse(MailRuleProgress.fits(150_001, after: 50_000))
+    }
 }
 
 /// Checks of the rule when it is saved (no mail server needed).
@@ -359,6 +452,16 @@ final class DMSMailBodyRuleValidationTests: XCTestCase {
         XCTAssertEqual(stored["body_rule"] as? NSDictionary, value as NSDictionary)
         XCTAssertEqual(stored["include_body"] as? Bool, false)
         XCTAssertNil(problem(NSNull()))
+    }
+
+    /// Only what fits into the PDF is worked on: 20 million line breaks used to need gigabytes.
+    func testTextOfAnySizeIsCutBeforeItIsWrapped() {
+        let started = Date()
+        let pdf = MailBodyPDF.render(subject: "S", from: nil, date: nil, body: "Anfang\n" + String(repeating: "\n", count: 20_000_000))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertNotNil(pdf.range(of: Data("(Anfang)".utf8)))
+        let full = MailBodyPDF.render(subject: nil, from: nil, date: nil, body: (1...3000).map { "\($0) " + String(repeating: "x", count: 85) }.joined(separator: "\r\n"))
+        XCTAssertNotNil(full.range(of: Data("(1999 x".utf8)), "a full PDF keeps all its lines")
     }
 
     func testRejectedRules() {

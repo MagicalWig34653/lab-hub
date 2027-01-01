@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DmsSource } from '#lib/api/client';
-import { registerMessages } from '#lib/i18n/index.svelte';
+import { i18n, registerMessages } from '#lib/i18n/index.svelte';
 import { folderLabel, ruleSentence, type MailRule } from './mail-rule';
 import { sourcesDe, sourcesEn } from './messages-sources';
 import { emptyMail, mailConfig, mailFromSource, validateMail } from './sources';
@@ -11,6 +11,7 @@ const filled = { ...emptyMail(), host: 'imap.example.org', username: 'u', passwo
 const source = (config: Record<string, unknown>) => ({ config: { host: 'imap.example.org', username: 'u', ...config } }) as unknown as DmsSource;
 
 registerMessages({ de: sourcesDe, en: sourcesEn });
+i18n.set('de'); // otherwise the language of the machine decides
 
 describe('mail text rule', () => {
 	it('says in plain words what happens', () => {

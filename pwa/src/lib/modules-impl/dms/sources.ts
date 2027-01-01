@@ -173,6 +173,7 @@ export const sourceErrorKeys: Record<string, string> = {
 	imap_response_too_large: 'dms.sources.error.imap_response_too_large',
 	imap_search_not_supported: 'dms.sources.error.imap_search_not_supported',
 	rule_folder_not_found: 'dms.sources.error.rule_folder_not_found',
+	rule_too_many_mails: 'dms.sources.error.rule_too_many_mails',
 	target_not_allowed: 'dms.sources.error.target_not_allowed',
 	local_network_blocked: 'dms.sources.error.local_network_blocked',
 	host_not_allowed: 'dms.sources.error.host_not_allowed',

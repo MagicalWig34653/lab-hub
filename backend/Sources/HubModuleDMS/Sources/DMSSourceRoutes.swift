@@ -54,8 +54,7 @@ extension DMSModule {
             guard let source = try await DMSSources.row(try sourceID(req), tenant: tenant, on: s) else { throw DMSError.notFound }
             guard source.kind == .mail else { throw HubError(.conflict, "conflict", detail: "test_not_supported") }
             let config = try source.decode(MailSourceConfig.self)
-            var imap = IMAPOptions.fromEnvironment()
-            imap.sessionTimeout = .seconds(30)
+            let imap = IMAPOptions.forRequest()
             var result: [String: DMSFieldValue] = [:]
             do {
                 guard let box else { throw IMAPError(code: "secret_key_missing") }
@@ -102,8 +101,7 @@ extension DMSModule {
                 guard let box else { throw DMSError.invalid("password", "secret_key_missing") }
                 do { password = try box.open(sealed, tenant: tenant, source: stored.id) } catch { throw DMSError.invalid("password", "secret_unreadable") }
             }
-            var imap = IMAPOptions.fromEnvironment()
-            imap.sessionTimeout = .seconds(30)
+            let imap = IMAPOptions.forRequest()
             var result = MailFolderList(ok: false)
             do {
                 result = try await IMAPClient.withSession(host: config.host, port: config.port, user: config.username, password: password, options: imap) { session in
@@ -111,7 +109,7 @@ extension DMSModule {
                     try await session.select("INBOX")
                     return MailFolderList(ok: true, folders: folders, colors: session.keepsKeywords)
                 }
-            } catch let e as IMAPError { result.error = e.code }
+            } catch let e as IMAPError { result.error = e.code } catch { result.error = "test_failed" }
             try await AuditLog.record(AuditEvent(action: "dms.source.folders_listed", actor: try req.requireAuth().user.id, tenant: tenant, subjectType: "dms.source", subjectID: stored?.id.uuidString ?? "new",
                                                  meta: ["ok": .number(result.ok ? 1 : 0)], requestID: req.requestId), on: s)
             return try json(result)

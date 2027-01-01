@@ -166,6 +166,9 @@ struct CreateDMSMailBodyRules: AsyncMigration {
 /// Progress of a rule in the database. All writes carry the epoch of the run, so a run that started before a change never touches the new rule.
 struct MailRuleProgress: Sendable {
     let source: DMSSourceRow
+    /// Marks one source may hold over all folders of its rule.
+    static let maxMails = 200_000
+    static func fits(_ matches: Int, after known: Int) -> Bool { matches + known <= maxMails }
 
     /// Starts the rule anew. `includeExisting`: mails that match already come in as well.
     static func restart(_ id: UUID, tenant: UUID, includeExisting: Bool, on s: any SQLDatabase) async throws {

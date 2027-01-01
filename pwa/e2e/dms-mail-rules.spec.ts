@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -141,7 +141,7 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	for (const line of await flags()) expect(line, 'read by now').toContain('\\Seen');
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(0);
-	await shots(page, 'documents-before');
+	await shots(page, 'documents-before', page.locator('main').getByText(/Dokument/).last());
 
 	// 3. the person marks the read mail orange in Apple Mail; the next run takes its text in
 	await imap('STORE 1 +FLAGS (\\Flagged $MailFlagBit0)', 'INBOX');
@@ -155,11 +155,14 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText(MARKED);
-	await shots(page, 'documents-after');
+	await shots(page, 'documents-after', page.getByTestId('dms-row'));
 	await page.getByTestId('dms-row').getByRole('link').first().click();
 	await expect(page.getByRole('heading', { name: MARKED }).first()).toBeVisible();
-	await page.waitForLoadState('networkidle');
-	await shots(page, 'document');
+	const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Original herunterladen' }).click()]);
+	const pdf = readFileSync(await download.path());
+	expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+	expect(pdf.includes('Bestellnummer: 4711'), 'the PDF holds the text of the mail').toBe(true);
+	if (process.env.E2E_SCREENSHOT_DIR) writeFileSync(join(process.env.E2E_SCREENSHOT_DIR, 'mail-rules-text.pdf'), pdf);
 
 	// 4. another run finds nothing new
 	await page.goto('/dms/sources');

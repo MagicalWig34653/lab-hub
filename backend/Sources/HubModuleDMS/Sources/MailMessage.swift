@@ -303,7 +303,8 @@ enum MailBodyPDF {
         var lines: [String] = []
         for (label, value) in [("Von", from), ("Datum", date), ("Betreff", subject)] { if let value, !value.isEmpty { lines += wrap("\(label): \(value)") } }
         lines.append("")
-        for raw in body.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) { lines += wrap(String(raw)) }
+        let fitting = String(body.unicodeScalars.prefix(maxLines * (columns + 2)))   // more never fits into the PDF, and wrapping it first costs gigabytes
+        for raw in fitting.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) { lines += wrap(String(raw)) }
         if lines.count > maxLines { lines = Array(lines.prefix(maxLines)) }
         let pages = stride(from: 0, to: max(lines.count, 1), by: linesPerPage).map { Array(lines[$0..<min($0 + linesPerPage, lines.count)]) }
 

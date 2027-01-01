@@ -38,6 +38,13 @@ struct IMAPOptions: Sendable {
         return ports
     }
 
+    /// For a request in the web process: no mail is fetched, so the answers stay small and the time short.
+    static func forRequest() -> IMAPOptions {
+        var o = fromEnvironment()
+        o.sessionTimeout = .seconds(30); o.maxMessageBytes = 64 * 1024; o.maxResponseBytes = 4 * 1024 * 1024
+        return o
+    }
+
     static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> IMAPOptions {
         var o = IMAPOptions()
         o.targetPolicy = NetworkTargetPolicy.fromEnvironment(env)
@@ -262,7 +269,7 @@ final class IMAPSession: @unchecked Sendable {
                 let flags = line.text[range.upperBound...].prefix { $0 != ")" }.lowercased().split(separator: " ")
                 keepsKeywords = flags.contains("\\*") || flags.contains { $0.hasPrefix("$mailflagbit") || $0.hasPrefix("$label") }
             }
-            if let range = line.text.uppercased().range(of: "[UIDVALIDITY ") {
+            if let range = line.text.range(of: "[UIDVALIDITY ", options: .caseInsensitive) {
                 let rest = line.text[range.upperBound...]
                 uidValidity = rest.prefix { $0.isNumber }.isEmpty ? nil : String(rest.prefix { $0.isNumber })
             }
@@ -303,7 +310,7 @@ final class IMAPSession: @unchecked Sendable {
         guard r.status == "OK" else { throw IMAPError.protocolError }
         var byName: [String: MailFolder] = [:]
         for line in r.untagged {
-            guard let (wire, delimiter) = Self.listEntry(line), let name = ModifiedUTF7.decode(wire), wire.utf8.count <= 256, name.unicodeScalars.count <= 200,
+            guard let (wire, delimiter) = Self.listEntry(line), wire.utf8.count <= 256, let name = ModifiedUTF7.decode(wire), name.unicodeScalars.count <= 200,
                   !name.trimmingCharacters(in: .whitespaces).isEmpty, !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { continue }
             let clean = MailBodyRule.normalized(name)
             byName[clean] = MailFolder(name: clean, delimiter: delimiter)
@@ -332,14 +339,14 @@ final class IMAPSession: @unchecked Sendable {
         guard let delimiter = value() else { return nil }
         rest = rest.drop { $0 == " " }
         guard let name = value() else { return nil }
-        return (name, quoted && !delimiter.isEmpty ? delimiter : nil)
+        return (name, quoted && delimiter.unicodeScalars.count == 1 ? delimiter : nil)
     }
 
     func size(of uid: UInt32) async throws -> Int? {
         let r = try await command("UID FETCH \(uid) (RFC822.SIZE)")
         guard r.status == "OK" else { throw IMAPError.protocolError }
         for line in r.untagged {
-            if let range = line.text.uppercased().range(of: "RFC822.SIZE ") { return Int(line.text[range.upperBound...].prefix { $0.isNumber }) }
+            if let range = line.text.range(of: "RFC822.SIZE ", options: .caseInsensitive) { return Int(line.text[range.upperBound...].prefix { $0.isNumber }) }
         }
         return nil
     }
