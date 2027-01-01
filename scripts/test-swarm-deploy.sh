@@ -634,9 +634,17 @@ if [[ "$out" == *"--mount-rm /var/lib/postgresql/data "* ]]; then ok "Umschalten
 dbsh() { local c="$1"; shift; run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub; R="$1"; shift; '"$c" _ "$ROOT" "$@" || true; }
 # Alle Schritte als Attrappen; $1 = env-Datei.
 stubs='db_node_of() { echo node1; }; db_defaults() { PG_MAJOR=17 DB_VOLUME=alt DB_DATA_DIR=/d BACKUP_TARGET=x; }
-  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_copy() { :; }
+  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_space_check() { :; }; db_copy() { :; }
   db_switch() { echo "SWITCH $1 $2 $(grep "^DB_SWITCH=" "$E" || echo ohne-Marke)"; }; E="$1"; docker() { return 1; }'
 renv="$T/renv"
+
+# Card 7DBE565C: too little space for the backup, on the node the copy goes to, or for the chosen backup: nothing is stopped.
+printf 'X=1\n' > "$renv"
+for short in 'db_backup_now() { [ "${1:-}" != space ]; }' 'db_space_check() { [ "$2 $3" != "node2 node" ]; }' 'db_fill_space() { return 1; }'; do
+  out="$(dbsh "$stubs; $short"'; db_replace "$E" 18 node2' "$renv")"
+  has "$out" "Nicht begonnen" "zu wenig Platz (${short%%(*}): abgelehnt"
+  case "$out" in *STOP*|*SWITCH*) bad "zu wenig Platz: die Anwendung wurde angehalten" ;; *) ok "zu wenig Platz (${short%%(*}): nichts angehalten" ;; esac
+done
 
 printf 'X=1\n' > "$renv"
 out="$(dbsh "$stubs"'; db_replace "$E" 18 node2' "$renv")"

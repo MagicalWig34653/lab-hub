@@ -51,6 +51,50 @@ final class BackupStatusTests: AuthTestCase, @unchecked Sendable {
         XCTAssertEqual(r.json["state"] as? String, "off")
     }
 
+    /// Card 7DBE565C: a refused run names free and needed space, a tight disk is reported before that; both for app and MCP state.
+    func testCard7DBE565C_spaceIsReportedWhenShortOrLow() async throws {
+        let auth = VirtualAuthenticator()
+        app1.backupIntervalHours = 24
+        let alice = try await bootstrap(app1, auth)
+        func state() async throws -> [String: Any] { try await call(app2, .GET, "api/v1/system/backup", token: alice.token).json }
+        app2.backupIntervalHours = 24
+        let before = try await state()
+        XCTAssertNil(before["space"])
+
+        try await db.raw("""
+            UPDATE backup_status SET last_failure_at = now(), failure = 'space', space_place = 'shared', space_free_bytes = 5000000000, space_needed_bytes = 9000000000
+            """).run()
+        var answer = try await state()
+        XCTAssertEqual(answer["state"] as? String, "failed")
+        XCTAssertEqual(answer["failure"] as? String, "space")
+        var space = try XCTUnwrap(answer["space"] as? [String: Any])
+        XCTAssertEqual(space["state"] as? String, "short")
+        XCTAssertEqual(space["place"] as? String, "shared")
+        XCTAssertEqual((space["free_bytes"] as? NSNumber)?.int64Value, 5_000_000_000)
+        XCTAssertEqual((space["needed_bytes"] as? NSNumber)?.int64Value, 9_000_000_000)
+
+        try await db.raw("UPDATE backup_status SET last_success_at = now() + interval '1 second', failure = NULL, space_low = true").run()
+        answer = try await state()
+        XCTAssertEqual(answer["state"] as? String, "ok")
+        space = try XCTUnwrap(answer["space"] as? [String: Any])
+        XCTAssertEqual(space["state"] as? String, "low")
+
+        try await db.raw("UPDATE backup_status SET space_low = false").run()
+        answer = try await state()
+        XCTAssertNil(answer["space"])
+    }
+
+    func testCard7DBE565C_migrationRevertsAndPreparesAgain() async throws {
+        let database = app1.db(.psql)
+        try await db.raw("UPDATE backup_status SET failure = 'space'").run()
+        try await AddBackupSpace().revert(on: database)
+        let failure = try await scalar("SELECT failure AS v FROM backup_status", as: String.self)
+        XCTAssertEqual(failure, "backup")
+        try await AddBackupSpace().prepare(on: database)
+        let low = try await scalar("SELECT space_low AS v FROM backup_status", as: Bool.self)
+        XCTAssertEqual(low, false)
+    }
+
     func testAKBS3_migrationRevertsAndPreparesAgain() async throws {
         let database = app1.db(.psql)
         XCTAssertEqual(CreateBackupStatus().name, "027_backup_status")

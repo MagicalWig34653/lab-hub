@@ -136,6 +136,20 @@ Startet der Dienst nach einem Deploy nicht, sagen `setup.sh` und `update.sh` das
 Handsicherung nur, wenn der Dienst nicht läuft oder die letzte Sicherung gescheitert ist.
 Bei `OBJECT_STORE=fs` und mehreren Knoten muss der Dateispeicher geteilt sein (Abschnitt 5), sonst sieht der Dienst nicht alle Dateien.
 
+**Freier Platz:** Vor jeder Sicherung (geplant, „Jetzt sichern“, vor Upgrade und Umzug) und vor jedem Zurückspielen wird gemessen, ob
+der Platz am Sicherungsziel und auf der Platte der Datenbank reicht. Reicht er nicht, beginnt nichts, und die Anwendung wird auch nicht
+angehalten. Der Hinweis in der App und die Meldung im Terminal nennen freien, nötigen und fehlenden Platz.
+- Nötig am Ziel: 1,2 × Datenbank plus 2 × Dateien aus dem Volume (Kopie und Test-Restore). Auf der Platte der Datenbank: einmal die
+  Datenbank für den Test-Restore plus Journal (höchstens `max_wal_size`, 1 GB). Je Platte bleiben zusätzlich 1 GB frei. Liegt beides auf
+  einer Platte, zählt die Summe. In der App abgewählte Inhalte zählen nicht mit.
+- Der Dienst misst außerdem stündlich und warnt in der App, bevor es zu eng wird.
+- Mit freiem Platz läuft es von selbst weiter, spätestens nach 15 Minuten, auch wenn gerade keine Sicherung fällig ist. Ein kleineres `BACKUP_KEEP` räumt vor der Prüfung auf.
+- `restore.sh` und `backup.sh` enden bei zu wenig Platz mit Exit 28. `deploy/restore.sh VERZEICHNIS --space-only` prüft nur.
+- Bei einer externen Datenbank ohne Superuser ist deren Platte nicht messbar; dann steht ein Hinweis im Protokoll und nur das Ziel zählt.
+
+Ein abgebrochener Lauf räumt Prüf-Datenbank, `.neu` und `.work` sofort weg, nach einem harten Abbruch (Stromausfall) beim nächsten Start
+des Dienstes.
+
 **In der App** (Einstellungen → Sicherung, nur der Betreiber):
 
 - **Jetzt sichern:** der Dienst `<stack>_backup` beginnt nach wenigen Sekunden, mit Test-Restore wie sonst.

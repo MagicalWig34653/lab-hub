@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, openSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './systemprotokolle';
 import { addVirtualAuthenticator } from './virtual-authenticator';
@@ -72,11 +72,16 @@ test('mail from a server in the own network', async ({ context, page }) => {
 	await expect(row.getByTestId('source-test-result')).toHaveAttribute('data-ok', 'true', { timeout: 30_000 });
 	await pictures(page, 'connected');
 
-	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--kinds', 'dms.mail.poll', '--poll-ms', '300'], { env: process.env, stdio: 'ignore' });
+	const log = openSync(`${process.env.TMPDIR ?? '/tmp'}/labhub-e2e-local-mail-worker.log`, 'a');
+	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--kinds', 'dms.mail.poll', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });
+	const queued = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/run'));
 	await row.getByTestId('source-run').click();
+	expect((await queued).status()).toBe(202);
 	await expect(async () => {
-		await page.goto('/dms');
-		await expect(page.getByText(/stromrechnung[- ]januar/i).first()).toBeVisible({ timeout: 2_000 });
+		await page.getByTestId('source-refresh').click();
+		await expect(row).toHaveAttribute('data-status', 'ok', { timeout: 1_000 });
 	}).toPass({ timeout: 45_000 });
+	await page.goto('/dms');
+	await expect(page.getByText(/stromrechnung[- ]januar/i).first()).toBeVisible();
 	await pictures(page, 'document');
 });

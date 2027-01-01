@@ -55,5 +55,5 @@ unset DMS_ALLOW_INTERNAL_TARGETS DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST
 SECRET_KEY="$(openssl rand -hex 32)"
 export SECRET_KEY DMS_MAIL_CA_PATH="$WORK/certs/ca.pem" DMS_OCR_ENABLED=false E2E_SPEC=e2e/local-mail.spec.ts
 export E2E_MAIL_HOST="$HOST" E2E_MAIL_USER="$MAIL_USER" E2E_MAIL_PASSWORD="$MAIL_PASSWORD"
-E2E_LOCAL_MAIL=allowed scripts/e2e-dms-ocr-failure.sh
+E2E_LOCAL_MAIL=allowed scripts/e2e-dms-ocr-failure.sh || { tail -40 "${TMPDIR:-/tmp}/labhub-e2e-local-mail-worker.log" >&2 || true; exit 1; }
 E2E_LOCAL_MAIL=blocked DMS_ALLOW_INTERNAL_TARGETS=false scripts/e2e-dms-ocr-failure.sh
