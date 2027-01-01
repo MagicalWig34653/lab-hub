@@ -61,6 +61,7 @@ pwa/
       ui/                     geteilte UI-Bibliothek: shadcn-Komponenten (ui/), app-Komponenten (app/)
       i18n/                   index.ts, de.ts, en.ts, core/*.ts
       pwa/  theme/  a11y/  errors/  utils.ts
+      screenshot/  image-markup/   Bild der Seite, Zuschneiden und Markieren; ohne Importe der App, für andere Anwendungen übernehmbar
       modules-impl/
         dms/                  manifest.ts, api.ts, components/, i18n/{de,en}.ts, stores
         invoice/              dito

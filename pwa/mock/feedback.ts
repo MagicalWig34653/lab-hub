@@ -13,7 +13,7 @@ const PROJECTS = [
 	{ id: 'p1', name: 'Rückmeldungen' },
 	{ id: 'p2', name: 'Ideen' }
 ];
-const PAGES: Record<string, string> = { '/dashboard': 'Start', '/contacts': 'Kontakte', '/settings/feedback': 'Einstellungen' };
+const PAGES: Record<string, string> = { '/dashboard': 'Start', '/settings/appearance': 'Darstellung', '/settings/feedback': 'Rückmeldungen' };
 
 export function createMockFeedback() {
 	const fresh = () => ({

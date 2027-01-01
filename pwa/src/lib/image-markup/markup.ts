@@ -76,6 +76,11 @@ export function drawMark(to: CanvasRenderingContext2D, mark: Mark, width: number
 		const box = boxOf(mark.from, mark.to, width, height);
 		to.fillStyle = COVER_COLOR;
 		to.fillRect(box.x, box.y, box.width, box.height);
+		// a rim inside, so that it also shows on a dark page
+		const rim = Math.min(thick / 2, box.width / 2, box.height / 2);
+		to.strokeStyle = '#8a8a8a';
+		to.lineWidth = rim;
+		to.strokeRect(box.x + rim / 2, box.y + rim / 2, box.width - rim, box.height - rim);
 		return;
 	}
 	const path = new Path2D();

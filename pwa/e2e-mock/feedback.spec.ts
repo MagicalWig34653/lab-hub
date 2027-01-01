@@ -108,7 +108,7 @@ test('without a connection there is no button; with one it is at the same place 
 	for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
 		await page.setViewportSize(size);
 		const places = [];
-		for (const path of ['/dashboard', '/contacts', '/settings/profile', '/settings/feedback']) {
+		for (const path of ['/dashboard', '/settings/profile', '/settings/members', '/settings/feedback']) {
 			await page.goto(path);
 			const button = page.getByTestId('feedback-open');
 			await expect(button).toBeVisible();
@@ -230,7 +230,7 @@ test('marks with frame, arrow and freehand, takes back and can be used with the 
 	// Escape while drawing ends only the drawing; afterwards it asks before marks are lost
 	await page.keyboard.press('Enter');
 	await page.keyboard.press('Escape');
-	await expect(page.getByTestId('feedback-leave')).toHaveCount(0);
+	await expect(page.getByTestId('feedback-leave')).toBeHidden();
 	await page.keyboard.press('Escape');
 	await expect(page.getByTestId('feedback-leave')).toBeVisible();
 	await page.keyboard.press('Escape');

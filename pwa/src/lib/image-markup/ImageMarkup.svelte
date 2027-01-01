@@ -274,7 +274,8 @@
 	canvas {
 		display: block;
 		max-width: 100%;
-		max-height: 58dvh;
+		/* leaves room for the tools above and the button below, also on a phone */
+		max-height: max(220px, min(58dvh, calc(92dvh - 350px)));
 	}
 	.cut {
 		position: absolute;

@@ -126,7 +126,7 @@ test('the operator connects Todolino, somebody sends a marked picture, and it li
 		await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'on');
 		await shot(page, '2-operator-on');
 
-		await page.goto('/contacts?q=Geheimer+Kunde');
+		await page.goto('/settings/members?q=Geheimer+Kunde');
 		await page.getByTestId('feedback-open').click();
 		await expect(page.getByTestId('feedback-picture')).toBeVisible();
 		await page.getByTestId('feedback-message').fill('Hier fehlt mir eine Sortierung.');
@@ -153,7 +153,8 @@ test('the operator connects Todolino, somebody sends a marked picture, and it li
 		const [card] = [...todolino.cards.values()];
 		expect(card.description).toContain('Hier fehlt mir eine Sortierung.');
 		expect(card.description).toContain('Mara Muster');
-		expect(JSON.stringify([card.title, card.description])).not.toMatch(/Geheimer|contacts|127\.0\.0\.1/);
+		expect(card.description).toContain('Mitglieder');
+		expect(JSON.stringify([card.title, card.description])).not.toMatch(/Geheimer|settings|127\.0\.0\.1/);
 		expect(card.pictures).toHaveLength(1);
 		expect(card.pictures[0].subarray(1, 4).toString()).toBe('PNG');
 		await page.goto(todolino.url);
