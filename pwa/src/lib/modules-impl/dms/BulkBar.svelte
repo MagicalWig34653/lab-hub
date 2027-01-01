@@ -133,7 +133,7 @@
 					<Button type="button" variant="outline" size="sm" disabled={stopping} onclick={() => (stopping = true)} data-testid="dms-bulk-stop">{tx(stopping ? 'dms.bulk.stopping' : 'dms.bulk.stop')}</Button>
 				{/if}
 			</div>
-			<progress class="accent-ui-accent-ink h-2 w-full" value={progress.done} max={progress.total} aria-label={tx('dms.bulk.progressLabel')}></progress>
+			<progress class="h-2 w-full" value={progress.done} max={progress.total} aria-label={tx('dms.bulk.progressLabel')}></progress>
 		</div>
 	{/if}
 {/snippet}
