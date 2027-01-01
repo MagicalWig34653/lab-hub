@@ -31,7 +31,7 @@ interface Source {
 }
 
 const sourcesOf = new WeakMap<TenantData, Source[]>();
-const MAIL_KEYS = ['host', 'port', 'username', 'mailbox', 'processed_mailbox', 'interval_seconds', 'include_body', 'sender_contains', 'subject_contains', 'max_per_run'];
+const MAIL_KEYS = ['host', 'port', 'username', 'mailbox', 'processed_mailbox', 'interval_seconds', 'include_body', 'sender_contains', 'subject_contains', 'max_per_run', 'keep_mail'];
 const FOLDER_KEYS = ['path', 'interval_seconds', 'stable_seconds'];
 
 function publicSource(s: Source) {
@@ -97,6 +97,7 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 			if (host.toLowerCase() === 'blocked.example.org') return { field: 'config.host', code: 'host_not_allowed' };
 			if (host.toLowerCase() === 'localhost') return { field: 'config.host', code: 'target_not_allowed' };
 			if (typeof c.username !== 'string' || !c.username) return { field: 'config.username', code: 'required' };
+			if (c.keep_mail !== undefined && !['relevant', 'always', 'never'].includes(String(c.keep_mail))) return { field: 'config.keep_mail', code: 'invalid' };
 			if (c.port !== undefined && (!Number.isInteger(c.port) || (c.port as number) < 1 || (c.port as number) > 65535)) return { field: 'config.port', code: 'invalid' };
 		} else if (typeof c.path !== 'string' || !c.path || c.path.startsWith('/') || c.path.split('/').some((s) => s === '..' || s === '.')) {
 			return { field: 'config.path', code: 'invalid' };
@@ -105,7 +106,7 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 	};
 	const normalize = (kind: string, c: Record<string, unknown>): Record<string, unknown> =>
 		kind === 'mail'
-			? { port: 993, mailbox: 'INBOX', interval_seconds: 120, include_body: false, max_per_run: 50, ...c, host: String(c.host).toLowerCase() }
+			? { port: 993, mailbox: 'INBOX', interval_seconds: 120, include_body: false, max_per_run: 50, keep_mail: 'relevant', ...c, host: String(c.host).toLowerCase() }
 			: { interval_seconds: 60, stable_seconds: 10, ...c };
 
 	if (!id && m === 'GET') {
