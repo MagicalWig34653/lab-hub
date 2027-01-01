@@ -322,8 +322,8 @@ test('an answer that gets lost while adding never adds the person twice', async 
 	await page.getByTestId('users-name').fill('Paula Muster');
 	await page.getByTestId('users-create').click();
 	const form = page.getByTestId('users-form');
-	await expect(form.getByRole('alert')).toContainText('Ob Paula Muster angelegt wurde, ist unklar.');
-	await expect(form.getByRole('alert')).toContainText('noch einmal auf „Link erzeugen“');
+	await expect(form.getByTestId('error-banner')).toContainText('Ob Paula Muster angelegt wurde, ist unklar.');
+	await expect(form.getByTestId('error-banner')).toContainText('noch einmal auf „Link erzeugen“');
 	await expect(row(page, 'Paula Muster')).toHaveCount(1);
 	await pictures(page, '16-antwort-verloren');
 

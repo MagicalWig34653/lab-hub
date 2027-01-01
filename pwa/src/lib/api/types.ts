@@ -4520,6 +4520,8 @@ export interface components {
             company_count: number;
             /** Format: date-time */
             last_seen_at?: string;
+            /** @description Whether a browser session or an app is still valid */
+            signed_in: boolean;
             /**
              * Format: date-time
              * @description Set while a one-time link is open
@@ -8875,6 +8877,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Chosen by the client. The same request with the same id adds nobody twice; its fresh link ends the first one.
+                     */
+                    id?: string;
                     display_name: string;
                     /** @default true */
                     may_create_company?: boolean;
@@ -8893,6 +8900,8 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

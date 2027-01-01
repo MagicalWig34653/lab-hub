@@ -383,7 +383,7 @@ final class UserManagementTests: UserManagementTestBase, @unchecked Sendable {
         let lino = try await bootstrap(app1, VirtualAuthenticator(), handle: "lino")
         let id = UUID().uuidString
         let add: @Sendable (Application, String, String) async throws -> Resp = { app, id, name in
-            try await call(app, .POST, Self.users, json: ["id": id, "display_name": name], token: lino.token)
+            try await self.call(app, .POST, Self.users, json: ["id": id, "display_name": name], token: lino.token)
         }
         async let one = add(app1, id, "Paula Muster")
         async let two = add(app2, id, "Paula Muster")
@@ -394,6 +394,12 @@ final class UserManagementTests: UserManagementTestBase, @unchecked Sendable {
         try await aEq(try await scalar("SELECT count(*)::int AS v FROM invitations WHERE user_id = '\(id)' AND used_at IS NULL AND expires_at > now()", as: Int.self), 1, "only the newest link is open")
         assertCode(try await add(app1, id, "Jonas Muster"), .conflict, "conflict", "somebody else is no second try")
         assertCode(try await add(app1, "x", "Paula Muster"), .unprocessableEntity, "validation_failed")
+
+        let tenant = try await scalar("SELECT tenant_id::text AS v FROM memberships WHERE user_id = '\(lino.userID)'", as: String.self)
+        let reply = try await apiToken(lino, tenant: tenant, scopes: ["user.manage"])
+        let agent = try XCTUnwrap(reply.json["token"] as? String), other = UUID().uuidString
+        for _ in 0..<2 { try await aEq((try await tool(agent, "user_add", ["id": other, "display_name": "Mira Probe"]).value["id"] as? String)?.lowercased(), other.lowercased()) }
+        try await aEq(try await userList(lino).filter { $0["display_name"] as? String == "Mira Probe" }.count, 1)
 
         let token = try XCTUnwrap(last.json["token"] as? String)
         try await aEq(try await register(app2, VirtualAuthenticator(), invite: token, handle: "paula").status, .created)

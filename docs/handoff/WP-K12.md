@@ -25,3 +25,8 @@ Zweimal gelesen: von der bauenden Session und unabhängig davon ohne deren Ergeb
 | 8 | Sperren und gleichzeitiger Beitritt zu einer weiteren Firma konnten diese ohne Inhaber lassen (Zeitfenster von Millisekunden) | Die Mitgliedschaften werden unter der Sperre erneut geprüft |
 
 Bewusst so: Ein Betreiber kann für eine Person einen Anmelde-Link erstellen und ihn selbst öffnen. Das beendet deren Sitzungen, steht im Protokoll und in ihrem Konto. Wer über MCP einen Link erstellt und benutzt hat, behält den Passkey auch dann, wenn die Person später Betreiber wird; vor dem Erteilen des Rechts zeigt ihr Konto den Vorgang.
+
+## Nachtrag aus der Abnahme
+
+- Nach „Überall abmelden“ und nach einem neuen Anmelde-Link sagt die Zeile „abgemeldet, zuletzt heute“. Der Server liefert dafür `signed_in`.
+- Geht beim Hinzufügen die Antwort verloren, trifft der zweite Versuch dasselbe Konto (`id` vom Aufrufer) und liefert einen frischen Link. Das gilt nur, solange die Person noch keine Anmeldung eingerichtet hat und Name und Firmenrecht gleich sind, sonst 409.
