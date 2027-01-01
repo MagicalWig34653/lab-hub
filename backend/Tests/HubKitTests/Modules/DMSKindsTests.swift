@@ -85,6 +85,11 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         try await aEq(try await titles(w, "kind=contract"), ["garage1", "garage2", "garage3"])
         try await aEq(try await titles(w, "kind=reminder"), ["notype"])
 
+        // An own kind that counts as the detected one no longer contradicts it.
+        r = try await call(app1, .PATCH, api(w) + "/types/\(t("Mietvertrag Garage"))", json: ["counts_as": "letter"], token: w.alice.token)
+        XCTAssertEqual(r.status, .ok, "\(r.json)")
+        try await aEq(try await titles(w, "kind_conflict=true"), ["clash"])
+
         // Acknowledging ends the notice, nothing else changes.
         r = try await call(app1, .DELETE, api(w) + "/kind-conflicts", token: w.alice.token)
         XCTAssertEqual(r.status, .noContent, "\(r.json)")

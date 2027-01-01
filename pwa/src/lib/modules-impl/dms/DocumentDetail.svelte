@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DmsDocumentKind } from '#lib/api/client';
 	import { onDestroy } from 'svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { ApiError, dmsApi, type DmsDocument, type DmsProcessing } from '#lib/api/client';
@@ -12,9 +13,11 @@
 	import DocumentSuggestions from './DocumentSuggestions.svelte';
 	import FactsPanel from './FactsPanel.svelte';
 	import KindBadge from './KindBadge.svelte';
+	import { KIND_LABEL } from './overview';
+	import KindSelect from './KindSelect.svelte';
 	import LinksPanel from './LinksPanel.svelte';
 	import NotesPanel from './NotesPanel.svelte';
-	import { loadMasters, type Masters } from './masters';
+	import { loadMasters, nameOf, type Masters } from './masters';
 	import { originLines } from './origin';
 	import { P } from './permissions';
 	import { isProcessingOver, isQuarantined } from './upload.svelte';
@@ -321,8 +324,15 @@
 {:else}
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="page-title break-words" data-testid="dms-detail-title">{doc.title}</h1>
-		{#if doc.extraction}<KindBadge kind={doc.extraction.kind} certain={doc.extraction.kind_certain} />{/if}
+		{#if doc.document_type_id && nameOf(masters.types, doc.document_type_id)}
+			<KindBadge label={nameOf(masters.types, doc.document_type_id)} />
+		{:else if doc.extraction}<KindBadge kind={doc.extraction.kind} certain={doc.extraction.kind_certain} />{/if}
 	</div>
+	{#if doc.kind_conflict}
+		<p class="text-muted-foreground -mt-2 mb-4 text-sm" data-testid="dms-detail-kind-conflict">
+			{tx('dms.kind.conflictDetail', { kind: tx(KIND_LABEL[doc.kind_conflict as DmsDocumentKind]) })}
+		</p>
+	{/if}
 
 	{#if trashed}
 		<div class="mb-4" data-testid="dms-trashed-banner">
@@ -436,10 +446,8 @@
 					</label>
 					<label class="block text-sm">
 						<span class="mb-1 block">{tx('dms.field.type')}</span>
-						<select class={selectClass} bind:value={typeId} data-testid="dms-edit-type">
-							<option value="">{tx('dms.edit.none')}</option>
-							{#each masters.types as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
-						</select>
+						<KindSelect tenant={tenantId} bind:rows={masters.types} bind:value={typeId} class={selectClass} testid="dms-edit-type"
+							fixed={[{ value: '', label: doc.extraction ? tx('dms.kind.detected', { kind: tx(KIND_LABEL[doc.extraction.kind]) }) : tx('dms.edit.none') }]} />
 					</label>
 					<label class="block text-sm">
 						<span class="mb-1 block">{tx('dms.field.correspondent')}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import KindSelect from './KindSelect.svelte';
 	import { ApiError, dmsAdminApi, type DmsRule, type DmsRulePreview } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import * as Alert from '#lib/components/ui/alert';
@@ -24,7 +25,7 @@
 	let {
 		tenant,
 		rule,
-		masters,
+		masters = $bindable(),
 		onsaved,
 		oncancel
 	}: { tenant: string; rule: DmsRule | null; masters: Masters; onsaved: () => void; oncancel: () => void } = $props();
@@ -232,10 +233,8 @@
 		</label>
 		<label class="block text-sm">
 			<span class="mb-1 block">{tx('dms.field.type')}</span>
-			<select class={selectClass} bind:value={draft.documentTypeId} data-testid="rule-act-type">
-				<option value="">{tx('dms.edit.none')}</option>
-				{#each masters.types as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
-			</select>
+			<KindSelect tenant={tenantId} bind:rows={masters.types} bind:value={draft.documentTypeId} class={selectClass} testid="rule-act-type"
+				fixed={[{ value: '', label: tx('dms.edit.none') }]} />
 		</label>
 		<label class="block text-sm">
 			<span class="mb-1 block">{tx('dms.rule.act.path')}</span>

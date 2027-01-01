@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DmsDocumentKind } from '#lib/api/client';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { untrack } from 'svelte';
@@ -20,6 +21,7 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import KindBadge from './KindBadge.svelte';
+	import { builtInRow, ownKinds } from './kinds';
 	import { loadMasters, nameOf, type Masters } from './masters';
 	import {
 		KIND_LABEL,
@@ -66,6 +68,7 @@
 		title: string;
 		doc_date?: string | null;
 		document_type_id?: string | null;
+		kind_conflict?: string | null;
 		correspondent_id?: string | null;
 		asn?: number | null;
 		status: DmsDocument['status'];
@@ -382,6 +385,26 @@
 		['due:desc', 'dms.sort.due.desc']
 	] as const;
 
+	/** One filter "Art": a built-in kind (with the own kinds counting as it) or one own kind. */
+	function chooseKindFilter(value: string) {
+		const builtIn = value.startsWith('kind:');
+		setParams({ kind: builtIn ? value.slice(5) : null, type: builtIn || !value ? null : value });
+	}
+
+	let conflicts = $state(0);
+	$effect(() => {
+		const tenant = tenantId;
+		dmsApi.kindConflicts(tenant).then(
+			(r) => (conflicts = r.count),
+			() => (conflicts = 0)
+		);
+	});
+	async function acknowledgeConflicts() {
+		await dmsApi.acknowledgeKindConflicts(tenantId);
+		conflicts = 0;
+		setParams({ conflict: null });
+	}
+
 	const facetName = (kind: 'document_type' | 'tag' | 'correspondent' | 'year', value: string) =>
 		kind === 'document_type' ? nameOf(masters.types, value) || value : kind === 'tag' ? nameOf(masters.tags, value) || value : kind === 'correspondent' ? nameOf(masters.contacts, value) || value : value;
 
@@ -437,6 +460,18 @@
 	<UploadPanel tenant={tenantId} onSettled={refreshAfterUpload} />
 {/if}
 
+{#if conflicts > 0}
+	<div class="panel mb-4 flex flex-wrap items-center gap-3 text-sm" role="status" data-testid="dms-kind-conflicts">
+		<p class="min-w-48 flex-1">{tx(conflicts === 1 ? 'dms.kind.conflictOne' : 'dms.kind.conflictMany', { count: conflicts })}</p>
+		<Button type="button" variant="outline" size="sm" aria-pressed={f.conflict} onclick={() => setParams({ conflict: f.conflict ? null : '1' })} data-testid="dms-kind-conflicts-show">
+			{tx(f.conflict ? 'dms.kind.conflictAll' : 'dms.kind.conflictShow')}
+		</Button>
+		{#if workspace.can('dms.document.update')}
+			<Button type="button" variant="ghost" size="sm" onclick={acknowledgeConflicts} data-testid="dms-kind-conflicts-done">{tx('dms.kind.conflictDone')}</Button>
+		{/if}
+	</div>
+{/if}
+
 <section aria-labelledby="dms-list-title" aria-busy={loading} class="panel space-y-4">
 	<h2 id="dms-list-title" class="sr-only">{tx('dms.list.title')}</h2>
 
@@ -475,7 +510,7 @@
 				variant="ghost"
 				size="sm"
 				class="ml-auto"
-				onclick={() => setParams({ q: null, type: null, corr: null, tags: null, from: null, to: null, trash: null, kind: null, min: null, max: null, cur: null, due: null, sort: null, order: null, open: null, source: null })}
+				onclick={() => setParams({ q: null, type: null, corr: null, tags: null, from: null, to: null, trash: null, kind: null, min: null, max: null, cur: null, due: null, sort: null, order: null, open: null, source: null, conflict: null })}
 				data-testid="dms-filter-reset"
 			>
 				{tx('dms.filter.reset')}
@@ -487,9 +522,14 @@
 	<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="dms-quickfilters">
 		<label class="text-sm">
 			<span class="mb-1 block">{tx('dms.filter.kind')}</span>
-			<select class={selectClass} value={f.kind} onchange={(e) => setParams({ kind: e.currentTarget.value })} data-testid="dms-filter-kind">
+			<select class={selectClass} value={f.type || (f.kind ? `kind:${f.kind}` : '')} onchange={(e) => chooseKindFilter(e.currentTarget.value)} data-testid="dms-filter-kind">
 				<option value="">{tx('dms.filter.all')}</option>
-				{#each KINDS as kind (kind)}<option value={kind}>{tx(KIND_LABEL[kind])}</option>{/each}
+				{#each KINDS as kind (kind)}<option value={`kind:${kind}`}>{builtInRow(masters.types, kind)?.name ?? tx(KIND_LABEL[kind])}</option>{/each}
+				{#if ownKinds(masters.types).length}
+					<optgroup label={tx('dms.kind.own')}>
+						{#each ownKinds(masters.types) as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
+					</optgroup>
+				{/if}
 			</select>
 		</label>
 		<label class="text-sm">
@@ -523,13 +563,6 @@
 	<details class="rounded-lg border px-3 py-1.5 open:pb-3" open={detailsOpen} data-testid="dms-filters">
 		<summary class="cursor-pointer py-1 text-sm font-medium">{tx('dms.filter.more')}</summary>
 		<div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-			<label class="text-sm">
-				<span class="mb-1 block">{tx('dms.field.type')}</span>
-				<select class={selectClass} value={f.type} onchange={(e) => setParams({ type: e.currentTarget.value })} data-testid="dms-filter-type">
-					<option value="">{tx('dms.filter.all')}</option>
-					{#each masters.types as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
-				</select>
-			</label>
 			<label class="text-sm">
 				<span class="mb-1 block">{tx('dms.filter.sender')}</span>
 				<select class={selectClass} value={f.corr} onchange={(e) => setParams({ corr: e.currentTarget.value })} data-testid="dms-filter-corr">
@@ -652,7 +685,7 @@
 				<BulkBar
 					tenant={tenantId}
 					selected={selectedItems}
-					{masters}
+					bind:masters
 					canTrash={workspace.can(P.documentTrash)}
 					ondone={bulkDone}
 					onclear={() => ((selected = new Map()), (bulkNotice = null))}
@@ -722,7 +755,8 @@
 											/>
 										</label>
 									{/if}
-									{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
+									{#if row.document_type_id && nameOf(masters.types, row.document_type_id)}<KindBadge label={nameOf(masters.types, row.document_type_id)} />
+									{:else if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
 								</div>
 							</td>
 							<td class="min-w-0 px-3 py-2 wrap-anywhere">
@@ -740,7 +774,7 @@
 										</a>
 										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs">
 											{#if row.correspondent_id}<span data-testid="dms-row-sender">{nameOf(masters.contacts, row.correspondent_id)}</span>{/if}
-											{#if row.document_type_id}<span>{nameOf(masters.types, row.document_type_id)}</span>{/if}
+											{#if row.kind_conflict}<span data-testid="dms-row-kind-conflict">{tx('dms.kind.detected', { kind: tx(KIND_LABEL[row.kind_conflict as DmsDocumentKind]) })}</span>{/if}
 											{#if row.asn}<span>{tx('dms.field.asn')} {row.asn}</span>{/if}
 										</p>
 										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs max-[760px]:hidden @min-[1040px]:hidden">

@@ -313,6 +313,7 @@ export interface DocumentPage {
 }
 
 export interface DocumentListQuery {
+	kind_conflict?: boolean;
 	trashed?: boolean;
 	status?: DmsDocument['status'];
 	document_type_id?: string;
@@ -476,6 +477,9 @@ export const dmsApi = {
 	},
 	types: (tenant: string) => request<{ items: DmsMaster[] }>('GET', `/tenants/${tenant}/dms/types`),
 	tags: (tenant: string) => request<{ items: DmsMaster[] }>('GET', `/tenants/${tenant}/dms/tags`),
+	builtInKind: (tenant: string, kind: DmsDocumentKind) => request<DmsMaster>('POST', `/tenants/${tenant}/dms/kinds/builtin/${kind}`),
+	kindConflicts: (tenant: string) => request<{ count: number }>('GET', `/tenants/${tenant}/dms/kind-conflicts`),
+	acknowledgeKindConflicts: (tenant: string) => request<void>('DELETE', `/tenants/${tenant}/dms/kind-conflicts`),
 	customFields: (tenant: string) => request<{ items: DmsMaster[] }>('GET', `/tenants/${tenant}/dms/custom-fields`),
 	upload: uploadFile,
 	notes: (tenant: string, id: string) => request<{ items: DmsNote[] }>('GET', `/tenants/${tenant}/dms/documents/${id}/notes`)

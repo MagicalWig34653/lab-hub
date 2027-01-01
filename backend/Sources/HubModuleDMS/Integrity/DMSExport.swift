@@ -18,6 +18,8 @@ struct DMSExportParams: Content, Sendable {
     var date_from: String?
     var date_to: String?
     var document_type_id: UUID?
+    /// Card C7552498: the new name of `document_type_id`.
+    var kind_id: UUID?
     var advisor_year: Int?
 
     var isPartial: Bool { document_ids != nil || date_from != nil || date_to != nil || document_type_id != nil }
@@ -53,6 +55,8 @@ enum DMSExport {
 
     static func enqueue(_ params: DMSExportParams, tenant: UUID, actor: UUID, requestID: String, on db: any Database, reportYear: Int? = nil, reportFiles: [String: Data] = [:]) async throws -> DMSExportOut {
         var p = params
+        p.document_type_id = try DMSKinds.merged(p.kind_id, p.document_type_id)
+        p.kind_id = p.document_type_id
         p.advisor_year = reportYear
         if let ids = p.document_ids {
             guard !ids.isEmpty || reportYear != nil else { throw DMSError.invalid("document_ids") }
@@ -124,7 +128,7 @@ enum DMSExport {
         }
     }
 
-    private struct DocRow { let id: UUID; let title: String; let docDate: String?; let typeName: String?; let asn: Int64?; let folder: UUID? }
+    private struct DocRow { let id: UUID; let title: String; let docDate: String?; let typeName: String?; let asn: Int64?; let folder: UUID?; let detected: String? }
     private struct FileRow { let doc: DocRow; let role: String; let sha256: String; let size: Int64; let mime: String; let path: String }
 
     /// Release frozen report data if a worker died before it could finish the export.
@@ -158,8 +162,9 @@ enum DMSExport {
         let createdAt = try row.decode(column: "created_at", as: Date.self)
 
         let docs = try await s.raw("""
-            SELECT d.id, d.title, d.doc_date::text AS doc_date, t.name AS type_name, d.asn, d.folder_id FROM dms_documents d
+            SELECT d.id, d.title, d.doc_date::text AS doc_date, t.name AS type_name, d.asn, d.folder_id, x.kind AS detected FROM dms_documents d
             LEFT JOIN dms_document_types t ON t.tenant_id = d.tenant_id AND t.id = d.document_type_id
+            \(unsafeRaw: DMSDocuments.extractionJoin)
             WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL
               AND (\(bind: params.document_ids)::uuid[] IS NULL OR d.id = ANY(\(bind: params.document_ids)::uuid[]))
               AND (\(bind: params.document_type_id)::uuid IS NULL OR d.document_type_id = \(bind: params.document_type_id)::uuid)
@@ -167,7 +172,8 @@ enum DMSExport {
               AND (\(bind: params.date_to)::text IS NULL OR COALESCE(d.doc_date, (d.received_at AT TIME ZONE 'UTC')::date) <= \(bind: params.date_to)::text::date)
             ORDER BY d.asn NULLS LAST, d.created_at, d.id
             """).all().map { DocRow(id: try $0.decode(column: "id", as: UUID.self), title: try $0.decode(column: "title", as: String.self), docDate: try $0.decode(column: "doc_date", as: String?.self),
-                                    typeName: try $0.decode(column: "type_name", as: String?.self), asn: try $0.decode(column: "asn", as: Int64?.self), folder: try $0.decode(column: "folder_id", as: UUID?.self)) }
+                                    typeName: try $0.decode(column: "type_name", as: String?.self), asn: try $0.decode(column: "asn", as: Int64?.self), folder: try $0.decode(column: "folder_id", as: UUID?.self),
+                                    detected: try $0.decode(column: "detected", as: String?.self)) }
         let tree = try await DMSFolders.tree(tenant: tenant, on: s)
 
         let workDir = URL(fileURLWithPath: tempRoot, isDirectory: true).appendingPathComponent("lh-export-\(UUID().uuidString)", isDirectory: true)
@@ -278,10 +284,11 @@ enum DMSExport {
     }
 
     private static func indexCSV(_ files: [FileRow], tree: DMSFolders.Tree) -> Data {
-        let header = ["document_id", "asn", "title", "doc_date", "document_type", "role", "path", "sha256", "size_bytes", "mime", "folder"]
+        let header = ["document_id", "asn", "title", "doc_date", "document_type", "role", "path", "sha256", "size_bytes", "mime", "folder", "kind"]
         let rows = files.map { f in
             [f.doc.id.uuidString.lowercased(), f.doc.asn.map(String.init) ?? "", HubCSV.text(f.doc.title), f.doc.docDate ?? "",
-             HubCSV.text(f.doc.typeName), f.role, HubCSV.text(f.path), f.sha256, String(f.size), f.mime, HubCSV.text(f.doc.folder.map(tree.path) ?? "")]
+             HubCSV.text(f.doc.typeName), f.role, HubCSV.text(f.path), f.sha256, String(f.size), f.mime, HubCSV.text(f.doc.folder.map(tree.path) ?? ""),
+             HubCSV.text(f.doc.typeName ?? f.doc.detected)]
         }
         return HubCSV.data([header] + rows)
     }
