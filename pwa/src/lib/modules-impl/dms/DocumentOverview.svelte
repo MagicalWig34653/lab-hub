@@ -675,7 +675,7 @@
 					<tr>
 						<th scope="col" class={thClass}>{tx('dms.col.kind')}</th>
 						<th scope="col" class={thClass}>{tx('dms.col.title')}</th>
-						{#each [['date', 'dms.col.date', 'hidden @min-[620px]:table-cell'], ['amount', 'dms.col.amount', 'hidden text-right @min-[620px]:table-cell'], ['due', 'dms.col.due', 'hidden @min-[900px]:table-cell']] as const as [key, label, cls] (key)}
+						{#each [['date', 'dms.col.date', 'hidden @min-[620px]:table-cell'], ['amount', 'dms.col.amount', 'hidden text-right @min-[620px]:table-cell'], ['due', 'dms.col.due', 'hidden @min-[760px]:table-cell']] as const as [key, label, cls] (key)}
 							<th scope="col" class="{thClass} {cls}" aria-sort={ariaSort(key)}>
 								<button type="button" class="hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-6 items-center gap-1 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none" onclick={() => cycleSort(key)} data-testid={`dms-sort-${key}`}>
 									{tx(label)}
@@ -685,7 +685,7 @@
 								</button>
 							</th>
 						{/each}
-						<th scope="col" class="{thClass} hidden @min-[900px]:table-cell">{tx('dms.col.reference')}</th>
+						<th scope="col" class="{thClass} hidden @min-[960px]:table-cell">{tx('dms.col.reference')}</th>
 						<th scope="col" class="{thClass} hidden @min-[1040px]:table-cell">{tx('dms.col.source')}</th>
 						<th scope="col" class={thClass}>{tx('dms.col.status')}</th>
 					</tr>
@@ -736,8 +736,8 @@
 										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs max-[760px]:hidden @min-[1040px]:hidden">
 											{#if date}<span class="@min-[620px]:hidden">{formatDate(date, i18n.locale)}</span>{/if}
 											{#if money}<span class="@min-[620px]:hidden">{money}</span>{/if}
-											{#if ex?.due_date}<span class="@min-[900px]:hidden {overdue ? 'text-destructive font-medium' : ''}">{tx('dms.col.due')} {formatDate(ex.due_date, i18n.locale)}</span>{/if}
-											{#if ex?.reference}<span class="@min-[900px]:hidden">{ex.reference}</span>{/if}
+											{#if ex?.due_date}<span class="@min-[760px]:hidden {overdue ? 'text-destructive font-medium' : ''}">{tx('dms.col.due')} {formatDate(ex.due_date, i18n.locale)}</span>{/if}
+											{#if ex?.reference}<span class="@min-[960px]:hidden">{ex.reference}</span>{/if}
 											{#if row.source}<span>{tx(SOURCE_LABEL[row.source])}</span>{/if}
 										</p>
 										{#if row.snippet}
@@ -751,13 +751,13 @@
 							</td>
 							<td class="hidden px-3 py-2 whitespace-nowrap @min-[620px]:table-cell" data-testid="dms-row-date" data-label={tx('dms.col.date')} data-empty={!date ? '' : undefined}>{date ? formatDate(date, i18n.locale) : '–'}</td>
 							<td class="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums @min-[620px]:table-cell" data-testid="dms-row-amount" data-label={tx('dms.col.amount')} data-empty={!money ? '' : undefined}>{money || '–'}</td>
-							<td class="hidden px-3 py-2 whitespace-nowrap @min-[900px]:table-cell" data-testid="dms-row-due" data-label={tx('dms.col.due')} data-empty={!ex?.due_date ? '' : undefined}>
+							<td class="hidden px-3 py-2 whitespace-nowrap @min-[760px]:table-cell" data-testid="dms-row-due" data-label={tx('dms.col.due')} data-empty={!ex?.due_date ? '' : undefined}>
 								{#if ex?.due_date}
 									<span class={overdue ? 'text-destructive font-medium' : ''}>{formatDate(ex.due_date, i18n.locale)}</span>
 									{#if overdue}<span class="text-destructive block text-xs">{tx('dms.due.overdue')}</span>{/if}
 								{:else}–{/if}
 							</td>
-							<td class="hidden px-3 py-2 wrap-anywhere @min-[900px]:table-cell" data-testid="dms-row-reference" data-label={tx('dms.col.reference')} data-empty={!ex?.reference ? '' : undefined}>{ex?.reference || '–'}</td>
+							<td class="hidden px-3 py-2 wrap-anywhere @min-[960px]:table-cell" data-testid="dms-row-reference" data-label={tx('dms.col.reference')} data-empty={!ex?.reference ? '' : undefined}>{ex?.reference || '–'}</td>
 							<td class="hidden px-3 py-2 whitespace-nowrap @min-[1040px]:table-cell" data-testid="dms-row-source" data-label={tx('dms.col.source')} data-empty={!row.source ? '' : undefined}>{row.source ? tx(SOURCE_LABEL[row.source]) : '–'}</td>
 							<td class="px-3 py-2" data-label={tx('dms.col.status')}>
 								<div>

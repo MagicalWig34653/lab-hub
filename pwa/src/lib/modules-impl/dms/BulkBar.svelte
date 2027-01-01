@@ -70,7 +70,7 @@
 			const names = skippedSummary(o.details, (id) => titles.get(id) ?? '', reasonOf, (more) => tx('dms.bulk.andMore', { count: n(more) }));
 			parts.push(tx('dms.bulk.skipped', { names }));
 		}
-		parts.push(tx(targets.length - o.updated === 1 ? 'dms.bulk.keepOne' : 'dms.bulk.keepMany'));
+		parts.push(tx(targets.length - o.updated === 1 ? 'dms.bulk.keepOne' : 'dms.bulk.keepMany', { count: n(targets.length - o.updated) }));
 		return parts.join(' ');
 	}
 

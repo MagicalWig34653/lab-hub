@@ -501,7 +501,7 @@
 				{#if canUpdate && !trashed && doc.asn == null}
 					<div>
 						<Button type="button" variant="outline" disabled={acting} onclick={() => act(() => dmsApi.archive(tenantId, documentId))} data-testid="dms-archive">
-							{tx('dms.actions.archive')}
+							{tx(doc.status === 'archived' ? 'dms.actions.assignAsn' : 'dms.actions.archive')}
 						</Button>
 						<p class="text-muted-foreground mt-1 text-xs">{tx('dms.actions.archiveHint')}</p>
 					</div>
