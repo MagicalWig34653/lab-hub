@@ -116,9 +116,7 @@ struct MergeResult: Content, Sendable {
 }
 
 package enum ContactValidation {
-    package static func fail(_ field: String, _ code: String = "invalid") -> HubError {
-        HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: field, code: code)])
-    }
+    package static func fail(_ field: String, _ code: String = "invalid") -> HubError { HubError.invalid(field, code) }
 
     /// Leerer Text zählt als nicht gesetzt.
     package static func text(_ v: String?, _ field: String, max: Int = 200) throws -> String? {

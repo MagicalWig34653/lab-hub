@@ -131,7 +131,7 @@ enum InvoiceLayouts {
          "warnings": layout.warnings.map { w -> [String: Any] in ["code": w.code, "detail": w.detail ?? NSNull()] }]
     }
 
-    private static func json(_ o: Any) throws -> String {
+    static func json(_ o: Any) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
     }
 

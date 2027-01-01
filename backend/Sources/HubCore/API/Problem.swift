@@ -19,6 +19,15 @@ public extension HubError {
     }
 }
 
+package extension Request {
+    /// The revision last read (`rev`) from `If-Match`, with or without quotes; `nil` without the header, then nothing is checked.
+    func ifMatchRevision() throws -> Int? {
+        guard let raw = headers.first(name: .ifMatch) else { return nil }
+        guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw HubError.invalid("If-Match") }
+        return rev
+    }
+}
+
 public struct FieldError: Content, Equatable {
     public let field: String
     public let code: String

@@ -131,11 +131,7 @@ public struct DMSModule: HubModule {
             return try dmsJSON(doc)
         }
         routes.on(.PATCH, "documents", ":document", permission: "dms.document.update") { req in
-            let ifMatch: Int?
-            if let raw = req.headers.first(name: .ifMatch) {
-                guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw DMSError.invalid("If-Match") }
-                ifMatch = rev
-            } else { ifMatch = nil }
+            let ifMatch = try req.ifMatchRevision()
             let body = try req.content.decode(DMSDocumentPatch.self)
             return try dmsJSON(try await DMSDocuments.patch(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
                                                          requestID: req.requestId, body: body, ifMatch: ifMatch, on: req.db))
@@ -322,7 +318,7 @@ func dmsDocumentID(_ req: Request) throws -> UUID {
     return id
 }
 
-private func dmsJSON(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Response {
+func dmsJSON(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Response {
     var headers = HTTPHeaders()
     headers.contentType = .json
     return Response(status: status, headers: headers, body: .init(data: try JSONEncoder().encode(body)))

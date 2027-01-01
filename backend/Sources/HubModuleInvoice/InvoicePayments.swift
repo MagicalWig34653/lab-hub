@@ -81,10 +81,6 @@ enum InvoicePayments {
         return (try row.decode(column: "voided", as: Bool.self), try row.decode(column: "direction", as: String.self), try row.decode(column: "kind", as: String.self))
     }
 
-    private static func onlyKeys(_ body: [String: InvoiceJSON], _ allowed: Set<String>) throws {
-        if let first = Set(body.keys).subtracting(allowed).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
-    }
-
     /// Geldbetrag der Anfrage: Dezimal-String mit höchstens 2 Nachkommastellen.
     private static func money(_ body: [String: InvoiceJSON], _ field: String, min: Decimal) throws -> Decimal? {
         guard let raw = body[field], raw != .null else { return nil }
@@ -164,7 +160,7 @@ enum InvoicePayments {
     static func assignReportYear(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let payment = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
-        try onlyKeys(body, ["assigned_year"])
+        try InvoiceValidation.onlyKeys(body, ["assigned_year"])
         let year: Int?
         switch body["assigned_year"] {
         case .int(let value)?: year = value
@@ -229,7 +225,7 @@ enum InvoicePayments {
     private static func allocate(_ id: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
         let tenant = caller.tenant, actor = caller.user, requestID = caller.requestID
         let (voided, direction, paymentKind) = try await locked(id, tenant: tenant, on: s)
-        try onlyKeys(body, ["document_id", "amount", "skonto_amount", "overpayment", "confirmed"])
+        try InvoiceValidation.onlyKeys(body, ["document_id", "amount", "skonto_amount", "overpayment", "confirmed"])
         guard body["confirmed"] == .bool(true) else { throw InvoiceError.invalid("confirmed", "required") }
         guard case .string(let rawDocument)? = body["document_id"] else { throw InvoiceError.invalid("document_id", "required") }
         guard let document = UUID(uuidString: rawDocument) else { throw InvoiceError.invalid("document_id") }
@@ -328,7 +324,7 @@ enum InvoicePayments {
         let body = try InvoiceValidation.body(req)
         let out: String = try await invoiceTransaction(req.db) { s in
             let voided = try await lock(id, tenant: tenant, on: s)
-            try onlyKeys(body, ["reason"])
+            try InvoiceValidation.onlyKeys(body, ["reason"])
             guard case .string(let raw)? = body["reason"], !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw InvoiceError.invalid("reason", "required") }
             let reason = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard reason.unicodeScalars.count <= 500 else { throw InvoiceError.invalid("reason", "too_long") }
@@ -388,7 +384,7 @@ enum InvoicePayments {
     }
 
     static func record(_ document: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
-        try onlyKeys(body, ["amount", "paid_on", "method", "note", "overpayment"])
+        try InvoiceValidation.onlyKeys(body, ["amount", "paid_on", "method", "note", "overpayment"])
         guard let doc = try await s.raw("SELECT kind, contact_id, currency FROM invoice_documents WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: document)").first()
         else { throw InvoiceError.notFound }
         var payment = body

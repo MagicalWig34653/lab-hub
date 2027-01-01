@@ -12,8 +12,6 @@ struct InvoiceLayoutService: Sendable {
 
     let store: @Sendable (any SQLDatabase) throws -> any ObjectStore
 
-    private static func json(_ o: Any) throws -> String { String(decoding: try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
-
     private static func audit(_ c: Caller, _ action: String, type: String = "invoice.layout", _ id: String, _ meta: [String: Int] = [:], on s: any SQLDatabase) async throws {
         try await AuditLog.record(AuditEvent(action: "invoice.layout." + action, actor: c.user, tenant: c.tenant, subjectType: type, subjectID: id, meta: meta.mapValues { .number(Int64($0)) },
                                              requestID: c.requestID), on: s)
@@ -49,7 +47,7 @@ struct InvoiceLayoutService: Sendable {
         let info = try InvoiceLogo.inspect(data, contentType: contentType)
         let stored = try await put(data, c)
         try await invoiceTransaction(c.db) { s in try await register(.init(contentType: contentType, data: data, info: info), stored, c, on: s) }
-        return try Self.json(["sha256": stored.key.sha256, "content_type": contentType, "width": info.width, "height": info.height, "size": data.count])
+        return try InvoiceLayouts.json(["sha256": stored.key.sha256, "content_type": contentType, "width": info.width, "height": info.height, "size": data.count])
     }
 
     private static func fontJSON(_ r: any SQLRow) throws -> [String: Any] {
@@ -74,20 +72,20 @@ struct InvoiceLayoutService: Sendable {
             }
             guard let row = try await s.raw("SELECT sha256, label, size_bytes FROM invoice_layout_fonts WHERE tenant_id = \(bind: c.tenant) AND sha256 = \(bind: stored.key.sha256)").first()
             else { throw InvoiceError.notFound }
-            return try Self.json(try Self.fontJSON(row))
+            return try InvoiceLayouts.json(try Self.fontJSON(row))
         }
     }
 
     func listFonts(_ c: Caller) async throws -> String {
         let rows = try await sql(c.db).raw("SELECT sha256, label, size_bytes FROM invoice_layout_fonts WHERE tenant_id = \(bind: c.tenant) ORDER BY lower(label), sha256").all()
-        return try Self.json(["items": try rows.map(Self.fontJSON)])
+        return try InvoiceLayouts.json(["items": try rows.map(Self.fontJSON)])
     }
 
     /// Removes the file for good (a font may have to go for licence reasons). Refused while a layout, or a finished invoice without its PDF, still needs it.
     func deleteFont(_ sha256: String, _ c: Caller) async throws {
         try await invoiceTransaction(c.db) { s in
             guard let row = try await s.raw("SELECT file_id FROM invoice_layout_fonts WHERE tenant_id = \(bind: c.tenant) AND sha256 = \(bind: sha256) FOR UPDATE").first() else { throw InvoiceError.notFound }
-            let use = try Self.json([["sha256": sha256]])
+            let use = try InvoiceLayouts.json([["sha256": sha256]])
             let used = try await s.raw("""
                 SELECT 1 AS x FROM invoice_layouts l
                 JOIN LATERAL (SELECT params FROM invoice_layout_versions v WHERE v.layout_id = l.id AND v.tenant_id = l.tenant_id ORDER BY v.version DESC LIMIT 1) v ON true

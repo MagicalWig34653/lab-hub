@@ -120,7 +120,14 @@ final class InvoiceDocumentTextTests: InvoicePaymentTestBase, @unchecked Sendabl
         XCTAssertTrue(refused.text.contains("delivery_date"), refused.text)
         let changed = try await tool("invoice_update_document", ["document_id": id, "delivery_date": "2026-12-01", "delivery_period": "month"])
         XCTAssertEqual(changed.value["delivery_date"] as? String, "2026-12-31", changed.text)
-        let final = try await tool("invoice_finalize_document", ["document_id": id])
+        // Card F2804795: the revision read before that change is refused, the draft stays
+        let read = try XCTUnwrap(created.value["rev"] as? Int), current = try XCTUnwrap(changed.value["rev"] as? Int)
+        let stale = try await tool("invoice_finalize_document", ["document_id": id, "rev": read])
+        XCTAssertTrue(stale.error)
+        XCTAssertTrue(stale.text.contains("precondition_failed"), stale.text)
+        let kept = try await tool("invoice_get_document", ["document_id": id])
+        XCTAssertEqual(kept.value["status"] as? String, "draft", kept.text)
+        let final = try await tool("invoice_finalize_document", ["document_id": id, "rev": current])
         XCTAssertEqual(final.value["status"] as? String, "final", final.text)
     }
 }
