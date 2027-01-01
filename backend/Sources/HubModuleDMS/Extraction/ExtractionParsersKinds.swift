@@ -42,12 +42,6 @@ extension ExtractionParsers {
         }
     }
 
-    /// Letzter Tag des Monats (`yyyy-MM-dd`).
-    static func endOfMonth(_ y: Int, _ m: Int) -> String {
-        let days = [31, (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        return format(y, m, days[m - 1])
-    }
-
     // MARK: Zahlweise
 
     private static let intervalRules: [(String, Rx)] = [

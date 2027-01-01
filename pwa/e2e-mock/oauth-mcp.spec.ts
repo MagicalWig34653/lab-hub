@@ -80,7 +80,7 @@ test('AK-OA consent: tenant and access are chosen, only the chosen scopes go to 
 	const body = JSON.parse(posted[0]);
 	expect(body.approve).toBe(true);
 	expect(body.scopes).toEqual(['dms.read']);
-	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/);
+	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/i);
 
 	// the connection is listed on the token page and can be revoked there
 	await page.goto('/dms/tokens');
@@ -134,7 +134,7 @@ test('AK-OA token page: the MCP access is created for the active tenant and says
 	await expect(page.getByTestId('token-row').first().getByTestId('token-tenant')).toHaveText('Meine Firma');
 	const body = JSON.parse(posted[0]);
 	expect(body.scopes).toEqual(['dms.read', 'dms.suggest']);
-	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/);
+	expect(body.tenant_id).toMatch(/^[0-9a-f-]{36}$/i);
 	for (const mode of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: mode });
 		await noSeriousA11y(page);

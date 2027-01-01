@@ -60,8 +60,6 @@ enum DocumentExtractor {
         AuthorityDetector(kind: .taxNotice), AuthorityDetector(kind: .letter)
     ]
 
-    private static let invoiceBlockers: Set<DocumentKind> = [.receipt, .bankStatement, .taxNotice, .letter]
-
     /// Läuft unter einer harten Frist (`timeout`); bei Ablauf siehe `timeoutResult`.
     static func extract(_ input: ExtractionInput, timeout: TimeInterval = DocumentExtractor.timeout) -> ExtractionResult {
         let (result, expired) = ExtractionDeadline.run(timeout: timeout) { compute(input) }
@@ -222,26 +220,5 @@ struct ReminderDetector: DocumentDetector {
         if hits > 0, ReminderDetector.words[0].1.first(ctx.subjectNS) != nil { add(0.15, "Betreff nennt Mahnung") }
         if hits > 0, ctx.has(.invoiceNumber) || ctx.has(.amountGross) { add(0.1, "Bezug auf Rechnungsnummer/Betrag") }
         return result(.reminder)
-    }
-}
-
-struct KeywordDetector: DocumentDetector {
-    let kind: DocumentKind
-    private let strong: [(String, Rx)]
-    private let weak: [(String, Rx)]
-
-    init(kind: DocumentKind, strong: [String], weak: [String]) {
-        func rx(_ w: String) -> Rx { Rx(w == "§" ? "§" : "(?<![a-zäöüß])" + w + "(?![a-zäöüß])") }
-        self.kind = kind
-        self.strong = strong.map { ($0, rx($0)) }
-        self.weak = weak.map { ($0, rx($0)) }
-    }
-
-    func score(_ ctx: ExtractionContext) -> KindScore {
-        let (add, result) = scoreBuilder()
-        var s = 0, w = 0
-        for (label, rx) in strong where rx.first(ctx.ns) != nil || rx.first(ctx.subjectNS) != nil { s += 1; if s <= 3 { add(0.35, "Stichwort „\(label)“") } }
-        for (label, rx) in weak where rx.first(ctx.ns) != nil { w += 1; if w <= 4 { add(0.12, "Hinweis „\(label)“") } }
-        return result(kind)
     }
 }

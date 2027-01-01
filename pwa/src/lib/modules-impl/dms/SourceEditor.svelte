@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import ServerPath from './ServerPath.svelte';
 	import {
 		createInput,
 		emptyFolder,
@@ -17,6 +18,7 @@
 		keepMailModes,
 		mailConfig,
 		mailFromSource,
+		serverPath,
 		validateFolder,
 		validateMail,
 		type FolderDraft,
@@ -201,12 +203,14 @@
 	{:else}
 		<fieldset class="grid gap-3 sm:grid-cols-2">
 			<legend class="mb-2 text-base font-medium">{tx('dms.sources.section.folder')}</legend>
-			<label class="block text-sm sm:col-span-2">
-				<span class="mb-1 block">{tx('dms.sources.path')}</span>
-				<Input bind:value={folder.path} maxlength={200} autocomplete="off" aria-invalid={has('pathRequired') || has('pathInvalid') || hasField('config.path')} data-testid="source-path" />
-				<span class="text-muted-foreground mt-1 block text-xs">{tx('dms.sources.pathHint')}</span>
-				<span class="text-muted-foreground mt-1 block font-mono text-xs break-all" data-testid="source-path-preview">{tx('dms.sources.pathPreview', { tenant: tenantId, path: folder.path.trim() || '…' })}</span>
-			</label>
+			<div class="text-sm sm:col-span-2">
+				<label class="block">
+					<span class="mb-1 block">{tx('dms.sources.path')}</span>
+					<Input bind:value={folder.path} maxlength={200} autocapitalize="none" autocomplete="off" spellcheck={false} aria-invalid={has('pathRequired') || has('pathInvalid') || hasField('config.path')} data-testid="source-path" />
+					<span class="text-muted-foreground mt-1 block text-xs">{tx('dms.sources.pathHint')}</span>
+				</label>
+				<ServerPath label={tx('dms.serverPath.consume')} path={serverPath(tenantId, folder.path)} />
+			</div>
 			<label class="block text-sm">
 				<span class="mb-1 block">{tx('dms.sources.intervalSeconds')}</span>
 				<Input type="number" min="10" max="86400" bind:value={folder.interval_seconds} aria-invalid={has('folderIntervalInvalid')} data-testid="source-interval" />
