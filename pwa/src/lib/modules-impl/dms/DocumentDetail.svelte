@@ -3,6 +3,7 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { ApiError, dmsApi, type DmsDocument, type DmsProcessing } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import DetailSkeleton from './DetailSkeleton.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -29,6 +30,8 @@
 	let doc = $state<DmsDocument | null>(null);
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	let loadError = $state<string | null>(null);
+	/** Not there or not allowed: trying again does not help. */
+	let missing = $state(false);
 	let loading = $state(true);
 
 	// --- form state ---
@@ -113,6 +116,7 @@
 	async function load() {
 		loading = true;
 		loadError = null;
+		missing = false;
 		try {
 			const [d, m] = await Promise.all([dmsApi.document(tenantId, documentId), loadMasters(tenantId)]);
 			masters = m;
@@ -122,6 +126,7 @@
 			void pollProcessing(false);
 		} catch (e) {
 			loadError = errorMessage(e);
+			missing = e instanceof ApiError && (e.status === 404 || e.status === 403);
 		} finally {
 			loading = false;
 		}
@@ -320,9 +325,13 @@
 </p>
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<DetailSkeleton />
 {:else if loadError || !doc}
 	<ErrorBanner message={loadError} />
+	{#if !missing}
+		<p class="mb-3 text-sm" data-testid="dms-load-hint">{tx('dms.detail.loadHint')}</p>
+		<Button type="button" onclick={load} data-testid="dms-load-retry">{tx('common.retry')}</Button>
+	{/if}
 {:else}
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="page-title break-words" data-testid="dms-detail-title">{doc.title}</h1>
@@ -394,8 +403,8 @@
 				<Button href={`/invoice/${filedFor}`} variant="outline" class="mt-3" data-testid="dms-filed-record">{tx('dms.filed.open')}</Button>
 			{/if}
 			{#if canOriginal && original}
-				<p class="mt-2">
-					<a class="text-sm underline" href={dmsApi.fileUrl(tenantId, doc.id, 'original', 'attachment')} download data-testid="dms-download">
+				<p class="mt-1">
+					<a class="inline-flex min-h-11 items-center text-sm underline sm:min-h-7" href={dmsApi.fileUrl(tenantId, doc.id, 'original', 'attachment')} download data-testid="dms-download">
 						{tx('dms.detail.download')}
 					</a>
 				</p>
@@ -429,7 +438,7 @@
 					<dd class="font-mono text-xs break-all">{original.sha256}</dd>
 				{/if}
 			</dl>
-			<FactsPanel tenant={tenantId} documentId={documentId} canRerun={canUpdate && !trashed} onrerun={() => (suggestionsKey += 1)} />
+			<FactsPanel fromRecord={doc.source === 'record'} tenant={tenantId} documentId={documentId} canRerun={canUpdate && !trashed} onrerun={() => (suggestionsKey += 1)} />
 			<LinksPanel tenant={tenantId} {documentId} />
 			<NotesPanel tenant={tenantId} {documentId} />
 		</section>
