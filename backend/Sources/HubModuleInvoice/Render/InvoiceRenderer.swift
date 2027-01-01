@@ -58,7 +58,7 @@ struct InvoiceRenderer: Sendable {
         try json.write(to: dir.appendingPathComponent("data.json"))
         try Data(template.utf8).write(to: dir.appendingPathComponent("main.typ"))
         if let attachment { try attachment.xml.write(to: dir.appendingPathComponent(FacturXMetadata.fileName)) }
-        // WP-R6d: Logo unter festem Namen (geprüftes PNG/JPEG des Mandanten), nur wenn die Vorlage es verwendet
+        // WP-R6d: Logo unter festem Namen (geprüftes Bild des Mandanten), nur wenn die Vorlage es verwendet
         if let logo = layout?.logo, let name = layout?.logoFileName, usesLogo { try logo.write(to: dir.appendingPathComponent(name)) }
         for (sha, asset) in layout?.assets ?? [:] {
             if asset.contentType.hasPrefix("font/") {
@@ -75,13 +75,16 @@ struct InvoiceRenderer: Sendable {
     }
 
     func compilePDF(in dir: URL, createdAt: Int) async throws {
+        try await run("typst", tools.typst, Self.typstArguments(dir: dir, fontDirectory: tools.fontDirectory, createdAt: createdAt), dir: dir)
+    }
+
+    /// `main.typ` to `out.pdf` as PDF/A-3b; also the trial print of a vector logo.
+    static func typstArguments(dir: URL, fontDirectory: String, createdAt: Int) -> [String] {
         // Paketverzeichnisse zeigen ins Leere: die Vorlage importiert nichts, und ein Paket würde auch nicht geladen
         let packages = dir.appendingPathComponent("packages").path
-        try await run("typst", tools.typst, [
-            "compile", "--root", dir.path, "--ignore-system-fonts", "--font-path", tools.fontDirectory, "--font-path", dir.path,
-            "--package-path", packages, "--package-cache-path", packages, "--pdf-standard", "a-3b",
-            "--creation-timestamp", String(createdAt), "--jobs", "1", "main.typ", "out.pdf"
-        ], dir: dir)
+        return ["compile", "--root", dir.path, "--ignore-system-fonts", "--font-path", fontDirectory, "--font-path", dir.path,
+                "--package-path", packages, "--package-cache-path", packages, "--pdf-standard", "a-3b",
+                "--creation-timestamp", String(createdAt), "--jobs", "1", "main.typ", "out.pdf"]
     }
 
     /// `fx:`-Metadaten (ADR 0008 Punkt 3): XMP-Strom über `qpdf --update-from-json` ersetzen. `--newline-before-endstream` verlangt PDF/A.

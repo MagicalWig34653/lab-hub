@@ -409,3 +409,16 @@ Ein eigenes Logo braucht keine Layoutdatei. Migration `invoice_058_standard_logo
 - **Grenze:** Geprüft werden Aufbau, Prüfsummen (PNG), Farbraum und Maße, das Bild wird beim Hochladen nicht dekodiert. Ein absichtlich fehlerhaft gebautes Bild fällt erst in der Vorschau auf.
 
 Tests: `InvoiceStandardLogoTests` (HTTP, Rechte, Mandantentrennung, zwei Instanzen, MCP, Migration), `InvoiceEInvoiceStandardLogoE2ETests` (echter Worker; hoch, quer, durchsichtig; für veraPDF und KoSIT), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).
+
+## 24. Logo als Vektordatei (Karte E17CDF68, 01.01.2027)
+
+`POST layouts/logos` nimmt auch `image/svg+xml` und `application/pdf` (eine Seite), für das Standardlayout und für Layouts aus Dateien. Im fertigen PDF stehen Pfade, nie ein Bild. Migration `invoice_060_vector_logos` (Expand-only, Revert vorhanden): `invoice_layout_assets.print_svg`, `invoice_logo_checks`. Code `Render/InvoiceVectorLogo*`.
+
+- **Probe (Typst 0.15.1, `--pdf-standard a-3b`, erfundene Logos):** SVG mit Verlauf, Transparenz, Beschneidung, Maske und Mischmodus besteht veraPDF 3b als Pfade; nur SVG-Filter werden zu Pixeln. PDF nimmt Typst in diesem Modus nicht an. Der Worker macht daraus deshalb mit `pdftocairo` SVG-Pfade (eingebettete Schrift wird zu Umrissen, CMYK zu RGB); das Ergebnis besteht veraPDF ebenfalls.
+- **Prüfung:** Ein eigener Leser prüft das SVG gegen eine Liste erlaubter Elemente und Eigenschaften, löst Stilregeln auf und schreibt die Datei neu. Gedruckt und gezeigt wird nur diese neue Fassung (`print_svg`); die Originaldatei bleibt für den Export. Bei PDF prüft der Worker vorher den Aufbau mit `qpdf`. Zum Schluss druckt er jedes Logo einmal zur Probe als PDF/A-3, damit ein angenommenes Logo keine Rechnung aufhält.
+- **Ablehnung (422 `logo: …`):** `script`, `external`, `entities`, `text` (Schrift nicht in Pfaden oder nicht eingebettet), `picture`, `effects`, `unsupported`, `size`, `too_complex`, `pages`, `encrypted`, `attachment`, `form`, `type_mismatch`, `invalid`. Grenzen: SVG 2 MB, PDF 4 MB, 64 Ebenen, 10 000 Elemente, 50 000 nach dem Auflösen von Verweisen, Seitenverhältnis höchstens 50 : 1.
+- **Ablauf:** Die Antwort wartet auf den Worker (Job `invoice.preview`, höchstens 45 s), sonst 503 `logo_check_unavailable`; gespeichert wird erst nach bestandener Prüfung.
+- **Ansehen:** `GET layouts/logos/{sha256}` (`invoice.master.read`) liefert das Logo, wie es gedruckt wird, mit `nosniff` und einer CSP ohne Rechte. Die Oberfläche zeigt es nur als `<img>`, mit gestrichelter Linie am Rand der Datei. Das Seitenverhältnis kommt aus `viewBox` bzw. der Seite.
+- **Layoutdateien:** PDF-Logos kommen als Vektor herein und gehen als `pdf` wieder hinaus. Ein SVG steht im Export als `unknown`, weil das Format diese Art nicht kennt; beim Import erkennt der Hub es am Inhalt. Ein Vektorbild, das sich nicht drucken lässt, steht als Hinweis am Layout.
+
+Tests: `InvoiceVectorLogoCheckTests` (je abgelehntem Fall), `InvoiceVectorLogoToolTests` (PDF mit echten Werkzeugen), `InvoiceVectorLogoTests` (HTTP, Rechte, Mandantentrennung, Layoutdatei, MCP, Migration), `InvoiceEInvoiceVectorLogoE2ETests` (echter Worker, für veraPDF und KoSIT), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).

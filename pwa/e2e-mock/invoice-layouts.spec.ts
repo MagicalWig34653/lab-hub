@@ -11,6 +11,9 @@ const shotDir = process.env.E2E_SCREENSHOT_DIR;
 const FILE = readFileSync(new URL('../../backend/Tests/Fixtures/invoice-layout/letterhead.taxlayout', import.meta.url));
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
+const svg = (body: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120" width="300" height="120">${body}</svg>`);
+const SVG = svg('<rect x="40" y="20" width="80" height="80" fill="#123a5a"/><circle cx="200" cy="60" r="40" fill="#c8452b"/>');
+
 test.use({ actionTimeout: 10_000 });
 test.beforeEach(async ({ request }) => {
 	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
@@ -58,7 +61,7 @@ test('import, logo, preview, use for new invoices, back to the standard layout, 
 	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
 
 	// the logo is only stored with "Speichern"; the preview is made again
-	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.webp', mimeType: 'image/webp', buffer: Buffer.from('RIFF') });
 	await expect(page.getByTestId('layout-logo-error')).toContainText('PNG oder JPEG');
 	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
 	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
@@ -101,7 +104,7 @@ test('standard layout: upload a logo, preview, replace, remove', async ({ page, 
 
 	// refused in plain words that say what is allowed
 	const file = page.getByTestId('layout-logo-file'), error = page.getByTestId('layout-logo-error');
-	await file.setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+	await file.setInputFiles({ name: 'logo.webp', mimeType: 'image/webp', buffer: Buffer.from('RIFF') });
 	await expect(error).toContainText('PNG oder JPEG');
 	await file.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
 	await expect(error).toContainText('höchstens 4 MB');
@@ -141,6 +144,40 @@ test('standard layout: upload a logo, preview, replace, remove', async ({ page, 
 	await expect(page.getByTestId('layout-other')).toContainText('ein anderes Layout');
 	await page.getByTestId('layout-use').click();
 	await expect(page.getByTestId('layout-default')).toContainText('Gilt für neue Rechnungen');
+});
+
+// Card E17CDF68
+test('vector logo: SVG and PDF, the edge of the file is visible, text is refused in plain words', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/invoice/layouts/standard');
+	const file = page.getByTestId('layout-logo-file'), image = page.getByTestId('layout-logo-image'), state = page.getByTestId('layout-logo-state');
+	await expect(page.getByTestId('layout-form')).toContainText('Am besten eine Vektordatei (SVG oder PDF)');
+
+	await file.setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: svg('<text>Beispiel</text>') });
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-logo-error')).toContainText('Bitte Text im Logo in Pfade umwandeln');
+
+	// shown as a picture only, never as part of the page, in the shape of the file
+	await file.setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: SVG });
+	await expect(image).toBeVisible();
+	expect(await image.evaluate((e) => e.tagName)).toBe('IMG');
+	const box = (await image.boundingBox())!;
+	expect(box.width / box.height).toBeCloseTo(2.5, 1);
+	await expect(page.getByTestId('layout-logo-edge')).toContainText('Rand der Datei');
+	await page.getByTestId('layout-save').click();
+	await expect(state).toContainText('Dein Logo ist eingesetzt');
+	await expect(image).toBeVisible();
+
+	// a browser shows no PDF as a picture: its name first, the logo once it is stored
+	await file.setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+	await expect(state).toContainText('„logo.pdf“ ausgewählt');
+	await expect(image).toHaveCount(0);
+	await page.getByTestId('layout-save').click();
+	await expect(state).toContainText('Dein Logo ist eingesetzt');
+	await expect(image).toBeVisible();
+
+	await page.getByTestId('layout-logo-remove').click();
+	await expect(image).toHaveCount(0);
 });
 
 test('standard layout: loading, load error, read only', async ({ page, context }) => {
@@ -259,7 +296,7 @@ test('light and dark, phone, tablet and desktop: no overflow, no serious accessi
 	await page.getByTestId('layouts-logo').click();
 	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
 	await shoot('standard-empty');
-	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.webp', mimeType: 'image/webp', buffer: Buffer.from('RIFF') });
 	await shoot('standard-error');
 	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
 	await shoot('standard-chosen');

@@ -34,9 +34,9 @@ struct InvoiceLayoutService: Sendable {
     private func register(_ picture: InvoicePositionalLayout.Picture, _ stored: StoredObject, _ c: Caller, on s: any SQLDatabase) async throws {
         let file = try await register(stored, contentType: picture.contentType, c, on: s)
         if try await s.raw("""
-            INSERT INTO invoice_layout_assets (tenant_id, sha256, file_id, content_type, width, height, size_bytes)
-            VALUES (\(bind: c.tenant), \(bind: stored.key.sha256), \(bind: file), \(bind: picture.contentType), \(bind: picture.info.width), \(bind: picture.info.height), \(bind: Int64(picture.data.count)))
-            ON CONFLICT (tenant_id, sha256) DO NOTHING RETURNING id
+            INSERT INTO invoice_layout_assets (tenant_id, sha256, file_id, content_type, width, height, size_bytes, print_svg)
+            VALUES (\(bind: c.tenant), \(bind: stored.key.sha256), \(bind: file), \(bind: picture.contentType), \(bind: picture.info.width), \(bind: picture.info.height), \(bind: Int64(picture.data.count)), \(bind: picture.svg))
+            ON CONFLICT (tenant_id, sha256) DO UPDATE SET print_svg = EXCLUDED.print_svg WHERE invoice_layout_assets.print_svg IS NULL AND EXCLUDED.print_svg IS NOT NULL RETURNING id
             """).first() != nil {
             try await Self.audit(c, "logo_uploaded", type: "invoice.layout_asset", stored.key.sha256, ["bytes": picture.data.count], on: s)
         }
@@ -44,10 +44,22 @@ struct InvoiceLayoutService: Sendable {
 
     func uploadPicture(_ data: Data, contentType: String, _ c: Caller) async throws -> String {
         guard data.count <= InvoiceLogo.maxBytes else { throw HubError(.payloadTooLarge, "payload_too_large") }
-        let info = try InvoiceLogo.inspect(data, contentType: contentType)
-        let stored = try await put(data, c)
-        try await invoiceTransaction(c.db) { s in try await register(.init(contentType: contentType, data: data, info: info), stored, c, on: s) }
+        let picture = InvoiceLogo.vectorTypes.contains(contentType) ? try await vector(data, contentType: contentType, c)
+            : InvoicePositionalLayout.Picture(contentType: contentType, data: data, info: try InvoiceLogo.inspect(data, contentType: contentType))
+        let info = picture.info, stored = try await put(data, c)
+        try await invoiceTransaction(c.db) { s in try await register(picture, stored, c, on: s) }
         return try InvoiceLayouts.json(["sha256": stored.key.sha256, "content_type": contentType, "width": info.width, "height": info.height, "size": data.count])
+    }
+
+    /// An SVG is read here first, so most refusals need no worker; what remains is checked and printed once there.
+    private func vector(_ data: Data, contentType: String, _ c: Caller) async throws -> InvoicePositionalLayout.Picture {
+        guard InvoiceLogo.detect([UInt8](data.prefix(1024))) == contentType else { throw InvoiceError.invalid("logo", "type_mismatch") }
+        if contentType == "image/svg+xml" { _ = try InvoiceVectorLogo.check(data) }
+        let checked = try await InvoiceVectorLogoJob.ask(data, contentType: contentType, tenant: c.tenant, on: c.db)
+        // The size says only what shape it has; the columns are made for pixels
+        let scale = min(1, Double(InvoiceLogo.maxPixels) / max(checked.width, checked.height))
+        func whole(_ v: Double) -> Int { max(1, Int((v * scale).rounded())) }
+        return .init(contentType: contentType, data: data, info: .init(contentType: contentType, width: whole(checked.width), height: whole(checked.height)), svg: checked.svg)
     }
 
     private static func fontJSON(_ r: any SQLRow) throws -> [String: Any] {
@@ -124,20 +136,26 @@ struct InvoiceLayoutService: Sendable {
 
     /// Always a new layout; a name already in use gets „(2)“.
     func importFile(_ data: Data, _ c: Caller) async throws -> String {
-        let imported = try InvoicePositionalLayout.read(file: data)
+        var imported = try InvoicePositionalLayout.read(file: data)
         var stored: [(InvoicePositionalLayout.Picture, StoredObject)] = []
         for picture in imported.pictures { stored.append((picture, try await put(picture.data, c))) }
+        // A vector picture the hub cannot print leaves its place empty, and the layout says so (`warnings`)
+        for (sha, picture) in imported.vectors {
+            do { stored.append((try await vector(picture.data, contentType: picture.contentType, c), try await put(picture.data, c))) }
+            catch let e as HubError where e.code == "validation_failed" { imported.layout = try imported.layout.withoutPicture(sha) }
+        }
+        let layout = imported.layout, wanted = imported.name
         let pictures = stored
         return try await invoiceTransaction(c.db) { s in
             for (picture, object) in pictures.sorted(by: { $0.1.key.sha256 < $1.1.key.sha256 }) { try await register(picture, object, c, on: s) }
             try await s.raw("SELECT pg_advisory_xact_lock(hashtextextended(\(bind: "invoice-layout-names:" + c.tenant.uuidString), 0))").run()
             let taken = Set(try await s.raw("SELECT lower(name) AS n FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND archived_at IS NULL AND NOT is_standard").all().map { try $0.decode(column: "n", as: String.self) })
-            var name = imported.name, n = 2
-            while taken.contains(name.lowercased()) { name = "\(imported.name.prefix(94)) (\(n))"; n += 1 }
+            var name = wanted, n = 2
+            while taken.contains(name.lowercased()) { name = "\(wanted.prefix(94)) (\(n))"; n += 1 }
             guard let row = try await s.raw("INSERT INTO invoice_layouts (tenant_id, name) VALUES (\(bind: c.tenant), \(bind: name)) RETURNING id").first() else { throw InvoiceError.notFound }
             let id = try row.decode(column: "id", as: UUID.self)
             try await s.raw("""
-                INSERT INTO invoice_layout_versions (tenant_id, layout_id, version, params, created_by) VALUES (\(bind: c.tenant), \(bind: id), 1, \(bind: imported.layout.canonicalJSON)::jsonb, \(bind: c.user))
+                INSERT INTO invoice_layout_versions (tenant_id, layout_id, version, params, created_by) VALUES (\(bind: c.tenant), \(bind: id), 1, \(bind: layout.canonicalJSON)::jsonb, \(bind: c.user))
                 """).run()
             try await Self.audit(c, "imported", id.uuidString, ["bytes": data.count, "pictures": pictures.count], on: s)
             return try await InvoiceLayouts.fetch(id, tenant: c.tenant, on: s)

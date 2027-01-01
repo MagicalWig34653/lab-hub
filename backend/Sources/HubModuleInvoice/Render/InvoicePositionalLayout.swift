@@ -96,8 +96,9 @@ struct InvoicePositionalLayout: Sendable, Equatable {
 
     // MARK: Reading
 
-    struct Picture: Sendable { let contentType: String; let data: Data; let info: InvoiceLogo.Info }
-    struct Imported: Sendable { let name: String; let layout: InvoicePositionalLayout; let pictures: [Picture] }
+    struct Picture: Sendable { let contentType: String; let data: Data; let info: InvoiceLogo.Info; var svg: String? }
+    /// `vectors`: SVG and PDF pictures by SHA-256, still to be checked by the worker.
+    struct Imported: Sendable { let name: String; var layout: InvoicePositionalLayout; let pictures: [Picture]; let vectors: [(sha256: String, picture: (contentType: String, data: Data))] }
 
     private struct FileHeader: Decodable { let format: String; let formatVersion: Int }
 
@@ -111,15 +112,22 @@ struct InvoicePositionalLayout: Sendable, Equatable {
 
         // Scripts are never run, so they are not kept either
         layout["scripts"] = .array([])
-        var pictures: [Picture] = [], media: [JSONValue] = []
+        var pictures: [Picture] = [], media: [JSONValue] = [], vectors: [(sha256: String, picture: (contentType: String, data: Data))] = []
+        // Letter paper behind the page is not printed here, so only pictures that stand in a place are taken over
+        let placed = Set(((layout["pages"]?.items ?? []) + (layout["rowTemplates"]?.items ?? [])).flatMap { $0["elements"]?.items ?? [] }.flatMap { $0["mediaIDs"]?.items ?? [] }.compactMap(\.text))
         guard layout["media"]?.items.count ?? 0 <= maxMedia else { throw InvoiceError.invalid("file", "too_many_pictures") }
         for var item in layout["media"]?.items ?? [] {
             guard let id = item["id"]?.text, let kind = item["kind"]?.text, !id.isEmpty else { throw InvoiceError.invalid("file", "damaged") }
-            // Other kinds (PDF letter paper) cannot be printed here: the place stays empty and the layout says so (`warnings`)
+            // Other kinds cannot be printed here: the place stays empty and the layout says so (`warnings`)
             if let type = ["png": "image/png", "jpeg": "image/jpeg"][kind] {
                 guard let bytes = item["data"]?.text.flatMap({ Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }) else { throw InvoiceError.invalid("file", "damaged") }
                 pictures.append(try picture(bytes, contentType: type, field: "file"))
                 item["sha256"] = .string(InvoiceValidation.sha256([bytes]))
+            } else if ["pdf", "svg", "unknown"].contains(kind), placed.contains(id), let bytes = item["data"]?.text.flatMap({ Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }),
+                      bytes.count <= InvoiceLogo.maxBytes, let type = InvoiceLogo.detect([UInt8](bytes.prefix(1024))), InvoiceLogo.vectorTypes.contains(type) {
+                let sha = InvoiceValidation.sha256([bytes])
+                if !vectors.contains(where: { $0.sha256 == sha }) { vectors.append((sha, (type, bytes))) }
+                item["sha256"] = .string(sha)
             }
             item["data"] = nil
             media.append(item)
@@ -127,7 +135,7 @@ struct InvoicePositionalLayout: Sendable, Equatable {
         layout["media"] = .array(media)
         let name = String((file["name"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         let result = try parse(.object(["schema": .int(schema), "layout": layout, "options": options, "fonts": .array([])]))
-        return Imported(name: name.isEmpty ? "Rechnungslayout" : name, layout: result, pictures: pictures)
+        return Imported(name: name.isEmpty ? "Rechnungslayout" : name, layout: result, pictures: pictures, vectors: vectors)
     }
 
     static func picture(_ data: Data, contentType: String, field: String) throws -> Picture {
@@ -225,13 +233,24 @@ struct InvoicePositionalLayout: Sendable, Equatable {
         var media = (inner["media"]?.items ?? []).filter { item in item["id"]?.text.map(used.contains) ?? false }
         if let asset {
             guard !used.contains(logoID) else { throw InvoiceError.invalid("logo_sha256", "no_place") }
-            media.append(.object(["id": .string(logoID), "kind": .string(asset.contentType == "image/png" ? "png" : "jpeg"), "byteCount": .int(asset.size),
+            media.append(.object(["id": .string(logoID), "kind": .string(Self.mediaKind(asset.contentType)), "byteCount": .int(asset.size),
                                   "location": .string("native"), "sha256": .string(asset.sha256)]))
         }
         inner["media"] = .array(media)
         copy["layout"] = inner
         return try Self.parse(copy)
     }
+
+    /// Forgets the bytes of a picture; its entry stays, so `warnings` names it.
+    func withoutPicture(_ sha256: String) throws -> InvoicePositionalLayout {
+        var copy = document, inner = document["layout"] ?? .object([:])
+        inner["media"] = .array((inner["media"]?.items ?? []).map { item in var item = item; if item["sha256"]?.text == sha256 { item["sha256"] = nil }; return item })
+        copy["layout"] = inner
+        return try Self.parse(copy)
+    }
+
+    /// Kind of a picture in a layout file. The invoice app knows no SVG; `unknown` lets it open the file, and the bytes tell what it is.
+    private static func mediaKind(_ contentType: String) -> String { ["image/png": "png", "image/jpeg": "jpeg", "application/pdf": "pdf"][contentType] ?? "unknown" }
 
     /// Texts with a font, grouped the way a person sees them: the letterhead (page texts about the sender only) and the invoice text (everything else).
     var fontUses: [FontUse] {

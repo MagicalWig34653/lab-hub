@@ -42,6 +42,7 @@ export function createLayoutsMock() {
 	const chosen = new Map<string, string>();
 	const standard = new Map<string, { version: number; logo: string | null }>();
 	const previews = new Map<string, number>();
+	const logos = new Map<string, { type: string; data: Buffer }>();
 	const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 	const startPreview = () => {
@@ -124,6 +125,18 @@ export function createLayoutsMock() {
 		}
 		// a JPEG with four colours (print file) is refused like on the server
 		if (id === 'logos' && ctx.headers['content-type'] === 'image/jpeg' && ctx.raw.includes(Buffer.from('CMYK'))) return refuse('logo', 'cmyk');
+		if (id === 'logos' && ctx.method === 'GET') {
+			const logo = logos.get(action) ?? ctx.fail(404, 'not_found', 'Nicht gefunden');
+			ctx.sendRaw(200, logo.data, { 'content-type': logo.type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" });
+			return true;
+		}
+		if (id === 'logos' && ctx.raw.includes(Buffer.from('<text'))) return refuse('logo', 'text');
+		if (id === 'logos') {
+			// a PDF is shown as the SVG the worker makes of it
+			const type = ctx.headers['content-type'] as string;
+			const drawn = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120" width="300" height="120"><rect width="120" height="120" fill="#123a5a"/></svg>');
+			logos.set(sha(ctx.raw), type === 'application/pdf' ? { type: 'image/svg+xml', data: drawn } : { type, data: ctx.raw });
+		}
 		if (id === 'logos') return send(201, { sha256: sha(ctx.raw), content_type: ctx.headers['content-type'], width: 1, height: 1, size: ctx.raw.length });
 		if (id === 'fonts') {
 			const own = fonts.filter((f) => f.tenant === ctx.tenantId);
@@ -168,6 +181,7 @@ export function createLayoutsMock() {
 			chosen.clear();
 			standard.clear();
 			previews.clear();
+			logos.clear();
 		}
 	};
 }

@@ -10,7 +10,7 @@ extension InvoiceModule {
         let renderer = InvoiceToolRenderer(InvoiceRenderConfig.fromEnvironment(environment))
         let store: @Sendable (any SQLDatabase) throws -> any ObjectStore = { s in try ObjectStoreConfig.fromEnvironment(environment).makeStore(db: s) }
         return [InvoiceRenderJob.kind: InvoiceRenderJob.handler(renderer: renderer, storeFactory: store),
-                InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, storeFactory: store),
+                InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, tracer: InvoiceLogoTools(tools: renderer.tools), storeFactory: store),
                 InvoiceReportPDF.kind: InvoicePreviewJob.handler(renderer: renderer, reportTools: renderer.tools, storeFactory: store)]
     }
 

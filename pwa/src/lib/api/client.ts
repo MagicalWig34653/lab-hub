@@ -658,7 +658,13 @@ export const invoiceLayoutApi = {
 	importFile: (tenant: string, file: Blob) => request<InvoiceLayout>('POST', `${layoutBase(tenant)}/import`, new Blob([file])),
 	update: (tenant: string, id: string, patch: InvoiceLayoutPatch) => request<InvoiceLayout>('PATCH', `${layoutBase(tenant)}/${id}`, patch),
 	remove: (tenant: string, id: string) => request<void>('DELETE', `${layoutBase(tenant)}/${id}`),
-	uploadLogo: (tenant: string, file: Blob) => request<{ sha256: string }>('POST', `${layoutBase(tenant)}/logos`, file, { 'Content-Type': file.type }),
+	uploadLogo: (tenant: string, file: Blob, type: string) => request<{ sha256: string }>('POST', `${layoutBase(tenant)}/logos`, file, { 'Content-Type': type }),
+	/** The stored logo as it is printed. Only for an `<img>`: an SVG in it runs nothing and loads nothing. */
+	async logo(tenant: string, sha256: string): Promise<Blob> {
+		const response = await fetch(`${BASE}${layoutBase(tenant)}/logos/${sha256}`, { credentials: 'same-origin' });
+		if (!response.ok) throw await problemFromResponse(response);
+		return response.blob();
+	},
 	fonts: (tenant: string) => request<{ items: InvoiceLayoutFont[] }>('GET', `${layoutBase(tenant)}/fonts`),
 	uploadFont: (tenant: string, file: Blob) => request<InvoiceLayoutFont>('POST', `${layoutBase(tenant)}/fonts`, new Blob([file])),
 	removeFont: (tenant: string, sha256: string) => request<void>('DELETE', `${layoutBase(tenant)}/fonts/${sha256}`),

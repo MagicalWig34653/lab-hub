@@ -5348,13 +5348,17 @@ paths:
     post:
       operationId: uploadInvoiceLayoutLogo
       summary: "Logo hochladen (Berechtigung invoice.master.manage)"
-      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
+      description: "Rohe Bytes des Bildes: image/svg+xml, application/pdf (eine Seite), image/png oder image/jpeg (sonst 415), hoechstens 4 MB (413). Bytes muessen zum Typ passen (422 errors[logo] type_mismatch) und lesbar sein (invalid). PNG und JPEG: kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions). SVG und PDF bleiben beim Drucken Vektoren; abgelehnt werden script, external (Verweis aus der Datei hinaus), entities, text (Schrift nicht in Pfade umgewandelt), picture (Pixelbild in der Datei), effects (nur als Pixel druckbar), unsupported, size (keine brauchbare Groesse), too_complex und bei PDF pages, encrypted, attachment, form. Die Pruefung laeuft im Worker, die Antwort wartet darauf; antwortet er nicht rechtzeitig: 503 logo_check_unavailable, nichts ist gespeichert. Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
       requestBody:
         required: true
         content:
+          image/svg+xml:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
           image/png:
             schema: { type: string, format: binary }
           image/jpeg:
@@ -5371,6 +5375,30 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/logos/{sha256}:
+    get:
+      operationId: getInvoiceLayoutLogo
+      summary: "Logo zum Ansehen (Berechtigung invoice.master.read)"
+      description: "Das Logo, wie es gedruckt wird: PNG und JPEG wie hochgeladen, SVG und PDF als geprueftes SVG. Nur als Bild einbinden; die Antwort traegt nosniff und eine CSP ohne Rechte. Unbekannt oder fremd: 404."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: sha256, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+      responses:
+        "200":
+          description: Bild
+          content:
+            image/svg+xml:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/import:
     post:
       operationId: importInvoiceLayout
@@ -7174,6 +7202,7 @@ components:
             - sync_recheck_required
             - sync_blocked
             - sync_original_missing
+            - logo_check_unavailable
             - number_conflict
             - passkey_invalid
             - backup_off
@@ -8740,8 +8769,8 @@ components:
       required: [sha256, content_type, width, height, size]
       properties:
         sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
-        content_type: { type: string, enum: [image/png, image/jpeg] }
-        width: { type: integer }
+        content_type: { type: string, enum: [image/svg+xml, application/pdf, image/png, image/jpeg] }
+        width: { type: integer, description: "Pixel; bei SVG und PDF nur das Seitenverhaeltnis" }
         height: { type: integer }
         size: { type: integer }
     InvoiceLayoutAssignments:

@@ -109,7 +109,7 @@ class InvoiceLayoutTestBase: InvoiceRenderTestBase {
     func makeWorkers(_ app: Application, _ renderer: any InvoiceRendering) -> JobWorker {
         JobWorker(db: app.db(.psql) as! any SQLDatabase, kinds: [InvoiceRenderJob.kind, InvoicePreviewJob.kind],
                   handlers: [InvoiceRenderJob.kind: InvoiceRenderJob.handler(renderer: renderer, storeFactory: Self.store),
-                             InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, storeFactory: Self.store)],
+                             InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, tracer: InvoiceLogoTools(tools: RenderFixtures.tools), storeFactory: Self.store)],
                   leaseSeconds: 30, pollInterval: .milliseconds(50), retryBackoffSeconds: 0, logger: Logger(label: "test.layout"))
     }
 

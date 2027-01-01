@@ -10,6 +10,8 @@ import { addVirtualAuthenticator } from './virtual-authenticator';
 const setupToken = process.env.E2E_SETUP_TOKEN;
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 const FILE = new URL('../../backend/Tests/Fixtures/invoice-layout/letterhead.taxlayout', import.meta.url);
+const VECTOR = new URL('../../backend/Tests/Fixtures/invoice-layout/logo.svg', import.meta.url);
+const hasPicture = (pdf: Buffer) => pdf.includes('/Subtype /Image') || pdf.includes('/Subtype/Image');
 
 test.skip(!setupToken || !process.env.E2E_INVOICE_LAYOUTS, 'E2E_SETUP_TOKEN/E2E_INVOICE_LAYOUTS not set: needs a fresh backend with SETUP_TOKEN');
 test.use({ actionTimeout: 15_000, channel: 'chromium', launchOptions: { args: ['--lang=de-DE'], env: { ...process.env, LANG: 'de_DE.UTF-8', LANGUAGE: 'de_DE' } as Record<string, string> } });
@@ -44,7 +46,7 @@ const MANY = Array.from({ length: 14 }, (_, i): [string, string, string] => [`Sc
 const DETAILS = ['Drei Entwürfe in zwei Formaten,\nAbstimmung am Bildschirm und auf Papier,\nÜbergabe als druckfertige Dateien.', 'Karton 300 g, matt,\nLieferung frei Haus.', 'Berechnet wird je angefangene Stunde.'];
 
 test('real backend: a layout file with an own logo prints the next invoices', async ({ browser }) => {
-	test.setTimeout(420_000);
+	test.setTimeout(600_000);
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
 	const page = await context.newPage();
 	// an invented logo, drawn by the browser
@@ -53,6 +55,8 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	const logo = await page.screenshot();
 	await page.evaluate(() => (document.body.style.background = 'transparent'));
 	const clearLogo = await page.screenshot({ omitBackground: true });
+	// the same as a one-page PDF with its font inside, as a drawing program writes it
+	const pdfLogo = await page.pdf({ width: '900px', height: '300px', printBackground: true, margin: { top: '0', bottom: '0' }, pageRanges: '1' });
 	await page.setViewportSize({ width: 1280, height: 900 });
 
 	await addVirtualAuthenticator(context, page);
@@ -77,7 +81,7 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	await expect(page.getByTestId('type-row')).toHaveCount(5, { timeout: 30_000 });
 
 	// an order confirmed and invoiced through the interface; the PDF must carry a logo
-	const invoice = async (name: string, lines: [string, string, string][], first: boolean) => {
+	const invoice = async (name: string, lines: [string, string, string][], first: boolean, vector = false) => {
 		await page.goto('/invoice/new?kind=order_confirmation');
 		if (first) {
 			await page.getByTestId('customer-new-here').click();
@@ -104,7 +108,7 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 		await expect(view).toBeVisible({ timeout: 90_000 });
 		const pdf = await (await context.request.get((await view.getAttribute('href'))!)).body();
 		expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
-		expect(pdf.includes('/Subtype /Image') || pdf.includes('/Subtype/Image'), name).toBe(true);
+		expect(hasPicture(pdf), name).toBe(!vector);
 		if (shotDir) writeFileSync(`${shotDir}/echt-rechnung-${name}.pdf`, pdf);
 	};
 
@@ -116,9 +120,10 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	await page.getByTestId('layouts-logo').click();
 	await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
 	await shots(page, 'standard-ohne-logo');
-	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
-	await expect(page.getByTestId('layout-logo-error')).toContainText('PNG oder JPEG');
-	await shots(page, 'standard-falsches-format');
+	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" width="300" height="100"><text x="20" y="60" font-size="36">Atelier Muster</text></svg>') });
+	await page.getByTestId('layout-save').click();
+	await expect(page.getByTestId('layout-logo-error')).toContainText('Text im Logo in Pfade umwandeln');
+	await shots(page, 'standard-text-abgelehnt');
 	await page.getByTestId('layout-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: clearLogo });
 	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
 	await shots(page, 'standard-ausgewaehlt');
@@ -126,11 +131,28 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	await expect(page.getByTestId('layout-logo-state')).toContainText('Dein Logo ist eingesetzt.');
 	await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
 	const standardPreview = await (await context.request.get((await page.getByTestId('layout-preview-open').getAttribute('href'))!)).body();
-	expect(standardPreview.includes('/Subtype /Image') || standardPreview.includes('/Subtype/Image')).toBe(true);
+	expect(hasPicture(standardPreview)).toBe(true);
 	if (shotDir) writeFileSync(`${shotDir}/echt-standard-vorschau.pdf`, standardPreview);
 	await shots(page, 'standard-mit-logo');
 	await invoice('standard-logo', LINES, true);
 	await shots(page, 'rechnung-standard-logo');
+	// card E17CDF68: vector logos stay paths in the preview and in the finished invoice
+	for (const [kind, type, buffer] of [['svg', 'image/svg+xml', readFileSync(VECTOR)], ['pdf', 'application/pdf', pdfLogo]] as const) {
+		await page.goto('/invoice/layouts/standard');
+		await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
+		await page.getByTestId('layout-logo-file').setInputFiles({ name: `atelier-muster.${kind}`, mimeType: type, buffer });
+		await expect(page.getByTestId('layout-logo-state')).toContainText('noch nicht gespeichert');
+		await shots(page, `vektor-${kind}-ausgewaehlt`);
+		await page.getByTestId('layout-save').click();
+		await expect(page.getByTestId('layout-logo-state')).toContainText('Dein Logo ist eingesetzt.', { timeout: 60_000 });
+		await expect(page.getByTestId('layout-logo-image')).toBeVisible();
+		await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
+		await shots(page, `vektor-${kind}-gespeichert`);
+		const shown = await (await context.request.get((await page.getByTestId('layout-preview-open').getAttribute('href'))!)).body();
+		expect(hasPicture(shown), kind).toBe(false);
+		await invoice(`vektor-${kind}`, LINES, false, true);
+		await shots(page, `rechnung-vektor-${kind}`);
+	}
 	await page.goto('/invoice/layouts');
 	await expect(page.getByTestId('layout-standard')).toContainText('mit deinem Logo');
 	await page.getByTestId('layouts-file').setInputFiles({ name: 'Notiz.taxlayout', mimeType: '', buffer: Buffer.from('{}') });

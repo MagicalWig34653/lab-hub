@@ -59,7 +59,7 @@ public struct InvoiceModule: HubModule {
          PermissionDefinition("invoice.report.read", roles: [.accountant, .member, .taxAdvisor])]
     }
 
-    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts(), CreateInvoiceContactErasure(), CreateInvoiceDocumentFiling(), CreateInvoiceStandardLogo()] }
+    public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts(), CreateInvoiceContactErasure(), CreateInvoiceDocumentFiling(), CreateInvoiceStandardLogo(), CreateInvoiceVectorLogos()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
 
@@ -124,6 +124,9 @@ public struct InvoiceModule: HubModule {
         routes.on(.POST, "layouts", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.create(req) }
         routes.on(.POST, "layouts", "logos", permission: "invoice.master.manage", body: .collect(maxSize: "5mb")) { req in
             try await InvoiceLayouts.uploadLogo(req) { s in try module.objectStore.get().makeStore(db: s) }
+        }
+        routes.on(.GET, "layouts", "logos", ":sha256", permission: "invoice.master.read") { req in
+            try await InvoiceLayouts.logo(req) { s in try module.objectStore.get().makeStore(db: s) }
         }
         routes.on(.GET, "layouts", ":id", permission: "invoice.master.read") { req in try await InvoiceLayouts.get(req) }
         routes.on(.POST, "layouts", ":id", "versions", permission: "invoice.master.manage", body: .collect(maxSize: "64kb")) { req in try await InvoiceLayouts.createVersion(req) }

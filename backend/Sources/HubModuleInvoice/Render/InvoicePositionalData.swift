@@ -36,7 +36,7 @@ struct InvoicePositionalData: Encodable, Sendable {
         "entry.documentLabel", "payment.amount", "payment.paymentDate", "item.title", "item.desc", "item.quantity", "item.unit", "item.price", "item.totalPrice", "item.taxRate", "item.amount",
         "me.company", "me.custom1", "me.streetNr", "me.zip", "me.city", "me.country", "me.phone", "me.mobile", "me.fax", "me.email", "me.website", "me.taxNumber", "me.vatId", "me.bankName", "me.iban", "me.bic"])
 
-    static func fileName(sha256: String, contentType: String) -> String { "asset-" + sha256.prefix(16) + (contentType == "image/jpeg" ? ".jpg" : ".png") }
+    static func fileName(sha256: String, contentType: String) -> String { "asset-" + sha256.prefix(16) + "." + InvoiceLogo.fileExtension(contentType) }
 
     static func prepare(_ documentJSON: Data, attach: Bool, layout: InvoicePositionalLayout, assets: [String: InvoiceRenderLayout.Asset]) throws -> Prepared {
         typealias Base = InvoiceRenderData

@@ -618,6 +618,7 @@ export const en: Record<MessageKey, string> = {
 	'error.document_not_draft': 'A preview is only available for drafts; final documents have their PDF.',
 	'error.document_not_final': 'The document has to be final for this.',
 	'error.render_pending': 'The PDF is being created. Please try again in a few seconds.',
+	'error.logo_check_unavailable': 'The logo could not be checked just now. Try again in a few minutes.',
 	'error.render_failed': 'The PDF could not be created. You can start the creation again.',
 	'error.render_not_started': 'No PDF has been requested for this document yet. You can start the creation.',
 	'error.render_file_missing': 'The PDF file is missing from storage. Please inform the administrator.',
