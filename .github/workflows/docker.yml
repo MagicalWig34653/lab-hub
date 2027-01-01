@@ -72,8 +72,8 @@ jobs:
           scripts/image-licenses-smoke.sh labhub-ci:smoke api
           scripts/image-licenses-smoke.sh labhub-ci:smoke-worker worker
           scripts/export-image-licenses.sh "$RUNNER_TEMP/licenses" api=labhub-ci:smoke worker=labhub-ci:smoke-worker
-      - name: Upload the licence files (what the release attaches)
-        if: matrix.suite == 'rest' && matrix.pair == 'linux-amd64' && github.event_name == 'pull_request'
+      - name: Upload the licence files of a failed run
+        if: failure() && matrix.suite == 'rest' && matrix.pair == 'linux-amd64' && github.event_name == 'pull_request'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
