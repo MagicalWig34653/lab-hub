@@ -9,6 +9,7 @@ import HubCore
 private struct DocumentRow: Encodable {
     let id: UUID, kind: String, status: String, number: String?, customer: String?, issue_date: String, due_date: String?, gross_total: String, open_amount: String?, currency: String
 }
+private struct DraftRemoval: Encodable { let result: String }
 private struct XRechnungFile: Encodable { let file_name: String, xml: String }
 
 extension InvoiceMCP {
@@ -133,19 +134,33 @@ extension InvoiceMCP {
         },
         MCPTool(name: "invoice_convert_document", title: "Continue with a document",
                 description: "Writes the next draft from a finished document: quote to order_confirmation, delivery_note or invoice; order to delivery_note or invoice; delivery note to invoice; "
-                    + "invoice to credit_note. The credit note takes over all lines with negative quantities; for a part, change the quantities with invoice_update_document before finalizing.",
+                    + "invoice to credit_note. The credit note takes over all lines with negative quantities; for a part, change the quantities with invoice_update_document before finalizing. "
+                    + "Before a credit_note, tell the person the number of the invoice and ask whether to credit it, then pass confirmed: true; without it nothing is written.",
                 scope: writeDocuments, permission: "invoice.document.create", readOnly: false, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","kind"],"properties":{\(documentID),
-                "kind":{"type":"string","enum":["order_confirmation","delivery_note","invoice","credit_note"]},"issue_date":{"type":"string","description":"YYYY-MM-DD; default today."}}}
+                "kind":{"type":"string","enum":["order_confirmation","delivery_note","invoice","credit_note"]},"issue_date":{"type":"string","description":"YYYY-MM-DD; default today."},
+                "confirmed":{"type":"boolean","default":false,"description":"Required for credit_note: the person agreed to credit this invoice."}}}
                 """) { ctx, a in
-            try a.only(["document_id", "kind", "issue_date"])
+            try a.only(["document_id", "kind", "issue_date", "confirmed"])
             let id = try a.requiredUUID("document_id"), kind = try a.requiredString("kind"), issue = try a.string("issue_date", max: 10)
             guard kinds.contains(kind) else { throw InvoiceError.invalid("kind") }
+            guard try a.bool("confirmed") == true || kind != "credit_note" else { throw InvoiceError.invalid("confirmed", "required") }
             return text(try await invoiceTransaction(ctx.db) { s in
                 var fields: [String: InvoiceJSON] = ["document_type_id": .string(try await type(kind, tenant: ctx.tenant, on: s).uuidString)]
                 if let issue { fields["issue_date"] = .string(issue) }
                 return try await InvoiceLinks.derive(id, fields, creditNote: kind == "credit_note", InvoiceCaller(ctx), on: s)
             })
+        },
+        MCPTool(name: "invoice_delete_draft", title: "Delete a draft",
+                description: "Deletes a draft of any kind for good (invoice, quote, order, delivery note, credit note); ask the person first. A finished document cannot be deleted. "
+                    + "Pass rev from the last read so that no change made in the meantime is lost.",
+                scope: writeDocuments, permission: "invoice.document.update", readOnly: false, destructive: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{\(documentID),"rev":{"type":"integer","minimum":1}}}
+                """) { ctx, a in
+            try a.only(["document_id", "rev"])
+            let id = try a.requiredUUID("document_id"), rev = try a.int("rev", in: 1...Int(Int32.max))
+            try await invoiceTransaction(ctx.db) { s in try await InvoiceDocuments.delete(id, ifMatch: rev, InvoiceCaller(ctx), on: s) }
+            return try mcpResult(DraftRemoval(result: "deleted"))
         },
         MCPTool(name: "invoice_finalize_document", title: "Finalize a document",
                 description: "Gives the draft its number and makes the PDF. Afterwards nobody can change or delete it; an invoice can only be corrected with a credit note. Ask the person first. "
@@ -183,13 +198,16 @@ extension InvoiceMCP {
             condition += overdue; condition += " ORDER BY r.due_date NULLS LAST, r.created_at, r.id"
             return try mcpResult(try await rows(condition, limit: try a.int("limit", in: 1...200) ?? 50, tenant: ctx.tenant, on: try sql(ctx.db)))
         },
-        MCPTool(name: "invoice_get_balance", title: "Get the balance of an invoice", description: "Paid, credited and open amount (total_balance) of a finished invoice with its payments and credit notes.",
+        MCPTool(name: "invoice_get_balance", title: "Get the balance of an invoice or credit note",
+                description: "Paid, credited, refunded and open amount (total_balance) of a finished invoice with its payments, credit notes and refunds. A negative total_balance is a credit of the customer. "
+                    + "On a finished credit note total_balance is what can still be paid back to the customer, as a negative amount.",
                 scope: readPayments, permission: "invoice.payment.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
             try a.only(["document_id"])
             return text(try await InvoicePayments.balance(try a.requiredUUID("document_id"), tenant: ctx.tenant, on: try sql(ctx.db)))
         },
-        MCPTool(name: "invoice_record_payment", title: "Enter a payment",
-                description: "Enters a full or partial payment on a finished invoice and answers with the new balance. More than the open amount is refused unless overpayment is true.",
+        MCPTool(name: "invoice_record_payment", title: "Enter a payment or a refund",
+                description: "On a finished invoice: enters a full or partial payment of the customer and answers with the new balance. More than the open amount is refused unless overpayment is true. "
+                    + "On a finished credit note: enters money paid back to the customer (a refund), at most the credit shown by invoice_get_balance. It only records the refund, it does not transfer money.",
                 scope: writePayments, permission: "invoice.payment.write", readOnly: false, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","amount","paid_on"],"properties":{\(documentID),
                 "amount":{"type":"string","description":"Decimal string, e.g. \\"500.00\\"."},"paid_on":{"type":"string","description":"YYYY-MM-DD"},
@@ -200,8 +218,9 @@ extension InvoiceMCP {
             let (fields, _) = try body(a, excluding: ["document_id"])
             return text(try await invoiceTransaction(ctx.db) { s in try await InvoicePayments.record(id, fields, InvoiceCaller(ctx), on: s) })
         },
-        MCPTool(name: "invoice_take_back_payment", title: "Take a payment back",
-                description: "Takes a payment off an invoice, for example after a wrong entry; the invoice is open again by that amount. payment_id comes from invoice_get_balance.",
+        MCPTool(name: "invoice_take_back_payment", title: "Take a payment or a refund back",
+                description: "Takes a payment off an invoice, for example after a wrong entry; the invoice is open again by that amount. With the document_id of a credit note it takes back a refund, "
+                    + "and the customer has that credit again. payment_id comes from invoice_get_balance (allocations or refunds).",
                 scope: writePayments, permission: "invoice.payment.write", readOnly: false, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","payment_id"],"properties":{\(documentID),"payment_id":{"type":"string","format":"uuid"}}}
                 """) { ctx, a in

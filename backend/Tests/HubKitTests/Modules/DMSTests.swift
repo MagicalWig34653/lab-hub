@@ -542,8 +542,8 @@ final class DMSTests: DMSTestBase {
         }
         // Sollzuordnung (unabhängig vom Code, MODUL-DMS.md Abschnitt 3)
         let granted: [Role: Set<String>] = [
-            .owner: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "purge", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use", "settings.read", "settings.manage"],
-            .accountant: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use", "settings.read"],
+            .owner: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "folder.manage", "purge", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use", "settings.read", "settings.manage"],
+            .accountant: ["read", "create", "update", "trash", "download_original", "tag.manage", "master.manage", "folder.manage", "retention", "integrity.run", "export.run", "rule.read", "rule.manage", "suggestion.read", "suggestion.decide", "source.read", "source.manage", "import.read", "import.manage", "scan.use", "settings.read"],
             .member: ["read", "create", "update", "download_original", "rule.read", "suggestion.read", "suggestion.decide", "scan.use"],
             .taxAdvisor: ["read", "download_original", "export.run", "suggestion.read"],
             .customerViewer: []]
@@ -583,7 +583,13 @@ final class DMSTests: DMSTestBase {
             // WP-PA5: Massenbearbeitung (Ergebnis je Dokument, Antwort 200), gespeicherte Ansichten; Löschen einer fremden/fehlenden Ansicht -> 404
             "POST documents/bulk": .ok, "POST documents/bulk-trash": .ok, "GET views": .ok, "POST views": .created, "DELETE views/{view}": .notFound,
             // Karte 22D52A15: Dokument-Einstellungen des Mandanten (Lesen: Buchhaltung und Inhaber, Ändern nur Inhaber)
-            "GET settings": .ok, "PUT settings": .ok]
+            "GET settings": .ok, "PUT settings": .ok,
+            // card 02AB965A: folders; the probe mapping is empty, so a run never fits the number (409 folder_count_changed)
+            "GET folders": .ok, "POST folders": .created, "PATCH folders/{folder}": .ok, "DELETE folders/{folder}": .ok,
+            "GET auto-folders": .ok, "POST auto-folders": .created, "PATCH auto-folders/{folder}": .ok, "DELETE auto-folders/{folder}": .noContent,
+            "GET auto-folders/{folder}/groups": .ok, "GET auto-folders/{folder}/documents": .ok,
+            "GET folder-mapping": .ok, "PUT folder-mapping": .ok, "GET folder-mapping/proposal": .ok, "POST folder-mapping/preview": .ok, "GET folder-mapping/runs": .ok,
+            "POST folder-mapping/runs": .conflict, "POST folder-mapping/runs/{run}/remove-tags": .ok, "POST folder-mapping/runs/{run}/undo": .ok]
         let masters = ["types", "tag-groups", "tags", "storage-paths", "custom-fields"]
         var expectedAll = expected
         for m in masters { expectedAll["GET \(m)"] = .ok; expectedAll["POST \(m)"] = .created; expectedAll["PATCH \(m)/{id}"] = .ok; expectedAll["DELETE \(m)/{id}"] = .noContent }
@@ -599,6 +605,8 @@ final class DMSTests: DMSTestBase {
                   (SELECT coalesce(sum(rev), 0) FROM dms_documents), (SELECT count(*) FROM dms_document_types), (SELECT count(*) FROM dms_tags), (SELECT count(*) FROM dms_tag_groups),
                   (SELECT count(*) FROM dms_storage_paths), (SELECT count(*) FROM dms_custom_fields), (SELECT count(*) FROM files), (SELECT count(*) FROM audit_log WHERE action LIKE 'dms.%'),
                   (SELECT count(*) FROM dms_integrity_runs), (SELECT count(*) FROM dms_exports), (SELECT count(*) FROM dms_deletion_log),
+                  (SELECT concat_ws(',', count(*), md5(string_agg(name, ',' ORDER BY id))) FROM dms_folders), (SELECT concat_ws(',', count(*), md5(string_agg(name, ',' ORDER BY id))) FROM dms_saved_views),
+                  (SELECT count(*) FROM dms_folder_mappings), (SELECT concat_ws(',', count(*), count(tags_removed_at), count(undone_at)) FROM dms_folder_runs),
                   (SELECT count(*) FROM dms_rules), (SELECT count(*) FROM dms_suggestions WHERE state <> 'open'), (SELECT count(*) FROM dms_duplicates WHERE state <> 'open'),
                   (SELECT count(*) FROM dms_sources), (SELECT coalesce(sum(runs), 0) FROM dms_sources), (SELECT count(*) FROM api_tokens),
                   (SELECT count(*) FROM dms_imports), (SELECT count(*) FROM dms_imports WHERE state <> 'queued' OR cancel_requested),
@@ -654,6 +662,14 @@ final class DMSTests: DMSTestBase {
                     INSERT INTO dms_sources (id, tenant_id, kind, name, config, created_by) VALUES (\(bind: sourceID), \(bind: tenant), 'folder', \(bind: "Probe-Quelle \(cells)"),
                       '{"path":"inbox","interval_seconds":60,"stable_seconds":10}'::jsonb, \(bind: UUID(uuidString: w.alice.userID)!))
                     """).run()
+                // card 02AB965A: fresh folder, own automatic folder with the same id, and a run
+                let folderID = UUID()
+                try await db.raw("INSERT INTO dms_folders (id, tenant_id, name) VALUES (\(bind: folderID), \(bind: tenant), \(bind: "Probe folder \(cells)"))").run()
+                try await db.raw("DELETE FROM dms_saved_views WHERE tenant_id = \(bind: tenant)").run()
+                try await db.raw("""
+                    INSERT INTO dms_saved_views (id, tenant_id, user_id, name, filter) VALUES (\(bind: folderID), \(bind: tenant), \(bind: UUID(uuidString: sessions[role]!.userID)!), \(bind: "Probe view \(cells)"), '{"q":"probe"}'::jsonb)
+                    """).run()
+                try await db.raw("INSERT INTO dms_folder_runs (id, tenant_id, created_by) VALUES (\(bind: runID), \(bind: tenant), \(bind: UUID(uuidString: w.alice.userID)!))").run()
                 let importID = UUID()
                 try await db.raw("DELETE FROM dms_imports WHERE tenant_id = \(bind: tenant)").run()
                 try await db.raw("""
@@ -675,7 +691,7 @@ final class DMSTests: DMSTestBase {
                     .replacingOccurrences(of: "{id}", with: typeID.uuidString).replacingOccurrences(of: "{run}", with: runID.uuidString).replacingOccurrences(of: "{export}", with: exportID.uuidString)
                     .replacingOccurrences(of: "{rule}", with: ruleID.uuidString).replacingOccurrences(of: "{source}", with: sourceID.uuidString).replacingOccurrences(of: "{import}", with: importID.uuidString)
                     .replacingOccurrences(of: "{suggestion}", with: suggestionID.uuidString).replacingOccurrences(of: "{duplicate}", with: duplicateID.uuidString)
-                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{view}", with: UUID().uuidString)
+                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{view}", with: UUID().uuidString).replacingOccurrences(of: "{folder}", with: folderID.uuidString)
                 var body: Data?
                 var headers: [String: String] = [:]
                 switch key {
@@ -696,6 +712,10 @@ final class DMSTests: DMSTestBase {
                 case "POST documents/bulk-trash": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "PUT settings": body = Data(#"{"retention_years":10}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST views": body = Data(#"{"name":"Probe \#(cells)","filter":{"q":"probe"}}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST auto-folders": body = Data(#"{"name":"Probe \#(cells)","filter":{"q":"probe"},"group_by":"year"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST folders": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "PUT folder-mapping", "POST folder-mapping/preview": body = Data("{}".utf8); headers["Content-Type"] = "application/json"
+                case "POST folder-mapping/runs": body = Data(#"{"expected_documents":1}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST types": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tag-groups": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tags": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
@@ -706,6 +726,7 @@ final class DMSTests: DMSTestBase {
                 }
                 if route.path.hasSuffix("/file") { path += "?disposition=inline" }
                 if route.path.hasSuffix("/search") { path += "?q=probe" }
+                if key == "DELETE folders/{folder}" { path += "?expected_documents=0" }
                 let before = try await fingerprint()
                 let r = try await raw(cells % 2 == 0 ? app1 : app2, HTTPMethod(rawValue: route.method), path, body: body, token: sessions[role]!.token, headers: headers)
                 cells += 1
@@ -915,6 +936,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSFolders().revert(on: app1.db(.psql)) // card 02AB965A
         try await CreateDMSRecordFiling().revert(on: app1.db(.psql))
         try await CreateDMSDocumentOrigin().revert(on: app1.db(.psql)) // card E48E431C
         try await CreateDMSSettings().revert(on: app1.db(.psql)) // Karte 22D52A15: Einstellungen (Betreiber, Mandant)

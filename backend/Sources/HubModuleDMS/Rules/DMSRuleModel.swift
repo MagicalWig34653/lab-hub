@@ -21,11 +21,11 @@ private func rejectUnknownKeys(_ decoder: any Decoder, allowed: Set<String>) thr
 }
 
 struct RuleCondition: Codable, Sendable, Equatable {
-    static let types: Set<String> = ["text_contains", "text_regex", "filename_contains", "filename_regex", "sender_contains", "source_is"]
+    static let types: Set<String> = ["text_contains", "text_regex", "filename_contains", "filename_regex", "sender_contains", "source_is", "correspondent_is"]
     static let sources: Set<String> = ["upload", "folder", "mail", "share_ext", "api"]
 
     var type: String
-    /// Für `*_contains` und `source_is`.
+    /// Für `*_contains` und `source_is`; bei `correspondent_is` die ID des Kontakts.
     var value: String?
     /// Für `*_regex`.
     var pattern: String?
@@ -71,24 +71,26 @@ struct RuleActions: Codable, Sendable, Equatable {
     var document_type_id: UUID?
     var tag_ids: [UUID]?
     var storage_path_id: UUID?
+    var folder_id: UUID?
     /// `extracted` (erstes gültiges Datum im Text) oder ein festes Datum `yyyy-MM-dd`.
     var doc_date: String?
     /// Platzhalter `{filename}` (Dateiname ohne Endung), `{match}` (erster Treffer einer Textbedingung), `{date}` (erkanntes Datum).
     var title_template: String?
 
-    var isEmpty: Bool { correspondent_id == nil && document_type_id == nil && (tag_ids ?? []).isEmpty && storage_path_id == nil && doc_date == nil && title_template == nil }
+    var isEmpty: Bool { correspondent_id == nil && document_type_id == nil && (tag_ids ?? []).isEmpty && storage_path_id == nil && folder_id == nil && doc_date == nil && title_template == nil }
 
-    init(correspondent_id: UUID? = nil, document_type_id: UUID? = nil, tag_ids: [UUID]? = nil, storage_path_id: UUID? = nil, doc_date: String? = nil, title_template: String? = nil) {
+    init(correspondent_id: UUID? = nil, document_type_id: UUID? = nil, tag_ids: [UUID]? = nil, storage_path_id: UUID? = nil, folder_id: UUID? = nil, doc_date: String? = nil, title_template: String? = nil) {
         self.correspondent_id = correspondent_id; self.document_type_id = document_type_id; self.tag_ids = tag_ids
-        self.storage_path_id = storage_path_id; self.doc_date = doc_date; self.title_template = title_template
+        self.storage_path_id = storage_path_id; self.folder_id = folder_id; self.doc_date = doc_date; self.title_template = title_template
     }
     init(from decoder: any Decoder) throws {
-        try rejectUnknownKeys(decoder, allowed: ["correspondent_id", "document_type_id", "tag_ids", "storage_path_id", "doc_date", "title_template"])
+        try rejectUnknownKeys(decoder, allowed: ["correspondent_id", "document_type_id", "tag_ids", "storage_path_id", "folder_id", "doc_date", "title_template"])
         let c = try decoder.container(keyedBy: CodingKeys.self)
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)
         document_type_id = try c.decodeIfPresent(UUID.self, forKey: .document_type_id)
         tag_ids = try c.decodeIfPresent([UUID].self, forKey: .tag_ids)
         storage_path_id = try c.decodeIfPresent(UUID.self, forKey: .storage_path_id)
+        folder_id = try c.decodeIfPresent(UUID.self, forKey: .folder_id)
         doc_date = try c.decodeIfPresent(String.self, forKey: .doc_date)
         title_template = try c.decodeIfPresent(String.self, forKey: .title_template)
     }
@@ -202,6 +204,9 @@ enum RuleValidation {
                 guard p.count <= SafeRegex.maxPatternLength else { throw DMSError.invalid(path + ".pattern", "too_long") }
                 guard SafeRegex.compile(p, caseSensitive: cond.case_sensitive ?? false) != nil else { throw DMSError.invalid(path + ".pattern", "regex_invalid") }
                 guard cond.value == nil else { throw DMSError.invalid(path + ".value", "not_allowed") }
+            case "correspondent_is":
+                guard let v = cond.value, UUID(uuidString: v.trimmingCharacters(in: .whitespacesAndNewlines)) != nil else { throw DMSError.invalid(path + ".value", cond.value == nil ? "required" : "unknown") }
+                guard cond.pattern == nil else { throw DMSError.invalid(path + ".pattern", "not_allowed") }
             default:   // source_is
                 guard let v = cond.value, RuleCondition.sources.contains(v) else { throw DMSError.invalid(path + ".value", "unknown") }
             }

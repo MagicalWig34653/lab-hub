@@ -1786,6 +1786,7 @@ paths:
         - { name: doc_date, in: query, schema: { type: string, format: date } }
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
+        - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
         required: true
         content:
@@ -1809,7 +1810,7 @@ paths:
     get:
       operationId: listDmsChanges
       summary: "Aenderungs-Feed fuer App-Zwischenstaende (dms.document.read, WP-AB2)"
-      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field. Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu."
+      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field, folder (id, name, parent_id). Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu."
       security: [{ bearer: [] }, { cookie: [] }, { deviceToken: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1924,6 +1925,8 @@ paths:
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
         - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+        - { name: folder_id, in: query, schema: { type: string, maxLength: 36 }, description: "Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner)" }
+        - { name: subfolders, in: query, schema: { type: boolean, default: false }, description: "true = auch die Unterordner von folder_id" }
         - { name: totals, in: query, schema: { type: boolean, default: false }, description: "Summe je Waehrung der gefilterten Menge mitliefern" }
       responses:
         "200":
@@ -1962,7 +1965,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: updateDmsDocument
-      summary: Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
+      summary: Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
       description: Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -1980,6 +1983,7 @@ paths:
                 doc_date: { type: [string, "null"], format: date }
                 document_type_id: { type: [string, "null"], format: uuid }
                 storage_path_id: { type: [string, "null"], format: uuid }
+                folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 correspondent_id: { type: [string, "null"], format: uuid }
                 tag_ids: { type: array, items: { type: string, format: uuid } }
                 fields: { type: object, additionalProperties: true }
@@ -1998,11 +2002,11 @@ paths:
   /api/v1/tenants/{tenant}/dms/documents/bulk:
     post:
       operationId: bulkEditDmsDocuments
-      summary: Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Tags fuer bis zu 200 Dokumente
+      summary: Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Ordner, Tags fuer bis zu 200 Dokumente
       description: >-
         Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder
-        correspondent_id entfernt den Wert; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die
-        ganze Anfrage (Feld changes, document_type_id, correspondent_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
+        correspondent_id entfernt den Wert, bei folder_id legt es in den Eingang; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die
+        ganze Anfrage (Feld changes, document_type_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -2017,6 +2021,7 @@ paths:
                 documents: { $ref: "#/components/schemas/DmsBulkTargets" }
                 document_type_id: { type: [string, "null"], format: uuid }
                 correspondent_id: { type: [string, "null"], format: uuid }
+                folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 add_tag_ids: { type: array, items: { type: string, format: uuid } }
                 remove_tag_ids: { type: array, items: { type: string, format: uuid } }
       responses:
@@ -2113,6 +2118,320 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  # --- Karte 02AB965A: Ordner ---
+  /api/v1/tenants/{tenant}/dms/folders:
+    get:
+      operationId: listDmsFolders
+      summary: Ordner des Mandanten als Baum (Berechtigung dms.document.read)
+      description: |
+        Reihenfolge nach Name, Unterordner direkt hinter ihrem Ordner. documents = direkt im Ordner, documents_total = mit Unterordnern, inbox = Dokumente ohne Ordner; der Papierkorb zaehlt nicht.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsFolder
+      summary: Ordner anlegen (Berechtigung dms.folder.manage); Audit dms.folder.created
+      description: |
+        Hoechstens 10 Ebenen (422 parent_id too_deep). Gleicher Name am selben Ort (ohne Gross-/Kleinschreibung): 409 folder_name_taken.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, parent_id: { type: [string, "null"], format: uuid } } }
+      responses:
+        "201": { description: Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folders/{folder}:
+    patch:
+      operationId: updateDmsFolder
+      summary: Ordner umbenennen oder verschieben (Berechtigung dms.folder.manage); Audit dms.folder.updated
+      description: |
+        Nur gesetzte Felder; parent_id null = oberste Ebene. Unter sich selbst: 422 parent_id cycle.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, parent_id: { type: [string, "null"], format: uuid } } }
+      responses:
+        "200": { description: Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDmsFolder
+      summary: Ordner mit Unterordnern loeschen, nie Dokumente (Berechtigung dms.folder.manage); Audit dms.folder.deleted
+      description: |
+        Alle Dokumente daraus liegen danach im Eingang. expected_documents ist die Zahl, die der Mensch gesehen hat (documents_total); stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: expected_documents, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200": { description: Geloeschte Ordner und Dokumente, die in den Eingang kamen, content: { application/json: { schema: { type: object, required: [folders, documents], properties: { folders: { type: integer }, documents: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders:
+    get:
+      operationId: listDmsAutoFolders
+      summary: Eigene automatische Ordner (Berechtigung dms.document.read), nach Name sortiert
+      description: |
+        Ein automatischer Ordner ist ein gespeicherter Filter, der sich selbst fuellt; die Dokumente bleiben in ihrem Ordner. Derselbe Bestand wie dms/views (gespeicherte Ansichten), nur fuer den angemeldeten Nutzer sichtbar.
+        dms/views bleibt fuer die heutige Oberflaeche, bis sie automatische Ordner zeigt.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Automatische Ordner, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DmsAutoFolder" } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsAutoFolder
+      summary: Automatischen Ordner anlegen (Name je Nutzer eindeutig, sonst 409 view_name_taken); Audit dms.view.created
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, filter], additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }, group_by: { oneOf: [{ $ref: "#/components/schemas/DmsFolderGrouping" }, { type: "null" }] } } }
+      responses:
+        "201": { description: Automatischer Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsAutoFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders/{folder}:
+    patch:
+      operationId: updateDmsAutoFolder
+      summary: Eigenen automatischen Ordner aendern; nur gesetzte Felder, group_by null = ohne Unterordner; Audit dms.view.updated
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }, group_by: { oneOf: [{ $ref: "#/components/schemas/DmsFolderGrouping" }, { type: "null" }] } } }
+      responses:
+        "200": { description: Automatischer Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsAutoFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDmsAutoFolder
+      summary: Eigenen automatischen Ordner loeschen (Dokumente bleiben); Audit dms.view.deleted
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders/{folder}/groups:
+    get:
+      operationId: listDmsAutoFolderGroups
+      summary: Unterordner eines automatischen Ordners mit Anzahl
+      description: |
+        key = Jahr (2026), Monat (2026-11), ID des Korrespondenten oder Typs, Dokumentart oder none (kein Wert, steht zuletzt). Jahr und Monat aus dem Dokumentdatum, sonst dem erkannten Datum, neueste zuerst.
+        documents = Anzahl im ganzen Ordner. Ohne group_by ist items leer.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: today, in: query, schema: { type: string, format: date }, description: "Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum" }
+      responses:
+        "200": { description: Unterordner, content: { application/json: { schema: { type: object, required: [documents, items], properties: { documents: { type: integer }, items: { type: array, items: { type: object, required: [key, documents], properties: { key: { type: string }, name: { type: string }, documents: { type: integer } } } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders/{folder}/documents:
+    get:
+      operationId: listDmsAutoFolderDocuments
+      summary: Dokumente eines automatischen Ordners oder eines seiner Unterordner (group = key)
+      description: |
+        Seitenform wie GET search. Unbekanntes group: 422.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: today, in: query, schema: { type: string, format: date }, description: "Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum" }
+        - { name: group, in: query, schema: { type: string, maxLength: 40 } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Count" }
+      responses:
+        "200": { description: Trefferseite, content: { application/json: { schema: { $ref: "#/components/schemas/DmsSearchPage" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping:
+    get:
+      operationId: getDmsFolderMapping
+      summary: Zuordnung Tag, Typ, Ablagepfad oder Korrespondent zu Ordner (Berechtigung dms.folder.manage)
+      description: |
+        Die Reihenfolge entscheidet, wenn zu einem Dokument mehrere Zeilen passen: die oberste gewinnt.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Zuordnung, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderMapping" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: saveDmsFolderMapping
+      summary: Zuordnung bestaetigen; ersetzt die bisherige und legt die neuen Ordner des Entwurfs an; Audit dms.folder_mapping.updated
+      description: |
+        Alles oder nichts. Dokumente aendern sich dadurch nicht. Fehler nennen die Stelle (items[2].source_id).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsFolderMappingDraft" }
+      responses:
+        "200": { description: Gespeicherte Zuordnung, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderMapping" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/proposal:
+    get:
+      operationId: proposeDmsFolderMapping
+      summary: Vorschlag fuer Ordner und Zuordnung aus den Dokumenten im Eingang; legt nichts an
+      description: |
+        Ablagepfade werden zu Ordnerpfaden, ein Tag kommt unter einen groesseren, wenn alle seine Dokumente diesen auch tragen, Typen zuletzt. Merkzettel-Tags (Neu, Offen) bleiben aussen vor.
+        Bestaetigte Zeilen und vorhandene Ordner bleiben. Die Antwort laesst sich bearbeitet als Entwurf senden.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Entwurf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderMappingDraft" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/preview:
+    post:
+      operationId: previewDmsFolderMapping
+      summary: Zahlen je Ordner vor dem Ablegen; aendert nichts
+      description: |
+        Mit Entwurf oder mit leerem Objekt fuer die gespeicherte Zuordnung. Gezaehlt wird nur der Eingang: Dokumente in einem Ordner fasst das Ablegen nie an.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsFolderMappingDraft" }
+      responses:
+        "200": { description: Vorschau, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderPreview" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/runs:
+    get:
+      operationId: listDmsFolderRuns
+      summary: Bisheriges Ablegen des Bestands, neuestes zuerst, hoechstens 50 (Berechtigung dms.folder.manage)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Laeufe, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DmsFolderRun" } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: applyDmsFolderMapping
+      summary: Dokumente im Eingang nach der gespeicherten Zuordnung ablegen; Audit dms.folder_run.applied
+      description: |
+        expected_documents ist die Zahl aus der Vorschau; stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed. Nichts abzulegen: 422 nothing_to_file.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expected_documents], additionalProperties: false, properties: { expected_documents: { type: integer, minimum: 0 } } }
+      responses:
+        "201": { description: Lauf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderRun" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/remove-tags:
+    post:
+      operationId: removeDmsFolderRunTags
+      summary: Je Dokument das Tag entfernen, das zu seinem Ordner wurde; Audit dms.folder_run.tags_removed
+      description: |
+        Andere Tags bleiben, das Tag selbst auch. Schon rueckgaengig gemacht: 409 folder_run_undone.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: run, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Lauf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderRun" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/undo:
+    post:
+      operationId: undoDmsFolderRun
+      summary: Ablegen rueckgaengig machen; Audit dms.folder_run.undone
+      description: |
+        Dokumente, die noch dort liegen, kommen zurueck in den Eingang, entfernte Tags kommen wieder. Inzwischen verschobene bleiben (kept_documents). Zweites Mal: 409 folder_run_undone.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: run, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Lauf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderRun" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/documents/{document}/archive:
     post:
       operationId: archiveDmsDocument
@@ -2764,6 +3083,8 @@ paths:
         - { name: reference, in: query, schema: { type: string, maxLength: 100 } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
         - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+        - { name: folder_id, in: query, schema: { type: string, maxLength: 36 }, description: "Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner)" }
+        - { name: subfolders, in: query, schema: { type: boolean, default: false }, description: "true = auch die Unterordner von folder_id" }
         - { name: sort, in: query, schema: { type: string, enum: [relevance, created_at, amount, extracted_date, due_date], default: relevance } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
       responses:
@@ -2807,6 +3128,8 @@ paths:
         - { name: reference, in: query, schema: { type: string, maxLength: 100 } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
         - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+        - { name: folder_id, in: query, schema: { type: string, maxLength: 36 }, description: "Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner)" }
+        - { name: subfolders, in: query, schema: { type: boolean, default: false }, description: "true = auch die Unterordner von folder_id" }
       responses:
         "200":
           description: Alle Treffer
@@ -2956,7 +3279,7 @@ paths:
       operationId: startDmsExport
       summary: Export starten (Berechtigung dms.export.run)
       description: |
-        Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
+        Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv (letzte Spalte folder = Ordner als Pfad), folders.json (Ordnerbaum, nur wenn es Ordner gibt) und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
         Papierkorb ist nicht enthalten. Jede Datei wird beim Packen gegen den gespeicherten Hash geprueft; Abweichung = Export failed (integrity_failed). Keine Konformitaetsaussage.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -3046,10 +3369,10 @@ paths:
       operationId: createDmsRule
       summary: Regel anlegen (Berechtigung dms.rule.manage); Modus Standard suggest, Audit dms.rule.created
       description: |
-        Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is.
+        Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is, correspondent_is (Kontakt des Dokuments, sonst der eine beste Kontakt-Treffer im Text).
         Regex hoechstens 200 Zeichen und mit Zeitlimit bei der Auswertung (Standard 250 ms je Dokument, Betrieb DMS_REGEX_TIMEOUT_MS); ein Abbruch zaehlt als "nicht erfuellt".
-        Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
-        Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
+        Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, folder_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
+        Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Erkennt correspondent_is den Absender nur am Namen (nicht an IBAN oder USt-ID), schlaegt auch auto nur vor. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -3521,6 +3844,7 @@ paths:
         - { name: doc_date, in: query, schema: { type: string, format: date } }
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
+        - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
         required: true
         content:
@@ -5511,8 +5835,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/balance:
     get:
       operationId: getInvoiceBalance
-      summary: "Saldo einer finalisierten Rechnung (Berechtigung invoice.payment.read)"
-      description: "Nur finalisierte Rechnungen (sonst 409 document_not_final bzw. 422 not_an_invoice). open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab."
+      summary: "Saldo einer finalisierten Rechnung oder Gutschrift (Berechtigung invoice.payment.read)"
+      description: "Nur finalisierte Rechnungen und Gutschriften (sonst 409 document_not_final bzw. 422 not_an_invoice). Bei einer Gutschrift ist total_balance das Guthaben, das noch an den Kunden zurueckgezahlt werden kann (negativ): hoechstens der Rest der Gutschrift und hoechstens das Guthaben an der Rechnung. open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5531,8 +5855,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/payments:
     post:
       operationId: recordInvoicePayment
-      summary: "Zahlung an einer finalisierten Rechnung eintragen (Berechtigung invoice.payment.write)"
-      description: "Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key."
+      summary: "Zahlung an einer finalisierten Rechnung oder Rueckzahlung an einer finalisierten Gutschrift eintragen (Berechtigung invoice.payment.write)"
+      description: "An einer Gutschrift entsteht eine Rueckzahlung an den Kunden (direction=out), hoechstens das Guthaben aus total_balance (sonst 422 exceeds_refundable), ohne overpayment. Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5556,8 +5880,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/payments/{payment}:
     delete:
       operationId: takeBackInvoicePayment
-      summary: "Zahlung von einer Rechnung zuruecknehmen (Berechtigung invoice.payment.write)"
-      description: "Nimmt die Zuordnung zurueck. Galt die Zahlung nur dieser Rechnung, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo."
+      summary: "Zahlung von einer Rechnung oder Rueckzahlung von einer Gutschrift zuruecknehmen (Berechtigung invoice.payment.write)"
+      description: "Nimmt die Zuordnung zurueck. Galt die Zahlung nur diesem Beleg, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -6811,6 +7135,9 @@ components:
             - document_not_trashed
             - document_trashed
             - view_name_taken
+            - folder_name_taken
+            - folder_count_changed
+            - folder_run_undone
             - forbidden
             - handle_taken
             - idempotency_in_progress
@@ -7003,6 +7330,7 @@ components:
         received_at: { type: string, format: date-time }
         document_type_id: { type: [string, "null"], format: uuid }
         storage_path_id: { type: [string, "null"], format: uuid }
+        folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid, description: "Kontakt (Kern); ueber links kind correspondent" }
         asn: { type: [integer, "null"], format: int64, description: "Archivnummer je Mandant, unveraenderlich" }
         status: { type: string, enum: [processing, needs_review, archived], description: "Aus einem Import uebernommene Dokumente sind archived (auch ohne asn), solange kein Vorschlag offen ist" }
@@ -7129,7 +7457,7 @@ components:
       type: object
       description: >-
         Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma,
-        from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source).
+        from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox).
         Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422.
       additionalProperties: false
       properties:
@@ -7149,6 +7477,7 @@ components:
         order: { type: string, maxLength: 500 }
         open: { type: string, maxLength: 500 }
         source: { type: string, maxLength: 500 }
+        folder: { type: string, maxLength: 500 }
     DmsSavedView:
       type: object
       required: [id, name, filter, created_at, updated_at]
@@ -7158,6 +7487,104 @@ components:
         filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    # --- Karte 02AB965A: Ordner ---
+    DmsFolder:
+      type: object
+      required: [id, name, documents, documents_total, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        parent_id: { type: string, format: uuid, description: "fehlt auf der obersten Ebene" }
+        documents: { type: integer, minimum: 0, description: "direkt in diesem Ordner" }
+        documents_total: { type: integer, minimum: 0, description: "mit allen Unterordnern" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DmsFolderList:
+      type: object
+      required: [items, inbox]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DmsFolder" } }
+        inbox: { type: integer, minimum: 0, description: "Dokumente ohne Ordner" }
+    DmsFolderGrouping:
+      type: string
+      enum: [year, month, correspondent, type, kind]
+      description: Unterordner eines automatischen Ordners
+    DmsAutoFolder:
+      type: object
+      required: [id, name, filter, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }
+        group_by: { $ref: "#/components/schemas/DmsFolderGrouping" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DmsFolderMappingItem:
+      type: object
+      required: [source_kind, source_id]
+      description: Eine Zeile der Zuordnung. Genau eines von folder_id und folder_key (neuer Ordner des Entwurfs); matches und documents nur in der Vorschau.
+      properties:
+        source_kind: { type: string, enum: [tag, document_type, storage_path, correspondent] }
+        source_id: { type: string, format: uuid }
+        source_name: { type: string, description: "nur Antwort; beim Senden ohne Wirkung" }
+        folder_id: { type: string, format: uuid }
+        folder_key: { type: string, maxLength: 100 }
+        folder_name: { type: string, description: "nur Antwort; beim Senden ohne Wirkung" }
+        matches: { type: integer, minimum: 0, description: "passende Dokumente im Eingang" }
+        documents: { type: integer, minimum: 0, description: "davon durch diese Zeile abgelegt" }
+    DmsFolderMapping:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DmsFolderMappingItem" } }
+    DmsFolderMappingDraft:
+      type: object
+      additionalProperties: false
+      properties:
+        folders:
+          type: array
+          maxItems: 500
+          description: Neue Ordner; ein uebergeordneter neuer Ordner (parent_key) steht vor seinen Unterordnern.
+          items:
+            type: object
+            required: [key, name]
+            additionalProperties: false
+            properties:
+              key: { type: string, minLength: 1, maxLength: 100, description: "gilt nur in diesem Entwurf" }
+              name: { type: string, minLength: 1, maxLength: 100 }
+              parent_key: { type: string }
+              parent_id: { type: string, format: uuid }
+        items: { type: array, maxItems: 2000, items: { $ref: "#/components/schemas/DmsFolderMappingItem" } }
+    DmsFolderPreview:
+      type: object
+      required: [documents, without_folder, several_matches, folders, items]
+      properties:
+        documents: { type: integer, minimum: 0, description: "werden abgelegt" }
+        without_folder: { type: integer, minimum: 0, description: "bleiben im Eingang" }
+        several_matches: { type: integer, minimum: 0, description: "Dokumente, zu denen Zeilen mit verschiedenen Ordnern passen" }
+        folders:
+          type: array
+          items:
+            type: object
+            required: [documents]
+            properties:
+              folder_id: { type: string, format: uuid }
+              folder_key: { type: string }
+              documents: { type: integer, minimum: 0 }
+        items: { type: array, items: { $ref: "#/components/schemas/DmsFolderMappingItem" } }
+    DmsFolderRun:
+      type: object
+      required: [id, state, documents, removable_tags, tags_removed, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [applied, undone] }
+        documents: { type: integer, description: "abgelegte Dokumente" }
+        removable_tags: { type: integer, description: "Tags, die zum Ordner wurden und noch am Dokument haengen" }
+        tags_removed: { type: integer }
+        kept_documents: { type: integer, description: "nach dem Rueckgaengigmachen: inzwischen verschobene Dokumente, die bleiben" }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        undone_at: { type: string, format: date-time }
     DmsBulkTargets:
       type: array
       minItems: 1
@@ -7210,6 +7637,7 @@ components:
         doc_date: { type: [string, "null"], format: date }
         document_type_id: { type: [string, "null"], format: uuid }
         storage_path_id: { type: [string, "null"], format: uuid }
+        folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid }
         asn: { type: [integer, "null"], format: int64 }
         status: { type: string, enum: [processing, needs_review, archived] }
@@ -7383,8 +7811,8 @@ components:
       required: [type]
       additionalProperties: false
       properties:
-        type: { type: string, enum: [text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is] }
-        value: { type: string, maxLength: 200, description: "fuer *_contains; bei source_is upload|folder|mail|share_ext|api" }
+        type: { type: string, enum: [text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is, correspondent_is] }
+        value: { type: string, maxLength: 200, description: "fuer *_contains; bei source_is upload|folder|mail|share_ext|api; bei correspondent_is die Kontakt-ID" }
         pattern: { type: string, maxLength: 200, description: "fuer *_regex (mit Zeitlimit)" }
         case_sensitive: { type: boolean, default: false }
     DmsRuleConditions:
@@ -7404,6 +7832,7 @@ components:
         document_type_id: { type: string, format: uuid }
         tag_ids: { type: array, items: { type: string, format: uuid } }
         storage_path_id: { type: string, format: uuid }
+        folder_id: { type: string, format: uuid }
         doc_date: { type: string, description: "extracted (erstes gueltiges Datum im Text) oder yyyy-MM-dd" }
         title_template: { type: string, maxLength: 300, description: "Platzhalter {filename}, {match}, {date}" }
     DmsRuleInput:
@@ -7496,8 +7925,8 @@ components:
         id: { type: string, format: uuid }
         document_id: { type: string, format: uuid }
         document_title: { type: string }
-        kind: { type: string, enum: [correspondent, type, tag, date, title, path, amount, note] }
-        value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}" }
+        kind: { type: string, enum: [correspondent, type, tag, date, title, path, folder, amount, note] }
+        value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}, {folder_id}" }
         source: { type: string, enum: [rule, contact_match, extraction, ai] }
         rule_id: { type: [string, "null"], format: uuid }
         rule_version: { type: [integer, "null"] }
@@ -7600,6 +8029,7 @@ components:
           additionalProperties: false
           properties:
             ocr: { type: boolean, default: true, description: "OCR-Job fuer Dokumente ohne uebernommenen Text" }
+            folders: { type: boolean, description: "Karte 02AB965A: neue Dokumente nach der bestaetigten Zuordnung (folder-mapping) ablegen; Standard false" }
     DmsImport:
       type: object
       required: [id, source_kind, mode, state, cancel_requested, config, has_secret, progress, requested_by, created_at]
@@ -7626,7 +8056,7 @@ components:
         source_kind: { type: string, enum: [export, api] }
         state: { type: string, enum: [done, failed, cancelled] }
         error_code: { type: string }
-        counts: { type: object, additionalProperties: { type: integer }, description: "u. a. documents_seen, documents_would_import bzw. documents_imported, documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing" }
+        counts: { type: object, additionalProperties: { type: integer }, description: "u. a. documents_seen, documents_would_import bzw. documents_imported, documents_would_file bzw. documents_filed (Ordner), documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing" }
         findings:
           type: object
           description: "je Code: total und die ersten 100 Eintraege (ref = Art:Paperless-ID, detail kurz). Codes u. a. asn_collision, file_without_checksum, file_missing, checksum_mismatch, archive_checksum_mismatch, document_versions_skipped, document_in_trash_skipped, unsupported_type, file_too_large, hash_exists, duplicate_hash_imported, contact_possible_duplicate, reference_matched_by_name, tag_similar, storage_path_untranslatable, custom_field_unsupported, custom_field_type_conflict, monetary_currency_dropped, reference_unknown, reference_not_visible, document_failed"
@@ -8005,7 +8435,7 @@ components:
             type: object
             required: [kind, id, rev, op]
             properties:
-              kind: { type: string, enum: [document, type, tag_group, tag, storage_path, custom_field] }
+              kind: { type: string, enum: [document, type, tag_group, tag, storage_path, custom_field, folder] }
               id: { type: string }
               rev: { type: integer }
               op: { type: string, enum: [upsert, delete] }
@@ -8355,7 +8785,7 @@ components:
         overpayment: { type: boolean, description: "Standard false: mehr als offen ist ein Fehler" }
     InvoiceBalance:
       type: object
-      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, credit_notes]
+      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, refunds, credit_notes]
       properties:
         document_id: { type: string, format: uuid }
         currency: { type: string }
@@ -8367,7 +8797,7 @@ components:
         open_balance: { type: string }
         total_balance: { type: string, description: "negativ = ueberzahlt" }
         payment_status: { type: string, enum: [open, partial, settled, overpaid] }
-        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben." }
+        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben (nichts gezahlt oder alles zurueckgezahlt)." }
         skonto_terms:
           type: [object, "null"]
           required: [percent, days, deadline, amount]
@@ -8389,6 +8819,22 @@ components:
               amount: { type: string }
               skonto_amount: { type: string }
               overpayment: { type: boolean }
+              confirmed_at: { type: string, format: date-time }
+              confirmed_by: { type: string, format: uuid }
+        refunds:
+          type: array
+          description: "Rueckzahlungen an den Kunden: an der Rechnung die ihrer Gutschriften, an einer Gutschrift ihre eigenen"
+          items:
+            type: object
+            required: [id, payment_id, paid_on, method, amount, credit_note_id, credit_note_number, confirmed_at, confirmed_by]
+            properties:
+              id: { type: string, format: uuid }
+              payment_id: { type: string, format: uuid }
+              paid_on: { type: string, format: date }
+              method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
+              amount: { type: string }
+              credit_note_id: { type: string, format: uuid }
+              credit_note_number: { type: string }
               confirmed_at: { type: string, format: date-time }
               confirmed_by: { type: string, format: uuid }
         credit_notes:
