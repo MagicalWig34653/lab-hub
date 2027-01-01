@@ -34,7 +34,7 @@ struct PaperlessEndpoint: Sendable, Equatable {
         }
     }
 
-    /// Fehlercodes: `invalid_url`, `scheme_not_allowed`, `target_not_allowed` (address rule), `host_not_allowed` (allowlist).
+    /// Fehlercodes: `invalid_url`, `scheme_not_allowed`, `target_not_allowed` and `local_network_blocked` (address rule), `host_not_allowed` (allowlist).
     /// WP-PA1R (Befund 1): Die Adresse wird selbst zerlegt, nicht über `URLComponents`. Prüfung und HTTP-Client müssen denselben Host meinen; `URLComponents` dekodiert
     /// Prozentzeichen im Host (`https://127.0.0.1%23.x.org` ist für die Prüfung ein öffentlicher Name, der Client verbindet zu 127.0.0.1). Erlaubt sind deshalb nur
     /// ASCII-Hostnamen (Buchstaben, Ziffern, `.`, `-`, `_`), IPv6 in Klammern und IPv4 in kanonischer Schreibweise; Pfad nur aus einfachen Zeichen.
@@ -53,7 +53,7 @@ struct PaperlessEndpoint: Sendable, Equatable {
         guard scheme == "https" || (scheme == "http" && policy.insecureDev) else { throw ImportError("scheme_not_allowed") }
         let port = explicitPort ?? (scheme == "https" ? 443 : 80)
         guard (1...65535).contains(port) else { throw ImportError("invalid_url") }
-        guard policy.targets.permits(host: host) else { throw ImportError("target_not_allowed") }
+        if let refusal = policy.targets.refusal(host: host) { throw ImportError(refusal.code) }
         // IPv4 nur kanonisch (`a.b.c.d`, ohne führende Nullen): `inet_aton` liest `0127.0.0.1` oktal (87.0.0.1), andere Parser dezimal (127.0.0.1)
         if !host.hasPrefix("["), NetworkTarget.parseLiteral(host) != nil, host.wholeMatch(of: /(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}/) == nil { throw ImportError("invalid_url") }
         if let list = policy.allowlist, !list.contains(host), !list.contains("\(host):\(port)") { throw ImportError("host_not_allowed") }
@@ -67,11 +67,11 @@ struct PaperlessEndpoint: Sendable, Equatable {
     }
 
     /// Auflösung und Prüfung vor dem Lauf. Rückgabe: IP, auf die der Connect festgelegt wird (`nil` bei IP-Literal: dort gibt es nichts umzulenken).
-    /// Fehler: `target_not_allowed` (eine aufgelöste Adresse ist gesperrt), `source_unreachable` (nicht auflösbar).
+    /// Fehler: `target_not_allowed`, `local_network_blocked` (a resolved address is blocked), `source_unreachable` (nicht auflösbar).
     static func vetTarget(_ endpoint: PaperlessEndpoint, policy: Policy) async throws -> String? {
         let ips: [NetworkTarget.IP]
         do { ips = try await NetworkTarget.resolve(host: endpoint.host, policy: policy.targets, resolver: policy.resolver) }
-        catch let e as NetworkTargetError { throw ImportError(e == .notAllowed ? "target_not_allowed" : "source_unreachable") }
+        catch let e as NetworkTargetError { throw ImportError(e == .unresolvable ? "source_unreachable" : e.code) }
         if NetworkTarget.parseLiteral(endpoint.host) != nil { return nil }
         let preferred = ips.first { if case .v4 = $0 { true } else { false } } ?? ips[0]
         return preferred.text

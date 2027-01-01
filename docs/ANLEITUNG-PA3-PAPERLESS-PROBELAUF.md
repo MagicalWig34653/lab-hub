@@ -19,7 +19,7 @@ Eigenen Benutzer anlegen, nur Leserechte auf Dokumente, Korrespondenten, Dokumen
 
 **Ab Werk geht es.** Der öffentlich gültige Name der Instanz darf im Heimnetz auf eine private Adresse zeigen (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, Tailscale `100.64–127.x.x`, IPv6-ULA). Dafür ist nichts einzustellen (seit Karte 7B6E2581; frühere Fassungen brauchten `DMS_ALLOW_INTERNAL_TARGETS=true`). Steht die Variable noch von einem früheren Probelauf auf `true`, die Zeile löschen: `true` öffnet zusätzlich den Server selbst, Link-Local und reservierte Adressen.
 
-Gesperrt bleiben Loopback (`localhost`), Link-Local und Metadaten-Adressen. Zeigt der Name dorthin oder hat der Betreiber das eigene Netz mit `DMS_ALLOW_INTERNAL_TARGETS=false` gesperrt, endet der Lauf als `failed` mit `target_not_allowed`: im Bericht des Laufs, weil der Name erst im Worker aufgelöst wird. Ist die Adresse schon am Namen erkennbar (`localhost`, IP-Adresse; mit `false` auch `.local`, `.lan`, `.home.arpa` und ähnliche), lehnt schon das Anlegen mit 422 ab.
+Gesperrt bleiben Loopback (`localhost`), Link-Local und Metadaten-Adressen. Zeigt der Name dorthin, endet der Lauf als `failed` mit `target_not_allowed`; hat der Betreiber das eigene Netz mit `DMS_ALLOW_INTERNAL_TARGETS=false` gesperrt, mit `local_network_blocked`: im Bericht des Laufs, weil der Name erst im Worker aufgelöst wird. Ist die Adresse schon am Namen erkennbar (`localhost`, IP-Adresse; mit `false` auch `.local`, `.lan`, `.home.arpa` und ähnliche), lehnt schon das Anlegen mit 422 ab.
 
 **Auf genau diesen Server begrenzen (empfohlen).** Datei `.env`, gilt für `backend` **und** `worker`:
 
@@ -32,7 +32,7 @@ DMS_IMPORT_HOST_ALLOWLIST=paperless.example.org
 - **Mail-Quellen** haben eine eigene Liste (`DMS_MAIL_HOST_ALLOWLIST`, leer = alle Server) und teilen sich nur `DMS_ALLOW_INTERNAL_TARGETS`.
 - Übernehmen: Dienste `backend` und `worker` neu erstellen, bei Compose `docker compose --env-file .env -f deploy/compose/compose.yaml up -d backend worker` (so ruft es auch `deploy/update.sh` auf). Unter Swarm gilt dasselbe über den Stack (nicht unter Swarm getestet). Der Betrieb am Live-System bleibt beim Nutzer.
 
-**Fremde Firmen im selben Hub?** Dann `DMS_ALLOW_INTERNAL_TARGETS=false` setzen, sobald der Import fertig ist. Kontrolle: ein neuer Trockenlauf mit derselben Adresse und einem Platzhalter als Token muss als `failed` mit `target_not_allowed` enden (der Hub prüft das Ziel, bevor er verbindet; das Platzhalter-Token verlässt den Hub nicht).
+**Fremde Firmen im selben Hub?** Dann `DMS_ALLOW_INTERNAL_TARGETS=false` setzen, sobald der Import fertig ist. Kontrolle: ein neuer Trockenlauf mit derselben Adresse und einem Platzhalter als Token muss als `failed` mit `local_network_blocked` enden (der Hub prüft das Ziel, bevor er verbindet; das Platzhalter-Token verlässt den Hub nicht).
 
 ## 4. Lauf und Zahlen
 

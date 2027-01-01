@@ -54,6 +54,8 @@ describe('WP-F5b source drafts', () => {
 		expect(fieldErrorKey('config.host', 'host_not_allowed')).toBe('dms.sources.error.host_not_allowed');
 		expect(fieldErrorKey('config.port', 'port_not_allowed')).toBe('dms.sources.fieldError.portNotAllowed');
 		expect(sourceErrorKey('target_not_allowed')).toBe('dms.sources.error.target_not_allowed');
+		expect(sourceErrorKey('local_network_blocked')).toBe('dms.sources.error.local_network_blocked');
+		expect(fieldErrorKey('config.host', 'local_network_blocked')).toBe('dms.sources.error.local_network_blocked');
 		expect(sourceErrorKey('host_not_allowed')).toBe('dms.sources.error.host_not_allowed');
 		expect(sourceErrorKey('port_not_allowed')).toBe('dms.sources.fieldError.portNotAllowed');
 		expect(sourceErrorKey('imap_response_too_large')).toBe('dms.sources.error.imap_response_too_large');

@@ -93,9 +93,12 @@ final class H10HardeningTests: XCTestCase {
 
     /// AK-H10-3: Paperless-Ziel: alle Schreibweisen interner Adressen werden schon beim Parsen abgelehnt, mit Betreiber-Erlaubnis nicht.
     func testAKH10_3_paperlessRejectsInternalNotations() throws {
-        for h in ["https://127.1", "https://2130706433", "https://0x7f000001", "https://[::ffff:127.0.0.1]", "https://10.1.2.3", "https://172.16.5.5", "https://192.168.0.10",
-                  "https://169.254.169.254", "https://[fc00::1]", "https://[fe80::1]", "https://100.64.0.1", "https://printer.local", "https://localhost:8443"] {
+        for h in ["https://127.1", "https://2130706433", "https://0x7f000001", "https://[::ffff:127.0.0.1]",
+                  "https://169.254.169.254", "https://[fe80::1]", "https://localhost:8443"] {
             XCTAssertThrowsError(try endpoint(h), h) { XCTAssertEqual(($0 as? ImportError)?.code, "target_not_allowed", h) }
+        }
+        for h in ["https://10.1.2.3", "https://172.16.5.5", "https://192.168.0.10", "https://[fc00::1]", "https://100.64.0.1", "https://printer.local"] {
+            XCTAssertThrowsError(try endpoint(h), h) { XCTAssertEqual(($0 as? ImportError)?.code, "local_network_blocked", h) }
         }
         XCTAssertNoThrow(try endpoint("https://paperless.example.org"))
         var op = PaperlessEndpoint.Policy(); op.operatorTargets.scope = .everything
@@ -115,7 +118,7 @@ final class H10HardeningTests: XCTestCase {
         XCTAssertEqual(pinned, "93.184.216.34")
         for evil in [[NetworkTarget.IP.v4([127, 0, 0, 1])], [.v4([93, 184, 216, 34]), .v4([169, 254, 169, 254])], [.v6([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 0, 0, 1])]] {
             policy.resolver = { _ in evil }
-            do { _ = try await PaperlessEndpoint.vetTarget(e, policy: policy); XCTFail("\(evil)") } catch let err as ImportError { XCTAssertEqual(err.code, "target_not_allowed") }
+            do { _ = try await PaperlessEndpoint.vetTarget(e, policy: policy); XCTFail("\(evil)") } catch let err as ImportError { XCTAssertEqual(err.code, evil.count == 1 && NetworkTarget.isLocalNetwork(evil[0]) ? "local_network_blocked" : "target_not_allowed") }
         }
         policy.resolver = { _ in [] }
         do { _ = try await PaperlessEndpoint.vetTarget(e, policy: policy); XCTFail() } catch let err as ImportError { XCTAssertEqual(err.code, "source_unreachable") }

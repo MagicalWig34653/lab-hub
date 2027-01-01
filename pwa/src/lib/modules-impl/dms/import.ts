@@ -52,6 +52,7 @@ export const importErrorKeys: Record<string, string> = {
 	scheme_not_allowed: 'dms.import.error.scheme_not_allowed',
 	host_not_allowed: 'dms.import.error.host_not_allowed',
 	target_not_allowed: 'dms.import.error.target_not_allowed',
+	local_network_blocked: 'dms.import.error.local_network_blocked',
 	source_auth_failed: 'dms.import.error.source_auth_failed',
 	source_permission_denied: 'dms.import.error.source_permission_denied',
 	source_api_version_unsupported: 'dms.import.error.source_api_version_unsupported',

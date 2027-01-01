@@ -63,16 +63,23 @@ final class LocalTargetDefaultTests: XCTestCase {
     }
 
     func testAnExplicitFalseKeepsLocalDevicesBlocked() async {
+        var cases: [(ip: String, code: String)] = []
+        for ip in Self.local { cases.append((ip, "local_network_blocked")) }
+        for ip in Self.reserved { cases.append((ip, "target_not_allowed")) }
         for value in ["false", "False", " false ", "0", "no", "off"] {
             let dms = environment("DMS_ALLOW_INTERNAL_TARGETS", value), hook = environment("WEBHOOK_ALLOW_INTERNAL_TARGETS", value)
-            for ip in Self.local + Self.reserved {
-                let mail = await refusal(IMAPOptions.fromEnvironment(dms).targetPolicy, [ip]); XCTAssertEqual(mail, "target_not_allowed", "mail \(ip)")
-                let paperless = await importRefusal(dms, [ip]); XCTAssertEqual(paperless, "target_not_allowed", "import \(ip)")
-                XCTAssertEqual(importLiteralRefusal(dms, ip), "target_not_allowed", "import literal \(ip)")
-                let webhook = await refusal(WebhookDelivery.policy(hook), [ip]); XCTAssertEqual(webhook, "target_not_allowed", "webhook \(ip)")
-                XCTAssertEqual(webhookRefusal(hook, url("https", ip)), "target_not_allowed", "webhook literal \(ip)")
+            for (ip, code) in cases {
+                let mail = await refusal(IMAPOptions.fromEnvironment(dms).targetPolicy, [ip]); XCTAssertEqual(mail, code, "mail \(ip)")
+                let paperless = await importRefusal(dms, [ip]); XCTAssertEqual(paperless, code, "import \(ip)")
+                XCTAssertEqual(importLiteralRefusal(dms, ip), code, "import literal \(ip)")
+                let webhook = await refusal(WebhookDelivery.policy(hook), [ip]); XCTAssertEqual(webhook, code, "webhook \(ip)")
+                XCTAssertEqual(webhookRefusal(hook, url("https", ip)), code, "webhook literal \(ip)")
             }
-            XCTAssertEqual(mailRefusal(dms, "mail.lan"), "target_not_allowed")
+            XCTAssertEqual(mailRefusal(dms, "mail.lan"), "local_network_blocked")
+            XCTAssertEqual(webhookRefusal(hook, "https://nas.local/x"), "local_network_blocked")
+            // The hub itself is never reported as a blocked device, also next to one.
+            XCTAssertEqual(mailRefusal(dms, "localhost"), "target_not_allowed")
+            let mixed = await refusal(IMAPOptions.fromEnvironment(dms).targetPolicy, ["192.168.1.20", "127.0.0.1"]); XCTAssertEqual(mixed, "target_not_allowed")
             XCTAssertEqual(webhookRefusal(hook, "http://hooks.example.org/x"), "https_required")
         }
     }

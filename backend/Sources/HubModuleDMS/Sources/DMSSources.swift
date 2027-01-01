@@ -146,7 +146,7 @@ enum DMSSources {
             // und der Connect läuft ohnehin über eine vorab geprüfte IP mit dem DNS-Namen als TLS-Servernamen (Befund 3). Entscheidung: ablehnen statt SAN-IP prüfen.
             guard NetworkTarget.parseLiteral(host) == nil else { throw DMSError.invalid("config.host", "ip_literal_not_allowed") }
             // WP-H10 (Befund 3): names blocked by `DMS_ALLOW_INTERNAL_TARGETS` fail when saved (die maßgebliche Prüfung folgt per Auflösung vor jedem Connect).
-            guard NetworkTargetPolicy.fromEnvironment(env).permits(host: host) else { throw DMSError.invalid("config.host", "target_not_allowed") }
+            if let refusal = NetworkTargetPolicy.fromEnvironment(env).refusal(host: host) { throw DMSError.invalid("config.host", refusal.code) }
             if let flag = raw["include_body"], !(flag is Bool) { throw DMSError.invalid("config.include_body") }
             let port = try int(raw["port"], "config.port", range: 1...65535, default: 993)
             guard IMAPOptions.allowedPorts(env).contains(port) else { throw DMSError.invalid("config.port", "port_not_allowed") }   // WP-H10: nur 993 oder `DMS_MAIL_PORT_ALLOWLIST`

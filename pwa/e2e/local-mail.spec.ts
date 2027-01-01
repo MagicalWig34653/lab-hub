@@ -14,7 +14,7 @@ test.skip(!setupToken || !mode, 'E2E_SETUP_TOKEN/E2E_LOCAL_MAIL not set: needs s
 let worker: ChildProcess | undefined;
 test.afterAll(() => void worker?.kill('SIGTERM'));
 
-async function pictures(page: Page, name: string) {
+async function pictures(page: Page, name: string, fullPage = true) {
 	const dir = process.env.E2E_SCREENSHOT_DIR;
 	if (!dir) return;
 	mkdirSync(dir, { recursive: true });
@@ -25,7 +25,7 @@ async function pictures(page: Page, name: string) {
 			// The sticky header would cover a message that was scrolled into view.
 			await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 0); });
 			await page.waitForTimeout(600); // colours fade
-			await page.screenshot({ path: `${dir}/local-mail-${name}-${width}-${colorScheme}.png`, fullPage: true });
+			await page.screenshot({ path: `${dir}/local-mail-${name}-${width}-${colorScheme}.png`, fullPage });
 		}
 	}
 	await page.setViewportSize({ width: 1280, height: 900 });
@@ -41,8 +41,27 @@ async function openSourceForm(page: Page, server: string) {
 	await page.getByTestId('source-save').click();
 }
 
+async function startImport(page: Page, address: string) {
+	await page.goto('/dms/imports');
+	await page.getByTestId('import-kind-api').check();
+	await page.getByTestId('import-base-url').fill(address);
+	await page.getByTestId('import-token').fill('placeholder-token');
+	await page.getByTestId('import-start').click();
+	return page.getByTestId('import-form-error');
+}
+
+async function connectService(page: Page, address: string) {
+	await page.goto('/settings/webhooks');
+	await page.getByRole('button', { name: 'Dienst verbinden' }).first().click();
+	const dialog = page.getByRole('dialog', { name: 'Dienst verbinden' });
+	await dialog.getByLabel('Zieladresse').fill(address);
+	await dialog.getByRole('checkbox', { name: 'Dokument eingeordnet' }).check();
+	await dialog.getByRole('button', { name: 'Verbinden', exact: true }).click();
+	return dialog;
+}
+
 test('mail from a server in the own network', async ({ context, page }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(240_000);
 	await addVirtualAuthenticator(context, page);
 	await page.goto('/setup');
 	await page.getByLabel('Setup-Token').fill(setupToken!);
@@ -57,15 +76,26 @@ test('mail from a server in the own network', async ({ context, page }) => {
 
 	if (mode === 'blocked') {
 		await openSourceForm(page, host);
-		await expect(page.getByText(/der Betreiber hat Geräte im eigenen Netz gesperrt/)).toBeVisible();
+		await expect(page.getByText(/Dieser Server steht im eigenen Netz\. Verbindungen dorthin sind in diesem Hub gesperrt/)).toBeVisible();
 		await pictures(page, 'blocked');
+		await expect(await startImport(page, `https://${host}`)).toHaveText('Diese Adresse liegt im eigenen Netz. Verbindungen dorthin sind in diesem Hub gesperrt. Frage die Person, die den Hub betreibt.');
+		await pictures(page, 'blocked-import');
+		await expect((await connectService(page, 'http://192.168.10.20:5678/hub')).getByText(/^Diese Adresse liegt im eigenen Netz/)).toBeVisible();
+		await pictures(page, 'blocked-service', false);
 		return;
 	}
 
 	// The hub itself is no device in the network: refused with the real reason, also without a setting.
 	await openSourceForm(page, 'localhost');
 	await expect(page.getByText(/Der Name zeigt auf den Hub selbst/)).toBeVisible();
-	await page.getByTestId('source-cancel').click();
+	await pictures(page, 'hub-itself');
+	await expect(await startImport(page, 'https://localhost')).toContainText('Sie zeigt auf den Hub selbst');
+	await pictures(page, 'hub-itself-import');
+	await expect((await connectService(page, 'https://localhost/hub')).getByText(/Sie zeigt auf den Hub selbst/)).toBeVisible();
+	await pictures(page, 'hub-itself-service', false);
+	await expect((await connectService(page, 'http://93.184.216.34/hub')).getByText(/HTTPS nötig/)).toBeVisible();
+	await pictures(page, 'plain-internet-service', false);
+	await page.goto('/dms/sources');
 
 	await openSourceForm(page, host);
 	await expect(page.getByTestId('source-saved')).toBeVisible();

@@ -15,14 +15,16 @@ import Glibc
 // - IP-Literale in jeder Schreibweise (`127.1`, Dezimal `2130706433`, Hex `0x7f000001`, Oktal, IPv6) werden von `inet_aton`/`inet_pton` normalisiert und dann geprüft.
 // - Vor JEDEM Connect (auch im Worker, nicht nur beim Speichern) wird der Name aufgelöst und ALLE Adressen werden gegen die Sperrliste geprüft; verbunden wird mit einer geprüften IP
 //   (DNS-Rebinding-Schutz: kein zweiter Lookup zwischen Prüfung und Connect), der TLS-Servername bleibt der DNS-Name.
-// - Loopback, link-local, metadata services and reserved ranges are no devices in the own network: they need the explicit `true`. Every violation has the same code `target_not_allowed`
-//   (kein Orakel, ob ein interner Host/Port existiert).
+// - Loopback, link-local, metadata services and reserved ranges are no devices in the own network: they need the explicit `true`: code `target_not_allowed`.
+//   Devices in the own network that `false` blocks have the code `local_network_blocked`. Neither code depends on whether a host or port answers.
 
 package struct NetworkTargetError: Error, Equatable, CustomStringConvertible {
     package let code: String
     package var description: String { code }
     package static let notAllowed = NetworkTargetError(code: "target_not_allowed")
-    static let unresolvable = NetworkTargetError(code: "target_unresolvable")
+    /// A device in the own network, blocked only because the operator set the switch to `false`.
+    package static let localNetworkBlocked = NetworkTargetError(code: "local_network_blocked")
+    package static let unresolvable = NetworkTargetError(code: "target_unresolvable")
 }
 
 package struct NetworkTargetPolicy: Sendable, Equatable {
@@ -49,14 +51,18 @@ package struct NetworkTargetPolicy: Sendable, Equatable {
         }
     }
 
+    /// Why the hub may not connect to `ip`, `nil` when it may.
+    package func refusal(_ ip: NetworkTarget.IP) -> NetworkTargetError? {
+        if permits(ip) { return nil }
+        return NetworkTarget.isLocalNetwork(ip) ? .localNetworkBlocked : .notAllowed
+    }
+
     /// Check without DNS: a literal by its address, a name by its suffix. What counts is the resolution before the connect.
-    package func permits(host: String) -> Bool {
-        if let ip = NetworkTarget.parseLiteral(host) { return permits(ip) }
-        return switch scope {
-        case .everything: true
-        case .localNetwork: !NetworkTarget.isOwnHostName(host)
-        case .publicOnly: !NetworkTarget.isInternalName(host)
-        }
+    package func refusal(host: String) -> NetworkTargetError? {
+        if let ip = NetworkTarget.parseLiteral(host) { return refusal(ip) }
+        if scope == .everything { return nil }
+        if NetworkTarget.isOwnHostName(host) { return .notAllowed }
+        return scope == .publicOnly && NetworkTarget.isInternalName(host) ? .localNetworkBlocked : nil
     }
 }
 
@@ -175,14 +181,15 @@ package enum NetworkTarget {
         let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         guard !h.isEmpty else { throw NetworkTargetError.notAllowed }
         if let literal = parseLiteral(h) {
-            guard policy.permits(literal) else { throw NetworkTargetError.notAllowed }
+            if let refusal = policy.refusal(literal) { throw refusal }
             return [literal]
         }
-        guard policy.permits(host: h) else { throw NetworkTargetError.notAllowed }
+        if let refusal = policy.refusal(host: h) { throw refusal }
         var seen = Set<IP>(), ips: [IP] = []
         for ip in (try await resolver(h)) where seen.insert(ip).inserted { ips.append(ip) }
         guard !ips.isEmpty else { throw NetworkTargetError.unresolvable }
-        guard ips.allSatisfy(policy.permits) else { throw NetworkTargetError.notAllowed }
+        let refusals = ips.compactMap(policy.refusal)
+        if let refusal = refusals.first(where: { $0 != .localNetworkBlocked }) ?? refusals.first { throw refusal }
         return ips
     }
 

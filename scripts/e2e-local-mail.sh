@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Card 7B6E2581: the hub fetches mail from a server in the own network without any address setting. A real IMAP server (GreenMail, TLS, port 993)
 # runs in a container with a private address; the hub reaches it by name with a verified certificate. A second run with
-# DMS_ALLOW_INTERNAL_TARGETS=false shows that the switch still blocks it. All data is made up.
+# The switches set to false show that they still block it, also for the import and connected services. All data is made up.
 # Same setup and requirements as scripts/e2e-dms-ocr-failure.sh, plus openssl and passwordless sudo (one line in /etc/hosts, removed at the end),
 # so it is meant for the CI runner (Linux: the host reaches container addresses). Usage: scripts/e2e-local-mail.sh
 set -euo pipefail
@@ -53,9 +53,9 @@ done
 curl -fsS --max-time 5 --cacert "$WORK/certs/ca.pem" --user "$MAIL_USER:$MAIL_PASSWORD" "imaps://$HOST/INBOX" -X 'STORE 1 -FLAGS (\Seen)' >/dev/null
 
 # The CA file stands in for a publicly trusted certificate; no address, host or port setting is made.
-unset DMS_ALLOW_INTERNAL_TARGETS DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST
+unset DMS_ALLOW_INTERNAL_TARGETS WEBHOOK_ALLOW_INTERNAL_TARGETS DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST
 SECRET_KEY="$(openssl rand -hex 32)"
 export SECRET_KEY DMS_MAIL_CA_PATH="$WORK/certs/ca.pem" DMS_OCR_ENABLED=false E2E_SPEC=e2e/local-mail.spec.ts
 export E2E_MAIL_HOST="$HOST" E2E_MAIL_USER="$MAIL_USER" E2E_MAIL_PASSWORD="$MAIL_PASSWORD"
 E2E_LOCAL_MAIL=allowed scripts/e2e-dms-ocr-failure.sh || { tail -40 "${TMPDIR:-/tmp}/labhub-e2e-local-mail-worker.log" >&2 || true; exit 1; }
-E2E_LOCAL_MAIL=blocked DMS_ALLOW_INTERNAL_TARGETS=false scripts/e2e-dms-ocr-failure.sh
+E2E_LOCAL_MAIL=blocked DMS_ALLOW_INTERNAL_TARGETS=false WEBHOOK_ALLOW_INTERNAL_TARGETS=false scripts/e2e-dms-ocr-failure.sh

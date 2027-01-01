@@ -23,7 +23,7 @@ package enum WebhookTarget {
         parts.scheme = scheme
         parts.percentEncodedHost = host
         guard let url = parts.string else { throw HubError.invalid("url") }
-        guard policy.permits(host: host) else { throw NetworkTargetError.notAllowed }
+        if let refusal = policy.refusal(host: host) { throw refusal }
         let target = Target(url: url, host: host, isPlain: scheme == "http")
         if target.isPlain, policy.scope != .everything {
             guard policy.scope == .localNetwork, NetworkTarget.parseLiteral(host).map(NetworkTarget.isLocalNetwork) ?? true else { throw httpsRequired }
