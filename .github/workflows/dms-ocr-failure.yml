@@ -94,6 +94,22 @@ jobs:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-table-retention.sh
+      - name: E2E stalled mail source (card DA824314)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-stall
+        run: scripts/e2e-dms-source-stall.sh
+      - name: Keep the stalled source pictures for review
+        if: success() || failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-stall
+          path: ${{ runner.temp }}/shots-stall/*.png
+          retention-days: 3
       - name: E2E start page
         if: success() || failure()
         timeout-minutes: 10

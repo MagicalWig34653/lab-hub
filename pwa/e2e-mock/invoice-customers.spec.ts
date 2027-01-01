@@ -112,6 +112,15 @@ test('customers: empty page, first customer with checks, list, change, delete fo
 	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Alle Angaben zu diesem Kunden werden entfernt.');
 	await expect(page.getByTestId('customer-delete-dialog-confirm')).toHaveText('Endgültig löschen');
 	await expect(page.getByTestId('customer-delete-dialog-cancel')).toBeFocused();
+	// the server deletes, its answer gets lost: the dialog says so, and the second try ends as the first one should have
+	await page.route('**/contacts/*', async (route) => {
+		if (route.request().method() !== 'DELETE') return route.fallback();
+		await route.fetch();
+		await route.abort('connectionreset');
+	});
+	await page.getByTestId('customer-delete-dialog-confirm').click();
+	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Ob Kim Muster gelöscht wurde, ist unklar.');
+	await page.unroute('**/contacts/*');
 	await page.getByTestId('customer-delete-dialog-confirm').click();
 	await expect(page.getByTestId('customers-notice')).toHaveText('Kim Muster ist gelöscht.');
 	await expect(row).toHaveCount(1);

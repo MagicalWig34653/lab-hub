@@ -126,7 +126,7 @@ struct PaperlessExportSource: PaperlessSource {
     func safeURL(_ rel: String) -> URL? {
         guard !rel.hasPrefix("/"), !rel.contains("\0"), !rel.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { return nil }
         let url = dir.appendingPathComponent(rel)
-        guard let root = Self.realPath(dir.path), let parent = Self.realPath(url.deletingLastPathComponent().path), Self.isInside(parent, root: root) else { return nil }
+        guard let root = realPath(dir.path), let parent = realPath(url.deletingLastPathComponent().path), Self.isInside(parent, root: root) else { return nil }
         var st = stat()
         guard lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
         return url
@@ -135,12 +135,6 @@ struct PaperlessExportSource: PaperlessSource {
     /// `path` liegt im Verzeichnis `root` oder ist es selbst (beides reale Pfade).
     static func isInside(_ path: String, root: String) -> Bool {
         path == root || path.hasPrefix(root.hasSuffix("/") ? root : root + "/")
-    }
-
-    static func realPath(_ path: String) -> String? {
-        guard let p = realpath(path, nil) else { return nil }
-        defer { free(p) }
-        return String(cString: p)
     }
 
     /// Öffnet ohne Links zu folgen und prüft AM DESKRIPTOR: reguläre Datei und reale Lage innerhalb von `dir`. `nil` bei Verstoß (Deskriptor wird geschlossen).

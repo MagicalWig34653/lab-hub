@@ -112,15 +112,9 @@ enum DMSRuleEngine {
         for m in re.matches(in: head, range: NSRange(location: 0, length: ns.length)) {
             func group(_ i: Int) -> Int? { m.range(at: i).location == NSNotFound ? nil : Int(ns.substring(with: m.range(at: i))) }
             let (d, mo, y) = m.range(at: 1).location != NSNotFound ? (group(1), group(2), group(3)) : (group(6), group(5), group(4))
-            if let d, let mo, let y, isValid(y, mo, d) { return (String(format: "%04d-%02d-%02d", y, mo, d), m.range.location, m.range.length) }
+            if let d, let mo, let y, ExtractionParsers.isValidDate(y, mo, d) { return (String(format: "%04d-%02d-%02d", y, mo, d), m.range.location, m.range.length) }
         }
         return nil
-    }
-
-    static func isValid(_ y: Int, _ m: Int, _ d: Int) -> Bool {
-        guard (1990...2100).contains(y), (1...12).contains(m), d >= 1 else { return false }
-        let days = [31, (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        return d <= days[m - 1]
     }
 
     // MARK: Bedingungen

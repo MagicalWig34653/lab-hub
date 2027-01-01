@@ -5208,6 +5208,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: If-Match, in: header, required: false, description: "Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412: der Beleg bleibt ein Entwurf und es wird keine Nummer verbraucht", schema: { type: string } }
         - { name: allow_without_einvoice, in: query, schema: { type: boolean, default: true }, description: "false fragt nach, bevor die Rechnung nur als PDF abgeschlossen wird. Die Einstellung require_einvoice gilt in beiden Faellen." }
       responses:
         "200":
@@ -5219,6 +5220,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/pdf:
     get:

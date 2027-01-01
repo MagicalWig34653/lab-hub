@@ -75,7 +75,9 @@ export const customersDe = {
 	'invoice.customers.delete.warning': 'Alle Angaben zu diesem Kunden werden entfernt. Das lässt sich nicht rückgängig machen.',
 	'invoice.customers.delete.text': 'Fertige Belege bleiben unverändert. Offene Entwürfe für diesen Kunden brauchen danach einen anderen Kunden. Ältere Sicherungen enthalten die Angaben noch, bis sie gelöscht werden.',
 	'invoice.customers.delete.confirm': 'Endgültig löschen',
+	'invoice.customers.delete.unclear': 'Der Server hat nicht geantwortet. Ob {name} gelöscht wurde, ist unklar. Klicke bitte noch einmal auf „Endgültig löschen“.',
 	'invoice.customers.remove': 'Aus Kunden entfernen',
+	'invoice.customers.remove.unclear': 'Der Server hat nicht geantwortet. Ob {name} aus den Kunden entfernt wurde, ist unklar. Klicke bitte noch einmal auf „Aus Kunden entfernen“.',
 	'invoice.customers.remove.title': '{name} aus den Kunden entfernen?',
 	'invoice.customers.remove.text': 'Der Kontakt bleibt erhalten, weil er auch bei Dokumenten oder als Lieferant geführt wird. Belege und Entwürfe bleiben unverändert.',
 
@@ -219,7 +221,9 @@ export const customersEn: Record<keyof typeof customersDe, string> = {
 	'invoice.customers.delete.warning': 'All details of this customer are removed. This cannot be undone.',
 	'invoice.customers.delete.text': 'Finished documents stay unchanged. Open drafts for this customer need another customer afterwards. Older backups still contain the details until they are deleted.',
 	'invoice.customers.delete.confirm': 'Delete for good',
+	'invoice.customers.delete.unclear': 'The server did not answer. It is unclear whether {name} was deleted. Please click “Delete for good” again.',
 	'invoice.customers.remove': 'Remove from customers',
+	'invoice.customers.remove.unclear': 'The server did not answer. It is unclear whether {name} was removed from the customers. Please click “Remove from customers” again.',
 	'invoice.customers.remove.title': 'Remove {name} from the customers?',
 	'invoice.customers.remove.text': 'The contact stays, because it is also used for documents or as a supplier. Documents and drafts stay unchanged.',
 

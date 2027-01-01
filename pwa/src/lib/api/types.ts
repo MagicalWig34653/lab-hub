@@ -15118,7 +15118,10 @@ export interface operations {
                 /** @description false fragt nach, bevor die Rechnung nur als PDF abgeschlossen wird. Die Einstellung require_einvoice gilt in beiden Faellen. */
                 allow_without_einvoice?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412: der Beleg bleibt ein Entwurf und es wird keine Nummer verbraucht */
+                "If-Match"?: string;
+            };
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
@@ -15141,6 +15144,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

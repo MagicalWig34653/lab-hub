@@ -20,9 +20,7 @@ enum InvoiceJSON: Decodable, Sendable, Equatable {
 }
 
 enum InvoiceError {
-    static func invalid(_ field: String, _ code: String = "invalid") -> HubError {
-        HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: field, code: code)])
-    }
+    static func invalid(_ field: String, _ code: String = "invalid") -> HubError { HubError.invalid(field, code) }
     static let notFound = HubError(.notFound, "not_found")
     static let duplicate = HubError(.conflict, "conflict", detail: "duplicate")
     static let inUse = HubError(.conflict, "conflict", detail: "in_use")
@@ -55,6 +53,10 @@ enum InvoiceValidation {
     static func body(_ req: Request) throws -> [String: InvoiceJSON] {
         guard let body = try? req.content.decode([String: InvoiceJSON].self) else { throw InvoiceError.invalid("body", "invalid") }
         return body
+    }
+
+    static func onlyKeys(_ body: [String: InvoiceJSON], _ allowed: Set<String>) throws {
+        if let first = Set(body.keys).subtracting(allowed).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
     }
 
     static func id(_ req: Request) throws -> UUID {

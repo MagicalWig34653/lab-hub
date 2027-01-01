@@ -55,3 +55,25 @@ export function jpegToPdf(jpeg: Buffer, width: number, height: number): Buffer {
 	push(Buffer.from(`${table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1'));
 	return Buffer.concat(chunks);
 }
+
+/** One page with a real text layer (pdftotext path, no OCR tooling needed). */
+export function textPdf(lines: string[]): Buffer {
+	const content = lines.map((l, i) => `BT /F1 14 Tf 72 ${760 - i * 24} Td (${l.replace(/[()\\]/g, '')}) Tj ET`).join('\n');
+	const objs = [
+		'<< /Type /Catalog /Pages 2 0 R >>',
+		'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+		'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+		`<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`,
+		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+	];
+	let out = '%PDF-1.4\n';
+	const offsets: number[] = [];
+	objs.forEach((o, i) => {
+		offsets.push(Buffer.byteLength(out));
+		out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+	});
+	const xref = Buffer.byteLength(out);
+	out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+	out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+	return Buffer.from(out, 'latin1');
+}

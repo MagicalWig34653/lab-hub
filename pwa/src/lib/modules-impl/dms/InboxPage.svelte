@@ -10,6 +10,7 @@
 	import { loadMasters, type Masters } from './masters';
 	import { addDays, formatMoney, isOverdue, localToday } from './overview';
 	import { P } from './permissions';
+	import { sourceErrorKey } from './sources';
 	import SuggestionCard from './SuggestionCard.svelte';
 	import { targetMissing } from './suggestion';
 	import { isQuarantined } from './upload.svelte';
@@ -187,7 +188,7 @@
 						{#each sourcesFailing as source (source.id)}
 							<li>
 								<a href="/dms/sources" class="font-medium underline-offset-2 hover:underline">{source.name}</a>
-								<span class="text-destructive ml-2 text-xs">{source.last_error ?? ''}</span>
+								{#if source.last_error}<span class="text-destructive block text-xs">{tx(sourceErrorKey(source.last_error), { code: source.last_error })}</span>{/if}
 							</li>
 						{/each}
 					</ul>

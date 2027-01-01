@@ -718,8 +718,9 @@ export const invoiceApi = {
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
 	/** `key`: the same request under the same key creates nothing twice, see `CreateOnce`. */
 	create: (tenant: string, input: InvoiceDocumentInput, key: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input, { 'Idempotency-Key': key }),
-	finalize: (tenant: string, id: string, allowWithoutEInvoice: boolean) =>
-		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize?allow_without_einvoice=${allowWithoutEInvoice}`, {}),
+	/** `rev`: the version on the screen goes into If-Match; if the draft changed since, the server answers 412 and it stays a draft. */
+	finalize: (tenant: string, id: string, rev: number, allowWithoutEInvoice: boolean) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize?allow_without_einvoice=${allowWithoutEInvoice}`, {}, ifMatch(rev)),
 	/** Replaces the given fields of a draft; `rev` goes into If-Match, a concurrent change answers 412. */
 	update: (tenant: string, id: string, patch: Partial<InvoiceDocumentInput>, rev?: number) =>
 		request<InvoiceDocument>('PATCH', `/tenants/${tenant}/invoice/documents/${id}`, patch, ifMatch(rev)),
