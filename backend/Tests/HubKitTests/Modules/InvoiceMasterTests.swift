@@ -626,6 +626,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoicePayments().prepare(on: database)
         try await CreateInvoiceRender().prepare(on: database)
         try await CreateInvoiceDocumentFiling().prepare(on: database)
+        try await CreateInvoiceFilingKind().prepare(on: database)
         try await CreateInvoiceLayouts().prepare(on: database)
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceEInvoicePolicy().prepare(on: database)

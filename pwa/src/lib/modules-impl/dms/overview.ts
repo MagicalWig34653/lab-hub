@@ -6,6 +6,7 @@ import { formatMoney } from '#lib/format';
 /** Document kinds of the extractor (contract `DmsDocumentKind`), with their text keys (literal keys so the unused-text test sees them). */
 export const KIND_LABEL = {
 	invoice: 'dms.kind.invoice',
+	credit_note: 'dms.kind.credit_note',
 	receipt: 'dms.kind.receipt',
 	contract: 'dms.kind.contract',
 	letter: 'dms.kind.letter',
