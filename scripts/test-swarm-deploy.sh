@@ -860,5 +860,19 @@ printf 'LABHUB_STACK=labhub\nLABHUB_IMAGE=reg/lab-hub:x\n' > "$T/w/compose.env"
 out="$(run "$T/w/deploy/settings.sh" --env-file "$T/w/compose.env" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=vielleicht || true)"
 has "$out" "true oder false" "compose settings rejects a non-boolean webhook switch"
 
+# ---- Card 7B6E2581: nothing set must reach the hub as "not set" (own network allowed), a written default would turn into an explicit true or false ----
+for f in deploy/compose/compose.yaml deploy/swarm/stack.yaml deploy/swarm/stack.pinned.yaml; do
+  for v in DMS_ALLOW_INTERNAL_TARGETS WEBHOOK_ALLOW_INTERNAL_TARGETS; do
+    # shellcheck disable=SC2016 # the literal text of the file
+    if grep "$v:" "$ROOT/$f" | grep -qvF "$v: \${$v:-}"; then bad "$f passes $v on unchanged"; else ok "$f passes $v on unchanged"; fi
+  done
+done
+fresh
+printf 'LABHUB_IMAGE_TAG=sha-abc1234\nDB_IN_STACK=true\n' > "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --list || true)"
+if grep -qE '^DMS_ALLOW_INTERNAL_TARGETS +\(leer\)' <<< "$out"; then ok "swarm settings shows the switch as empty by default"; else bad "swarm settings shows the switch as empty by default"; fi
+out="$(run "$T/w/deploy/swarm/settings.sh" --info DMS_ALLOW_INTERNAL_TARGETS || true)"
+has "$out" "fremde Firmen" "swarm settings explains when to block the own network"
+
 [ "$fail" = 0 ] && echo "test-swarm-deploy: ok" || echo "test-swarm-deploy: Fehler"
 exit $fail

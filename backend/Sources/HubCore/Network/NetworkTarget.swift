@@ -8,12 +8,14 @@ import Glibc
 
 // WP-H10 (Befund 3): gemeinsame Zieladress-Prüfung für alle ausgehenden Verbindungen des Hubs zu vom Nutzer konfigurierten Zielen (Mail-Quellen D4, Import-Quellen D6).
 // Regeln (SSRF-/Port-Scan-Schutz):
-// - Standard „blockiere intern“: Loopback, private Netze (10/8, 172.16/12, 192.168/16), Link-Local inkl. Metadaten (169.254/16, fe80::/10), CGNAT (100.64/10), „this network“ (0/8),
+// - Three levels (`NetworkTargetPolicy.Scope`, card 7B6E2581). `localNetwork` is the default of the operator switches: the internet plus devices in the own network
+//   (10/8, 172.16/12, 192.168/16, CGNAT/Tailscale 100.64/10, IPv6 ULA fc00::/7). `publicOnly` (switch `false`) blocks everything internal, `everything` (switch `true`) allows it.
+// - Internal in the sense of `publicOnly`: Loopback, private Netze (10/8, 172.16/12, 192.168/16), Link-Local inkl. Metadaten (169.254/16, fe80::/10), CGNAT (100.64/10), „this network“ (0/8),
 //   Multicast/Reserviert, IPv6 ULA (fc00::/7), `::`, `::1` und IPv4-in-IPv6 (`::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, IPv4-kompatibel) werden über die eingebettete IPv4-Adresse geprüft.
 // - IP-Literale in jeder Schreibweise (`127.1`, Dezimal `2130706433`, Hex `0x7f000001`, Oktal, IPv6) werden von `inet_aton`/`inet_pton` normalisiert und dann geprüft.
 // - Vor JEDEM Connect (auch im Worker, nicht nur beim Speichern) wird der Name aufgelöst und ALLE Adressen werden gegen die Sperrliste geprüft; verbunden wird mit einer geprüften IP
 //   (DNS-Rebinding-Schutz: kein zweiter Lookup zwischen Prüfung und Connect), der TLS-Servername bleibt der DNS-Name.
-// - Interne Ziele erlaubt nur eine ausdrückliche Betreiber-Einstellung des aufrufenden Moduls (`allowInternal`, Test/Heim-Setups). Alle Verstöße melden denselben Code `target_not_allowed`
+// - Loopback, link-local, metadata services and reserved ranges are no devices in the own network: they need the explicit `true`. Every violation has the same code `target_not_allowed`
 //   (kein Orakel, ob ein interner Host/Port existiert).
 
 package struct NetworkTargetError: Error, Equatable, CustomStringConvertible {
@@ -24,8 +26,38 @@ package struct NetworkTargetError: Error, Equatable, CustomStringConvertible {
 }
 
 package struct NetworkTargetPolicy: Sendable, Equatable {
-    package var allowInternal = false
-    package init(allowInternal: Bool = false) { self.allowInternal = allowInternal }
+    package enum Scope: Sendable { case publicOnly, localNetwork, everything }
+    package var scope: Scope
+
+    package init(scope: Scope = .publicOnly) { self.scope = scope }
+
+    /// Operator switch `*_ALLOW_INTERNAL_TARGETS`. Missing or empty: devices in the own network are allowed. Only an explicit "no" blocks them,
+    /// only an explicit `true` also opens loopback, link-local and reserved addresses.
+    package init(operatorSwitch: String?) {
+        switch operatorSwitch?.trimmingCharacters(in: .whitespaces).lowercased() {
+        case "true": scope = .everything
+        case "false", "0", "no", "off": scope = .publicOnly
+        default: scope = .localNetwork
+        }
+    }
+
+    package func permits(_ ip: NetworkTarget.IP) -> Bool {
+        switch scope {
+        case .everything: true
+        case .localNetwork: !NetworkTarget.isInternal(ip) || NetworkTarget.isLocalNetwork(ip)
+        case .publicOnly: !NetworkTarget.isInternal(ip)
+        }
+    }
+
+    /// Check without DNS: a literal by its address, a name by its suffix. What counts is the resolution before the connect.
+    package func permits(host: String) -> Bool {
+        if let ip = NetworkTarget.parseLiteral(host) { return permits(ip) }
+        return switch scope {
+        case .everything: true
+        case .localNetwork: !NetworkTarget.isOwnHostName(host)
+        case .publicOnly: !NetworkTarget.isInternalName(host)
+        }
+    }
 }
 
 package enum NetworkTarget {
@@ -92,6 +124,20 @@ package enum NetworkTarget {
         }
     }
 
+    /// Devices in the own network: private IPv4, CGNAT (Tailscale) and IPv6 ULA, also written as `::ffff:a.b.c.d`. Other IPv4-in-IPv6 forms do not occur there.
+    /// Metadata services of cloud providers inside these ranges are excluded: they hand out credentials.
+    package static func isLocalNetwork(_ ip: IP) -> Bool {
+        switch ip {
+        case .v4(let b):
+            if b == [100, 100, 100, 200] { return false }                                      // Alibaba Cloud metadata
+            return b[0] == 10 || (b[0] == 172 && b[1] & 0xf0 == 16) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] & 0xc0 == 64)
+        case .v6(let b):
+            if b[0..<10].allSatisfy({ $0 == 0 }), b[10] == 0xff, b[11] == 0xff { return isLocalNetwork(.v4(Array(b[12..<16]))) }
+            if b[0..<4] == [0xfd, 0x00, 0x0e, 0xc2] || b[0..<4] == [0xfd, 0x20, 0x00, 0xce] { return false }   // AWS (fd00:ec2::/32), Google Cloud (fd20:ce::/32)
+            return b[0] & 0xfe == 0xfc
+        }
+    }
+
     private static func internalV4(_ b: [UInt8]) -> Bool {
         let (a, c) = (b[0], b[1])
         if a == 0 || a == 10 || a == 127 { return true }
@@ -108,29 +154,35 @@ package enum NetworkTarget {
         return false
     }
 
+    /// Names of the server itself and of metadata services.
+    static func isOwnHostName(_ host: String) -> Bool {
+        let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".[]"))
+        return h == "localhost" || h == "metadata.google.internal" || h == "metadata" || h.hasSuffix(".localhost")
+    }
+
     /// Namen, die ohne DNS als intern gelten (Schnellprüfung beim Speichern; die maßgebliche Prüfung ist die Auflösung vor dem Connect).
     package static func isInternalName(_ host: String) -> Bool {
+        if isOwnHostName(host) { return true }
         let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".[]"))
-        if h == "localhost" || h == "metadata.google.internal" || h == "metadata" { return true }
-        for suffix in [".localhost", ".local", ".internal", ".localdomain", ".home.arpa", ".lan", ".intranet", ".corp"] where h.hasSuffix(suffix) { return true }
+        for suffix in [".local", ".internal", ".localdomain", ".home.arpa", ".lan", ".intranet", ".corp"] where h.hasSuffix(suffix) { return true }
         return false
     }
 
     // MARK: Auflösen
 
-    /// Prüft und liefert die Adressen, mit denen verbunden werden darf. Literal: ohne DNS. Name: Auflösung, dann ALLE Adressen gegen die Sperrliste (eine interne Adresse genügt zur Ablehnung).
+    /// Prüft und liefert die Adressen, mit denen verbunden werden darf. Literal: ohne DNS. Name: Auflösung, dann ALLE Adressen gegen die Regel (eine gesperrte Adresse genügt zur Ablehnung).
     package static func resolve(host: String, policy: NetworkTargetPolicy, resolver: Resolver = systemResolver) async throws -> [IP] {
         let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         guard !h.isEmpty else { throw NetworkTargetError.notAllowed }
         if let literal = parseLiteral(h) {
-            guard policy.allowInternal || !isInternal(literal) else { throw NetworkTargetError.notAllowed }
+            guard policy.permits(literal) else { throw NetworkTargetError.notAllowed }
             return [literal]
         }
-        if !policy.allowInternal, isInternalName(h) { throw NetworkTargetError.notAllowed }
+        guard policy.permits(host: h) else { throw NetworkTargetError.notAllowed }
         var seen = Set<IP>(), ips: [IP] = []
         for ip in (try await resolver(h)) where seen.insert(ip).inserted { ips.append(ip) }
         guard !ips.isEmpty else { throw NetworkTargetError.unresolvable }
-        if !policy.allowInternal, ips.contains(where: isInternal) { throw NetworkTargetError.notAllowed }
+        guard ips.allSatisfy(policy.permits) else { throw NetworkTargetError.notAllowed }
         return ips
     }
 

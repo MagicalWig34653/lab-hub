@@ -8,10 +8,11 @@ import AsyncHTTPClient
 // Every attempt is its own job, so the backoff is a `run_at` in the database. A dead instance loses its lease and another worker repeats the attempt.
 
 package enum WebhookTarget {
-    package struct Target: Sendable { package let url: String; package let host: String }
+    package struct Target: Sendable { package let url: String; package let host: String; package let isPlain: Bool }
 
     /// Static check when the endpoint is saved and again before every send. Names are additionally resolved before the connect.
-    /// Internal targets and plain `http` need the operator switch `WEBHOOK_ALLOW_INTERNAL_TARGETS`.
+    /// `WEBHOOK_ALLOW_INTERNAL_TARGETS` (card 7B6E2581): by default devices in the own network are allowed, also by plain `http`. For names `addresses` decides
+    /// that after resolving. `http` to the internet and the server itself need an explicit `true`; `false` leaves only `https` to the internet.
     package static func validate(_ raw: String, policy: NetworkTargetPolicy) throws -> Target {
         guard raw.utf8.count <= 2000, var parts = URLComponents(string: raw), let scheme = parts.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
@@ -22,14 +23,22 @@ package enum WebhookTarget {
         parts.scheme = scheme
         parts.percentEncodedHost = host
         guard let url = parts.string else { throw HubError.invalid("url") }
-        if !policy.allowInternal {
-            guard scheme == "https" else { throw HubError.invalid("url", "https_required") }
-            if let ip = NetworkTarget.parseLiteral(host) {
-                if NetworkTarget.isInternal(ip) { throw NetworkTargetError.notAllowed }
-            } else if NetworkTarget.isInternalName(host) { throw NetworkTargetError.notAllowed }
+        guard policy.permits(host: host) else { throw NetworkTargetError.notAllowed }
+        let target = Target(url: url, host: host, isPlain: scheme == "http")
+        if target.isPlain, policy.scope != .everything {
+            guard policy.scope == .localNetwork, NetworkTarget.parseLiteral(host).map(NetworkTarget.isLocalNetwork) ?? true else { throw httpsRequired }
         }
-        return Target(url: url, host: host)
+        return target
     }
+
+    /// Addresses the hub may connect to now. Outside `everything`, plain `http` needs every one of them in the own network.
+    static func addresses(_ target: Target, policy: NetworkTargetPolicy, resolver: NetworkTarget.Resolver) async throws -> [NetworkTarget.IP] {
+        let ips = try await NetworkTarget.resolve(host: target.host, policy: policy, resolver: resolver)
+        guard !target.isPlain || policy.scope == .everything || ips.allSatisfy(NetworkTarget.isLocalNetwork) else { throw httpsRequired }
+        return ips
+    }
+
+    static let httpsRequired = HubError.invalid("url", "https_required")
 }
 
 public enum WebhookDelivery {
@@ -40,7 +49,7 @@ public enum WebhookDelivery {
 
     package static func secretBox(_ environment: [String: String]) -> SecretBox? { SecretBox.fromEnvironment(environment, info: "labhub-webhook") }
     package static func policy(_ environment: [String: String]) -> NetworkTargetPolicy {
-        NetworkTargetPolicy(allowInternal: environment["WEBHOOK_ALLOW_INTERNAL_TARGETS"]?.lowercased() == "true")
+        NetworkTargetPolicy(operatorSwitch: environment["WEBHOOK_ALLOW_INTERNAL_TARGETS"])
     }
     static func associatedData(tenant: UUID, endpoint: UUID) -> Data { Data("webhook:\(tenant.uuidString):\(endpoint.uuidString)".utf8) }
 
@@ -106,8 +115,9 @@ public enum WebhookDelivery {
             failure = e.code
         } catch let e as NetworkTargetError {
             failure = e.code
-        } catch is HubError {
-            failure = "target_not_allowed"   // stored URL no longer passes the rules (operator switch turned off)
+        } catch let e as HubError {
+            // The stored URL no longer passes the rules: switch turned off, or a plain `http` name that points to the internet.
+            failure = e.errors.first?.code == "https_required" ? "https_required" : "target_not_allowed"
         } catch {
             failure = "unreachable"
         }
@@ -122,7 +132,7 @@ public enum WebhookDelivery {
     /// One POST. The connection goes to an address that was just checked (no second DNS lookup), redirects are not followed.
     private static func send(_ request: HTTPClientRequest, to url: String, policy: NetworkTargetPolicy, resolver: NetworkTarget.Resolver) async throws -> Int {
         let target = try WebhookTarget.validate(url, policy: policy)
-        let addresses = try await NetworkTarget.resolve(host: target.host, policy: policy, resolver: resolver)
+        let addresses = try await WebhookTarget.addresses(target, policy: policy, resolver: resolver)
         var configuration = HTTPClient.Configuration(redirectConfiguration: .disallow)
         configuration.timeout = .init(connect: .seconds(10), read: .seconds(10))
         if NetworkTarget.parseLiteral(target.host) == nil, let first = addresses.first { configuration.dnsOverride = [target.host: first.text] }

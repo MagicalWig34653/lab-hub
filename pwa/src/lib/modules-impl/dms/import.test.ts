@@ -159,6 +159,9 @@ describe('AK-PA2-1 report and error texts', () => {
 
 	it('picks the field code of a rejected request, else the conflict text', () => {
 		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'host_not_allowed' }], 'start')).toBe(importErrorKeys.host_not_allowed);
+		// The address rule and the allowlist are two reasons with two texts: only the second one is solved by a list entry.
+		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'target_not_allowed' }], 'start')).toBe('dms.import.error.target_not_allowed');
+		expect(dmsManifest.messages.de['dms.import.error.target_not_allowed']).not.toContain('ALLOWLIST');
 		expect(errorKeyFor(422, [{ field: 'source.path', code: 'invalid' }], 'start')).toBe('dms.import.error.path_invalid');
 		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'required' }], 'start')).toBe('dms.import.error.base_url_required');
 		expect(errorKeyFor(422, [{ field: 'source.token', code: 'required' }], 'start')).toBe('dms.import.error.token_required');

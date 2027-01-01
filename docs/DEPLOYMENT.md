@@ -85,7 +85,8 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
 - Vor jeder Änderung entsteht eine Sicherung `.env.bak.<Zeitstempel>`.
 - Mail-Abruf (IMAP): Quellen und ihre Passwörter legt man in der Anwendung an; über `settings.sh` laufen nur die Betriebsgrenzen
   (`DMS_MAIL_HOST_ALLOWLIST`, `DMS_MAIL_PORT_ALLOWLIST`, `DMS_MAIL_TLS_VERIFY`, `DMS_MAIL_CA_PATH`, `DMS_ALLOW_INTERNAL_TARGETS`).
-- Webhooks an interne Adressen oder per `http` erlaubt `WEBHOOK_ALLOW_INTERNAL_TARGETS=true` (Standard aus).
+- Geräte im eigenen Netz erreicht der Hub ab Werk, für Mail-Abruf, Import und Webhooks (dort auch per `http`). Sperren: `DMS_ALLOW_INTERNAL_TARGETS=false` und
+  `WEBHOOK_ALLOW_INTERNAL_TARGETS=false`; empfohlen, wenn fremde Firmen den Hub mitnutzen. Einzelheiten: `deploy/README.md`.
 
 ## 4. Update und Rollback
 
