@@ -93,11 +93,15 @@ test('standard layout: upload a logo, preview, replace, remove', async ({ page, 
 	await bootstrap(page, context);
 	await page.goto('/invoice/layouts');
 	await expect(page.getByTestId('layout-standard')).toContainText('ohne Logo');
+	await expect(page.getByTestId('layouts-logo')).toHaveText('Logo einrichten'); // not the name of the file button behind it
 	await page.getByTestId('layouts-logo').click();
 	await expect(page).toHaveURL(/\/invoice\/layouts\/standard$/);
 	await expect(page.getByTestId('layout-title')).toHaveText('Standardlayout');
 	await expect(page.getByTestId('layout-preview-open')).toBeVisible();
 	await expect(page.getByTestId('layout-logo-choose')).toHaveText('Logo hochladen');
+
+	// nothing chosen, nothing to save
+	await expect(page.getByTestId('layout-save')).toBeDisabled();
 
 	// refused in plain words that say what is allowed
 	const file = page.getByTestId('layout-logo-file'), error = page.getByTestId('layout-logo-error');
@@ -114,6 +118,13 @@ test('standard layout: upload a logo, preview, replace, remove', async ({ page, 
 	await file.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
 	await expect(error).toHaveCount(0);
 	await expect(page.getByTestId('layout-logo-image')).toBeVisible();
+	// the preview says that it still shows what is stored; the chosen picture can be dropped
+	await expect(page.getByTestId('layout-preview-note')).toContainText('Nach dem Speichern');
+	await page.getByTestId('layout-logo-discard').click();
+	await expect(page.getByTestId('layout-logo-image')).toHaveCount(0);
+	await expect(page.getByTestId('layout-preview-note')).toHaveCount(0);
+	await expect(page.getByTestId('layout-save')).toBeDisabled();
+	await file.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
 	await page.getByTestId('layout-back').click();
 	await page.getByTestId('leave-cancel').click();
 	const again = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/layouts/standard/preview'));
