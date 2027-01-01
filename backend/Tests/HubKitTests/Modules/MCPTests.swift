@@ -77,7 +77,7 @@ final class MCPTests: DMSTestBase {
         let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
         let suggest = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.suggest"]).token
         let both = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search"]
+        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"]
         try await XCTAssertEqualAsync(try await names(read), readTools)
         try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest"])
         try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest"]).sorted())
@@ -191,6 +191,35 @@ final class MCPTests: DMSTestBase {
         XCTAssertEqual(accepted.status, .ok, "\(accepted.json)")
         let applied = try await call(app1, .GET, base(w.tenantA) + "/documents/\(d.id)", token: w.alice.token)
         XCTAssertEqual(applied.json["tag_ids"] as? [String], [tagID])
+    }
+
+    /// AK-FO-4 (card 02AB965A): an AI lists folders and proposes one; only a person files the document. Automatic folders are those of the token's owner.
+    func testAKFO4_listFoldersAndProposeOne() async throws {
+        let w = try await world(), d = try await doc(w, "fo", title: "Befund")
+        let token = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
+        let doctor = try await call(app1, .POST, base(w.tenantA) + "/folders", json: ["name": "Arzt"], token: w.alice.token)
+        let id = doctor.json["id"] as? String ?? UUID().uuidString
+        let dentist = try await call(app1, .POST, base(w.tenantA) + "/folders", json: ["name": "Zahnarzt", "parent_id": id], token: w.alice.token)
+        XCTAssertEqual(dentist.status, .created, "\(dentist.json)")
+        _ = try await call(app1, .POST, base(w.tenantA) + "/views", json: ["name": "Strom", "filter": ["q": "Strom"]], token: w.alice.token)
+        let listed = try await tool(token, "dms_list_folders")
+        XCTAssertEqual((listed.value["folders"] as? [[String: Any]])?.compactMap { $0["path"] as? String }, ["Arzt", "Arzt / Zahnarzt"], "\(listed.value)")
+        XCTAssertEqual(listed.value["inbox"] as? Int, 1)
+        XCTAssertEqual((listed.value["automatic_folders"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["Strom"])
+
+        let made = try await tool(token, "dms_suggest", ["document_id": d.id, "kind": "folder", "value": ["folder_id": id], "reason": "Befund einer Praxis"])
+        XCTAssertFalse(made.error, "\(made.value)")
+        let before = try await call(app1, .GET, base(w.tenantA) + "/documents/\(d.id)", token: w.alice.token)
+        XCTAssertNil(before.json["folder_id"] as? String, "a proposal files nothing")
+        let accepted = try await call(app1, .POST, base(w.tenantA) + "/suggestions/\(made.value["id"] ?? "")/accept", token: w.alice.token)
+        XCTAssertEqual(accepted.status, .ok, "\(accepted.json)")
+        let found = try await tool(token, "dms_search", ["folder_id": id])
+        XCTAssertEqual((found.value["items"] as? [[String: Any]])?.compactMap { $0["folder_id"] as? String }, [id])
+        let inbox = try await tool(token, "dms_search", ["folder_id": "inbox"])
+        XCTAssertEqual((inbox.value["items"] as? [[String: Any]])?.count, 0)
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "folder", "value": ["folder_id": UUID().uuidString], "reason": "x"], "invalid_arguments")
+        // storage paths are no longer offered: people see folders only
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "path", "value": ["storage_path_id": UUID().uuidString], "reason": "x"], "invalid_arguments")
     }
 
     func testAKMCP2_suggestionInputIsValidated() async throws {

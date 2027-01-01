@@ -693,6 +693,28 @@ final class DMSExportTests: DMSRevisionTestBase {
         } else { print("SKIP unzip -t: /usr/bin/unzip fehlt") }
     }
 
+    /// AK-FO-7 (card 02AB965A): the export names the folder of every document and contains the tree; a partial export only the folders it needs.
+    func testAKFO7_exportContainsTheFolders() async throws {
+        let w = try await world(), t = w.alice.token
+        func folder(_ body: [String: Any]) async throws -> String { (try await call(app1, .POST, base(w.tenantA) + "/folders", json: body, token: t)).json["id"] as? String ?? UUID().uuidString }
+        let doctor = try await folder(["name": "Arzt"]), dentist = try await folder(["name": "Zahnarzt", "parent_id": doctor]); _ = try await folder(["name": "=Leer"])
+        let a = try await newDoc(w.alice, w.tenantA, seed: "fo7-a", query: "title=Krone&folder_id=\(dentist)")["id"] as? String ?? ""
+        _ = try await newDoc(w.alice, w.tenantA, seed: "fo7-b", query: "title=Lose")
+        for (body, names) in [("{}", ["=Leer", "Arzt", "Zahnarzt"]), (#"{"document_ids":["\#(a)"]}"#, ["Arzt", "Zahnarzt"])] {
+            let id = try await startExport(w, body: body).json["id"] as? String ?? ""
+            try await finish(id)
+            let file = try await raw(app2, .GET, base(w.tenantA) + "/exports/\(id)/file", token: t)
+            let entries = Dictionary(try ZIPReader.read(file.body).map { ($0.name, $0.data) }) { a, _ in a }
+            let index = String(decoding: entries["index.csv"] ?? Data(), as: UTF8.self)
+            XCTAssertTrue(index.contains("Arzt / Zahnarzt"), index)
+            let tree = try JSONSerialization.jsonObject(with: try XCTUnwrap(entries["folders.json"])) as? [[String: Any]] ?? []
+            XCTAssertEqual(tree.compactMap { $0["name"] as? String }, names)
+            XCTAssertEqual(tree.last?["parent_id"] as? String, doctor.lowercased())
+            let manifest = try JSONSerialization.jsonObject(with: try XCTUnwrap(entries["manifest.json"])) as? [String: Any]
+            XCTAssertEqual((manifest?["files"] as? [[String: Any]])?.first { $0["path"] as? String == "folders.json" }?["sha256"] as? String, hex(entries["folders.json"] ?? Data()))
+        }
+    }
+
     /// AK-D-REV-4: Filter (Zeitraum, Dokumentliste, Typ) wirken, ungültige Eingaben sind 422.
     func testExportFilters() async throws {
         let w = try await world()
