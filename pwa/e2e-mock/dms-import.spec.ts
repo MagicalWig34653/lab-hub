@@ -192,6 +192,31 @@ test('AK-PA2-1 export directory, rejected requests and failed runs explain thems
 	await expectNoSeriousA11y(page);
 });
 
+// The worker looks for `<import directory>/<tenant id in lower case>/<path>`; the API hands out the id in upper case.
+test('export directory: the path is shown and copied exactly as the server searches it, and errors name it', async ({ page, context }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await bootstrap(page, context);
+	const tenant: string = (await (await page.request.get('/api/v1/tenants')).json()).items[0].tenant_id;
+	const path = `${tenant.toLowerCase()}/paperless-export-missing`;
+
+	await openImport(page);
+	await page.getByTestId('import-kind-export').check();
+	// without a name there is nothing to copy yet
+	await expect(page.getByTestId('server-path-copy')).toHaveCount(0);
+	await page.getByTestId('import-path').fill(' paperless-export-missing ');
+	await expect(page.getByTestId('server-path')).toHaveText(path);
+	await page.getByTestId('server-path-copy').click();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(path);
+	await expectNoSeriousA11y(page);
+
+	await page.getByTestId('import-start').click();
+	const run = page.getByTestId('import-run').first();
+	await expect(run).toHaveAttribute('data-state', 'failed', { timeout: 15_000 });
+	await expect(run.getByTestId('import-run-error')).toContainText(path);
+	await expect(page.getByTestId('import-report-error')).toContainText(path);
+	await expectNoSeriousA11y(page);
+});
+
 test('AK-PA2-1 a late answer of the run list does not hide a run started meanwhile', async ({ page, context }) => {
 	await bootstrap(page, context);
 	let release = () => {};
