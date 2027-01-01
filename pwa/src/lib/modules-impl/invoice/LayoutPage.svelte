@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -16,8 +15,10 @@
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
+	import LayoutSkeleton from './LayoutSkeleton.svelte';
+	import LogoField, { type ChosenPicture } from './LogoField.svelte';
 	import PdfPreview from './PdfPreview.svelte';
-	import { fontKey, importedParams, layoutChanges, layoutProblem, logoProblem, warningTexts, type LayoutForm } from './layouts';
+	import { fontKey, importedParams, layoutChanges, layoutProblem, warningTexts, type LayoutForm } from './layouts';
 
 	/** One layout: name, logo and fonts with one "Speichern", the preview next to it, and whether new invoices use it. */
 	let { tenant, id }: { tenant: string; id: string } = $props();
@@ -37,12 +38,14 @@
 
 	// ---- form: nothing reaches the layout before "Speichern" ----
 	let form = $state<LayoutForm>({ name: '', logo: undefined, fonts: {} });
-	let picture = $state<{ file: File; url: string } | null>(null);
+	let picture = $state<ChosenPicture | null>(null);
+	let logoField = $state<ReturnType<typeof LogoField> | null>(null);
+	let logoRefused = $state(false);
 	const dirty = $derived(!!layout && canManage && (picture !== null || Object.keys(layoutChanges(layout, form)).length > 0));
 
 	function show(l: InvoiceLayout) {
 		layout = l;
-		dropPicture();
+		logoField?.clear();
 		form = { name: l.name, logo: undefined, fonts: Object.fromEntries((importedParams(l)?.fonts ?? []).map((f) => [fontKey(f.area, f.name), f.sha256 ?? ''])) };
 	}
 	async function load() {
@@ -59,28 +62,8 @@
 	void load();
 
 	let nameError = $state<string | undefined>();
-	let logoError = $state<string | null>(null);
 	let failure = $state<string | null>(null);
 	let busy = $state(false);
-	let logoInput = $state<HTMLInputElement | null>(null);
-
-	function dropPicture() {
-		if (picture) URL.revokeObjectURL(picture.url);
-		picture = null;
-	}
-	onDestroy(dropPicture);
-	function chooseLogo() {
-		const file = logoInput?.files?.[0];
-		if (logoInput) logoInput.value = '';
-		if (!file) return;
-		const problem = logoProblem(file);
-		logoError = problem && tx(problem);
-		if (problem) return;
-		dropPicture();
-		picture = { file, url: URL.createObjectURL(file) };
-		form.logo = undefined;
-	}
-	const logoState = $derived(!params?.logo_place ? 'noPlace' : picture ? 'new' : form.logo === null ? 'removed' : params.logo_sha256 ? 'set' : 'none');
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -92,12 +75,9 @@
 		try {
 			const values = $state.snapshot(form);
 			if (picture) {
-				try {
-					values.logo = (await invoiceLayoutApi.uploadLogo(tenantId, picture.file)).sha256;
-				} catch (e) {
-					logoError = layoutProblem(e);
-					return;
-				}
+				const stored = await logoField!.store();
+				if (stored === false) return;
+				values.logo = stored;
 			}
 			const patch = layoutChanges(layout, values);
 			if (Object.keys(patch).length > 0) show(await invoiceLayoutApi.update(tenantId, layoutId, patch));
@@ -210,13 +190,7 @@
 {:else if failed}
 	<LoadError title={tx('invoice.layouts.loadErrorOne')} text={tx('invoice.retryText')} testid="layout-error" onretry={load} />
 {:else if !layout}
-	<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]" aria-busy="true" data-testid="layout-loading">
-		<p class="sr-only" role="status">{tx('common.loading')}</p>
-		<div class="space-y-5" aria-hidden="true">
-			{#each [1, 2, 3] as row (row)}<div class="panel space-y-3"><div class="bg-muted h-5 w-1/3 animate-pulse rounded"></div><div class="bg-muted h-10 animate-pulse rounded-lg"></div></div>{/each}
-		</div>
-		<div class="panel space-y-3 max-lg:order-first" aria-hidden="true"><div class="bg-muted h-5 w-1/3 animate-pulse rounded"></div><div class="bg-muted aspect-[210/297] animate-pulse rounded-lg"></div></div>
-	</div>
+	<LayoutSkeleton rows={3} />
 {:else}
 	<ErrorBanner message={failure} />
 	{#if status && !(status === 'saved' && dirty)}
@@ -249,27 +223,7 @@
 				</section>
 
 				{#if params}
-					<section class="panel space-y-3" aria-labelledby="layout-logo-title">
-						<h2 id="layout-logo-title" class="panel-title">{tx('invoice.layouts.logo')}</h2>
-						{#if picture}
-							<!-- white like the paper it is printed on -->
-							<div class="rounded-lg border bg-white p-3"><img src={picture.url} alt={tx('invoice.layouts.logo.new')} class="mx-auto max-h-32 max-w-full object-contain" data-testid="layout-logo-image" /></div>
-						{/if}
-						<p class="text-sm" data-testid="layout-logo-state">{tx(`invoice.layouts.logo.${logoState}`)}</p>
-						{#if canManage && params.logo_place}
-							<input bind:this={logoInput} type="file" accept="image/png,image/jpeg" class="hidden" onchange={chooseLogo} data-testid="layout-logo-file" />
-							<div class="flex flex-wrap gap-2">
-								<Button type="button" variant="outline" disabled={busy} onclick={() => logoInput?.click()} data-testid="layout-logo-choose">{tx(logoState === 'none' ? 'invoice.layouts.logo.choose' : 'invoice.layouts.logo.change')}</Button>
-								{#if logoState === 'set'}
-									<Button type="button" variant="ghost" disabled={busy} onclick={() => (form.logo = null)} data-testid="layout-logo-remove">{tx('invoice.layouts.logo.remove')}</Button>
-								{:else if logoState === 'removed'}
-									<Button type="button" variant="ghost" disabled={busy} onclick={() => (form.logo = undefined)} data-testid="layout-logo-undo">{tx('invoice.layouts.logo.undo')}</Button>
-								{/if}
-							</div>
-							<p class="text-muted-foreground text-xs">{tx('invoice.layouts.logo.hint')}</p>
-							{#if logoError}<p role="alert" class="text-destructive text-sm" data-testid="layout-logo-error">{logoError}</p>{/if}
-						{/if}
-					</section>
+					<LogoField bind:this={logoField} tenant={tenantId} stored={params.logo_sha256} place={params.logo_place} {canManage} {busy} none={tx('invoice.layouts.logo.none')} bind:value={form.logo} bind:picture bind:failed={logoRefused} />
 
 					<details class="group panel" data-testid="layout-fonts">
 						<summary class="focus-visible:ring-ring/50 -m-1 flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-md p-1 focus-visible:ring-3 [&::-webkit-details-marker]:hidden">
@@ -314,7 +268,7 @@
 					</details>
 				{/if}
 
-				{#if canManage}<Button type="submit" class="max-sm:w-full" variant={dirty ? 'default' : 'outline'} working={busy} failed={!!failure || !!logoError} disabled={busy} data-testid="layout-save">{tx('invoice.layouts.save')}</Button>{/if}
+				{#if canManage}<Button type="submit" class="max-sm:w-full" variant={dirty ? 'default' : 'outline'} working={busy} failed={!!failure || logoRefused} disabled={busy} data-testid="layout-save">{tx('invoice.layouts.save')}</Button>{/if}
 			</form>
 
 			{#if params || canManage}

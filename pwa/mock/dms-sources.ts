@@ -11,6 +11,7 @@ import type { DmsContext, TenantData } from './dms.ts';
  * - folder: a path containing `missing` -> `folder_not_found` after a run; anything else works. Folders cannot be tested (409).
  * - create: host `blocked.example.org` is not on the list (422 `config.host` `host_not_allowed`), `localhost` is `target_not_allowed`, password `no-key` answers 422
  *   `secret_key_missing` on field `password`, a duplicate name 409. The password is never returned (only `has_secret`).
+ * - mail folders (`mail-folders`): same failures as the test; host containing `plain` keeps no colours; anything else has five folders and colours.
  * - "run" executes the run at once (the real backend schedules it) and answers 202 with the source.
  */
 
@@ -31,7 +32,7 @@ interface Source {
 }
 
 const sourcesOf = new WeakMap<TenantData, Source[]>();
-const MAIL_KEYS = ['host', 'port', 'username', 'mailbox', 'processed_mailbox', 'interval_seconds', 'include_body', 'sender_contains', 'subject_contains', 'max_per_run', 'keep_mail'];
+const MAIL_KEYS = ['host', 'port', 'username', 'mailbox', 'processed_mailbox', 'interval_seconds', 'include_body', 'sender_contains', 'subject_contains', 'max_per_run', 'keep_mail', 'body_rule'];
 const FOLDER_KEYS = ['path', 'interval_seconds', 'stable_seconds'];
 
 function publicSource(s: Source) {
@@ -98,6 +99,7 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 			if (host.toLowerCase() === 'localhost') return { field: 'config.host', code: 'target_not_allowed' };
 			if (typeof c.username !== 'string' || !c.username) return { field: 'config.username', code: 'required' };
 			if (c.keep_mail !== undefined && !['relevant', 'always', 'never'].includes(String(c.keep_mail))) return { field: 'config.keep_mail', code: 'invalid' };
+			if (c.body_rule !== undefined && c.include_body === true) return { field: 'config.body_rule', code: 'include_body_conflict' };
 			if (c.port !== undefined && (!Number.isInteger(c.port) || (c.port as number) < 1 || (c.port as number) > 65535)) return { field: 'config.port', code: 'invalid' };
 		} else if (typeof c.path !== 'string' || !c.path || c.path.startsWith('/') || c.path.split('/').some((s) => s === '..' || s === '.')) {
 			return { field: 'config.path', code: 'invalid' };
@@ -144,6 +146,18 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 		};
 		list.push(source);
 		return ctx.send(201, publicSource(source)), true;
+	}
+	if (id === 'mail-folders' && !action && m === 'POST') {
+		need('dms.source.manage');
+		const body = ctx.json;
+		const stored = list.find((x) => x.id === body.source);
+		if (body.source && !stored) ctx.fail(404, 'not_found', 'Nicht gefunden');
+		const same = stored && ['host', 'port', 'username'].every((key) => stored.config[key] === body[key]);
+		if (!body.password && !same) return validation('password', 'required');
+		const code = failure({ kind: 'mail', config: body } as unknown as Source);
+		if (code) return ctx.send(200, { ok: false, error: code }), true;
+		const folders = ['INBOX', 'Belege', 'Büro', 'INBOX/Verträge', 'Archiv/2026'].map((name) => ({ name, delimiter: '/' }));
+		return ctx.send(200, { ok: true, folders, colors: !String(body.host).includes('plain') }), true;
 	}
 	if (id && !action) {
 		if (m === 'GET') return need('dms.source.read'), ctx.send(200, publicSource(find())), true;

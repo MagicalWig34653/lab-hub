@@ -2708,12 +2708,36 @@ export interface paths {
         /**
          * Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
          * @description kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-         *     max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+         *     max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+         *     {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+         *     Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+         *     Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
          *     (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
          *     kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
          *     Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
          */
         post: operations["createDmsSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/sources/mail-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+         * @description Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+         *     Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+         */
+        post: operations["listDmsMailFolders"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3646,7 +3670,7 @@ export interface paths {
         };
         /**
          * Liste Layouts mit neuester Version (Berechtigung invoice.master.read)
-         * @description WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern.
+         * @description WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern. standard: das eingebaute Standardlayout mit dem Logo des Mandanten (kein Eintrag in items).
          */
         get: operations["listInvoiceLayouts"];
         put?: never;
@@ -3672,7 +3696,7 @@ export interface paths {
         put?: never;
         /**
          * Logo hochladen (Berechtigung invoice.master.manage)
-         * @description Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256.
+         * @description Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256.
          */
         post: operations["uploadInvoiceLayoutLogo"];
         delete?: never;
@@ -3695,6 +3719,47 @@ export interface paths {
          * @description Datei .taxlayout (hoechstens 20 MB, sonst 413). Legt immer ein neues Layout an; ein vergebener Name bekommt eine Zahl. Bilder der Datei werden gespeichert. 422 errors[file]: not_a_layout, newer_version, damaged, no_table, too_complex, too_many_pictures, picture_too_large, picture_damaged. Was die Datei nicht mitbringt oder was nicht gedruckt wird, steht in params.warnings. Importierte Layouts gelten nur fuer Rechnungen.
          */
         post: operations["importInvoiceLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/standard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Standardlayout mit Logo des Mandanten (Berechtigung invoice.master.read) */
+        get: operations["getInvoiceStandardLayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Logo des Standardlayouts setzen oder entfernen (Berechtigung invoice.master.manage)
+         * @description logo_sha256: Bild aus POST layouts/logos, null entfernt das Logo. Gilt ab dem naechsten abgeschlossenen Beleg jeder Art, fuer den kein anderes Layout zugeordnet ist; fertige Belege behalten ihr Aussehen. 422 errors[logo_sha256]: required, invalid, not_found.
+         */
+        patch: operations["updateInvoiceStandardLayout"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/standard/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vorschau des Standardlayouts mit erfundenen Daten (Berechtigung invoice.master.read)
+         * @description Wie POST layouts/{id}/preview, mit dem gespeicherten Logo des Mandanten.
+         */
+        post: operations["requestInvoiceStandardLayoutPreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6160,6 +6225,8 @@ export interface components {
             password?: string;
             /** @default true */
             enabled: boolean;
+            /** @description nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben */
+            include_existing_mails?: boolean;
         };
         InvoiceSettings: {
             /** @description false, solange nichts gespeichert wurde (Standardwerte) */
@@ -6745,6 +6812,13 @@ export interface components {
             sha256: string;
             label: string;
             size: number;
+        };
+        InvoiceStandardLayout: {
+            /** @description Zaehlt jede Aenderung des Logos; 0 = nie geaendert */
+            version: number;
+            logo_sha256: string | null;
+            /** @description Neue Rechnungen nutzen das Standardlayout (kein anderes Layout gewaehlt) */
+            is_default: boolean;
         };
         InvoiceLayoutLogo: {
             sha256: string;
@@ -13246,6 +13320,55 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listDmsMailFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    source?: string;
+                    host: string;
+                    /** @default 993 */
+                    port?: number;
+                    username: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner oder Fehlercode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        folders?: {
+                            /** @description Name in Klarschrift, Posteingang = INBOX */
+                            name: string;
+                            /** @description Trennzeichen der Ebenen, fehlt ohne Ebenen */
+                            delimiter?: string;
+                        }[];
+                        colors?: boolean;
+                        error?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getDmsSource: {
         parameters: {
             query?: never;
@@ -13321,6 +13444,8 @@ export interface operations {
                     };
                     password?: string;
                     enabled?: boolean;
+                    /** @description nur zusammen mit config; siehe createDmsSource */
+                    include_existing_mails?: boolean;
                 };
             };
         };
@@ -15286,6 +15411,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["InvoiceLayout"][];
+                        standard: components["schemas"]["InvoiceStandardLayout"];
                     };
                 };
             };
@@ -15392,6 +15518,92 @@ export interface operations {
             404: components["responses"]["Problem"];
             413: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceStandardLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Standardlayout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceStandardLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceStandardLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    logo_sha256: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Standardlayout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceStandardLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    requestInvoiceStandardLayoutPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eingereiht */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
         };
     };
     listInvoiceLayoutFonts: {

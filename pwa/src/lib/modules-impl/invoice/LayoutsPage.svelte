@@ -3,7 +3,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { invoiceLayoutApi, type InvoiceLayout } from '#lib/api/client';
+	import { invoiceLayoutApi, type InvoiceLayout, type InvoiceStandardLayout } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import LoadError from '#lib/components/app/LoadError.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -18,6 +18,7 @@
 	const tenantId = tenant;
 
 	let items = $state<InvoiceLayout[] | null>(null);
+	let standard = $state<InvoiceStandardLayout | null>(null);
 	let failed = $state(false);
 	const canManage = $derived(workspace.can('invoice.master.manage'));
 	const deleted = $derived((page.state as { layoutDeleted?: string }).layoutDeleted);
@@ -25,7 +26,7 @@
 	async function load() {
 		failed = false;
 		try {
-			items = (await invoiceLayoutApi.list(tenantId)).items;
+			({ items, standard } = await invoiceLayoutApi.list(tenantId));
 		} catch {
 			failed = true;
 		}
@@ -76,9 +77,14 @@
 	</div>
 {:else}
 	<ul class="panel max-w-3xl divide-y !py-1" data-testid="layouts-list">
-		<li class="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm" data-testid="layout-standard">
-			<span class="min-w-0 grow basis-60"><strong class="block">{tx('invoice.layouts.standard')}</strong><span class="text-muted-foreground">{tx('invoice.layouts.standardText')}</span></span>
-			{#if !items.some((l) => l.is_default)}{@render inUse()}{/if}
+		<li data-testid="layout-standard">
+			<a class="flex min-h-16 items-center gap-3 py-3 text-sm" href="/invoice/layouts/standard">
+				<span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+					<span class="min-w-0 grow basis-60"><strong class="block">{tx('invoice.layouts.standard')}</strong><span class="text-muted-foreground">{tx(standard?.logo_sha256 ? 'invoice.layouts.standardTextLogo' : 'invoice.layouts.standardText')}</span></span>
+					{#if standard?.is_default}{@render inUse()}{/if}
+				</span>
+				<ChevronRight class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+			</a>
 		</li>
 		{#each items as l (l.id)}
 			<li>
@@ -93,7 +99,10 @@
 	{#if canManage}
 		<div class="mt-5 space-y-2">
 			<input bind:this={input} type="file" accept={LAYOUT_FILE} class="hidden" onchange={importFile} data-testid="layouts-file" />
-			<Button type="button" class="max-sm:w-full" variant={items.length === 0 ? 'default' : 'outline'} working={busy} failed={!!error} disabled={busy} onclick={() => input?.click()} data-testid="layouts-import">{tx('invoice.layouts.import')}</Button>
+			<div class="flex flex-wrap gap-2">
+			{#if !standard?.logo_sha256 && items.length === 0}<Button href="/invoice/layouts/standard" class="max-sm:w-full" data-testid="layouts-logo">{tx('invoice.layouts.logo.choose')}</Button>{/if}
+			<Button type="button" class="max-sm:w-full" variant="outline" working={busy} failed={!!error} disabled={busy} onclick={() => input?.click()} data-testid="layouts-import">{tx('invoice.layouts.import')}</Button>
+			</div>
 			<p class="text-muted-foreground text-xs">{tx('invoice.layouts.importHint')}</p>
 		</div>
 	{/if}

@@ -3889,7 +3889,10 @@ paths:
       summary: Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
       description: |
         kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-        max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+        max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+        {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+        Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+        Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
         (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
         kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
         Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -3911,6 +3914,53 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sources/mail-folders:
+    post:
+      operationId: listDmsMailFolders
+      summary: Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+      description: |
+        Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+        Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, username]
+              properties:
+                source: { type: string, format: uuid }
+                host: { type: string, maxLength: 253 }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 993 }
+                username: { type: string, maxLength: 256 }
+                password: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: Ordner oder Fehlercode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      required: [name]
+                      properties:
+                        name: { type: string, description: "Name in Klarschrift, Posteingang = INBOX" }
+                        delimiter: { type: string, description: "Trennzeichen der Ebenen, fehlt ohne Ebenen" }
+                  colors: { type: boolean }
+                  error: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/sources/{source}:
     get:
@@ -3947,6 +3997,7 @@ paths:
                 config: { type: object, additionalProperties: true }
                 password: { type: string, minLength: 1, maxLength: 512 }
                 enabled: { type: boolean }
+                include_existing_mails: { type: boolean, description: "nur zusammen mit config; siehe createDmsSource" }
       responses:
         "200":
           description: Quelle
@@ -5298,7 +5349,7 @@ paths:
     get:
       operationId: listInvoiceLayouts
       summary: "Liste Layouts mit neuester Version (Berechtigung invoice.master.read)"
-      description: "WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern."
+      description: "WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern. standard: das eingebaute Standardlayout mit dem Logo des Mandanten (kein Eintrag in items)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5309,9 +5360,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, standard]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceLayout" } }
+                  standard: { $ref: "#/components/schemas/InvoiceStandardLayout" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -5347,7 +5399,7 @@ paths:
     post:
       operationId: uploadInvoiceLayoutLogo
       summary: "Logo hochladen (Berechtigung invoice.master.manage)"
-      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
+      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5394,6 +5446,67 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/standard:
+    get:
+      operationId: getInvoiceStandardLayout
+      summary: "Standardlayout mit Logo des Mandanten (Berechtigung invoice.master.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Standardlayout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceStandardLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceStandardLayout
+      summary: "Logo des Standardlayouts setzen oder entfernen (Berechtigung invoice.master.manage)"
+      description: "logo_sha256: Bild aus POST layouts/logos, null entfernt das Logo. Gilt ab dem naechsten abgeschlossenen Beleg jeder Art, fuer den kein anderes Layout zugeordnet ist; fertige Belege behalten ihr Aussehen. 422 errors[logo_sha256]: required, invalid, not_found."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [logo_sha256]
+              additionalProperties: false
+              properties:
+                logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+      responses:
+        "200":
+          description: Standardlayout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceStandardLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/standard/preview:
+    post:
+      operationId: requestInvoiceStandardLayoutPreview
+      summary: "Vorschau des Standardlayouts mit erfundenen Daten (Berechtigung invoice.master.read)"
+      description: "Wie POST layouts/{id}/preview, mit dem gespeicherten Logo des Mandanten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "202":
+          description: Eingereiht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/fonts:
     get:
       operationId: listInvoiceLayoutFonts
@@ -8190,6 +8303,7 @@ components:
         config: { type: object, additionalProperties: true }
         password: { type: string, minLength: 1, maxLength: 512, description: "nur kind mail, Pflicht; wird nie zurueckgegeben" }
         enabled: { type: boolean, default: true }
+        include_existing_mails: { type: boolean, description: "nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben" }
     InvoiceSettings:
       type: object
       required: [configured, rev, currency, payment_term_days, require_einvoice, foreign_order_warn_days]
@@ -8666,6 +8780,13 @@ components:
         sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         label: { type: string }
         size: { type: integer }
+    InvoiceStandardLayout:
+      type: object
+      required: [version, logo_sha256, is_default]
+      properties:
+        version: { type: integer, minimum: 0, description: "Zaehlt jede Aenderung des Logos; 0 = nie geaendert" }
+        logo_sha256: { type: [string, "null"] }
+        is_default: { type: boolean, description: "Neue Rechnungen nutzen das Standardlayout (kein anderes Layout gewaehlt)" }
     InvoiceLayoutLogo:
       type: object
       required: [sha256, content_type, width, height, size]

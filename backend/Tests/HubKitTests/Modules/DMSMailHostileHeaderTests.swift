@@ -24,18 +24,20 @@ final class DMSMailHostileHeaderTests: DMSSourceTestBase {
         return Data(lines.joined(separator: "\r\n").utf8)
     }
 
-    /// Imports one mail (body kept as document, the .eml too) and expects that nothing failed.
+    /// Imports one mail twice, as a whole (.eml) and as the PDF of its text (one source each, a source never stores both), and expects that nothing failed.
     @discardableResult
     func assertImported(_ raw: Data, file: StaticString = #filePath, line: UInt = #line) async throws -> World {
         let w = try await world()
-        let r = try await call(app1, .POST, base(w.tenantA) + "/sources", json: ["kind": "folder", "name": "Mail", "config": ["path": "scan"]], token: w.alice.token)
-        let row = try await DMSSources.row(UUID(uuidString: r.json["id"] as! String)!, tenant: UUID(uuidString: w.tenantA)!, on: sql(app1.db(.psql)))!
-        let config = MailSourceConfig(host: "127.0.0.1", port: 993, username: "x", mailbox: "INBOX", processed_mailbox: nil, interval_seconds: 60, include_body: true,
-                                      sender_contains: nil, subject_contains: nil, max_per_run: 50, keep_mail: "always")
-        let result = try await DMSMailPoll.process(raw: raw, source: row, config: config, limits: limits(), objectStore: ObjectStoreConfig(kind: .db),
-                                                   db: app1.db(.psql), requestID: "card-28112a40")
-        XCTAssertEqual(result.failed, 0, "the mail must not stay unseen", file: file, line: line)
-        XCTAssertGreaterThan(result.ingested, 0, file: file, line: line)
+        for (whole, name) in [(true, "Whole"), (false, "Text")] {
+            let r = try await call(app1, .POST, base(w.tenantA) + "/sources", json: ["kind": "folder", "name": name, "config": ["path": "scan"]], token: w.alice.token)
+            let row = try await DMSSources.row(UUID(uuidString: r.json["id"] as! String)!, tenant: UUID(uuidString: w.tenantA)!, on: sql(app1.db(.psql)))!
+            let config = MailSourceConfig(host: "127.0.0.1", port: 993, username: "x", mailbox: "INBOX", processed_mailbox: nil, interval_seconds: 60, include_body: !whole,
+                                          sender_contains: nil, subject_contains: nil, max_per_run: 50, keep_mail: whole ? "always" : "never")
+            let result = try await DMSMailPoll.process(raw: raw, source: row, config: config, limits: limits(), objectStore: ObjectStoreConfig(kind: .db),
+                                                       db: app1.db(.psql), requestID: "card-28112a40")
+            XCTAssertEqual(result.failed, 0, "the mail must not stay unseen", file: file, line: line)
+            XCTAssertGreaterThan(result.ingested, 0, file: file, line: line)
+        }
         return w
     }
 
