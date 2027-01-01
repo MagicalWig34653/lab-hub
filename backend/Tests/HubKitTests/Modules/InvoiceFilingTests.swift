@@ -113,6 +113,12 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         let titles = try await listed(s).compactMap { $0["title"] as? String }.sorted()
         XCTAssertEqual(titles, ["Gutschrift RE-0002", "Rechnung RE-0001"])
         try await aEq(try await value("SELECT sum(amount)::text AS v FROM dms_extractions", as: String.self), "0.00", "a credit note counts against the invoice")
+        // Both are outgoing invoices, but each carries its own kind: in the facts, in the list and as a filter.
+        let kinds = try await listed(s).map { "\($0["title"] as? String ?? ""): \(($0["extraction"] as? [String: Any])?["kind"] as? String ?? "")" }.sorted()
+        XCTAssertEqual(kinds, ["Gutschrift RE-0002: credit_note", "Rechnung RE-0001: invoice"])
+        let filtered = try await call(app1, .GET, dms(s, "?kind=credit_note"), token: s.w.alice.token)
+        XCTAssertEqual(filtered.status, .ok, "\(filtered.json)")
+        XCTAssertEqual((filtered.json["items"] as? [[String: Any]])?.compactMap { $0["title"] as? String }, ["Gutschrift RE-0002"])
     }
 
     /// The text is read for the search only: nothing to review, and an invoice that is paid elsewhere never counts as overdue in docs.
@@ -403,5 +409,29 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         try await docs(s, true)
         try await sweep()
         try await aEq(try await count("dms_documents"), 1)
+    }
+
+    /// Credit notes that were filed as an invoice before the kind existed get it with the update, also when one is announced by an older instance later.
+    func testMigrationsGiveFiledCreditNotesTheirKind() async throws {
+        let s = try await setup()
+        try await docs(s, true)
+        let invoice = try await finalDocument(s)
+        let seriesID = try await value("SELECT id::text AS v FROM invoice_series LIMIT 1", as: String.self)
+        let type = try await call(app1, .POST, base(s.w.tenantA) + "/document-types", json: ["code": "credit_note", "name": "Gutschrift", "kind": "credit_note", "default_series_id": seriesID], token: s.w.alice.token)
+        let note = try await call(app1, .POST, s.docs + "/\(invoice)/credit-note", json: ["document_type_id": type.json["id"] as! String, "issue_date": "2026-11-24"], token: s.w.alice.token)
+        try await finalize(s, note.json["id"] as! String)
+        let steps: [any AsyncMigration] = try [
+            XCTUnwrap(HubMigrations.all.first { $0.name == "035_document_filing_kind" } as? any AsyncMigration),
+            XCTUnwrap(DMSModule().migrations.first { $0.name == "dms_056_filing_kind" } as? any AsyncMigration),
+            XCTUnwrap(InvoiceModule().migrations.first { $0.name == "invoice_059_filing_kind" } as? any AsyncMigration)]
+        for m in steps.reversed() { try await m.revert(on: app1.db(.psql)) }
+        try await render(2)
+        for m in steps { try await m.prepare(on: app1.db(.psql)) }
+        try await sweep()
+        try await db.raw("UPDATE dms_extractions SET kind = 'invoice'").run() // as the previous version stored it
+        try await steps[1].revert(on: app1.db(.psql))
+        try await steps[1].prepare(on: app1.db(.psql))
+        try await aEq(try await value("SELECT string_agg(kind, ',' ORDER BY kind) AS v FROM dms_extractions", as: String.self), "credit_note,invoice")
+        try await aEq(try await value("SELECT string_agg(kind, ',' ORDER BY kind) AS v FROM document_filings", as: String.self), "credit_note,invoice")
     }
 }
