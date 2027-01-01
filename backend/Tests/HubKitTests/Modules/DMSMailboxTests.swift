@@ -230,7 +230,9 @@ final class DMSMailboxTests: DMSMailTestBase {
         try await deliver("mail33", "Rechnungen", [invoice("Eins")])
         let id = try await create(w, "mail33", [folder("INBOX"), folder("Rechnungen")])
         try await poll(w, id)
-        try await imap("mail33") { s in _ = try await s.command("DELETE \"Rechnungen\""); _ = try await s.command("CREATE \"Rechnungen\"") }
+        // two sessions: GreenMail drops the connection that deletes a folder and then goes on
+        try await imap("mail33") { s in _ = try? await s.command("DELETE \"Rechnungen\"") }
+        try await make("mail33", ["Rechnungen"])
         try await deliver("mail33", "Rechnungen", [invoice("Eins"), invoice("Zwei")])
         try await poll(w, id)
         try await aEq(try await titles(id), ["eins", "zwei"])
@@ -266,7 +268,7 @@ final class DMSMailboxTests: DMSMailTestBase {
         defer { IMAPSession.onCommand = nil }
         let r = try await call(app1, .POST, src(w.tenantA) + "/mail-preview",
                                json: ["host": "localhost", "port": mail.port, "username": "mail35", "password": d4Canary,
-                                      "folder": folder("INBOX", ["since": "2026-11-01", "only": conditions("any", [("sender", "billing")])])], token: w.alice.token)
+                                      "folder": folder("INBOX", ["since": "2026-11-01", "only": conditions("any", [("sender", "billing@example.org")])])], token: w.alice.token)
         XCTAssertEqual(r.json["ok"] as? Bool, true, "\(r.json)")
         let mails = r.json["mails"] as? [[String: Any]] ?? []
         XCTAssertEqual(mails.map { $0["subject"] as? String }, ["Werbung", "Neu"], "newest first, nothing before the boundary")
