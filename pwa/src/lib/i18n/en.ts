@@ -924,7 +924,7 @@ export const en: Record<MessageKey, string> = {
 	'fbset.address.target_not_allowed': 'This address is not allowed on the server.',
 	'fbset.address.no_todolino': 'No Todolino answers at this address.',
 	'fbset.address.secret_key_missing': 'The key SECRET_KEY is missing on the server. Nothing can be connected without it.',
-	'error.feedback_unavailable': 'Feedback is switched off at the moment. Your text stays.',
+	'error.feedback_unavailable': 'Feedback is not accepted at the moment. Your text stays.',
 	'error.feedback_ended': 'Your feedback did not arrive because the connection has expired. Please tell the operator. Your text stays.',
 	'error.feedback_unclear': 'It is unclear whether your feedback arrived. If you send it again, it may arrive twice.',
 	'error.feedback_image_failed': 'The picture did not arrive. Try again in a moment.',

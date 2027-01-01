@@ -922,7 +922,7 @@ export const de = {
 	'fbset.address.target_not_allowed': 'Diese Adresse ist auf dem Server nicht erlaubt.',
 	'fbset.address.no_todolino': 'Unter dieser Adresse antwortet kein Todolino.',
 	'fbset.address.secret_key_missing': 'Auf dem Server fehlt der Schlüssel SECRET_KEY. Ohne ihn lässt sich nichts verbinden.',
-	'error.feedback_unavailable': 'Rückmeldungen sind gerade ausgeschaltet. Dein Text bleibt stehen.',
+	'error.feedback_unavailable': 'Rückmeldungen werden gerade nicht angenommen. Dein Text bleibt stehen.',
 	'error.feedback_ended': 'Die Rückmeldung kam nicht an, weil die Verbindung abgelaufen ist. Bitte sag dem Betreiber Bescheid. Dein Text bleibt stehen.',
 	'error.feedback_unclear': 'Es ist unklar, ob deine Rückmeldung angekommen ist. Sendest du sie noch einmal, kann sie doppelt ankommen.',
 	'error.feedback_image_failed': 'Das Bild ist nicht angekommen. Versuch es gleich noch einmal.',

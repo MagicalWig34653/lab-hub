@@ -163,10 +163,13 @@ struct Feedback: Sendable {
         }
     }
 
-    private func problem(_ trouble: TodolinoTrouble, unclear: String, passing: String = "feedback_unavailable", ended: String = "feedback_ended") -> HubError {
+    private func problem(_ trouble: TodolinoTrouble, unclear: String, passing: String? = nil, ended: String = "feedback_ended") -> HubError {
         switch trouble {
         case .ended: return HubError(.serviceUnavailable, ended)
-        case .passing(let cause): note(cause); return HubError(.serviceUnavailable, passing)
+        case .passing(let cause):
+            note(cause)
+            // No connection at all is something else than a Todolino that says no.
+            return HubError(.serviceUnavailable, passing ?? (cause == "unreachable" ? "todolino_unreachable" : "feedback_unavailable"))
         case .unclear(let cause): note(cause); return HubError(.serviceUnavailable, unclear)
         }
     }

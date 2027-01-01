@@ -413,6 +413,11 @@ class FeedbackTests: AuthTestCase, @unchecked Sendable {
             XCTAssertEqual(r.status, .unprocessableEntity)
         }
         XCTAssertEqual(todolino.cards.count, 0)
+        // Nothing listens there any more: certainly nothing arrived.
+        try await todolino.stop()
+        todolino = nil
+        r = try await send(bob, write("drei"))
+        XCTAssertEqual(r.problemCode, "todolino_unreachable")
     }
 
     func testEachPersonIsLimited() async throws {
