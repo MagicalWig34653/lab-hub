@@ -145,11 +145,11 @@ test('standard layout: upload a logo, preview, replace, remove', async ({ page, 
 
 test('standard layout: loading, load error, read only', async ({ page, context }) => {
 	await bootstrap(page, context);
-	await page.route('**/invoice/layouts/standard', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.abort(); });
+	await page.route('**/api/**/invoice/layouts/standard', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.abort(); });
 	await page.goto('/invoice/layouts/standard');
 	await expect(page.getByTestId('layout-loading')).toBeVisible();
 	await expect(page.getByTestId('layout-error')).toBeVisible();
-	await page.unroute('**/invoice/layouts/standard');
+	await page.unroute('**/api/**/invoice/layouts/standard');
 	await page.getByTestId('layout-error-retry').click();
 	await expect(page.getByTestId('layout-title')).toHaveText('Standardlayout');
 	await page.request.post('/api/__mock/role', { data: { role: 'member' } });
