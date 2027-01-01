@@ -8,7 +8,7 @@ const text = (key: string, params?: Record<string, string | number>) => format((
 const now = new Date(2027, 0, 2, 0, 30);
 const at = (...parts: [number, number, number, number, number]) => new Date(...parts).toISOString();
 const user = (more: Partial<ManagedUser>): ManagedUser => ({
-	id: 'u', display_name: 'Paula Muster', handle: 'paula', state: 'active', is_operator: false, may_create_company: true, company_count: 1, created_at: at(2027, 0, 1, 8, 0), ...more
+	id: 'u', display_name: 'Paula Muster', handle: 'paula', state: 'active', signed_in: true, is_operator: false, may_create_company: true, company_count: 1, created_at: at(2027, 0, 1, 8, 0), ...more
 });
 
 describe('accounts in words', () => {
@@ -25,6 +25,13 @@ describe('accounts in words', () => {
 		expect(stateText(user({ state: 'pending', link_expires_at: at(2027, 0, 7, 0, 0) }), now, 'de', text)).toBe('Link noch offen');
 		expect(stateText(user({ state: 'pending' }), now, 'de', text)).toBe('Link abgelaufen');
 		expect(stateText(user({ is_operator: true, last_seen_at: at(2027, 0, 2, 0, 29) }), now, 'de', text)).toBe('Betreiber, gerade aktiv');
+	});
+
+	it('never calls somebody active who is signed out', () => {
+		const seconds = at(2027, 0, 2, 0, 29);
+		expect(stateText(user({ signed_in: false, last_seen_at: seconds }), now, 'de', text)).toBe('abgemeldet, zuletzt heute');
+		expect(stateText(user({ signed_in: false, last_seen_at: at(2027, 0, 1, 9, 0), is_operator: true }), now, 'de', text)).toBe('Betreiber, abgemeldet, zuletzt gestern');
+		expect(stateText(user({ signed_in: false }), now, 'de', text)).toBe('noch nie angemeldet');
 	});
 
 	it('counts companies', () => {

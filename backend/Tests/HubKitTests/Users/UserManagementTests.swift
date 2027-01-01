@@ -364,4 +364,40 @@ final class UserManagementTests: UserManagementTestBase, @unchecked Sendable {
         try await CreateUserManagement().prepare(on: app1.db(.psql))
         try await aEq(try await userList(lino).count, 1)
     }
+
+    func testListSaysWhetherThePersonIsStillSignedIn() async throws {
+        let lino = try await bootstrap(app1, VirtualAuthenticator(), handle: "lino")
+        let signedOut = try await person("jonas", by: lino), linked = try await person("mira", by: lino)
+        try await aEq(try await entry(signedOut.userID, by: lino)["signed_in"] as? Bool, true)
+        try await aEq(try await call(app1, .POST, "\(Self.users)/\(signedOut.userID)/sign-out", token: lino.token).status, .noContent)
+        try await aEq(try await call(app1, .POST, "\(Self.users)/\(linked.userID)/link", token: lino.token).status, .created)
+        for person in [signedOut, linked] {
+            let after = try await entry(person.userID, by: lino)
+            XCTAssertEqual(after["signed_in"] as? Bool, false, person.handle)
+            XCTAssertNotNil(after["last_seen_at"] as? String, "the last activity stays known")
+        }
+        try await aEq(try await entry(lino.userID, by: lino)["signed_in"] as? Bool, true)
+    }
+
+    func testAddingAgainUnderTheSameIDCreatesNobodyTwice() async throws {
+        let lino = try await bootstrap(app1, VirtualAuthenticator(), handle: "lino")
+        let id = UUID().uuidString
+        let add: @Sendable (Application, String, String) async throws -> Resp = { app, id, name in
+            try await call(app, .POST, Self.users, json: ["id": id, "display_name": name], token: lino.token)
+        }
+        async let one = add(app1, id, "Paula Muster")
+        async let two = add(app2, id, "Paula Muster")
+        for r in try await [one, two] { XCTAssertEqual(r.status, .created, "\(r.json)") }
+        let last = try await add(app1, id, "Paula Muster")
+        try await aEq(try await userList(lino).filter { $0["display_name"] as? String == "Paula Muster" }.count, 1)
+        XCTAssertEqual((last.json["id"] as? String)?.lowercased(), id.lowercased())
+        try await aEq(try await scalar("SELECT count(*)::int AS v FROM invitations WHERE user_id = '\(id)' AND used_at IS NULL AND expires_at > now()", as: Int.self), 1, "only the newest link is open")
+        assertCode(try await add(app1, id, "Jonas Muster"), .conflict, "conflict", "somebody else is no second try")
+        assertCode(try await add(app1, "x", "Paula Muster"), .unprocessableEntity, "validation_failed")
+
+        let token = try XCTUnwrap(last.json["token"] as? String)
+        try await aEq(try await register(app2, VirtualAuthenticator(), invite: token, handle: "paula").status, .created)
+        assertCode(try await add(app1, id, "Paula Muster"), .conflict, "conflict", "no sign-in link for an account in use")
+        assertCode(try await add(app1, lino.userID, "Person lino"), .conflict, "conflict")
+    }
 }
