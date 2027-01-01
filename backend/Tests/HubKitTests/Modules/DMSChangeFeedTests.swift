@@ -264,6 +264,7 @@ final class DMSChangeFeedTests: DMSTestBase, @unchecked Sendable {
         let tag = try await make(w, "tags", ["name": "Bestand"])
         let a = try await doc(w, "old")
         let m = try XCTUnwrap(DMSModule().migrations.first { $0.name == "dms_046_change_feed" } as? any AsyncMigration)
+        try await db.raw("DROP TRIGGER dms_feed ON dms_folders").run()  // card 02AB965A: a later migration, uses a function of this one
         try await m.revert(on: app1.db(.psql))
         let gone = try await db.raw("SELECT to_regclass('dms_changes')::text AS t").first()!.decode(column: "t", as: String?.self)
         XCTAssertNil(gone)

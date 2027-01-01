@@ -57,7 +57,7 @@ enum DMSSuggestions {
         var rule: UUID?
     }
 
-    static let kinds: Set<String> = ["correspondent", "type", "tag", "date", "title", "path", "amount", "note"]
+    static let kinds: Set<String> = ["correspondent", "type", "tag", "date", "title", "path", "folder", "amount", "note"]
 
     /// Liste für den Mandanten oder ein Dokument. Papierkorb-Dokumente erscheinen nicht. Reihenfolge: Dokument-bezogene Anzeige zuerst nach Konfidenz wäre nicht cursorfähig,
     /// daher `(created_at, id)`; die Oberfläche sortiert die Seite nach `confidence`.
@@ -103,9 +103,10 @@ enum DMSSuggestions {
     /// der Vorschlag passt nicht mehr (Ziel gelöscht, exklusive Tag-Gruppe belegt): 409 `suggestion_stale`; Dokument im Papierkorb: 409 `document_trashed`.
     static func accept(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSSuggestionOut {
         try await dmsTransaction(db) { tx, s in
-            // Sperrreihenfolge wie beim Klassifizieren: erst das Dokument, dann der Vorschlag
-            guard let pre = try await s.raw("SELECT document_id FROM dms_suggestions WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() else { throw DMSError.notFound }
+            // Sperrreihenfolge wie beim Klassifizieren: erst das Dokument, dann der Vorschlag; ein Ordner als Ziel noch davor (wie beim Ablegen)
+            guard let pre = try await s.raw("SELECT document_id, CASE WHEN kind = 'folder' THEN value_key END AS folder FROM dms_suggestions WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() else { throw DMSError.notFound }
             let document = try pre.decode(column: "document_id", as: UUID.self)
+            if let folder = try pre.decode(column: "folder", as: String?.self) { _ = try await s.raw("SELECT 1 AS x FROM dms_folders WHERE tenant_id = \(bind: tenant) AND id = \(bind: UUID(uuidString: folder)) FOR KEY SHARE").first() }
             guard let doc = try await s.raw("SELECT trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: document) FOR UPDATE").first() else { throw DMSError.notFound }
             guard let row = try await s.raw("""
                 SELECT kind, value::text AS value, state, source FROM dms_suggestions WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE
@@ -185,6 +186,10 @@ enum DMSSuggestions {
             let id = try ref("storage_path_id")
             guard try await exists("dms_storage_paths", id) else { throw stale }
             try await s.raw("UPDATE dms_documents SET storage_path_id = \(bind: id) WHERE tenant_id = \(bind: tenant) AND id = \(bind: document)").run()
+        case "folder":
+            let id = try ref("folder_id")
+            guard try await exists("dms_folders", id) else { throw stale }
+            try await s.raw("UPDATE dms_documents SET folder_id = \(bind: id) WHERE tenant_id = \(bind: tenant) AND id = \(bind: document)").run()
         case "date":
             guard let raw = value["doc_date"], let date = try? DMSError.date(raw, "doc_date") else { throw stale }
             try await s.raw("UPDATE dms_documents SET doc_date = \(bind: date)::text::date WHERE tenant_id = \(bind: tenant) AND id = \(bind: document)").run()

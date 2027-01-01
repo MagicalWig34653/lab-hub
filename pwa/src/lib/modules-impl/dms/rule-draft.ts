@@ -2,7 +2,8 @@ import type { DmsRule, DmsRuleInput } from '#lib/api/client';
 import type { Masters } from './masters';
 
 export const CONDITION_TYPES = ['text_contains', 'text_regex', 'filename_contains', 'filename_regex', 'sender_contains', 'source_is'] as const;
-export type ConditionType = (typeof CONDITION_TYPES)[number];
+/** `correspondent_is` is kept when a rule has it; the editor does not offer it yet. */
+export type ConditionType = (typeof CONDITION_TYPES)[number] | 'correspondent_is';
 export const SOURCES = ['upload', 'folder', 'mail', 'share_ext', 'api'] as const;
 
 /** Literal keys (the unused-text test looks for quoted keys). */
@@ -12,7 +13,8 @@ export const CONDITION_TEXT = {
 	filename_contains: 'dms.rule.cond.filename_contains',
 	filename_regex: 'dms.rule.cond.filename_regex',
 	sender_contains: 'dms.rule.cond.sender_contains',
-	source_is: 'dms.rule.cond.source_is'
+	source_is: 'dms.rule.cond.source_is',
+	correspondent_is: 'dms.rule.cond.correspondent_is'
 } as const;
 
 export const SOURCE_TEXT = {
@@ -45,6 +47,8 @@ export interface RuleDraft {
 	documentTypeId: string;
 	tagIds: string[];
 	storagePathId: string;
+	/** Carried along unchanged, so that saving does not drop it. */
+	folderId: string;
 	dateMode: 'none' | 'extracted' | 'fixed';
 	fixedDate: string;
 	titleTemplate: string;
@@ -63,6 +67,7 @@ export function emptyDraft(): RuleDraft {
 		documentTypeId: '',
 		tagIds: [],
 		storagePathId: '',
+		folderId: '',
 		dateMode: 'none',
 		fixedDate: '',
 		titleTemplate: ''
@@ -85,13 +90,14 @@ export function draftFromRule(rule: DmsRule, masters: Pick<Masters, 'types' | 't
 		match: rule.conditions.match ?? 'all',
 		conditions: rule.conditions.conditions.map((c) => ({
 			type: c.type,
-			text: (isRegex(c.type) ? c.pattern : c.value) ?? '',
+			text: c.type === 'correspondent_is' ? canon(masters.contacts, c.value) : ((isRegex(c.type) ? c.pattern : c.value) ?? ''),
 			caseSensitive: c.case_sensitive ?? false
 		})),
 		correspondentId: canon(masters.contacts, a.correspondent_id),
 		documentTypeId: canon(masters.types, a.document_type_id),
 		tagIds: (a.tag_ids ?? []).map((t) => canon(masters.tags, t)),
 		storagePathId: canon(masters.paths, a.storage_path_id),
+		folderId: a.folder_id ?? '',
 		dateMode: a.doc_date === undefined ? 'none' : a.doc_date === 'extracted' ? 'extracted' : 'fixed',
 		fixedDate: a.doc_date && a.doc_date !== 'extracted' ? a.doc_date : '',
 		titleTemplate: a.title_template ?? ''
@@ -105,6 +111,7 @@ export function draftToInput(d: RuleDraft): DmsRuleInput {
 	if (d.documentTypeId) actions.document_type_id = d.documentTypeId;
 	if (d.tagIds.length > 0) actions.tag_ids = d.tagIds;
 	if (d.storagePathId) actions.storage_path_id = d.storagePathId;
+	if (d.folderId) actions.folder_id = d.folderId;
 	if (d.dateMode === 'extracted') actions.doc_date = 'extracted';
 	if (d.dateMode === 'fixed' && d.fixedDate) actions.doc_date = d.fixedDate;
 	if (d.titleTemplate.trim()) actions.title_template = d.titleTemplate.trim();
@@ -120,7 +127,7 @@ export function draftToInput(d: RuleDraft): DmsRuleInput {
 			conditions: d.conditions.map((c) =>
 				isRegex(c.type)
 					? { type: c.type, pattern: c.text, case_sensitive: c.caseSensitive }
-					: c.type === 'source_is'
+					: c.type === 'source_is' || c.type === 'correspondent_is'
 						? { type: c.type, value: c.text, case_sensitive: false }
 						: { type: c.type, value: c.text, case_sensitive: c.caseSensitive }
 			)

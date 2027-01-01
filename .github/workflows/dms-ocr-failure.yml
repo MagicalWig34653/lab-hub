@@ -159,6 +159,21 @@ jobs:
           name: review-pictures-items
           path: ${{ runner.temp }}/shots-items/*.png
           retention-days: 3
+      - name: E2E delete a draft, credit note, refund, interface and MCP (card 4FFFA48B)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-refund
+        run: E2E_REFUND=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/invoice-refund.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the refund pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-refund
+          path: ${{ runner.temp }}/shots-refund/*.png
+          retention-days: 3
       - name: E2E backup target and "back up now" (SFTP, S3)
         if: success() || failure()
         timeout-minutes: 10

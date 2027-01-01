@@ -149,7 +149,7 @@ Die App „invoice“ nutzt dieselben `LabHubClient`/`LabHubDesign` (WP-APP-I0; 
 | WP | Lücke heute | Braucht |
 | --- | --- | --- |
 | AB1 Geräteanmeldung | umgesetzt: System-Browser, Einmalcode mit PKCE, Gerätetoken je App, Modul und Mandant (`/app-login`, `POST /api/v1/auth/device-tokens`) | M1 |
-| AB2 Änderungs-Feed | umgesetzt: `GET dms/sync/changes` (Dokumente, Stammdaten, Löschmarker, Cursor) | M2 |
+| AB2 Änderungs-Feed | umgesetzt: `GET dms/sync/changes` (Dokumente, Stammdaten, Löschmarker, Cursor; seit Karte 02AB965A auch Ordner als Art `folder` mit `parent_id`, wer `kinds` weglässt, bekommt sie mit) | M2 |
 | PA4 Miniaturen | Rolle `thumbnail` vorgesehen, nichts erzeugt sie | M2, M5 |
 | BR1–BR2 Scan-Bridge | – | M2 |
 | PA5 Ansichten/Massenbearbeitung | im Hub vorhanden (`dms/views`, `dms/documents/bulk`) | M2 (Ansichten) |
