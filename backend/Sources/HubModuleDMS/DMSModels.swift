@@ -56,6 +56,8 @@ struct DMSDocumentOut: Content, Sendable {
     var extraction: DMSExtractionOut?
     /// Detail view only: where the document came from.
     var origin: DMSOriginOut?
+    /// Detail view only (card 87B0610A): the finished record this document was filed for. Such a document cannot be deleted.
+    var filed_record: DMSFiledRecordOut?
 }
 
 /// Wert eines benutzerdefinierten Feldes (JSON-Skalar).

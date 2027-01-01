@@ -165,6 +165,7 @@ enum DMSBulk {
         case (.notFound, _): return DMSBulkResult(id: id, status: "not_found")
         case (.preconditionFailed, _): return DMSBulkResult(id: id, status: "conflict")
         case (.conflict, "document_trashed"): return DMSBulkResult(id: id, status: "trashed")
+        case (.conflict, "document_linked"): return DMSBulkResult(id: id, status: "linked")
         case (.unprocessableEntity, _): return DMSBulkResult(id: id, status: "invalid", code: e.errors.first.map { "\($0.field):\($0.code)" } ?? e.code)
         default: throw error
         }

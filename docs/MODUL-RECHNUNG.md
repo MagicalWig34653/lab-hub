@@ -114,7 +114,11 @@ Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1
 
 ## 9. Verknüpfung mit dem DMS
 
-- Ausgangsrechnung finalisiert → Event `invoice.document.finalized` → DMS legt PDF (+XML) als Dokument Typ „Ausgangsrechnung“ ab (wenn `dms` aktiv; `enhances`), setzt `retention_until`, verknüpft per `links(kind=attachment, source=rule)`.
+- **Umgesetzt (Karte 87B0610A):** Ist das PDF einer Rechnung oder Gutschrift fertig, meldet ein Trigger auf `invoice_render_states` den Beleg in derselben Transaktion in der Kerntabelle `document_filings` an (Titel, Nummer, Datum, Kunde, Betrag, Datei). Das DMS legt ihn als Dokument vom Typ „Ausgangsrechnung“ ab (`DMSRecordFiling`) und verknüpft per `links(invoice.document → dms.document, kind=attachment, source=rule)`. Die E-Rechnung steckt im PDF; die Datei (`files`) ist dieselbe, nichts wird doppelt gespeichert.
+  - Ohne aktives `dms` bleibt die Anmeldung liegen. Wird es später eingeschaltet, legt derselbe Schritt alles Liegengebliebene ab, auch Belege von vor dem Update (Migration `invoice_057`). `UNIQUE (tenant_id, record_type, record_id)` schließt Dubletten aus. Liegt dasselbe PDF schon von Hand hochgeladen vor, wird dieses Dokument verknüpft.
+  - Der Schritt läuft im Leerlauf des Workers mit `dms.ocr`. Solange der Worker andere Aufträge abarbeitet, wartet die Ablage. Ein Fehlschlag wird mit wachsendem Abstand (höchstens ein Tag) wiederholt.
+  - Die Oberfläche zeigt an der Rechnung „In docs ansehen“, im Dokument „In Rechnungen ansehen“. MCP: `invoice_get_document.filed_document_id`, `dms_get_document.filed_record`.
+  - Der Steuerberater-Export (`InvoiceAdvisorExport`) nimmt Verknüpfungen der Art `attachment` mit und enthält damit auch die abgelegten Ausgangsrechnungen.
 - Eingangsrechnung: DMS-Dokument mit Feldern aus Text/E-Rechnung → Vorschlag „Ausgabe anlegen“ (`suggestion kind=link`) → nach Bestätigung Entwurf in `invoice_expenses` + Link `evidence`.
 - Zahlung: Beleg (Quittung/Kontoauszugsseite) → `payment_proof`.
 - Alle Verknüpfungen mit Quelle, umkehrbar, auditiert; finale Belege behalten Verweis auf Dokument-ID **und** Hash, damit ein nachträgliches Löschen im DMS blockiert wird (MODUL-DMS Abschnitt 8).

@@ -614,6 +614,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceEInvoicePolicy().revert(on: database)
         try await CreateInvoiceEInvoice().revert(on: database)    // WP-R5 zuerst zurückbauen
         try await CreateInvoiceLayouts().revert(on: database)     // WP-R6d vor WP-R6c zurückbauen
+        try await CreateInvoiceDocumentFiling().revert(on: database)
         try await CreateInvoiceRender().revert(on: database)      // WP-R6c vor WP-R3 zurückbauen
         try await CreateInvoicePayments().revert(on: database)    // WP-R3 vor WP-R2 zurückbauen
         try await CreateInvoiceDocuments().revert(on: database)   // WP-R2: Belegtabellen verweisen auf die Stammdaten
@@ -624,6 +625,7 @@ final class InvoiceMasterTests: InvoiceTestBase {
         try await CreateInvoiceDocuments().prepare(on: database)
         try await CreateInvoicePayments().prepare(on: database)
         try await CreateInvoiceRender().prepare(on: database)
+        try await CreateInvoiceDocumentFiling().prepare(on: database)
         try await CreateInvoiceLayouts().prepare(on: database)
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceEInvoicePolicy().prepare(on: database)

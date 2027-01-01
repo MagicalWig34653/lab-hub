@@ -86,7 +86,8 @@ package enum LinkService {
             """).all().map(out)
     }
 
-    package static func create(tenant: UUID, actor: UUID, body: LinkBody, requestID: String, origin: Origin = .internal, on db: any Database) async throws -> LinkOut {
+    /// `actor`: nil = the system itself.
+    package static func create(tenant: UUID, actor: UUID?, body: LinkBody, requestID: String, origin: Origin = .internal, on db: any Database) async throws -> LinkOut {
         let fromType = try token(body.from_type, "from_type"), toType = try token(body.to_type, "to_type"), kind = try token(body.kind, "kind")
         guard let fromID = body.from_id else { throw ContactValidation.fail("from_id", "required") }
         guard let toID = body.to_id else { throw ContactValidation.fail("to_id", "required") }
@@ -121,10 +122,19 @@ package enum LinkService {
                             origin: origin, tenant: tenant, creating: false, on: s)
     }
 
+    /// Card 87B0610A: the reference between a finished record and the document it is filed as. It stays as long as both exist.
+    private static func isFiling(_ link: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
+        try await s.raw("""
+            SELECT 1 AS x FROM links l JOIN document_filings f ON f.tenant_id = l.tenant_id AND f.record_type = l.from_type AND f.record_id = l.from_id AND f.document_id = l.to_id
+            WHERE l.tenant_id = \(bind: tenant) AND l.id = \(bind: link) AND l.kind = 'attachment' LIMIT 1
+            """).first() != nil
+    }
+
     /// Entfernt eine aktive Verknüpfung (`removed_at`). Unbekannt, fremd oder schon entfernt: 404.
     package static func remove(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, origin: Origin = .internal, on db: any Database) async throws {
         try await inTransaction(db) { s in
             try await guardLinkEnds(id, tenant: tenant, active: true, origin: origin, on: s)
+            if case .external = origin, try await isFiling(id, tenant: tenant, on: s) { throw HubError(.conflict, "document_linked") }
             guard let row = try await s.raw("""
                 UPDATE links SET removed_at = now(), removed_by = \(bind: actor) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) AND removed_at IS NULL RETURNING kind
                 """).first() else { throw HubError(.notFound, "not_found") }

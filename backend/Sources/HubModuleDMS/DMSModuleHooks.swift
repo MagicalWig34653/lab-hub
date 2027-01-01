@@ -41,7 +41,10 @@ extension DMSModule {
     public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
         let verifyHours = DMSVerifySchedule.intervalHours(environment), exportDays = DMSExportExpiry.retentionDays(environment)
         let changeDays = DMSChangeFeed.retentionDays(environment)
-        return [DMSImport.kind: { s in
+        let limits = DMSSourceLimits.base(environment: environment)
+        return [// Card 87B0610A: with the kind that reads the documents afterwards, so every worker that can finish them also files them.
+                DMSOCR.kind: { s in try await DMSRecordFiling.run(limits: limits, on: s) },
+                DMSImport.kind: { s in
                     try await DMSImport.sweepOrphans(s)
                     try await DMSImportFollowUp.run(on: s)
                 },

@@ -937,6 +937,7 @@ final class DMSTests: DMSTestBase {
 
         let migration = CreateDMSCore()
         try await CreateDMSFolders().revert(on: app1.db(.psql)) // card 02AB965A
+        try await CreateDMSRecordFiling().revert(on: app1.db(.psql))
         try await CreateDMSDocumentOrigin().revert(on: app1.db(.psql)) // card E48E431C
         try await CreateDMSSettings().revert(on: app1.db(.psql)) // Karte 22D52A15: Einstellungen (Betreiber, Mandant)
         try await CreateDMSAISuggestionKinds().revert(on: app1.db(.psql)) // Abnahme f-d23b8dbb: Betrag und Notiz zuerst
@@ -979,6 +980,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSAISuggestionKinds().prepare(on: app1.db(.psql))
         try await CreateDMSSettings().prepare(on: app1.db(.psql))
         try await CreateDMSDocumentOrigin().prepare(on: app1.db(.psql))
+        try await CreateDMSRecordFiling().prepare(on: app1.db(.psql))
     }
 }
 
