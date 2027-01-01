@@ -254,9 +254,12 @@ final class WebhookTests: WebhookTestBase {
 
     func testSSRF_internalAndPlainTargetsAreRefusedWithoutConfiguration() throws {
         let strict = NetworkTargetPolicy()
-        for raw in ["https://127.0.0.1/hook", "https://127.1/hook", "https://[::1]/hook", "https://169.254.169.254/latest", "https://10.0.0.5/x",
-                    "https://2130706433/x", "https://localhost/x", "https://printer.local/x"] {
+        for raw in ["https://127.0.0.1/hook", "https://127.1/hook", "https://[::1]/hook", "https://169.254.169.254/latest",
+                    "https://2130706433/x", "https://localhost/x"] {
             XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) { XCTAssertEqual($0 as? NetworkTargetError, .notAllowed, raw) }
+        }
+        for raw in ["https://10.0.0.5/x", "https://printer.local/x"] {
+            XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) { XCTAssertEqual($0 as? NetworkTargetError, .localNetworkBlocked, raw) }
         }
         let http = "http://hooks.example.org/x"
         XCTAssertThrowsError(try WebhookTarget.validate(http, policy: strict)) {
