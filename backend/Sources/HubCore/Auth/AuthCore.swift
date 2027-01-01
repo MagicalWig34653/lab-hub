@@ -95,6 +95,14 @@ extension Application {
 }
 
 /// Datenbank-Transaktion mit SQL-Zugriff.
+/// A request that hands out a new access waits here for a running block or sign-out and then asks again: the session was checked
+/// before the transaction. Two statements, because the second one has to see what the other transaction committed.
+func holdSession(_ session: UUID, of user: UUID, on s: any SQLDatabase) async throws {
+    guard try await s.raw("SELECT 1 AS x FROM users WHERE id = \(bind: user) AND disabled_at IS NULL FOR SHARE").first() != nil,
+          try await s.raw("SELECT 1 AS x FROM sessions WHERE id = \(bind: session) AND user_id = \(bind: user) AND revoked_at IS NULL").first() != nil
+    else { throw HubError(.unauthorized, "unauthorized") }
+}
+
 func inTransaction<T: Sendable>(_ db: any Database, _ body: @escaping @Sendable (any SQLDatabase) async throws -> T) async throws -> T {
     try await db.transaction { tx in try await body(try sql(tx)) }
 }

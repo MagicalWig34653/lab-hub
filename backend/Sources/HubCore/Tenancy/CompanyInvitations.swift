@@ -110,7 +110,8 @@ extension TenancyService {
               try await s.raw("SELECT 1 AS x FROM users WHERE id = \(bind: user) AND disabled_at IS NULL FOR SHARE").first() != nil else { throw invalid }
         guard try await s.raw("INSERT INTO memberships (tenant_id, user_id, role) VALUES (\(bind: tenant), \(bind: user), \(bind: role.rawValue)) ON CONFLICT DO NOTHING RETURNING user_id").first() != nil
         else { throw HubError(.conflict, "already_member") }
-        guard try await s.raw("UPDATE invitations SET used_at = now(), used_by = \(bind: user) WHERE id = \(bind: invitation) AND used_at IS NULL AND expires_at > now() RETURNING id").first() != nil
+        // clock_timestamp: now() is the start of this transaction, and the invitation may have been withdrawn while it waited.
+        guard try await s.raw("UPDATE invitations SET used_at = now(), used_by = \(bind: user) WHERE id = \(bind: invitation) AND used_at IS NULL AND expires_at > clock_timestamp() RETURNING id").first() != nil
         else { throw invalid }
         // No older invitation may let the account back in after it left.
         try await s.raw("UPDATE invitations SET expires_at = now() WHERE tenant_id = \(bind: tenant) AND user_id = \(bind: user) AND used_at IS NULL AND expires_at > now()").run()
