@@ -7423,6 +7423,12 @@ components:
             - number_conflict
             - passkey_invalid
             - backup_off
+            - feedback_ended
+            - feedback_image_failed
+            - feedback_unavailable
+            - feedback_unclear
+            - todolino_refused
+            - todolino_unreachable
             - payload_too_large
             - export_too_large
             - payment_allocated

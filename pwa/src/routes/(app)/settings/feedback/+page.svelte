@@ -27,7 +27,7 @@
 	let removeError = $state<string | null>(null);
 
 	const needsAddress = $derived(!!status && (!status.connected || status.ended));
-	const state = $derived(
+	const stage = $derived(
 		!status?.connected ? 'off' : status.ended ? 'ended' : status.unreachable ? 'unreachable' : status.project ? 'on' : status.projects.length ? 'choose' : 'none'
 	);
 
@@ -77,7 +77,7 @@
 			window.location.assign(url);
 		} catch (e) {
 			busy = false;
-			const code = e instanceof ApiError ? e.errors.find((entry) => entry.field === 'address')?.code : undefined;
+			const code = e instanceof ApiError ? e.fieldErrors.find((entry) => entry.field === 'address')?.code : undefined;
 			if (code) {
 				addressError = tx(`fbset.address.${code}`);
 				document.getElementById('feedback-address')?.focus();
@@ -131,11 +131,11 @@
 		<Card.Header><Card.Title><h2 class="panel-title">{t('fbset.title')}</h2></Card.Title></Card.Header>
 		<Card.Content>
 			<div class="space-y-5">
-				<div role="status" class="space-y-1 text-sm" data-testid="feedback-state" data-state={state}>
-					<p class="font-semibold {state === 'ended' || state === 'unreachable' ? 'text-destructive' : ''}">{t(`fbset.state.${state}`)}</p>
-					<p>{t(`fbset.stateText.${state}`, { project: status.project?.name ?? '' })}</p>
+				<div role="status" class="space-y-1 text-sm" data-testid="feedback-state" data-state={stage}>
+					<p class="font-semibold {stage === 'ended' || stage === 'unreachable' ? 'text-destructive' : ''}">{t(`fbset.state.${stage}`)}</p>
+					<p>{t(`fbset.stateText.${stage}`, { project: status.project?.name ?? '' })}</p>
 				</div>
-				{#if state === 'unreachable'}
+				{#if stage === 'unreachable'}
 					<Button type="button" variant="outline" onclick={load} data-testid="feedback-check">{t('common.retry')}</Button>
 				{/if}
 

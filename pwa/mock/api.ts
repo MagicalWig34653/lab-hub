@@ -1,4 +1,4 @@
-import { createMockFeedback } from './feedback';
+import { createMockFeedback } from './feedback.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createDmsMock, type SeedExtraction } from './dms.ts';

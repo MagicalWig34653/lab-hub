@@ -104,7 +104,7 @@
 			await show('sent', 'feedback-sent');
 		} catch (e) {
 			// after the end of the sign-in this panel comes back with everything still in it
-			if (e instanceof ApiError && e.errors.some((entry) => entry.field === 'message')) messageError = errorMessage(e);
+			if (e instanceof ApiError && e.fieldErrors.some((entry) => entry.field === 'message')) messageError = errorMessage(e);
 			else error = errorMessage(e);
 		} finally {
 			busy = false;
