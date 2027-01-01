@@ -59,7 +59,9 @@ enum DMSSavedViews {
         for (key, value) in raw {
             guard filterKeys.contains(key) else { throw DMSError.invalid("filter.\(key)", "unknown_field") }
             guard case .string(let text) = value else { throw DMSError.invalid("filter.\(key)", "wrong_type") }
-            guard text.count <= 500 else { throw DMSError.invalid("filter.\(key)", "too_long") }
+            // The tags are a list of ids; the length only keeps the address of the view usable.
+            let most = key == "tags" ? 8_000 : 500
+            guard text.count <= most else { throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "filter.\(key)", code: "too_long", max: most)]) }
             filter[key] = text
         }
         let json = String(decoding: try JSONEncoder().encode(filter), as: UTF8.self)
@@ -134,11 +136,12 @@ struct DMSBulkOut: Content, Sendable {
 }
 
 enum DMSBulk {
+    /// One block. The user has no upper limit: the web app sends as many blocks as the selection needs and shows the progress.
     static let maxDocuments = 200
 
     private static func checkTargets(_ documents: [DMSBulkTarget]) throws {
         guard !documents.isEmpty else { throw DMSError.invalid("documents", "required") }
-        guard documents.count <= maxDocuments else { throw DMSError.invalid("documents", "too_many") }
+        guard documents.count <= maxDocuments else { throw HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: "documents", code: "too_many", max: maxDocuments)]) }
         guard Set(documents.map(\.id)).count == documents.count else { throw DMSError.invalid("documents", "duplicate") }
     }
 

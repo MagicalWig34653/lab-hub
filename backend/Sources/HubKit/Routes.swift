@@ -13,6 +13,7 @@ public func routes(_ app: Application) throws {
     registerVersionRoute(app)
     registerAuthRoutes(app)
     registerTenancyRoutes(app)
+    registerUserRoutes(app)
     try registerModuleRoutes(app)
     registerContactRoutes(app)
     registerApiTokenRoutes(app)  // WP-D4

@@ -3,7 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
-import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { MOCK_OPEN_REQUEST, MOCK_SETUP_TOKEN } from '../mock/api';
 
 // Karte 7D0C2DE4 (Abnahme f-d23b8dbb): consent page for AI clients (OAuth) and the token page for MCP, against the mock backend. Synthetic data only.
 // E2E_SHOTS=<dir> additionally writes captioned pictures (phone and desktop, light and dark) for the acceptance report.
@@ -161,7 +161,8 @@ test('AK-OA consent: nothing this account may grant says who can', async ({ page
 // Card CFEFB4A7 (acceptance): access for the whole hub and access for one tenant stand apart, on consent and in the list.
 test('AK-OA consent and list: the tenant choice belongs only to the tenant access', async ({ page, context }) => {
 	await bootstrap(page, context);
-	const access = (name: string, instance: boolean) => ({ name, instance, selected: !instance });
+	const { memberships } = await (await page.request.get('/api/v1/auth/session')).json();
+	const access = (name: string, instance: boolean) => ({ name, instance, selected: !instance, tenants: instance ? [] : [memberships[0].tenant_id] });
 	await page.route(`**/api/v1/auth/oauth/requests/${REQUEST}`, (route) =>
 		route.fulfill({ json: { id: REQUEST, client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: '2099-01-01T00:00:00Z',
 			scopes: [access('backup.read', true), access('backup.run', true), access('dms.read', false)] } })
@@ -279,4 +280,136 @@ test('a tenant owner without the document module can revoke webhook access', asy
 	} finally {
 		await other.close();
 	}
+});
+
+// Card 825D5F5B: only what fits the company, changing access is never preselected, single rights can be withdrawn.
+
+/** A company of the same person with the invoice module only. */
+async function invoiceCompany(page: Page): Promise<{ id: string; setInvoice: (enabled: boolean) => Promise<void> }> {
+	const headers = { 'X-CSRF-Token': (await (await page.request.get('/api/v1/auth/session')).json()).csrf_token as string };
+	const { id } = await (await page.request.post('/api/v1/tenants', { headers, data: { name: 'Birkenhof GmbH' } })).json();
+	const setInvoice = async (enabled: boolean) => {
+		expect((await page.request.put(`/api/v1/tenants/${id}/modules/invoice`, { headers, data: { enabled } })).status()).toBe(200);
+	};
+	await setInvoice(true);
+	return { id, setInvoice };
+}
+
+test('consent offers only the access of the chosen company and follows a change of the company', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const { id: birkenhof } = await invoiceCompany(page);
+	const posted: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes('/decision')) posted.push(r.postData() ?? '');
+	});
+	await page.goto(`/oauth-consent?request=${MOCK_OPEN_REQUEST}`);
+	const company = page.getByTestId('oauth-tenant');
+	await expect(company.locator('option:checked')).toHaveText('Meine Firma');
+	await expect(page.getByTestId('oauth-scope-dms.read')).toBeChecked();
+	await expect(page.locator('[data-testid^="oauth-scope-invoice."]')).toHaveCount(0);
+
+	await company.selectOption(birkenhof);
+	await expect(page.locator('[data-testid^="oauth-scope-dms."]')).toHaveCount(0);
+	for (const read of ['customers.read', 'documents.read', 'items.read']) await expect(page.getByTestId(`oauth-scope-invoice.${read}`)).toBeChecked();
+	for (const change of ['customers.write', 'documents.finalize', 'items.write']) await expect(page.getByTestId(`oauth-scope-invoice.${change}`)).not.toBeChecked();
+	await page.getByTestId('oauth-scope-invoice.items.write').check();
+
+	// a company without a fitting module: explained, nothing to send
+	await company.selectOption({ label: 'Zweite Firma' });
+	await expect(page.locator('[data-testid^="oauth-scope-"]')).toHaveCount(0);
+	await expect(page.getByTestId('oauth-no-module')).toContainText('Zweite Firma');
+	await expect(page.getByTestId('oauth-allow')).toBeDisabled();
+	await noSeriousA11y(page);
+
+	// back again: the change ticked before is gone, and the docs company connects without unticking anything
+	await company.selectOption(birkenhof);
+	await expect(page.getByTestId('oauth-scope-invoice.items.write')).not.toBeChecked();
+	await company.selectOption({ label: 'Meine Firma' });
+	await page.getByTestId('oauth-allow').click();
+	await expect(page).toHaveURL(/code=synthetic-code/);
+	expect(JSON.parse(posted[0]).scopes).toEqual(['dms.read', 'dms.suggest']);
+});
+
+test('a module switched off while the page is open: the message names module and access, the list follows', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const { id, setInvoice } = await invoiceCompany(page);
+	await page.goto(`/oauth-consent?request=${MOCK_OPEN_REQUEST}`);
+	await page.getByTestId('oauth-tenant').selectOption(id);
+	await page.getByTestId('oauth-scope-invoice.documents.read').uncheck();
+	await page.getByTestId('oauth-scope-invoice.customers.read').uncheck();
+	await setInvoice(false);
+	await page.getByTestId('oauth-allow').click();
+	const alert = page.getByTestId('oauth-consent').getByTestId('error-banner');
+	await expect(alert).toContainText('„invoice“');
+	await expect(alert).toContainText('Artikel lesen');
+	await expect(alert).toContainText('Birkenhof GmbH');
+	await expect(alert).not.toContainText('Kunden lesen');
+	await expect(page.getByTestId('oauth-no-module')).toBeVisible();
+});
+
+test('single rights are withdrawn in the list; withdrawing the last one ends the connection', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const sent: unknown[] = [];
+	page.on('request', (r) => {
+		if (r.method() === 'PATCH') sent.push(r.postDataJSON());
+	});
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	await page.getByTestId('oauth-allow').click();
+	await expect(page).toHaveURL(/code=synthetic-code/);
+	await page.goto('/dms/tokens');
+	const row = page.getByTestId('grant-row');
+	const dialog = page.getByTestId('grant-edit-dialog');
+	await page.getByRole('button', { name: 'Rechte ändern: Claude Code' }).click();
+	await expect(dialog).toContainText('neu verbindest');
+	await expect(dialog.getByRole('heading')).toHaveText('Rechte von Claude Code ändern');
+	await expect(dialog.getByTestId('grant-edit-dialog-confirm')).toBeDisabled();
+	await dialog.getByLabel('Dokumente lesen').uncheck();
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		await noSeriousA11y(page);
+	}
+	await dialog.getByTestId('grant-edit-dialog-confirm').click();
+	await expect(dialog).toBeHidden();
+	await expect(row).not.toContainText('Dokumente lesen');
+	await expect(row).toContainText('Änderungen an Dokumenten vorschlagen');
+	expect(sent).toEqual([{ withdraw_scopes: ['dms.read'] }]);
+
+	await page.getByTestId('grant-edit').click();
+	await dialog.getByLabel('Änderungen an Dokumenten vorschlagen').uncheck();
+	await expect(dialog.getByTestId('grant-edit-last')).toContainText('Verbindung');
+	await dialog.getByRole('button', { name: 'Widerrufen' }).click();
+	await expect(page.getByTestId('grants-empty')).toBeVisible();
+});
+
+test('a failed withdrawal keeps the dialog and the rights', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto(`/oauth-consent?request=${REQUEST}`);
+	await page.getByTestId('oauth-allow').click();
+	await expect(page).toHaveURL(/code=synthetic-code/);
+	await page.goto('/dms/tokens');
+	await page.route('**/api/v1/auth/oauth/grants/*', (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal_error"}' }));
+	await page.getByTestId('grant-edit').click();
+	const dialog = page.getByTestId('grant-edit-dialog');
+	await dialog.getByLabel('Dokumente lesen').uncheck();
+	await dialog.getByTestId('grant-edit-dialog-confirm').click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(dialog.getByLabel('Dokumente lesen')).not.toBeChecked();
+	await dialog.getByTestId('grant-edit-dialog-cancel').click();
+	await expect(page.getByTestId('grant-row')).toContainText('Dokumente lesen');
+});
+
+test('the token form starts over in the new company: no access of the old one stays chosen', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const { id } = await invoiceCompany(page);
+	await page.goto('/dms/tokens');
+	await page.getByTestId('token-scope').selectOption('bridge');
+	const headers = { 'X-CSRF-Token': (await (await page.request.get('/api/v1/auth/session')).json()).csrf_token as string };
+	await page.getByTestId('tenant-switch').selectOption(id);
+	// the page belongs to the document module: without it there is no form at all
+	await expect(page.getByTestId('module-disabled')).toBeVisible();
+	await expect(page.getByTestId('token-form')).toHaveCount(0);
+	expect((await page.request.put(`/api/v1/tenants/${id}/modules/dms`, { headers, data: { enabled: true } })).status()).toBe(200);
+	await page.reload();
+	await expect(page.getByTestId('token-scope')).toHaveValue('upload');
+	await expect(page.getByTestId('token-hint')).toContainText('Birkenhof GmbH');
 });

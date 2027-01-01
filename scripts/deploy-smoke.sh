@@ -239,6 +239,29 @@ smoke_backup_host_path() { # NODE
   run "update.sh --force: Volume-Ziel läuft wieder" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
 }
 
+# Card 7DBE565C: a target on a disk that is too small, in the running stack. The service refuses and says so in the database, the
+# upgrade is not started and nothing is stopped. Needs root to mount the small disk, so only in the throw-away swarm.
+smoke_backup_no_space() {
+  local dir=/srv/labhub-klein i before
+  say "== Zu wenig Platz am Sicherungsziel"
+  mkdir -p "$dir"; mount -t tmpfs -o size=300m tmpfs "$dir"
+  run "settings.sh --set BACKUP_TARGET=$dir" "$D/deploy/swarm/settings.sh" --set "BACKUP_TARGET=$dir"
+  run "update.sh --force mit zu kleinem Ziel" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  psql_net "update backup_status set requested_at = now()" >/dev/null
+  for ((i = 0; i < 40; i++)); do [ "$(psql_net 'select failure from backup_status')" != space ] || break; sleep 3; done
+  [ "$(psql_net "select failure || ' ' || space_place || ' ' || (space_needed_bytes > space_free_bytes) from backup_status")" = "space target true" ] \
+    && ok "Dienst lehnt ab, Grund für die App steht in der Datenbank" || { fail "backup_status: $(psql_net 'select * from backup_status')"; docker service logs --tail 20 "${STACK}_backup" >&2 || true; }
+  [ -z "$(ls -A "$dir")" ] && ok "nichts angefangen, nichts liegt herum" || fail "im Ziel liegt: $(ls -A "$dir")"
+  before="$(docker service inspect "${STACK}_db" --format '{{.Version.Index}}')"
+  refused "update.sh --pg-major 18 ohne Platz abgelehnt" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --pg-major 18 --yes
+  grep -q 'Zu wenig Platz am Ziel' "$W/last.log" && grep -q 'Nicht begonnen' "$W/last.log" && ! grep -q 'Anwendung anhalten' "$W/last.log" \
+    && ok "Upgrade nennt den fehlenden Platz und hält nichts an" || { fail "Meldung beim Upgrade"; show "$W/last.log"; }
+  [ "$(docker service inspect "${STACK}_db" --format '{{.Version.Index}}')" = "$before" ] && marker_ok "nach der Ablehnung" || fail "Datenbank wurde angefasst"
+  run "settings.sh --unset BACKUP_TARGET" "$D/deploy/swarm/settings.sh" --unset BACKUP_TARGET
+  run "update.sh --force: Ziel mit Platz" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  umount "$dir" 2>/dev/null || true
+}
+
 smoke_db_operations() {
   local before limit node
   say "== Aufbewahrung, Ziel und Abstand über settings.sh"
@@ -253,6 +276,8 @@ smoke_db_operations() {
   [ "$limit" = 1073741824 ] && ok "auto: kleiner Bestand bekommt 1G" || fail "auto-Speichergrenze: $limit"
   grep -q 'Bestand [0-9]* MB' "$W/last.log" && ok "Grenze aus der gemessenen Größe" || { fail "Größe nicht gemessen"; show "$W/last.log"; }
   marker_ok "nach den Einstellungen"
+
+  [ -z "${LH_SMOKE_DB_NODE:-}" ] || smoke_backup_no_space
 
   say "== PostgreSQL 17 -> 18 mit update.sh"
   before="$(service_backups | wc -l | tr -d ' ')"

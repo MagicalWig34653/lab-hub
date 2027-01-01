@@ -66,10 +66,21 @@ deploy/swarm/update.sh --force
 
 Nur ein Rechner, ohne Swarm (Compose)? Dann gilt [DEPLOYMENT.md](DEPLOYMENT.md), Abschnitt 6; das Token erzeugt man dort selbst.
 
+### Weitere Personen
+
+1. **Einstellungen → Nutzer → Nutzer hinzufügen:** Name eintragen, Link erzeugen und weitergeben. Der Link gilt 7 Tage und nur
+   einmal. Die Person wählt damit ihre Kennung und legt ihren Passkey an.
+2. Ohne Firma bietet ihr die Startseite an, eine eigene anzulegen. Sie ist dann ihr einziger Inhaber; der Betreiber sieht davon
+   nur die Anzahl ihrer Firmen. Das lässt sich je Person abschalten.
+3. In eine vorhandene Firma lädt deren Inhaber unter **Einstellungen → Mitglieder** ein: mit der Kennung, wenn es das Konto schon
+   gibt, sonst mit dem Link.
+4. Gerät verloren? **Nutzer → ••• → Neuen Anmelde-Link erzeugen**. Alle Sitzungen und Apps der Person enden, die Person sieht den
+   Vorgang unter **Passkeys und Recovery**. Sperren, Überall abmelden, Betreiberrecht und Löschen stehen im selben Menü.
+
 ### Zweite Firma und Kunden
 
-1. **Einstellungen → Firmen:** Namen eintragen, anlegen, „Inhaber einladen“ und den Link weitergeben. Der Link gilt für ein neues
-   Konto. Danach kann der Betreiber die Firma verlassen und sieht nichts mehr von ihr.
+1. **Einstellungen → Firmen:** Namen eintragen, anlegen, „Inhaber einladen“ und den Link weitergeben. Hat die Person schon ein
+   Konto, trägst du dort ihre Kennung ein. Danach kann der Betreiber die Firma verlassen und sieht nichts mehr von ihr.
 2. Der Inhaber schaltet unter **Einstellungen → Module** das Modul **invoice** (Rechnungen) ein. Seine Seiten stehen danach
    im Menü unter „Rechnungen“.
 3. **Kunden → Aus Totals übernehmen:** Totals beenden, die Totals-Datenbank im Finder mit der rechten Maustaste komprimieren und die

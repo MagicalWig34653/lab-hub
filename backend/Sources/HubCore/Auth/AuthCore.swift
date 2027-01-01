@@ -14,6 +14,8 @@ public struct AuthSettings: Sendable {
     public var sessionTTL = 30 * 24 * 3600
     public var recoverySessionTTL = 1800
     public var invitationTTL = 7 * 24 * 3600
+    /// Company invitations one person may send per hour.
+    public var invitationLimit = 30
     public var rateLimitMax = 20
     public var rateLimitWindow = 60
     /// WP-H6: Proxys, denen `X-Forwarded-For` geglaubt wird (Standard: keine).
@@ -38,6 +40,8 @@ package struct AuthUser: Sendable {
     let handle: String
     let displayName: String
     let isOperator: Bool
+    /// May found an own company while belonging to none (card 093FA4B6); tokens never found one.
+    var mayCreateCompany = false
 }
 
 package struct AuthContext: Sendable {
@@ -91,6 +95,14 @@ extension Application {
 }
 
 /// Datenbank-Transaktion mit SQL-Zugriff.
+/// A request that hands out a new access waits here for a running block or sign-out and then asks again: the session was checked
+/// before the transaction. Two statements, because the second one has to see what the other transaction committed.
+func holdSession(_ session: UUID, of user: UUID, on s: any SQLDatabase) async throws {
+    guard try await s.raw("SELECT 1 AS x FROM users WHERE id = \(bind: user) AND disabled_at IS NULL FOR SHARE").first() != nil,
+          try await s.raw("SELECT 1 AS x FROM sessions WHERE id = \(bind: session) AND user_id = \(bind: user) AND revoked_at IS NULL").first() != nil
+    else { throw HubError(.unauthorized, "unauthorized") }
+}
+
 func inTransaction<T: Sendable>(_ db: any Database, _ body: @escaping @Sendable (any SQLDatabase) async throws -> T) async throws -> T {
     try await db.transaction { tx in try await body(try sql(tx)) }
 }

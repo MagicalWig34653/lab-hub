@@ -65,6 +65,8 @@ export interface MockDoc {
 	retention_override: string | null;
 	/** Origin (contract `DmsDocumentSource`). */
 	source: string;
+	/** Further details of the contract's `DmsOrigin` (Paperless number, mail head lines, person). */
+	origin?: Record<string, unknown>;
 	/** Recognition result (WP-D7 shape); visible once processing is done. */
 	extraction?: MockExtraction | null;
 	/** Mail document: the original is `message/rfc822`, the protected HTML part is a derivative. */
@@ -259,6 +261,7 @@ export function createDmsMock() {
 		}
 		if (detail) {
 			out.tag_ids = doc.tag_ids;
+			out.origin = { kind: doc.source, at: doc.created_at, file_name: doc.file.name, ...doc.origin };
 			out.fields = doc.fields;
 			out.files = [
 				{ role: 'original', mime: doc.file.mime, size_bytes: doc.file.bytes.length, sha256: doc.file.sha256, page_count: 1, original_name: doc.file.name }
@@ -308,7 +311,7 @@ export function createDmsMock() {
 		if (!ctx.permissions.includes(permission)) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
 	}
 
-	function search(d: TenantData, ctx: DmsContext) {
+	function searchMatches(d: TenantData, ctx: DmsContext) {
 		const q = (ctx.query.get('q') ?? '').trim();
 		if (q.length > 200) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -336,7 +339,11 @@ export function createDmsMock() {
 		}
 		const newestFirst = [...matched].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
 		// WP-D9: same extraction/source/suggestion filters and sorting as the list; `relevance` (default) = newest first in the mock.
-		const sorted = sortList(docFilter(d, extractionFilter(newestFirst, ctx), ctx), ctx);
+		return { tokens, snippets, sorted: sortList(docFilter(d, extractionFilter(newestFirst, ctx), ctx), ctx) };
+	}
+
+	function search(d: TenantData, ctx: DmsContext) {
+		const { tokens, snippets, sorted } = searchMatches(d, ctx);
 		const result = page(
 			sorted.map((doc) => {
 				const pub = publicDoc(d, doc, false);
@@ -547,6 +554,8 @@ export function createDmsMock() {
 
 		if (m === 'POST' && resource === 'uploads') return upload(d, ctx), true;
 		if (m === 'GET' && resource === 'stats' && !id) return need(ctx, 'dms.document.read'), ctx.send(200, stats(d, ctx)), true;
+		if (m === 'GET' && resource === 'search' && id === 'selection')
+			return need(ctx, 'dms.document.read'), ctx.send(200, { items: searchMatches(d, ctx).sorted.map(({ id, rev, title }) => ({ id, rev, title })) }), true;
 		if (m === 'GET' && resource === 'search') return need(ctx, 'dms.document.read'), ctx.send(200, search(d, ctx)), true;
 
 		// WP-PA5: saved views and bulk editing (same rules as the backend: rev per document, one result each)
@@ -755,7 +764,7 @@ export function createDmsMock() {
 	function seed(
 		tenantId: string,
 		count: number,
-		options: { expire_exports?: boolean; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
+		options: { expire_exports?: boolean; tag_name?: string; status?: MockDoc['status']; origin?: Record<string, unknown>; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
 	) {
 		const d = tenantData(tenantId);
 		// WP-PA7: the retention period of the finished exports has passed (the hub removed the ZIP).
@@ -771,13 +780,13 @@ export function createDmsMock() {
 				document_type_id: options.type_name ? (d.types.find((t) => t.name === options.type_name)?.id ?? null) : null,
 				correspondent_id: null,
 				asn: null,
-				status: 'needs_review',
+				status: options.status ?? 'needs_review',
 				trashed_at: options.trashed ? at : null,
 				trash_reason: options.trashed ? 'Seed' : null,
 				created_at: at,
 				updated_at: at,
 				rev: 1,
-				tag_ids: [],
+				tag_ids: d.tags.filter((t) => t.name === options.tag_name).map((t) => t.id),
 				fields: {},
 				file: { mime: 'application/pdf', bytes: Buffer.from('%PDF-1.4 seed'), sha256: randomUUID(), name: 'seed.pdf' },
 				text: options.tamper ? 'MOCK-TAMPER seed' : 'seed',
@@ -788,6 +797,7 @@ export function createDmsMock() {
 				legal_hold: false,
 				retention_override: null,
 				source: options.source ?? 'upload',
+				origin: options.origin,
 				notes: options.notes?.map((n) => ({ ...n, id: randomUUID(), created_at: at })),
 				extraction: ex
 					? {

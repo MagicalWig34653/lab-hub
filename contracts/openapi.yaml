@@ -179,7 +179,7 @@ paths:
       summary: Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
       description: >-
         Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist
-        (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+        (sonst 404 module_disabled; errors nennt je betroffenem Scope das Modul: field = Scope, code = Modul). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -226,6 +226,38 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/OAuthGrant" } }
         "401": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/oauth/grants/{id}:
+    patch:
+      operationId: narrowOauthGrant
+      summary: Einzelne Rechte eines verbundenen KI-Clients entziehen; wirkt sofort, auch auf ausgestellte Token
+      description: >-
+        Nur mit Sitzung und nur zum Entziehen; weitere Rechte gibt es nur ueber neues Verbinden. Scopes, die der Client nicht hat, werden uebergangen.
+        Bleibt kein Recht uebrig, ist die Freigabe widerrufen (scopes ist dann leer).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [withdraw_scopes]
+              properties:
+                withdraw_scopes: { type: array, minItems: 1, maxItems: 64, items: { type: string } }
+      responses:
+        "200":
+          description: Verbleibende Rechte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopes]
+                properties:
+                  scopes: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: revokeOauthGrant
       summary: Freigabe widerrufen (alle Token des Clients enden sofort); idempotent
@@ -371,6 +403,39 @@ paths:
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/invitations/lookup:
+    post:
+      operationId: lookupInvitation
+      summary: What a one-time link leads to, without using it (public, rate-limited)
+      description: >-
+        company: joins a company, with a new account or (signed in) with the existing one. account: first sign-in of an account the
+        operator added. login: a further passkey for an existing account. Unknown, used, expired and withdrawn links answer 410 alike.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_token]
+              properties:
+                invite_token: { type: string }
+      responses:
+        "200":
+          description: Purpose of the link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, expires_at]
+                properties:
+                  kind: { type: string, enum: [company, account, login] }
+                  company: { type: string }
+                  role: { $ref: "#/components/schemas/Role" }
+                  display_name: { type: string }
+                  expires_at: { type: string, format: date-time }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/register/verify:
     post:
       operationId: registerVerify
@@ -507,10 +572,11 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createTenant
-      summary: Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner.
+      summary: Mandant anlegen; der Aufrufer wird Owner. Betreiber jederzeit, alle anderen nur ohne eigene Firma.
       description: >-
+        Wer kein Betreiber ist, braucht may_create_company und darf noch zu keinem Mandanten gehören (sonst 403).
         Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber
-        seine eigene Mitgliedschaft beenden (DELETE members/{user} mit der eigenen ID) und sieht den Mandanten nicht mehr.
+        seine eigene Mitgliedschaft beenden (DELETE membership) und sieht den Mandanten nicht mehr.
       security: [{ bearer: [] }, { cookie: [] }]
       requestBody:
         required: true
@@ -622,11 +688,57 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/membership:
+    delete:
+      operationId: leaveTenant
+      summary: End the own membership (every role); the last owner stays (409 last_owner)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "204": { description: Left }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invitations/{invitation}:
+    delete:
+      operationId: withdrawInvitation
+      summary: Withdraw an open invitation and its link (permission tenant.member.invite)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Withdrawn }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invitations:
+    get:
+      operationId: listInvitations
+      summary: Open invitations of the company (permission tenant.member.invite)
+      description: Never tells whether an account with the handle exists, or whether it declined.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Open invitations, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CompanyInvitation" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createInvitation
       summary: Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-      description: Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf.
+      description: Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf. Mit handle findet ein vorhandenes Konto die Einladung nach der Anmeldung; die Antwort ist dieselbe, ob es das Konto gibt oder nicht, und enthält immer auch den Link. Eine offene Einladung für dieselbe Kennung wird ersetzt. Je Person höchstens 30 Einladungen je Stunde (429).
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -637,6 +749,7 @@ paths:
             schema:
               type: object
               properties:
+                handle: { type: string, description: Handle of an existing account }
                 role: { $ref: "#/components/schemas/Role" }
                 expires_in_hours: { type: integer, minimum: 1, maximum: 720 }
       responses:
@@ -653,10 +766,13 @@ paths:
                   expires_at: { type: string, format: date-time }
                   role: { $ref: "#/components/schemas/Role" }
                   link: { type: string }
+                  handle: { type: string }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/webhooks:
     get:
       operationId: listWebhooks
@@ -685,8 +801,10 @@ paths:
         Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern
         X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)).
         Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s,
-        1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der
-        Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[] für url: invalid, https_required (gültige HTTP-Adresse bei HTTPS-Vorgabe), target_not_allowed, secret_key_missing.
+        1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Ziele im Internet nur
+        per https. Geräte im eigenen Netz (private Netze, Tailscale, IPv6-ULA) sind erlaubt, auch per http, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=false.
+        Loopback, Link-Local, reservierte Adressen und http ins Internet nur mit WEBHOOK_ALLOW_INTERNAL_TARGETS=true.
+        Fehlercodes in errors[] für url: invalid, https_required (HTTP-Adresse, die nicht nachweislich im eigenen Netz liegt), target_not_allowed (der Hub selbst oder eine reservierte Adresse), local_network_blocked (Gerät im eigenen Netz, vom Betreiber gesperrt), secret_key_missing.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -770,7 +888,7 @@ paths:
                 required: [state, requested, running, last_excluded, target, upload]
                 properties:
                   state: { type: string, enum: ["off", "ok", "failed", "overdue"] }
-                  failure: { type: string, enum: [backup, verify, upload], description: "Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel." }
+                  failure: { type: string, enum: [backup, verify, space, upload], description: "Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel." }
                   interval_hours: { type: integer }
                   last_success_at: { type: string, format: date-time }
                   last_failure_at: { type: string, format: date-time }
@@ -788,6 +906,15 @@ paths:
                       state: { type: string, enum: ["none", "pending", "running", "done", "failed"] }
                       failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, local_file, error], description: "Nur bei state failed." }
                       at: { type: string, format: date-time, description: "Zeit der Kopie (done) oder des Fehlschlags (failed)." }
+                  space:
+                    type: object
+                    description: "Nur wenn der Platz auf dem Server nicht reicht (short: die letzte Sicherung wurde nicht begonnen) oder knapp wird (low). Gemeint ist die Platte, auf der am meisten fehlt."
+                    required: [state, place, free_bytes, needed_bytes]
+                    properties:
+                      state: { type: string, enum: ["short", "low"] }
+                      place: { type: string, enum: ["target", "database", "shared"], description: "Ordner der Sicherungen, Platte der Datenbank oder beides auf einer Platte." }
+                      free_bytes: { type: integer, format: int64 }
+                      needed_bytes: { type: integer, format: int64, description: "Für eine Sicherung nötig, bei low so viel, wie frei sein sollte." }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
   /api/v1/system/backup/settings:
@@ -1052,6 +1179,218 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users:
+    get:
+      operationId: listUsers
+      summary: Accounts of the installation (operator only); of companies only their number
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Accounts by name, without deleted ones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ManagedUser" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: addUser
+      summary: Add a person without a company (operator only); the one-time link appears only in this answer
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: Chosen by the client. The same request with the same id adds nobody twice; its fresh link ends the first one.
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+                may_create_company: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Account with its link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}:
+    patch:
+      operationId: updateUser
+      summary: Change name, own-company permission, block or operator right (operator only)
+      description: >-
+        disabled true ends all sessions, apps, tokens and AI connections at once. 409 last_operator, own_account, user_last_owner
+        (detail names the companies, but only those the caller belongs to), account_pending, account_disabled.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+                may_create_company: { type: boolean }
+                disabled: { type: boolean }
+                is_operator: { type: boolean }
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedUser" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteUser
+      summary: Delete an account (operator only); name and handle stay on record for documents and logs
+      description: Ends every access and all memberships. 409 like PATCH. The handle is not given out again.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}/link:
+    post:
+      operationId: createUserLink
+      summary: New one-time sign-in link (operator only); ends the sessions and apps of the person and an older link
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}/sign-out:
+    post:
+      operationId: signOutUser
+      summary: End all sessions, apps, tokens and AI connections of a person (operator only)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/account-events:
+    get:
+      operationId: listAccountEvents
+      summary: What the operator changed on the own account, newest first (at most five of a kind)
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AccountEvent" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations:
+    get:
+      operationId: listMyInvitations
+      summary: Companies that invite the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Open invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MyInvitation" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/join:
+    post:
+      operationId: joinByInvitationLink
+      summary: Join the company of a one-time link with the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_token]
+              properties:
+                invite_token: { type: string }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantJoined" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/{invitation}/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation for the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantJoined" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/{invitation}/decline:
+    post:
+      operationId: declineInvitation
+      summary: Decline an invitation; the company is not told
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Declined }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/me/recovery-codes:
     get:
       operationId: getRecoveryCodeStatus
@@ -2410,7 +2749,7 @@ paths:
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
-        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen" }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
         - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
         - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
@@ -2433,6 +2772,51 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DmsSearchPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/search/selection:
+    get:
+      operationId: listDmsSearchSelection
+      summary: Alle Treffer einer Suche als Ziele der Sammelbearbeitung (Berechtigung dms.document.read)
+      description: |
+        Dieselben Filter wie GET search, ohne Seiten und ohne Obergrenze: id, rev und Titel je Treffer, neueste zuerst.
+        Damit meint "Alle auswaehlen" alle Treffer; documents/bulk und documents/bulk-trash nehmen die Ziele in Bloecken zu hoechstens 200.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
+        - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
+        - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
+        - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
+        - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
+        - { name: kind_certain, in: query, schema: { type: boolean } }
+        - { name: currency, in: query, schema: { type: string, pattern: "^[A-Z]{3}$" } }
+        - { name: amount_min, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
+        - { name: amount_max, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
+        - { name: extracted_from, in: query, schema: { type: string, format: date } }
+        - { name: extracted_to, in: query, schema: { type: string, format: date } }
+        - { name: due_from, in: query, schema: { type: string, format: date } }
+        - { name: due_to, in: query, schema: { type: string, format: date } }
+        - { name: reference, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
+        - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Alle Treffer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DmsSelectionItem" } }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2498,10 +2882,12 @@ paths:
   /api/v1/tenants/{tenant}/dms/deletion-log:
     get:
       operationId: listDmsDeletionLog
-      summary: Loeschprotokoll, neueste 100 Eintraege (Berechtigung dms.document.trash)
+      summary: Loeschprotokoll, neueste zuerst, seitenweise (Berechtigung dms.document.trash)
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
       responses:
         "200":
           description: Eintraege
@@ -2512,6 +2898,7 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/DmsDeletionLogEntry" } }
+                  next_cursor: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -2960,7 +3347,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -3512,7 +3899,7 @@ paths:
       summary: Import-Lauf anlegen (Berechtigung dms.import.manage)
       description: |
         Reiht den Worker-Job dms.import.paperless ein (202). Quelle export: Verzeichnis eines document_exporter-Exports im Worker unter DMS_IMPORT_ROOT/<mandant>/<pfad> (manifest.json + Dateien);
-        Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST, keine Weiterleitungen).
+        Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST (sonst host_not_allowed), keine Weiterleitungen; Geraete im eigenen Netz erlaubt, ausser DMS_ALLOW_INTERNAL_TARGETS=false (local_network_blocked), Loopback und Link-Local gesperrt (target_not_allowed)).
         Das Token wird sofort verschluesselt (SecretBox) und nie zurueckgegeben. Modus dry_run schreibt nichts ins DMS (nur Bericht); import ist idempotent (Schluessel Quelle + Paperless-ID, Hash) und
         wird durch einen neuen Lauf gegen dieselbe Quelle fortgesetzt. Rechte/Besitzer der Quelle werden nie uebernommen, Matching-Regeln nur als Vorschlaege im Bericht (F-23).
         409 conflict (detail import_already_open), wenn fuer dieselbe Quelle ein Lauf wartet oder laeuft.
@@ -6035,10 +6422,16 @@ components:
           type: array
           items:
             type: object
-            required: [name, selected, instance]
+            required: [name, selected, instance, tenants]
             properties:
               name: { type: string }
-              selected: { type: boolean }
+              selected:
+                type: boolean
+                description: "Ticked in advance: only access that reads or proposes; anything that changes data is chosen by the person."
+              tenants:
+                type: array
+                description: "Companies of the person that can grant this access (module effective there); empty for instance-wide access."
+                items: { type: string, format: uuid }
               instance:
                 type: boolean
                 description: "Instance-wide access of the operator (backup), not limited to the tenant; never preselected."
@@ -6181,9 +6574,64 @@ components:
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
         display_name: { type: string, minLength: 1, maxLength: 80 }
         tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner" }
+    ManagedUser:
+      type: object
+      required: [id, display_name, state, signed_in, is_operator, may_create_company, company_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        handle: { type: string, description: Missing until the person has set up the sign-in }
+        state: { type: string, enum: [active, disabled, pending] }
+        is_operator: { type: boolean }
+        may_create_company: { type: boolean }
+        company_count: { type: integer }
+        last_seen_at: { type: string, format: date-time }
+        signed_in: { type: boolean, description: Whether a browser session or an app is still valid }
+        link_expires_at: { type: string, format: date-time, description: Set while a one-time link is open }
+        created_at: { type: string, format: date-time }
+    AccountLink:
+      type: object
+      required: [id, token, expires_at]
+      properties:
+        id: { type: string, format: uuid, description: The account }
+        token: { type: string }
+        link: { type: string }
+        expires_at: { type: string, format: date-time }
+    AccountEvent:
+      type: object
+      required: [action, at]
+      properties:
+        action: { type: string, enum: [user.renamed, user.company_allowed, user.company_denied, user.operator_granted, user.operator_revoked, user.blocked, user.unblocked, user.login_link_created, user.login_link_used, user.signed_out] }
+        at: { type: string, format: date-time }
+    CompanyInvitation:
+      type: object
+      required: [id, role, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        handle: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    MyInvitation:
+      type: object
+      required: [id, company, role, invited_by, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        invited_by: { type: string }
+        expires_at: { type: string, format: date-time }
+    TenantJoined:
+      type: object
+      required: [tenant_id, name, role]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
     RegisterOptionsRequest:
       type: object
-      required: [invite_token, handle, display_name]
+      required: [invite_token]
+      description: handle and display_name are required for a new account and ignored for a link that adds a passkey to an existing one.
       properties:
         invite_token: { type: string }
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
@@ -6200,12 +6648,13 @@ components:
       properties:
         user:
           type: object
-          required: [id, handle, display_name, is_operator]
+          required: [id, handle, display_name, is_operator, may_create_company]
           properties:
             id: { type: string, format: uuid }
             handle: { type: string }
             display_name: { type: string }
             is_operator: { type: boolean, description: "Betreiber duerfen Mandanten anlegen (ersetzt is_admin aus WP-K1)" }
+            may_create_company: { type: boolean, description: "May found an own company (POST tenants) while belonging to none" }
         memberships:
           type: array
           items:
@@ -6270,6 +6719,7 @@ components:
       properties:
         field: { type: string }
         code: { type: string }
+        max: { type: integer, description: "Ueberschrittene Grenze, wenn der Fehler eine nennt (z. B. too_many)" }
     Problem:
       type: object
       required: [type, title, status, code, request_id]
@@ -6311,6 +6761,12 @@ components:
             - invitation_invalid
             - last_owner
             - last_passkey
+            - last_operator
+            - own_account
+            - user_last_owner
+            - account_pending
+            - account_disabled
+            - already_member
             - legal_hold
             - login_failed
             - method_not_allowed
@@ -6486,7 +6942,7 @@ components:
         storage_path_id: { type: [string, "null"], format: uuid }
         correspondent_id: { type: [string, "null"], format: uuid, description: "Kontakt (Kern); ueber links kind correspondent" }
         asn: { type: [integer, "null"], format: int64, description: "Archivnummer je Mandant, unveraenderlich" }
-        status: { type: string, enum: [processing, needs_review, archived] }
+        status: { type: string, enum: [processing, needs_review, archived], description: "Aus einem Import uebernommene Dokumente sind archived (auch ohne asn), solange kein Vorschlag offen ist" }
         trashed_at: { type: [string, "null"], format: date-time }
         trash_reason: { type: [string, "null"] }
         created_by: { type: [string, "null"], format: uuid }
@@ -6502,6 +6958,27 @@ components:
         duplicates: { type: array, items: { type: string, format: uuid }, description: "Nur beim Upload: Dokumente mit gleichem Original" }
         ingest_item_id: { type: string, format: uuid, description: "Nur beim Upload: Eingangsvorgang; Fortschritt ueber GET .../documents/{document}/processing" }
         extraction: { $ref: "#/components/schemas/DmsExtraction", description: "WP-D7: Dokumentart und wichtigste Fakten; fehlt, solange nichts extrahiert wurde. In der Liste ohne facts/reasons/invoice." }
+        origin: { $ref: "#/components/schemas/DmsOrigin", description: "Herkunft (nur Einzelansicht)" }
+    DmsOrigin:
+      type: object
+      required: [kind, at]
+      description: Herkunft eines Dokuments. Nur gespeicherte Werte; was nie gespeichert wurde, fehlt.
+      properties:
+        kind: { $ref: "#/components/schemas/DmsDocumentSource" }
+        at: { type: string, format: date-time, description: Eingang in LAB hub }
+        by: { type: string, description: "Person, die hochgeladen oder importiert hat" }
+        file_name: { type: string, description: Dateiname des Originals }
+        paperless_id: { type: integer, format: int64, description: Dokumentnummer in Paperless }
+        mail_from: { type: string }
+        mail_subject: { type: string }
+        mail_date: { type: string, description: "Datumszeile der Mail, unveraendert" }
+    DmsSelectionItem:
+      type: object
+      required: [id, rev, title]
+      properties:
+        id: { type: string, format: uuid }
+        rev: { type: integer }
+        title: { type: string }
     # --- WP-D9 ---
     DmsDocumentSource:
       type: string
@@ -6589,7 +7066,7 @@ components:
         q: { type: string, maxLength: 500 }
         type: { type: string, maxLength: 500 }
         corr: { type: string, maxLength: 500 }
-        tags: { type: string, maxLength: 500 }
+        tags: { type: string, maxLength: 8000 }
         from: { type: string, maxLength: 500 }
         to: { type: string, maxLength: 500 }
         trash: { type: string, maxLength: 500 }
@@ -6615,7 +7092,7 @@ components:
       type: array
       minItems: 1
       maxItems: 200
-      description: Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal)
+      description: Ein Block Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal); groessere Mengen in mehreren Bloecken senden
       items:
         type: object
         required: [id, rev]
@@ -6805,7 +7282,7 @@ components:
     DmsExportParams:
       type: object
       properties:
-        document_ids: { type: array, items: { type: string, format: uuid }, maxItems: 20000, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
+        document_ids: { type: array, items: { type: string, format: uuid }, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
         date_from: { type: string, format: date }
         date_to: { type: string, format: date }
         document_type_id: { type: string, format: uuid }
@@ -6855,7 +7332,7 @@ components:
       properties:
         correspondent_id: { type: string, format: uuid }
         document_type_id: { type: string, format: uuid }
-        tag_ids: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        tag_ids: { type: array, items: { type: string, format: uuid } }
         storage_path_id: { type: string, format: uuid }
         doc_date: { type: string, description: "extracted (erstes gueltiges Datum im Text) oder yyyy-MM-dd" }
         title_template: { type: string, maxLength: 300, description: "Platzhalter {filename}, {match}, {date}" }
@@ -7027,7 +7504,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
@@ -7065,7 +7542,7 @@ components:
         config: { type: object, additionalProperties: { type: string }, description: "path bzw. base_url, nie das Token" }
         has_secret: { type: boolean }
         progress: { type: object, additionalProperties: { type: integer }, description: "processed, total und die Zaehler des Laufs" }
-        error_code: { type: [string, "null"], description: "bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed" }
+        error_code: { type: [string, "null"], description: "bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, target_not_allowed, local_network_blocked, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed" }
         requested_by: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         started_at: { type: [string, "null"], format: date-time }

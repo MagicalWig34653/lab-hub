@@ -6,8 +6,8 @@ import HubCore
 
 // WP-D6: Quelle `api`: REST-API einer Paperless-ngx-Instanz, nur lesend (GET), Token im Header `Authorization`. Schutzmaßnahmen (SSRF, Geheimnis):
 // - nur https (TLS ab 1.2 mit voller Zertifikatsprüfung); `http` und Loopback nur mit `DMS_IMPORT_INSECURE_DEV=true` (Entwicklung/Test),
-// - Host-Allowlist `DMS_IMPORT_HOST_ALLOWLIST` (Komma, `host` oder `host:port`; Standard keine Einschränkung, wie bei der Mail-Quelle D4). WP-H10: interne Ziele (Loopback, private Netze,
-//   Link-Local inkl. Metadaten, ULA, IPv4-in-IPv6, alle IP-Schreibweisen) sind ohne `DMS_ALLOW_INTERNAL_TARGETS=true` (oder den Entwicklungsschalter) gesperrt; vor jedem Lauf wird der Host
+// - Host-Allowlist `DMS_IMPORT_HOST_ALLOWLIST` (Komma, `host` oder `host:port`; Standard keine Einschränkung, wie bei der Mail-Quelle D4). WP-H10, card 7B6E2581: devices in the own network are allowed
+//   unless `DMS_ALLOW_INTERNAL_TARGETS=false`; loopback, link-local and metadata need an explicit `true` (or the development switch); vor jedem Lauf wird der Host
 //   aufgelöst, ALLE Adressen werden geprüft und die geprüfte IP wird für den Connect festgelegt (`dnsOverride`, TLS-Servername bleibt der Host: Schutz vor DNS-Rebinding),
 // - keine Weiterleitungen (das Token geht nur an den eingetragenen Host), keine URL mit Zugangsdaten, Query oder Fragment,
 // - Antworten und Fehler tragen nie URL, Token oder Servertext, nur Fehlercodes.
@@ -21,20 +21,20 @@ struct PaperlessEndpoint: Sendable, Equatable {
     struct Policy: Sendable {
         var insecureDev = false
         var allowlist: [String]?
-        /// Interne Ziele ausdrücklich erlaubt (`DMS_ALLOW_INTERNAL_TARGETS=true`, Test/Heim-Setups) oder Entwicklungsschalter.
-        var allowInternalTargets = false
-        var allowInternal: Bool { insecureDev || allowInternalTargets }
+        /// Operator switch `DMS_ALLOW_INTERNAL_TARGETS`; the development switch opens everything.
+        var operatorTargets = NetworkTargetPolicy()
+        var targets: NetworkTargetPolicy { insecureDev ? NetworkTargetPolicy(scope: .everything) : operatorTargets }
         var resolver: NetworkTarget.Resolver = NetworkTarget.systemResolver
         static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> Policy {
             var p = Policy()
             p.insecureDev = env["DMS_IMPORT_INSECURE_DEV"] == "true"
-            p.allowInternalTargets = NetworkTargetPolicy.fromEnvironment(env).allowInternal
+            p.operatorTargets = NetworkTargetPolicy.fromEnvironment(env)
             if let l = env["DMS_IMPORT_HOST_ALLOWLIST"], !l.isEmpty { p.allowlist = l.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() } }
             return p
         }
     }
 
-    /// Fehlercodes: `invalid_url`, `scheme_not_allowed`, `host_not_allowed`.
+    /// Fehlercodes: `invalid_url`, `scheme_not_allowed`, `target_not_allowed` and `local_network_blocked` (address rule), `host_not_allowed` (allowlist).
     /// WP-PA1R (Befund 1): Die Adresse wird selbst zerlegt, nicht über `URLComponents`. Prüfung und HTTP-Client müssen denselben Host meinen; `URLComponents` dekodiert
     /// Prozentzeichen im Host (`https://127.0.0.1%23.x.org` ist für die Prüfung ein öffentlicher Name, der Client verbindet zu 127.0.0.1). Erlaubt sind deshalb nur
     /// ASCII-Hostnamen (Buchstaben, Ziffern, `.`, `-`, `_`), IPv6 in Klammern und IPv4 in kanonischer Schreibweise; Pfad nur aus einfachen Zeichen.
@@ -53,7 +53,7 @@ struct PaperlessEndpoint: Sendable, Equatable {
         guard scheme == "https" || (scheme == "http" && policy.insecureDev) else { throw ImportError("scheme_not_allowed") }
         let port = explicitPort ?? (scheme == "https" ? 443 : 80)
         guard (1...65535).contains(port) else { throw ImportError("invalid_url") }
-        if !policy.allowInternal, isInternal(host) { throw ImportError("host_not_allowed") }
+        if let refusal = policy.targets.refusal(host: host) { throw ImportError(refusal.code) }
         // IPv4 nur kanonisch (`a.b.c.d`, ohne führende Nullen): `inet_aton` liest `0127.0.0.1` oktal (87.0.0.1), andere Parser dezimal (127.0.0.1)
         if !host.hasPrefix("["), NetworkTarget.parseLiteral(host) != nil, host.wholeMatch(of: /(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}/) == nil { throw ImportError("invalid_url") }
         if let list = policy.allowlist, !list.contains(host), !list.contains("\(host):\(port)") { throw ImportError("host_not_allowed") }
@@ -67,11 +67,11 @@ struct PaperlessEndpoint: Sendable, Equatable {
     }
 
     /// Auflösung und Prüfung vor dem Lauf. Rückgabe: IP, auf die der Connect festgelegt wird (`nil` bei IP-Literal: dort gibt es nichts umzulenken).
-    /// Fehler: `host_not_allowed` (eine aufgelöste Adresse ist intern), `source_unreachable` (nicht auflösbar).
+    /// Fehler: `target_not_allowed`, `local_network_blocked` (a resolved address is blocked), `source_unreachable` (nicht auflösbar).
     static func vetTarget(_ endpoint: PaperlessEndpoint, policy: Policy) async throws -> String? {
         let ips: [NetworkTarget.IP]
-        do { ips = try await NetworkTarget.resolve(host: endpoint.host, policy: NetworkTargetPolicy(allowInternal: policy.allowInternal), resolver: policy.resolver) }
-        catch let e as NetworkTargetError { throw ImportError(e == .notAllowed ? "host_not_allowed" : "source_unreachable") }
+        do { ips = try await NetworkTarget.resolve(host: endpoint.host, policy: policy.targets, resolver: policy.resolver) }
+        catch let e as NetworkTargetError { throw ImportError(e == .unresolvable ? "source_unreachable" : e.code) }
         if NetworkTarget.parseLiteral(endpoint.host) != nil { return nil }
         let preferred = ips.first { if case .v4 = $0 { true } else { false } } ?? ips[0]
         return preferred.text

@@ -31,7 +31,7 @@ test('connecting a service explains why HTTPS is required and who can allow HTTP
 	const submit = dialog.getByRole('button', { name: 'Verbinden', exact: true });
 	await submit.click();
 
-	await expect(address).toHaveAccessibleDescription(/nur HTTPS.*die Person, die den Hub betreibt/);
+	await expect(address).toHaveAccessibleDescription(/HTTPS nötig.*die Person, die den Hub betreibt/);
 	await expect(address).toBeFocused();
 	await expect.poll(() => address.evaluate((input) => getComputedStyle(input).backgroundSize.split(',')[1].trim())).toBe('0px 0px');
 	await expect(submit).not.toHaveAttribute('data-done', 'ok');

@@ -9,7 +9,7 @@ import type { DmsContext, TenantData } from './dms.ts';
  * - mail: host containing `tls-fail` -> `imap_tls_failed`, host containing `slow` -> `imap_timeout`, user `wrong` ->
  *   `imap_auth_failed`, mailbox `MISSING` -> `imap_mailbox_not_found`; anything else works (3 unread messages).
  * - folder: a path containing `missing` -> `folder_not_found` after a run; anything else works. Folders cannot be tested (409).
- * - create: host `blocked.example.org` is "not allowed by the operator" (422 `config.host`), password `no-key` answers 422
+ * - create: host `blocked.example.org` is not on the list (422 `config.host` `host_not_allowed`), `localhost` is `target_not_allowed`, password `no-key` answers 422
  *   `secret_key_missing` on field `password`, a duplicate name 409. The password is never returned (only `has_secret`).
  * - "run" executes the run at once (the real backend schedules it) and answers 202 with the source.
  */
@@ -93,7 +93,9 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 		for (const key of Object.keys(c)) if (!allowed.includes(key)) return { field: `config.${key}`, code: 'unknown' };
 		if (kind === 'mail') {
 			const host = c.host;
-			if (typeof host !== 'string' || !/^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$/.test(host) || host.toLowerCase() === 'blocked.example.org') return { field: 'config.host', code: 'invalid' };
+			if (typeof host !== 'string' || !/^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$/.test(host)) return { field: 'config.host', code: 'invalid' };
+			if (host.toLowerCase() === 'blocked.example.org') return { field: 'config.host', code: 'host_not_allowed' };
+			if (host.toLowerCase() === 'localhost') return { field: 'config.host', code: 'target_not_allowed' };
 			if (typeof c.username !== 'string' || !c.username) return { field: 'config.username', code: 'required' };
 			if (c.port !== undefined && (!Number.isInteger(c.port) || (c.port as number) < 1 || (c.port as number) > 65535)) return { field: 'config.port', code: 'invalid' };
 		} else if (typeof c.path !== 'string' || !c.path || c.path.startsWith('/') || c.path.split('/').some((s) => s === '..' || s === '.')) {

@@ -10,7 +10,8 @@ const scopes = [
 	'invoice.sender.read', 'invoice.sender.write',
 	'invoice.documents.read', 'invoice.documents.write', 'invoice.documents.finalize',
 	'invoice.payments.read', 'invoice.payments.write',
-	'tenant.webhook.read', 'tenant.webhook.manage'
+	'tenant.webhook.read', 'tenant.webhook.manage',
+	'user.read', 'user.manage', 'tenant.member.read', 'tenant.member.invite', 'account.invitation.answer'
 ];
 
 describe('access of AI clients', () => {
@@ -27,8 +28,8 @@ describe('access of AI clients', () => {
 	});
 
 	it('separates instance-wide access from access limited to a tenant', () => {
-		expect(splitByReach(['backup.read', 'dms.read', 'backup.run', 'tenant.webhook.read'])).toEqual({
-			instance: ['backup.read', 'backup.run'], tenant: ['dms.read', 'tenant.webhook.read']
+		expect(splitByReach(['backup.read', 'dms.read', 'backup.run', 'tenant.webhook.read', 'user.manage', 'tenant.member.read'])).toEqual({
+			instance: ['backup.read', 'backup.run', 'user.manage'], tenant: ['dms.read', 'tenant.webhook.read', 'tenant.member.read']
 		});
 	});
 });

@@ -4,6 +4,7 @@ import Foundation
 package struct WebhookSettings: Sendable {
     package var box: SecretBox?
     package var policy = NetworkTargetPolicy()
+    package var resolver: NetworkTarget.Resolver = NetworkTarget.systemResolver
 }
 
 extension Application {

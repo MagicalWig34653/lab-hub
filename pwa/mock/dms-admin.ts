@@ -618,7 +618,7 @@ export function handleAdmin(d: TenantData, ctx: DmsContext, host: Host): boolean
 	}
 	if (resource === 'deletion-log' && m === 'GET') {
 		need('dms.document.trash');
-		return send(200, { items: admin.log.slice(0, 100).map((e) => ({ ...e, purged_by: null })) }), true;
+		return send(200, host.page(admin.log.map((e) => ({ ...e, purged_by: null })), ctx.query)), true;
 	}
 
 	// ----- integrity runs

@@ -12,7 +12,9 @@ export class ApiError extends Error {
 		message: string = code,
 		readonly requestId?: string,
 		readonly fieldErrors: components['schemas']['FieldError'][] = [],
-		readonly retryAfterSeconds?: number
+		readonly retryAfterSeconds?: number,
+		/** What the code alone does not say, e.g. the names of the companies concerned. */
+		readonly detail?: string
 	) {
 		super(message);
 		this.name = 'ApiError';
@@ -24,16 +26,18 @@ export async function problemFromResponse(response: Response): Promise<ApiError>
 	let code: string = `http_${response.status}`;
 	let title = response.statusText;
 	let requestId = response.headers.get('X-Request-Id') ?? undefined;
+	let detail: string | undefined;
 	let fieldErrors: components['schemas']['FieldError'][] = [];
 	try {
 		const body = (await response.json()) as Partial<components['schemas']['Problem']>;
 		if (typeof body.code === 'string') code = body.code;
 		if (typeof body.title === 'string') title = body.title;
+		if (typeof body.detail === 'string') detail = body.detail;
 		if (typeof body.request_id === 'string') requestId = body.request_id;
 		if (Array.isArray(body.errors)) fieldErrors = body.errors;
 	} catch {
 		// not JSON
 	}
 	const retry = Number(response.headers.get('Retry-After'));
-	return new ApiError(response.status, code, title, requestId, fieldErrors, Number.isFinite(retry) && retry > 0 ? retry : undefined);
+	return new ApiError(response.status, code, title, requestId, fieldErrors, Number.isFinite(retry) && retry > 0 ? retry : undefined, detail);
 }

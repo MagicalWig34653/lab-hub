@@ -80,15 +80,19 @@ enum TenancyService {
         return current
     }
 
-    private static func ownerCount(_ tenant: UUID, on s: any SQLDatabase) async throws -> Int64 {
-        try await s.raw("SELECT count(*)::bigint AS n FROM memberships WHERE tenant_id = \(bind: tenant) AND role = 'owner'").first()?.decode(column: "n", as: Int64.self) ?? 0
+    /// Without another owner who can sign in the company would be out of reach; a blocked one does not count.
+    private static func requireAnotherOwner(than user: UUID, in tenant: UUID, on s: any SQLDatabase) async throws {
+        guard try await s.raw("""
+            SELECT 1 AS x FROM memberships m JOIN users u ON u.id = m.user_id
+            WHERE m.tenant_id = \(bind: tenant) AND m.role = 'owner' AND m.user_id <> \(bind: user) AND u.disabled_at IS NULL LIMIT 1
+            """).first() != nil else { throw HubError(.conflict, "last_owner") }
     }
 
     /// Ändert die Rolle eines Mitglieds. Der letzte Owner bleibt Owner (409 `last_owner`).
     static func setRole(tenant: UUID, target: UUID, to new: Role, actor: UUID, requestID: String, on db: any Database) async throws {
         try await inTransaction(db) { s in
             let current = try await lockedTarget(tenant: tenant, target: target, actor: actor, on: s)
-            if current == .owner, new != .owner, try await ownerCount(tenant, on: s) <= 1 { throw HubError(.conflict, "last_owner") }
+            if current == .owner, new != .owner { try await requireAnotherOwner(than: target, in: tenant, on: s) }
             try await s.raw("UPDATE memberships SET role = \(bind: new.rawValue) WHERE tenant_id = \(bind: tenant) AND user_id = \(bind: target)").run()
             try await AuditLog.record(AuditEvent(action: "tenant.member_role_changed", actor: actor, tenant: tenant, subjectType: "user", subjectID: target.uuidString,
                                                  meta: ["from": .safe(current.rawValue), "to": .safe(new.rawValue)], requestID: requestID), on: s)
@@ -99,10 +103,23 @@ enum TenancyService {
     static func removeMember(tenant: UUID, target: UUID, actor: UUID, requestID: String, on db: any Database) async throws {
         try await inTransaction(db) { s in
             let current = try await lockedTarget(tenant: tenant, target: target, actor: actor, on: s)
-            if current == .owner, try await ownerCount(tenant, on: s) <= 1 { throw HubError(.conflict, "last_owner") }
-            try await s.raw("DELETE FROM memberships WHERE tenant_id = \(bind: tenant) AND user_id = \(bind: target)").run()
-            try await AuditLog.record(AuditEvent(action: "tenant.member_removed", actor: actor, tenant: tenant, subjectType: "user", subjectID: target.uuidString,
-                                                 meta: ["role": .safe(current.rawValue)], requestID: requestID), on: s)
+            try await remove(target, role: current, from: tenant, actor: actor, requestID: requestID, on: s)
         }
+    }
+
+    /// Ends the own membership; no right is needed for that, only the last owner stays.
+    static func leave(tenant: UUID, user: UUID, requestID: String, on db: any Database) async throws {
+        try await inTransaction(db) { s in
+            guard try await s.raw("SELECT id FROM tenants WHERE id = \(bind: tenant) AND disabled_at IS NULL FOR UPDATE").first() != nil,
+                  let current = try await role(of: user, in: tenant, on: s) else { throw HubError(.notFound, "not_found") }
+            try await remove(user, role: current, from: tenant, actor: user, requestID: requestID, on: s)
+        }
+    }
+
+    private static func remove(_ user: UUID, role: Role, from tenant: UUID, actor: UUID, requestID: String, on s: any SQLDatabase) async throws {
+        if role == .owner { try await requireAnotherOwner(than: user, in: tenant, on: s) }
+        try await s.raw("DELETE FROM memberships WHERE tenant_id = \(bind: tenant) AND user_id = \(bind: user)").run()
+        try await AuditLog.record(AuditEvent(action: "tenant.member_removed", actor: actor, tenant: tenant, subjectType: "user", subjectID: user.uuidString,
+                                             meta: ["role": .safe(role.rawValue)], requestID: requestID), on: s)
     }
 }

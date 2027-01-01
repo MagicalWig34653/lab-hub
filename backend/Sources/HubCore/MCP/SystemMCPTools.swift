@@ -10,7 +10,9 @@ enum SystemScope {
     static let backupRead = "backup.read", backupRun = "backup.run"
     /// Card 2197CF55: create a company with an invitation for its owner, and leave one.
     static let companyManage = "company.manage"
-    static let all = [backupRead, backupRun, companyManage]
+    /// Card 093FA4B6: the accounts of the installation.
+    static let userRead = "user.read", userManage = "user.manage"
+    static let all = [backupRead, backupRun, companyManage, userRead, userManage]
 }
 
 /// What an AI client learns about the backup: its state, never where it is copied to (`BackupStatusResponse.target`).
@@ -23,11 +25,12 @@ private struct BackupToolState: Encodable {
     let requested, running: Bool
     let last_excluded: [String]
     let upload: BackupUploadState
+    let space: BackupSpace?
 
     init(_ s: BackupStatusResponse) {
         state = s.state; failure = s.failure; interval_hours = s.interval_hours; last_success_at = s.last_success_at
         last_failure_at = s.last_failure_at; requested = s.requested; running = s.running; last_excluded = s.last_excluded
-        upload = s.upload
+        upload = s.upload; space = s.space
     }
 }
 
@@ -45,7 +48,7 @@ func systemMCPTools(intervalHours: Int?, auth: AuthService? = nil) -> [MCPTool] 
     }
     return [
         MCPTool(name: "backup_status", title: "Read the backup state",
-                description: "State of the instance backup: last checked backup, failures, a pending or running one and the copy to the target. It does not say where the target is.",
+                description: "State of the instance backup: last checked backup, failures, a pending or running one, too little disk space for it and the copy to the target. It does not say where the target is.",
                 scope: SystemScope.backupRead, permission: "", readOnly: true, inputSchema: schema) { context, arguments in
             try arguments.only([])
             return try await state(context)
@@ -82,7 +85,7 @@ func systemMCPTools(intervalHours: Int?, auth: AuthService? = nil) -> [MCPTool] 
             guard try await s.raw("SELECT 1 AS x FROM tenants WHERE id = \(bind: context.tenant) AND name = \(bind: name)").first() != nil else {
                 throw HubError.invalid("company_name")
             }
-            try await TenancyService.removeMember(tenant: context.tenant, target: context.user, actor: context.user, requestID: context.requestID, on: context.db)
+            try await TenancyService.leave(tenant: context.tenant, user: context.user, requestID: context.requestID, on: context.db)
             return try mcpResult(["left": true])
         }
     ]

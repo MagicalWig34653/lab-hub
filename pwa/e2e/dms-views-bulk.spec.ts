@@ -41,23 +41,26 @@ async function api(context: BrowserContext) {
 		expect(r.status(), `${path}: ${await r.text()}`).toBe(201);
 		return ((await r.json()) as { id: string }).id;
 	};
-	const upload = async (title: string, docDate: string) => {
+	const create = async (title: string, docDate: string) => {
 		const name = encodeURIComponent(`${title}.pdf`);
 		const r = await context.request.post(`/api/v1/tenants/${tenant}/dms/uploads?filename=${name}&doc_date=${docDate}`, {
 			headers: { ...headers, 'Idempotency-Key': randomUUID(), 'Content-Type': 'application/pdf' },
 			data: Buffer.from(`%PDF-1.4\n% synthetic ${title} ${randomUUID()}\n%%EOF\n`)
 		});
 		expect(r.status(), await r.text()).toBe(201);
-		const id = ((await r.json()) as { id: string }).id;
+		return ((await r.json()) as { id: string }).id;
+	};
+	const upload = async (title: string, docDate: string) => {
+		const id = await create(title, docDate);
 		const patch = await context.request.patch(`/api/v1/tenants/${tenant}/dms/documents/${id}`, { headers, data: { title } });
 		expect(patch.status()).toBe(200);
 		return id;
 	};
-	return { tenant, post, upload };
+	return { tenant, post, upload, create };
 }
 
 test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent, tags; bulk trash', async ({ browser }) => {
-	test.setTimeout(240_000);
+	test.setTimeout(540_000);
 	const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
 	const page = await context.newPage();
 	await addVirtualAuthenticator(context, page);
@@ -209,5 +212,39 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await expect(page.getByTestId('dms-views-notice')).toHaveText('Ansicht „Stromrechnungen“ gelöscht.');
 	await page.reload();
 	await expect(page.getByTestId('dms-view')).toHaveText(['Nach Belegdatum']);
+
+	// 8. card E48E431C: 2,000 documents as one selection: tag on, tag off, trash
+	await page.setViewportSize({ width: 1280, height: 860 });
+	const before = Number(((await (await context.request.get(`/api/v1/tenants/${a.tenant}/dms/search?count=true&limit=1`)).json()) as { total: number }).total);
+	const LONG = Number(process.env.E2E_LONG_LIST ?? 2000);
+	let started = 0;
+	await Promise.all(
+		Array.from({ length: 8 }, async () => {
+			while (started < LONG) {
+				const n = ++started;
+				await a.create(`Beleg ${String(n).padStart(4, '0')}`, `2026-${String((n % 12) + 1).padStart(2, '0')}-10`);
+			}
+		})
+	);
+	const all = new Intl.NumberFormat('de').format(before + LONG);
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-count')).toHaveText(`25 von ${all} Dokumenten angezeigt`);
+	for (const field of ['dms-bulk-add-tag', 'dms-bulk-remove-tag']) {
+		await page.getByTestId('dms-select-all').check();
+		await expect(page.getByTestId('dms-bulk-count')).toHaveText(`${all} ausgewählt`);
+		await page.getByTestId(field).selectOption({ label: 'Ungeprüft' });
+		await shots(page, field === 'dms-bulk-add-tag' ? 'alle-ausgewaehlt' : 'alle-tag-entfernen');
+		await page.getByTestId('dms-bulk-apply').click();
+		await expect(page.getByTestId('dms-bulk').getByTestId('dms-bulk-progress')).toContainText(`von ${all} bearbeitet`);
+		await expect(page.getByTestId('dms-bulk-notice')).toHaveText(`${all} Dokumente geändert.`, { timeout: 120_000 });
+	}
+	await shots(page, 'alle-geaendert');
+	await page.getByTestId('dms-select-all').check();
+	await page.getByTestId('dms-bulk-trash').click();
+	await page.getByTestId('dms-bulk-trash-reason').fill('Probelauf');
+	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
+	await expect(page.getByTestId('dms-bulk-notice')).toHaveText(`${all} Dokumente liegen jetzt im Papierkorb.`, { timeout: 120_000 });
+	await expect(page.getByTestId('dms-empty')).toBeVisible();
+	await shots(page, 'alle-im-papierkorb');
 	await context.close();
 });
