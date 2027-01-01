@@ -196,11 +196,12 @@ extension DMSSuggestions {
     static func createAI(document: UUID, kind: String, value: [String: String], reason: String, confidence: Double, tenant: UUID, actor: UUID, requestID: String,
                          on db: any Database) async throws -> DMSSuggestionOut {
         // Card C7552498: `kind_id` is the new name of `document_type_id`.
-        var value = value
-        if kind == "type", let id = value.removeValue(forKey: "kind_id") {
-            guard value["document_type_id"] == nil else { throw DMSError.invalid("value") }
-            value["document_type_id"] = id
+        var renamed = value
+        if kind == "type", let id = renamed.removeValue(forKey: "kind_id") {
+            guard renamed["document_type_id"] == nil else { throw DMSError.invalid("value") }
+            renamed["document_type_id"] = id
         }
+        let value = renamed // immutable for the transaction closure
         // People see folders only; storage paths stay import data (card 02AB965A).
         guard kinds.contains(kind), kind != "path" else { throw DMSError.invalid("kind") }
         let keys = ["correspondent": "contact_id", "type": "document_type_id", "folder": "folder_id", "tag": "tag_id", "date": "doc_date", "title": "title", "note": "body"]
