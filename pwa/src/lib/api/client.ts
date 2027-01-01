@@ -29,6 +29,8 @@ export type DmsSavedView = Schemas['DmsSavedView'];
 export type DmsSavedViewFilter = Schemas['DmsSavedViewFilter'];
 export type DmsBulkResult = Schemas['DmsBulkResult'];
 export type DmsBulkTarget = { id: string; rev: number };
+export type DmsSelectionItem = Schemas['DmsSelectionItem'];
+export type DmsOrigin = Schemas['DmsOrigin'];
 /** Changes of a bulk edit: `null` clears type or correspondent; tags are added or removed (WP-PA5). */
 export interface DmsBulkChanges {
 	document_type_id?: string | null;
@@ -308,6 +310,8 @@ export interface SearchQuery {
 	cursor?: string | null;
 	limit?: number;
 	facets?: boolean;
+	/** Also return `total`, the number of all matches. */
+	count?: boolean;
 	document_type_id?: string;
 	correspondent_id?: string;
 	/** Comma separated tag ids; every tag must match. */
@@ -401,6 +405,9 @@ export const dmsApi = {
 	trash: (tenant: string, id: string, reason: string) =>
 		request<DmsDocument>('POST', `/tenants/${tenant}/dms/documents/${id}/trash`, { reason }),
 	restore: (tenant: string, id: string) => request<DmsDocument>('POST', `/tenants/${tenant}/dms/documents/${id}/restore`),
+	/** Every match of a search as a bulk target (id, rev) with its title; no page, no upper limit ("select all"). */
+	searchSelection: (tenant: string, query: SearchQuery) =>
+		request<{ items: DmsSelectionItem[] }>('GET', withQuery(`/tenants/${tenant}/dms/search/selection`, { ...query })),
 	/** WP-PA5: bulk edit and bulk trash; one result per document (rev conflicts only affect their document). */
 	bulkEdit: (tenant: string, documents: DmsBulkTarget[], changes: DmsBulkChanges) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk`, { documents, ...changes }),

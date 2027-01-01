@@ -136,7 +136,7 @@ final class DMSDocumentListTests: DMSImportTestBase {
         XCTAssertEqual(imported?["paperless_id"] as? Int, 101)
         XCTAssertNotNil(imported?["at"] as? String)
 
-        let up = try await newDoc(w.alice, w.tenantA, seed: "origin", query: "?filename=Beleg.pdf")
+        let up = try await newDoc(w.alice, w.tenantA, seed: "origin", query: "filename=Beleg.pdf")
         let id = up["id"] as! String
         let origin = try await call(app2, .GET, base(w.tenantA) + "/documents/\(id)", token: w.alice.token).json["origin"] as? [String: Any]
         XCTAssertEqual(origin?["kind"] as? String, "upload")

@@ -558,7 +558,7 @@ final class DMSTests: DMSTestBase {
         let expected: [String: HTTPStatus] = [
             "POST uploads": .created, "POST documents/{document}/derivatives": .created, "GET documents": .ok, "GET documents/{document}": .ok, "PATCH documents/{document}": .ok,
             "POST documents/{document}/archive": .ok, "POST documents/{document}/trash": .ok, "POST documents/{document}/restore": .ok, "GET documents/{document}/file": .ok,
-            "GET search": .ok, "GET stats": .ok, "GET documents/{document}/processing": .ok,   // WP-D9: stats
+            "GET search": .ok, "GET search/selection": .ok, "GET stats": .ok, "GET documents/{document}/processing": .ok,   // WP-D9: stats
             "GET sync/changes": .ok,   // WP-AB2
             "POST documents/{document}/processing/retry": .conflict,   // WP-H6: Probe-Dokument ohne Quarantäne-Vorgang -> 409 ingest_not_failed
             // WP-D5: Probe-Dokument liegt nicht im Papierkorb -> Purge 409 document_not_trashed; Lauf/Export der Probe sind vorhanden bzw. (Export-Datei) noch nicht fertig

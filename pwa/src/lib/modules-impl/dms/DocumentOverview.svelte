@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
-	import { dmsApi, type DmsCurrencyTotal, type DmsDocument, type DmsDocumentSource, type DmsExtraction, type DmsFacets, type DmsProcessing, type DmsSearchHit } from '#lib/api/client';
+	import { dmsApi, type DmsCurrencyTotal, type DmsDocument, type DmsDocumentSource, type DmsExtraction, type DmsFacets, type DmsProcessing, type DmsSearchHit, type DmsSelectionItem } from '#lib/api/client';
 	import { flip } from 'svelte/animate';
 	import { cubicIn } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
@@ -15,7 +15,7 @@
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { formatDate } from '#lib/format';
+	import { formatDate, formatNumber } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import KindBadge from './KindBadge.svelte';
@@ -112,6 +112,8 @@
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	let rows = $state<Row[]>([]);
 	let nextCursor = $state<string | null>(null);
+	/** All matches on the server; the list shows them page by page. */
+	let total = $state<number | null>(null);
 	let facets = $state<DmsFacets | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -160,19 +162,25 @@
 		try {
 			let items: Row[];
 			let next: string | null | undefined;
+			let all: number | null | undefined;
 			if (listRoute) {
-				const result = await dmsApi.documents(tenantId, toListQuery(f, today, cursor));
+				const result = await dmsApi.documents(tenantId, { ...toListQuery(f, today, cursor), count: reset });
 				items = result.items.map(fromDoc);
 				next = result.next_cursor;
+				all = result.total;
 				if (mine === seq) facets = null;
 			} else {
-				const result = await dmsApi.search(tenantId, toSearchQuery(f, cursor, 25, today));
+				const result = await dmsApi.search(tenantId, { ...toSearchQuery(f, cursor, 25, today), count: reset });
 				items = result.items.map(fromHit);
 				next = result.next_cursor;
+				all = result.total;
 				if (mine === seq) facets = result.facets ?? null;
 			}
 			if (mine !== seq) return;
-			rows = reset ? items : [...rows, ...items];
+			const list = reset ? items : [...rows, ...items];
+			still = Math.max(rows.length, list.length) > MAX_ANIMATED_ROWS;
+			rows = list;
+			if (reset) total = all ?? null;
 			nextCursor = next ?? null;
 			void loadProcessing(items);
 			if (reset) active = 0;
@@ -212,32 +220,77 @@
 	$effect(() => {
 		void filterKey;
 		untrack(() => {
-			selectedIds = [];
-			bulkNotice = null;
+			// A running bulk edit keeps its documents; it reports when it is over.
+			if (!bulkRunning) {
+				selected = new Map();
+				bulkNotice = null;
+			}
 			void load(true);
 		});
 	});
 
 	// --- WP-PA5: multi-select and bulk edit (not in the trash) ---
-	let selectedIds = $state<string[]>([]);
+	/** Selected documents by id. "Select all" means every match, so the selection also holds documents the list has not loaded. */
+	let selected = $state.raw<Map<string, DmsSelectionItem>>(new Map());
+	let selecting = $state(false);
+	let bulkRunning = $state(false);
 	let bulkNotice = $state<string | null>(null);
 	const canBulk = $derived(workspace.can(P.documentUpdate) && !f.trash);
-	const selectedTargets = $derived(rows.filter((r) => selectedIds.includes(r.id)).map((r) => ({ id: r.id, rev: r.rev ?? 0 })));
-	const allSelected = $derived(rows.length > 0 && rows.every((r) => selectedIds.includes(r.id)));
-	function toggleRow(id: string) {
-		selectedIds = selectedIds.includes(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id];
+	const selectedItems = $derived([...selected.values()]);
+	const matches = $derived(Math.max(total ?? 0, rows.length));
+	const allSelected = $derived(rows.length > 0 && selected.size >= matches && rows.every((r) => selected.has(r.id)));
+	const targetOf = (r: Row): DmsSelectionItem => ({ id: r.id, rev: r.rev ?? 0, title: r.title });
+
+	function toggleRow(row: Row) {
+		const next = new Map(selected);
+		if (!next.delete(row.id)) next.set(row.id, targetOf(row));
+		selected = next;
 		bulkNotice = null;
 	}
-	function toggleAll() {
-		selectedIds = allSelected ? [] : rows.map((r) => r.id);
-		bulkNotice = null;
+	async function loadSelection(): Promise<DmsSelectionItem[]> {
+		const query = toSearchQuery(f, null, 25, today);
+		return (await dmsApi.searchSelection(tenantId, { ...query, cursor: undefined, limit: undefined, facets: undefined })).items;
 	}
-	function bulkDone(skipped: string[], message: string) {
-		selectedIds = skipped;
+	async function toggleAll() {
+		bulkNotice = null;
+		if (allSelected) return void (selected = new Map());
+		if (!nextCursor) return void (selected = new Map(rows.map((r) => [r.id, targetOf(r)])));
+		const key = filterKey;
+		selecting = true;
+		error = null;
+		try {
+			const items = await loadSelection();
+			if (key !== filterKey) return;
+			selected = new Map(items.map((x) => [x.id, x]));
+			total = items.length;
+		} catch (e) {
+			if (key === filterKey) error = errorMessage(e);
+		} finally {
+			selecting = false;
+		}
+	}
+	async function bulkDone(left: string[], message: string) {
+		selected = new Map(left.flatMap((id) => (selected.has(id) ? [[id, selected.get(id)!]] : [])));
 		bulkNotice = message;
 		void load(true);
+		if (left.length === 0) return;
+		// What was left over may have been changed meanwhile: take the current revisions, so that a new attempt works.
+		try {
+			const current = new Map((await loadSelection()).map((x) => [x.id, x]));
+			selected = new Map([...selected].map(([id, item]) => [id, current.get(id) ?? item]));
+		} catch {
+			// the next attempt names the reason
+		}
 	}
-	const titleOf = (id: string) => rows.find((r) => r.id === id)?.title ?? '';
+
+	/**
+	 * One animation per row (tick of the checkbox, rows that move or leave) is too much for a long list: hundreds at once cost the
+	 * browser tab hundreds of megabytes. Above this number of rows the list changes without motion (`many-rows` in layout.css).
+	 */
+	const MAX_ANIMATED_ROWS = 50;
+	let still = $state(false);
+	const rowMs = (ms: number) => (still ? 0 : motionMs(ms));
+	const count = (value: number) => formatNumber(value, i18n.locale);
 
 	/** Documents uploaded in this session appear (and processing results update) without a manual reload. */
 	function refreshAfterUpload() {
@@ -375,7 +428,7 @@
 	const thClass = 'px-3 py-2 text-left font-medium';
 </script>
 
-<svelte:window onkeydown={onWindowKey} />
+<svelte:window onkeydown={onWindowKey} onbeforeunload={(e) => bulkRunning && e.preventDefault()} />
 
 <PageHeader title={tx('dms.title')} lead={tx('dms.overview.lead')} />
 
@@ -568,33 +621,33 @@
 	<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
 		{#if canBulk && rows.length > 0}
 			<label class="inline-flex min-h-10 items-center gap-2 text-sm">
-				<input type="checkbox" class="accent-ui-accent size-5" checked={allSelected} onchange={toggleAll} data-testid="dms-select-all" />
-				{tx('dms.bulk.selectAll')}
+				<input type="checkbox" class="accent-ui-accent size-5" checked={allSelected} indeterminate={selected.size > 0 && !allSelected} disabled={selecting || bulkRunning} onchange={toggleAll} data-testid="dms-select-all" />
+				{selecting ? tx('dms.bulk.selecting') : tx('dms.bulk.selectAll', { count: count(matches) })}
 			</label>
 		{/if}
 		<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-testid="dms-count" hidden={Boolean(error) && rows.length === 0}>
 			{#if loading && rows.length === 0}
 				{tx('common.loading')}
 			{:else if f.trash}
-				{tx('dms.list.countTrash', { count: rows.length })}
+				{tx('dms.list.countTrash', { count: count(rows.length), total: count(matches) })}
 			{:else}
-				{tx(searching ? 'dms.list.countHits' : 'dms.list.count', { count: rows.length })}
+				{tx(searching ? 'dms.list.countHits' : 'dms.list.count', { count: count(rows.length), total: count(matches) })}
 			{/if}
 		</p>
 	</div>
 	<!-- On the phone the notice and the bulk bar stay at the bottom edge, so they are reachable far down a long list. -->
-	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+	{#if bulkNotice || (canBulk && selected.size > 0)}
 		<div class="space-y-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
 			{#if bulkNotice}<p role="status" class="bg-background rounded-md border px-3 py-2 text-sm" data-testid="dms-bulk-notice">{bulkNotice}</p>{/if}
-			{#if canBulk && selectedIds.length > 0}
+			{#if canBulk && selected.size > 0}
 				<BulkBar
 					tenant={tenantId}
-					selected={selectedTargets}
+					selected={selectedItems}
 					{masters}
 					canTrash={workspace.can(P.documentTrash)}
-					{titleOf}
 					ondone={bulkDone}
-					onclear={() => ((selectedIds = []), (bulkNotice = null))}
+					onclear={() => ((selected = new Map()), (bulkNotice = null))}
+					bind:running={bulkRunning}
 				/>
 			{/if}
 		</div>
@@ -613,15 +666,16 @@
 	{/if}
 
 	{#if rows.length > 0}
-		<div class="overflow-x-auto rounded-lg border max-[760px]:overflow-visible">
+		<div class="@container rounded-lg border">
+			<!-- No scroll area of its own: only the page scrolls, and every column fits the width (card E48E431C). -->
 			<!-- Roving tabindex: one tab stop for the table, arrow keys inside (AK-F4-3). -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-			<table bind:this={tableEl} class="table-cards w-full text-sm" aria-label={tx('dms.list.title')} onkeydown={onTableKey} data-testid="dms-list">
+			<table bind:this={tableEl} class="table-cards w-full text-sm {still ? 'many-rows' : ''}" aria-label={tx('dms.list.title')} onkeydown={onTableKey} data-testid="dms-list">
 				<thead class="bg-muted/50 text-muted-foreground text-xs">
 					<tr>
 						<th scope="col" class={thClass}>{tx('dms.col.kind')}</th>
 						<th scope="col" class={thClass}>{tx('dms.col.title')}</th>
-						{#each [['date', 'dms.col.date', 'hidden md:table-cell'], ['amount', 'dms.col.amount', 'hidden text-right md:table-cell'], ['due', 'dms.col.due', 'hidden lg:table-cell']] as const as [key, label, cls] (key)}
+						{#each [['date', 'dms.col.date', 'hidden @min-[620px]:table-cell'], ['amount', 'dms.col.amount', 'hidden text-right @min-[620px]:table-cell'], ['due', 'dms.col.due', 'hidden @min-[900px]:table-cell']] as const as [key, label, cls] (key)}
 							<th scope="col" class="{thClass} {cls}" aria-sort={ariaSort(key)}>
 								<button type="button" class="hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-6 items-center gap-1 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none" onclick={() => cycleSort(key)} data-testid={`dms-sort-${key}`}>
 									{tx(label)}
@@ -631,8 +685,8 @@
 								</button>
 							</th>
 						{/each}
-						<th scope="col" class="{thClass} hidden lg:table-cell">{tx('dms.col.reference')}</th>
-						<th scope="col" class="{thClass} hidden xl:table-cell">{tx('dms.col.source')}</th>
+						<th scope="col" class="{thClass} hidden @min-[900px]:table-cell">{tx('dms.col.reference')}</th>
+						<th scope="col" class="{thClass} hidden @min-[1040px]:table-cell">{tx('dms.col.source')}</th>
 						<th scope="col" class={thClass}>{tx('dms.col.status')}</th>
 					</tr>
 				</thead>
@@ -642,7 +696,7 @@
 						{@const date = row.doc_date ?? ex?.extracted_date}
 						{@const money = formatMoney(ex?.amount, ex?.currency, i18n.locale)}
 						{@const overdue = isOverdue(ex?.due_date, today) && !f.trash}
-						<tr animate:flip={{ duration: motionMs(380) }} out:fly={{ x: 64, duration: motionMs(200), easing: cubicIn }} class="hover:bg-muted/40 border-t align-top {selectedIds.includes(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
+						<tr animate:flip={{ duration: rowMs(380) }} out:fly={{ x: 64, duration: rowMs(200), easing: cubicIn }} class="hover:bg-muted/40 border-t align-top {selected.has(row.id) ? 'bg-ui-accent-soft' : ''}" data-testid="dms-row">
 							<td class="px-3 py-2">
 								<div class="flex items-center gap-2">
 									{#if canBulk}
@@ -650,8 +704,9 @@
 											<input
 												type="checkbox"
 												class="accent-ui-accent size-5 shrink-0"
-												checked={selectedIds.includes(row.id)}
-												onchange={() => toggleRow(row.id)}
+												checked={selected.has(row.id)}
+												disabled={bulkRunning}
+												onchange={() => toggleRow(row)}
 												aria-label={tx('dms.bulk.select', { title: row.title })}
 												data-testid="dms-row-select"
 											/>
@@ -660,8 +715,8 @@
 									{#if ex}<KindBadge kind={ex.kind} certain={ex.kind_certain} />{:else}<span class="text-muted-foreground" data-testid="dms-row-nokind">–</span>{/if}
 								</div>
 							</td>
-							<td class="min-w-0 px-3 py-2 break-words">
-								<div class="flex items-start gap-3">
+							<td class="min-w-0 px-3 py-2 wrap-anywhere">
+								<div class="flex min-w-48 items-start gap-3 max-[760px]:min-w-0">
 									<DocumentThumb tenant={tenantId} id={row.id} available={row.has_thumbnail === true} />
 									<div class="min-w-0 flex-1">
 										<a
@@ -678,11 +733,12 @@
 											{#if row.document_type_id}<span>{nameOf(masters.types, row.document_type_id)}</span>{/if}
 											{#if row.asn}<span>{tx('dms.field.asn')} {row.asn}</span>{/if}
 										</p>
-										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs max-[760px]:hidden lg:hidden">
-											{#if date}<span>{formatDate(date, i18n.locale)}</span>{/if}
-											{#if money}<span>{money}</span>{/if}
-											{#if ex?.due_date}<span class={overdue ? 'text-destructive font-medium' : ''}>{tx('dms.col.due')} {formatDate(ex.due_date, i18n.locale)}</span>{/if}
-											{#if ex?.reference}<span>{ex.reference}</span>{/if}
+										<p class="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs max-[760px]:hidden @min-[1040px]:hidden">
+											{#if date}<span class="@min-[620px]:hidden">{formatDate(date, i18n.locale)}</span>{/if}
+											{#if money}<span class="@min-[620px]:hidden">{money}</span>{/if}
+											{#if ex?.due_date}<span class="@min-[900px]:hidden {overdue ? 'text-destructive font-medium' : ''}">{tx('dms.col.due')} {formatDate(ex.due_date, i18n.locale)}</span>{/if}
+											{#if ex?.reference}<span class="@min-[900px]:hidden">{ex.reference}</span>{/if}
+											{#if row.source}<span>{tx(SOURCE_LABEL[row.source])}</span>{/if}
 										</p>
 										{#if row.snippet}
 											<!-- Snippet markers become <mark>; the text itself is inserted as text, never as HTML. -->
@@ -693,16 +749,16 @@
 									</div>
 								</div>
 							</td>
-							<td class="hidden px-3 py-2 whitespace-nowrap md:table-cell" data-testid="dms-row-date" data-label={tx('dms.col.date')} data-empty={!date ? '' : undefined}>{date ? formatDate(date, i18n.locale) : '–'}</td>
-							<td class="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell" data-testid="dms-row-amount" data-label={tx('dms.col.amount')} data-empty={!money ? '' : undefined}>{money || '–'}</td>
-							<td class="hidden px-3 py-2 whitespace-nowrap lg:table-cell" data-testid="dms-row-due" data-label={tx('dms.col.due')} data-empty={!ex?.due_date ? '' : undefined}>
+							<td class="hidden px-3 py-2 whitespace-nowrap @min-[620px]:table-cell" data-testid="dms-row-date" data-label={tx('dms.col.date')} data-empty={!date ? '' : undefined}>{date ? formatDate(date, i18n.locale) : '–'}</td>
+							<td class="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums @min-[620px]:table-cell" data-testid="dms-row-amount" data-label={tx('dms.col.amount')} data-empty={!money ? '' : undefined}>{money || '–'}</td>
+							<td class="hidden px-3 py-2 whitespace-nowrap @min-[900px]:table-cell" data-testid="dms-row-due" data-label={tx('dms.col.due')} data-empty={!ex?.due_date ? '' : undefined}>
 								{#if ex?.due_date}
 									<span class={overdue ? 'text-destructive font-medium' : ''}>{formatDate(ex.due_date, i18n.locale)}</span>
 									{#if overdue}<span class="text-destructive block text-xs">{tx('dms.due.overdue')}</span>{/if}
 								{:else}–{/if}
 							</td>
-							<td class="hidden px-3 py-2 break-all lg:table-cell" data-testid="dms-row-reference" data-label={tx('dms.col.reference')} data-empty={!ex?.reference ? '' : undefined}>{ex?.reference || '–'}</td>
-							<td class="hidden px-3 py-2 whitespace-nowrap xl:table-cell" data-testid="dms-row-source" data-label={tx('dms.col.source')} data-empty={!row.source ? '' : undefined}>{row.source ? tx(SOURCE_LABEL[row.source]) : '–'}</td>
+							<td class="hidden px-3 py-2 wrap-anywhere @min-[900px]:table-cell" data-testid="dms-row-reference" data-label={tx('dms.col.reference')} data-empty={!ex?.reference ? '' : undefined}>{ex?.reference || '–'}</td>
+							<td class="hidden px-3 py-2 whitespace-nowrap @min-[1040px]:table-cell" data-testid="dms-row-source" data-label={tx('dms.col.source')} data-empty={!row.source ? '' : undefined}>{row.source ? tx(SOURCE_LABEL[row.source]) : '–'}</td>
 							<td class="px-3 py-2" data-label={tx('dms.col.status')}>
 								<div>
 								{#if isQuarantined(processing[row.id])}
@@ -749,7 +805,7 @@
 	{/if}
 
 	<!-- Room under the list (and under "Mehr laden") for the fixed bar on the phone. -->
-	{#if bulkNotice || (canBulk && selectedIds.length > 0)}
+	{#if bulkNotice || (canBulk && selected.size > 0)}
 		<div class="h-72 sm:hidden" aria-hidden="true"></div>
 	{/if}
 </section>

@@ -58,7 +58,46 @@ export function bulkOutcome(r: DmsBulkResult): {
 	};
 }
 
-/** Names the skipped documents with the reason, e.g. „Rechnung B“ (inzwischen geändert). */
-export function skippedSummary(details: { id: string; status: string }[], titleOf: (id: string) => string, reasonOf: (status: string) => string): string {
-	return details.map((d) => `„${titleOf(d.id) || d.id}“ (${reasonOf(d.status)})`).join(', ');
+/** Names the first skipped documents with the reason, e.g. „Rechnung B“ (inzwischen geändert); the others are only counted. */
+export function skippedSummary(
+	details: { id: string; status: string }[],
+	titleOf: (id: string) => string,
+	reasonOf: (status: string) => string,
+	moreText: (count: number) => string
+): string {
+	const names = details
+		.slice(0, NAMED_SKIPPED)
+		.map((d) => `„${titleOf(d.id) || d.id}“ (${reasonOf(d.status)})`)
+		.join(', ');
+	const more = details.length - NAMED_SKIPPED;
+	return more > 0 ? `${names} ${moreText(more)}` : names;
+}
+
+const NAMED_SKIPPED = 5;
+
+/** Documents of one bulk request. The API accepts 200; smaller blocks let the progress move and keep each request short. */
+export const BULK_BLOCK = 100;
+
+/**
+ * Sends a selection of any size block by block and adds the results up. A failed block ends the run: `error` is set, `rest` holds the
+ * documents that were not processed (they stay selected). Nothing is sent twice, because each block carries the known revisions.
+ */
+export async function runInBlocks<T extends { id: string }>(
+	targets: T[],
+	send: (block: T[]) => Promise<DmsBulkResult>,
+	progress: (done: number) => void,
+	size = BULK_BLOCK
+): Promise<{ result: DmsBulkResult; rest: T[]; error: unknown }> {
+	const result: DmsBulkResult = { results: [], updated: 0 };
+	for (let start = 0; start < targets.length; start += size) {
+		try {
+			const part = await send(targets.slice(start, start + size));
+			result.results.push(...part.results);
+			result.updated += part.updated;
+		} catch (error) {
+			return { result, rest: targets.slice(start), error };
+		}
+		progress(Math.min(start + size, targets.length));
+	}
+	return { result, rest: [], error: null };
 }
