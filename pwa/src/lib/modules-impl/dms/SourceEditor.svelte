@@ -85,6 +85,7 @@
 			onsaved(saved);
 		} catch (e) {
 			if (e instanceof ApiError && e.code === 'validation_failed' && e.fieldErrors.length > 0) fieldErrors = e.fieldErrors;
+			else if (e instanceof ApiError && e.fieldErrors[0]?.code === 'source_limit') error = tx('dms.sources.limit', { max: e.fieldErrors[0].max ?? 50 });
 			else if (e instanceof ApiError && e.code === 'conflict' && e.status === 409) error = tx('dms.sources.nameTaken');
 			else error = errorMessage(e);
 		} finally {

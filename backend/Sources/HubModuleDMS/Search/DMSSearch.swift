@@ -60,7 +60,7 @@ struct DMSSelectionItem: Content, Sendable {
 }
 
 enum DMSSearch {
-    static let maxQueryLength = 200, maxTags = 10, facetLimit = 20
+    static let maxQueryLength = 200, facetLimit = 20
     /// Schwelle für `word_similarity` (Tippfehler). 0,35 erfasst einen Buchstabendreher in Wörtern ab ca. sieben Zeichen (siehe ADR 0005).
     static let trigramThreshold = "0.35"
     static let startMark = "\u{E000}", endMark = "\u{E001}"
@@ -114,7 +114,7 @@ enum DMSSearch {
         p.correspondentID = try uuid("correspondent_id")
         if let s: String = req.query["tag_id"] {
             let parts = s.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count <= maxTags, !parts.isEmpty else { throw DMSError.invalid("tag_id") }
+            guard !parts.isEmpty else { throw DMSError.invalid("tag_id") }
             p.tagIDs = try parts.map { guard let id = UUID(uuidString: $0) else { throw DMSError.invalid("tag_id") }; return id }
         }
         if let s: String = req.query["date_from"] { p.dateFrom = try DMSError.date(s, "date_from") }

@@ -13,7 +13,6 @@ import HubCore
 final class DMSImportRunner: @unchecked Sendable {
     struct Cancelled: Error {}
     static let pageSize = 100
-    static let maxFindings = 20_000
 
     struct FieldDef: Sendable { let id: UUID; let hubType: String; let options: [PLOption] }
 
@@ -37,7 +36,6 @@ final class DMSImportRunner: @unchecked Sendable {
     private var maxASN: Int64 = 0
     private var processed = 0
     private var total: Int?
-    private var findingsWritten = 0
 
     init(run: DMSImport.RunRow, source: any PaperlessSource, config: ObjectStoreConfig, limits: DMSSourceLimits, db: any Database, s: any SQLDatabase, requestID: String,
          afterDocument: (@Sendable (Int) async throws -> Void)?) {
@@ -48,8 +46,6 @@ final class DMSImportRunner: @unchecked Sendable {
 
     func finding(_ code: String, _ ref: String, _ detail: String? = nil) async throws {
         count("findings_\(code)")
-        guard findingsWritten < Self.maxFindings else { return }
-        findingsWritten += 1
         try await s.raw("""
             INSERT INTO dms_import_findings (tenant_id, run_id, code, ref, detail) VALUES (\(bind: tenant), \(bind: run.id), \(bind: code), \(bind: String(ref.prefix(100))), \(bind: detail.map { String($0.prefix(300)) }))
             ON CONFLICT DO NOTHING

@@ -461,7 +461,17 @@ export const dmsAdminApi = {
 	acceptSuggestion: (tenant: string, id: string) => request<DmsSuggestion>('POST', `/tenants/${tenant}/dms/suggestions/${id}/accept`),
 	rejectSuggestion: (tenant: string, id: string) => request<DmsSuggestion>('POST', `/tenants/${tenant}/dms/suggestions/${id}/reject`),
 
-	rules: (tenant: string) => request<Page<DmsRule>>('GET', withQuery(`/tenants/${tenant}/dms/rules`, { limit: 200 })),
+	/** Every rule, page by page: the list must not end at the page limit of the server. */
+	rules: async (tenant: string) => {
+		const items: DmsRule[] = [];
+		let cursor: string | null | undefined;
+		do {
+			const page: Page<DmsRule> = await request<Page<DmsRule>>('GET', withQuery(`/tenants/${tenant}/dms/rules`, { limit: 200, cursor }));
+			items.push(...page.items);
+			cursor = page.next_cursor;
+		} while (cursor);
+		return { items };
+	},
 	createRule: (tenant: string, body: DmsRuleInput) => request<DmsRule>('POST', `/tenants/${tenant}/dms/rules`, body),
 	updateRule: (tenant: string, id: string, body: DmsRuleInput) => request<DmsRule>('PATCH', `/tenants/${tenant}/dms/rules/${id}`, body),
 	deleteRule: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/rules/${id}`),
@@ -478,7 +488,7 @@ export const dmsAdminApi = {
 	setRetention: (tenant: string, document: string, body: { legal_hold?: boolean; retention_until?: string }) =>
 		request<DmsRetention>('PATCH', `/tenants/${tenant}/dms/documents/${document}/retention`, body),
 	purge: (tenant: string, document: string) => request<DmsPurge>('POST', `/tenants/${tenant}/dms/documents/${document}/purge`),
-	deletionLog: (tenant: string) => request<{ items: DmsDeletionLogEntry[] }>('GET', `/tenants/${tenant}/dms/deletion-log`),
+	deletionLog: (tenant: string, cursor?: string | null) => request<Page<DmsDeletionLogEntry>>('GET', withQuery(`/tenants/${tenant}/dms/deletion-log`, { cursor })),
 
 	integrityRuns: (tenant: string) => request<{ items: DmsIntegrityRun[] }>('GET', `/tenants/${tenant}/dms/integrity-runs`),
 	integrityRun: (tenant: string, id: string) => request<DmsIntegrityRun>('GET', `/tenants/${tenant}/dms/integrity-runs/${id}`),

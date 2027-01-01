@@ -10,8 +10,6 @@ import HubCore
 // und für zusätzliche Tags; die höchste Priorität gewinnt, jede Anwendung steht im Audit (`dms.suggestion.auto_applied`).
 
 enum DMSClassify {
-    static let maxRules = 200
-
     struct Outcome: Sendable, Equatable {
         var rulesMatched = 0
         var suggestions = 0
@@ -86,7 +84,7 @@ enum DMSClassify {
 
         // 1. Regeln (deterministisch)
         var candidates: [SuggestionCandidate] = []
-        for rule in try await DMSRules.active(tenant: tenant, limit: maxRules, on: s) {
+        for rule in try await DMSRules.active(tenant: tenant, on: s) {
             switch DMSRuleEngine.evaluate(rule, context: context) {
             case .noMatch: continue
             case .timedOut: outcome.timeouts += 1

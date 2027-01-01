@@ -95,10 +95,11 @@ enum DMSRules {
     }
 
     /// Aktive Regeln in Auswertungsreihenfolge: Priorität absteigend, dann Anlage, dann ID (deterministisch).
-    static func active(tenant: UUID, limit: Int, on s: any SQLDatabase) async throws -> [RuleDefinition] {
+    /// Every active rule: none is left out, however many there are.
+    static func active(tenant: UUID, on s: any SQLDatabase) async throws -> [RuleDefinition] {
         try await s.raw("""
             SELECT id, name, priority, mode, confidence::float8 AS confidence, version, conditions::text AS conditions, actions::text AS actions FROM dms_rules
-            WHERE tenant_id = \(bind: tenant) AND deleted_at IS NULL AND enabled ORDER BY priority DESC, created_at, id LIMIT \(bind: limit)
+            WHERE tenant_id = \(bind: tenant) AND deleted_at IS NULL AND enabled ORDER BY priority DESC, created_at, id
             """).all().map { try definition($0) }
     }
 

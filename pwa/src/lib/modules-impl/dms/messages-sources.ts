@@ -40,6 +40,7 @@ export const sourcesDe: Record<string, string> = {
 	'dms.sources.folderTestNote': 'Der Ordner ist nur im Worker eingebunden und kann nicht getestet werden. Das Ergebnis steht nach einem Lauf beim letzten Lauf.',
 	'dms.sources.summaryMail': '{user} @ {host}:{port}, Ordner {mailbox}',
 	'dms.sources.summaryFolder': 'Unterordner {path}',
+	'dms.sources.limit': 'Mehr als {max} Quellen sind nicht möglich. Lösche eine, die du nicht mehr brauchst.',
 	'dms.sources.nameTaken': 'Eine Quelle mit diesem Namen gibt es schon.',
 	'dms.sources.save': 'Speichern',
 
@@ -237,6 +238,7 @@ export const sourcesEn: Record<string, string> = {
 	'dms.sources.folderTestNote': 'The folder is only mounted in the worker and cannot be tested. The result appears under last run after a run.',
 	'dms.sources.summaryMail': '{user} @ {host}:{port}, folder {mailbox}',
 	'dms.sources.summaryFolder': 'Sub folder {path}',
+	'dms.sources.limit': 'More than {max} sources are not possible. Delete one you no longer need.',
 	'dms.sources.nameTaken': 'A source with this name already exists.',
 	'dms.sources.save': 'Save',
 
