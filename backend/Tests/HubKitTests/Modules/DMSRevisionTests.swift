@@ -120,6 +120,81 @@ final class DMSPurgeTests: DMSRevisionTestBase {
         try await aEq(try await count("dms_documents"), 1)
     }
 
+    /// Card 8346CF56: links a mail and its attachments the way the mail intake does (from = attachment, to = mail).
+    private func linkMail(_ w: World, mail: String, attachments: [String]) async throws {
+        for attachment in attachments {
+            try await db.raw("""
+                INSERT INTO links (tenant_id, from_type, from_id, to_type, to_id, kind, source)
+                VALUES ('\(unsafeRaw: w.tenantA)', 'dms.document', '\(unsafeRaw: attachment)', 'dms.document', '\(unsafeRaw: mail)', 'mail_attachment', 'system')
+                """).run()
+        }
+    }
+
+    private func setHold(_ w: World, _ doc: String, _ hold: Bool) async throws {
+        let r = try await raw(app1, .PATCH, base(w.tenantA) + "/documents/\(doc)/retention", body: Data(#"{"legal_hold":\#(hold)}"#.utf8), token: w.alice.token, headers: ["Content-Type": "application/json"])
+        XCTAssertEqual(r.status, .ok, "\(r.json)")
+    }
+
+    /// Card 8346CF56: a mail and its attachments that are all in the trash, without retention or hold, can be purged one after the other, whichever goes first.
+    func testCard8346CF56_mailAndAttachmentsCanBePurgedInAnyOrder() async throws {
+        let w = try await world()
+        for mailFirst in [true, false] {
+            let run = mailFirst ? "mail-first" : "mail-last"
+            let mail = try await oldDoc(w, seed: "\(run)-mail"), a = try await oldDoc(w, seed: "\(run)-a"), b = try await oldDoc(w, seed: "\(run)-b")
+            try await linkMail(w, mail: mail, attachments: [a, b])
+            for id in [mail, a, b] { try await trash(w, id) }
+            for id in mailFirst ? [mail, a, b] : [a, b, mail] {
+                let r = try await purge(w, id)
+                XCTAssertEqual(r.status, .ok, "\(run): \(r.json)")
+            }
+        }
+        try await aEq(try await count("dms_documents"), 0)
+        try await aEq(try await count("dms_deletion_log"), 6)
+        try await aEq(try await count("links", where: "kind = 'mail_attachment' AND removed_at IS NULL"), 0, "no active link to a purged document")
+    }
+
+    /// Card 8346CF56: the link still blocks while the other part is kept (outside the trash, retention, hold), and other links block as before.
+    func testCard8346CF56_mailLinkBlocksWhileTheOtherPartIsKept() async throws {
+        let w = try await world()
+        let mail = try await oldDoc(w, seed: "kept-mail"), attachment = try await oldDoc(w, seed: "kept-attachment")
+        try await linkMail(w, mail: mail, attachments: [attachment])
+        try await trash(w, mail)
+        try await aEq((try await purge(w, mail)).problemCode, "document_linked", "attachment is not in the trash")
+        try await trash(w, attachment)
+        try await setHold(w, attachment, true)
+        try await aEq((try await purge(w, mail)).problemCode, "document_linked", "attachment has a hold")
+        try await aEq((try await purge(w, attachment)).problemCode, "legal_hold")
+        try await setHold(w, attachment, false)
+        try await db.raw("UPDATE dms_documents SET doc_date = current_date WHERE id = '\(unsafeRaw: attachment)'").run()
+        try await aEq((try await purge(w, mail)).problemCode, "document_linked", "retention of the attachment is running")
+        try await aEq((try await purge(w, attachment)).problemCode, "retention_not_expired")
+        try await db.raw("UPDATE dms_documents SET doc_date = '2001-02-03' WHERE id = '\(unsafeRaw: attachment)'").run()
+        // an invoice that uses the attachment keeps the attachment
+        let invoice = UUID()
+        try await db.raw("""
+            INSERT INTO links (tenant_id, from_type, from_id, to_type, to_id, kind, source)
+            VALUES ('\(unsafeRaw: w.tenantA)', 'invoice.document', \(bind: invoice), 'dms.document', '\(unsafeRaw: attachment)', 'attachment', 'system')
+            """).run()
+        try await aEq((try await purge(w, attachment)).problemCode, "document_linked")
+        try await aEq(try await count("dms_deletion_log"), 0, "nothing was purged up to here")
+        try await db.raw("UPDATE links SET removed_at = now() WHERE from_id = \(bind: invoice)").run()
+        let state = try await raw(app2, .GET, base(w.tenantA) + "/documents/\(mail)/retention", token: w.alice.token)
+        XCTAssertEqual(state.json["can_purge"] as? Bool, true, "\(state.json)")
+    }
+
+    /// Card 8346CF56: mail and attachment purged at the same time over two instances: both succeed, no deadlock.
+    func testCard8346CF56_parallelPurgeOfMailAndAttachment() async throws {
+        let w = try await world()
+        for round in 0..<5 {
+            let mail = try await oldDoc(w, seed: "par-mail-\(round)"), attachment = try await oldDoc(w, seed: "par-att-\(round)")
+            try await linkMail(w, mail: mail, attachments: [attachment])
+            for id in [mail, attachment] { try await trash(w, id) }
+            let results = try await parallel(2) { i in try await self.purge(w, i == 0 ? mail : attachment, via: i == 0 ? self.app1 : self.app2) }
+            XCTAssertEqual(results.map(\.status), [.ok, .ok], "\(results.map { $0.json })")
+        }
+        try await aEq(try await count("dms_documents"), 0)
+    }
+
     /// AK-D-REV-2: Berechtigung (nur Owner), unbekannte ID und Mandantentrennung.
     func testAKDREV2_purgePermissionAndTenantIsolation() async throws {
         let w = try await world()

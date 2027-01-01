@@ -245,7 +245,7 @@ export function onUploaded(d: TenantData, doc: MockDoc, duplicateOf: string[]) {
 
 // ---------------------------------------------------------------- retention
 
-function retentionOf(d: TenantData, doc: MockDoc) {
+function retentionOf(d: TenantData, doc: MockDoc, withLinks = true): { retention_until: string | null; blockers: string[]; [key: string]: unknown } {
 	const type = d.types.find((t) => t.id === doc.document_type_id) as { default_retention_years?: number } | undefined;
 	const years = type?.default_retention_years ?? DEFAULT_RETENTION_YEARS;
 	const source = type?.default_retention_years !== undefined ? 'document_type' : 'default';
@@ -262,6 +262,9 @@ function retentionOf(d: TenantData, doc: MockDoc) {
 	if (!trashed) blockers.push('document_not_trashed');
 	if (doc.legal_hold) blockers.push('legal_hold');
 	if (until && until >= new Date().toISOString().slice(0, 10)) blockers.push('retention_not_expired');
+	// a mail and its attachments release each other once all of them could go (backend: DMSRetention.releasedMailLink)
+	const keeps = (x: MockDoc) => x.trashed_at === null || retentionOf(d, x, false).blockers.length > 0;
+	if (withLinks && d.docs.some((x) => (x.id === doc.mailId || x.mailId === doc.id) && keeps(x))) blockers.push('document_linked');
 	return {
 		document_id: doc.id,
 		legal_hold: doc.legal_hold,

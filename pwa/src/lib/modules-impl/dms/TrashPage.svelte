@@ -100,6 +100,7 @@
 			await dmsApi.restore(tenantId, doc.id);
 			docs = docs.filter((d) => d.id !== doc.id);
 			notice = tx('dms.trash.restored', { title: doc.title });
+			void loadRetention(docs); // a restored mail or attachment blocks its other part again
 		} catch (e) {
 			error = errorMessage(e);
 		} finally {
@@ -112,6 +113,7 @@
 		error = null;
 		try {
 			retention[doc.id] = await dmsAdminApi.setRetention(tenantId, doc.id, body);
+			void loadRetention(docs.filter((d) => d.id !== doc.id)); // a hold on a mail or attachment also blocks its other part
 		} catch (e) {
 			error = errorMessage(e);
 		} finally {

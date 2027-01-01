@@ -124,6 +124,37 @@ test('AK-F5b-1 mail source: create, never show the password, test, edit, run, di
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 });
 
+test('card 8346CF56: the mail source says what is stored; the choice for the whole mail is saved and survives an edit', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.getByTestId('dms-nav-sources').click();
+	await page.getByTestId('source-new-mail').click();
+	const keep = page.getByTestId('source-keep-mail');
+	const hint = page.getByTestId('source-keep-mail-hint');
+	await expect(page.getByLabel('Ganze Mail speichern')).toHaveValue('relevant');
+	await expect(keep.locator('option')).toHaveText(['Nie', 'Nur bei Geschäftsdokumenten', 'Immer']);
+	await expect(hint).toContainText('speichert er auch die ganze Mail mit Absender, Text und allen Anhängen');
+	await expect(page.getByTestId('source-mail-rule')).not.toContainText('nur Anhänge');
+	await keep.selectOption('never');
+	await expect(hint).toHaveText('Die ganze Mail wird nicht gespeichert. Absender, Betreff und Datum werden bei jedem Anhang vermerkt.');
+	await expectNoSeriousA11y(page);
+	await page.getByTestId('source-cancel').click();
+
+	await page.getByTestId('source-new-mail').click();
+	await page.getByTestId('source-name').fill('Posteingang');
+	await page.getByTestId('source-host').fill('imap.example.org');
+	await page.getByTestId('source-username').fill('scan@example.org');
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('source-keep-mail').selectOption('always');
+	await page.getByTestId('source-save').click();
+	const state = row(page, 'Posteingang').getByTestId('source-keep-mail-state');
+	await expect(state).toHaveText('Ganze Mail speichern: Immer');
+	await row(page, 'Posteingang').getByTestId('source-edit').click();
+	await expect(page.getByTestId('source-keep-mail')).toHaveValue('always');
+	await page.getByTestId('source-max').fill('20');
+	await page.getByTestId('source-save').click();
+	await expect(state).toHaveText('Ganze Mail speichern: Immer');
+});
+
 test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate name, consume folder', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.getByTestId('dms-nav-sources').click();

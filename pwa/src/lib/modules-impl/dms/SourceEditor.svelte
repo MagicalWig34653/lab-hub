@@ -12,6 +12,9 @@
 		fieldErrorKey,
 		folderConfig,
 		folderFromSource,
+		keepMailHint,
+		keepMailLabel,
+		keepMailModes,
 		mailConfig,
 		mailFromSource,
 		validateFolder,
@@ -182,11 +185,18 @@
 				<span class="mb-1 block">{tx('dms.sources.maxPerRun')}</span>
 				<Input type="number" min="1" max="200" bind:value={mail.max_per_run} aria-invalid={has('maxInvalid')} data-testid="source-max" />
 			</label>
+			<label class="block text-sm sm:col-span-2">
+				<span class="mb-1 block">{tx('dms.sources.keepMail')}</span>
+				<select bind:value={mail.keep_mail} class="border-input bg-background h-10 w-full min-w-0 rounded-lg border px-2.5 text-sm" aria-describedby="source-keep-mail-hint" data-testid="source-keep-mail">
+					{#each keepMailModes as mode (mode)}<option value={mode}>{tx(keepMailLabel[mode])}</option>{/each}
+				</select>
+				<span id="source-keep-mail-hint" class="text-muted-foreground mt-1 block text-xs" data-testid="source-keep-mail-hint">{tx(keepMailHint[mail.keep_mail])}</span>
+			</label>
 			<label class="flex items-center gap-2 text-sm sm:col-span-2">
 				<input type="checkbox" bind:checked={mail.include_body} data-testid="source-include-body" />
 				{tx('dms.sources.includeBody')}
 			</label>
-			<p class="text-muted-foreground text-xs sm:col-span-2">{tx('dms.sources.mailRuleNote')}</p>
+			<p class="text-muted-foreground text-xs sm:col-span-2" data-testid="source-mail-rule">{tx('dms.sources.mailRuleNote')}</p>
 		</fieldset>
 	{:else}
 		<fieldset class="grid gap-3 sm:grid-cols-2">
