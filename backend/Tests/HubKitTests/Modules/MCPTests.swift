@@ -413,7 +413,7 @@ final class MCPTests: DMSTestBase {
         // ein Steuerberater sieht `dms_suggest` gar nicht erst (Recht fehlt), die Lesewerkzeuge schon
         let advisor = try await addUser("tax_advisor", handle: "berta", tenant: w.tenantA, by: w.alice)
         let advisorToken = try await makeToken(advisor, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search"])
+        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
     }
 
     func testAKMCP3_everyCallIsLoggedWithoutContent() async throws {

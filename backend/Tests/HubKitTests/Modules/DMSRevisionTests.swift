@@ -697,10 +697,10 @@ final class DMSExportTests: DMSRevisionTestBase {
     func testAKFO7_exportContainsTheFolders() async throws {
         let w = try await world(), t = w.alice.token
         func folder(_ body: [String: Any]) async throws -> String { (try await call(app1, .POST, base(w.tenantA) + "/folders", json: body, token: t)).json["id"] as? String ?? UUID().uuidString }
-        let doctor = try await folder(["name": "Arzt"]), dentist = try await folder(["name": "Zahnarzt", "parent_id": doctor]); _ = try await folder(["name": "=Leer"])
+        let doctor = try await folder(["name": "Arzt"]), dentist = try await folder(["name": "Zahnarzt", "parent_id": doctor]); _ = try await folder(["name": "Allgemeines"])
         let a = try await newDoc(w.alice, w.tenantA, seed: "fo7-a", query: "title=Krone&folder_id=\(dentist)")["id"] as? String ?? ""
         _ = try await newDoc(w.alice, w.tenantA, seed: "fo7-b", query: "title=Lose")
-        for (body, names) in [("{}", ["=Leer", "Arzt", "Zahnarzt"]), (#"{"document_ids":["\#(a)"]}"#, ["Arzt", "Zahnarzt"])] {
+        for (body, names) in [("{}", ["Allgemeines", "Arzt", "Zahnarzt"]), (#"{"document_ids":["\#(a)"]}"#, ["Arzt", "Zahnarzt"])] {
             let id = try await startExport(w, body: body).json["id"] as? String ?? ""
             try await finish(id)
             let file = try await raw(app2, .GET, base(w.tenantA) + "/exports/\(id)/file", token: t)

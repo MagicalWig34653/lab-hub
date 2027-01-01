@@ -168,7 +168,7 @@ final class OAuthTests: OAuthTestBase {
         XCTAssertNotEqual(refresh2, c.refresh)
         XCTAssertTrue(access2.hasPrefix("lho_") && refresh2.hasPrefix("lhr_"))
         XCTAssertEqual(r1.json["token_type"] as? String, "Bearer")
-        eq(try await toolNames(access2).count, 5)
+        eq(try await toolNames(access2).count, 6)
         // Wiederverwendung des alten Refresh-Tokens: abgelehnt, die ganze Freigabe fällt (auch das neue Paar)
         let reuse = try await form("oauth/token", ["grant_type": "refresh_token", "client_id": c.client, "refresh_token": c.refresh])
         XCTAssertEqual(reuse.status, .badRequest)
@@ -336,7 +336,7 @@ final class OAuthTests: OAuthTestBase {
         XCTAssertEqual(error?["code"] as? String, "insufficient_scope")
         // Weniger gewählt als verlangt
         let narrower = try await connect(w, scope: "dms.read dms.suggest", chosen: ["dms.read"])
-        eq(try await toolNames(narrower.access).count, 4)
+        eq(try await toolNames(narrower.access).count, 5)
         // Das Zugriffstoken ist keine Sitzung und kein API-Token
         for path in ["api/v1/auth/session", "api/v1/auth/api-tokens", "api/v1/tenants/\(w.tenantA)/dms/share?filename=a.pdf"] {
             let r = try await call(app1, path.contains("share") ? .POST : .GET, path, token: c.access)
