@@ -1959,7 +1959,7 @@ export interface paths {
         };
         /**
          * Dokumentart und Fakten eines Dokuments (WP-D7, Berechtigung dms.document.read); ohne Extraktion 404
-         * @description Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
+         * @description Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
          *     facts mit Typ, Wert (Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd, IBAN/USt-ID kompakt), Konfidenz, Begruendung und Fundstelle (offset, length, excerpt).
          *     Nur fuer kind=invoice liefert invoice das typisierte Faktenprofil (Grundlage der Eingangsrechnung-Vorschlaege, WP X1). Nichts wird angewendet, Vorschlaege stehen unter suggestions.
          */
@@ -5379,7 +5379,7 @@ export interface components {
             new_last_7_days: number;
         };
         /** @enum {string} */
-        DmsDocumentKind: "invoice" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
+        DmsDocumentKind: "invoice" | "credit_note" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
         DmsFact: {
             /** @enum {string} */
             type: "invoice_number" | "reference" | "date" | "due_date" | "deadline" | "amount" | "amount_gross" | "amount_net" | "amount_tax" | "iban" | "vat_id" | "seller" | "title" | "counterparty" | "contract_number" | "period_start" | "period_end" | "term" | "notice_period" | "auto_renewal" | "recurring_amount" | "payment_interval" | "policy_number" | "premium" | "notice_type" | "tax_number" | "tax_id" | "objection_deadline" | "settlement_amount" | "balance_opening" | "balance_closing" | "amount_tax_7" | "amount_tax_19" | "payment_method" | "insurer" | "authority";

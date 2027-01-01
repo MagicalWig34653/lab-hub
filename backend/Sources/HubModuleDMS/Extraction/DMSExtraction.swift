@@ -84,9 +84,9 @@ struct DocumentFacts: Sendable {
         facts.filter { $0.type == type.rawValue }.sorted { ($0.confidence, -($0.source?.offset ?? 0)) > ($1.confidence, -($1.source?.offset ?? 0)) }.first
     }
 
-    /// Nur für Rechnungen (Art `invoice`); die Zuordnung der Fakten steht hier an einer Stelle.
+    /// Nur für Rechnungen und Gutschriften (Art `invoice`, `credit_note`); die Zuordnung der Fakten steht hier an einer Stelle.
     var invoice: InvoiceProfile? {
-        guard kind == .invoice else { return nil }
+        guard kind == .invoice || kind == .creditNote else { return nil }
         return InvoiceProfile(number: fact(.invoiceNumber)?.value, issue_date: fact(.date)?.value, due_date: fact(.dueDate)?.value, gross: fact(.amountGross)?.value,
                               net: fact(.amountNet)?.value, tax: fact(.amountTax)?.value,
                               currency: fact(.amountGross)?.currency ?? fact(.amountNet)?.currency, seller_name: fact(.seller)?.value, seller_iban: fact(.iban)?.value, seller_vat_id: fact(.vatID)?.value)

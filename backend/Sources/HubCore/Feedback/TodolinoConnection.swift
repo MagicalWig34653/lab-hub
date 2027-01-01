@@ -10,7 +10,7 @@ import Vapor
 // Todolino asks which projects. The keys are kept sealed (`SecretBox`), never logged and never shown.
 
 struct CreateFeedbackConnection: AsyncMigration {
-    let name = "035_feedback_connection"
+    let name = "036_feedback_connection"
     func prepare(on db: any Database) async throws {
         try await run(db, [
             """
