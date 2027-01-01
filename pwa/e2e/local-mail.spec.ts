@@ -86,5 +86,6 @@ test('mail from a server in the own network', async ({ context, page }) => {
 	}).toPass({ timeout: 45_000 });
 	await page.goto('/dms');
 	await expect(page.getByText(/stromrechnung[- ]januar/i).first()).toBeVisible();
+	await expect(page.getByText(/signatur[- ]logo/i)).toHaveCount(0);
 	await pictures(page, 'document');
 });

@@ -41,6 +41,6 @@ final class DMSMailBodyPDFTests: XCTestCase {
         let pdf = MailBodyPDF.render(subject: nil, from: nil, date: nil, body: "Betrag 12,00 € – „Miete“ ‚Mai‘ für (Büro) \u{4E16}")
         XCTAssertNotNil(pdf.range(of: Data("12,00 ".utf8) + Data([0x80, 0x20, 0x96, 0x20, 0x84]) + Data("Miete".utf8) + Data([0x93, 0x20, 0x82]) + Data("Mai".utf8) + Data([0x91])),
                         "euro sign, dash and quotes")
-        XCTAssertNotNil(pdf.range(of: Data("f".utf8) + Data([0xFC]) + Data("r \\(B".utf8) + Data([0xFC]) + Data("ro\\) ?".utf8)), "umlauts, brackets, unknown characters")
+        XCTAssertNotNil(pdf.range(of: Data(#"f\374r \(B\374ro\) ?"#.utf8)), "umlauts, brackets, unknown characters")
     }
 }
