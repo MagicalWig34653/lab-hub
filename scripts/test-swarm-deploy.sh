@@ -864,7 +864,8 @@ has "$out" "true oder false" "compose settings rejects a non-boolean webhook swi
 for f in deploy/compose/compose.yaml deploy/swarm/stack.yaml deploy/swarm/stack.pinned.yaml; do
   for v in DMS_ALLOW_INTERNAL_TARGETS WEBHOOK_ALLOW_INTERNAL_TARGETS; do
     # shellcheck disable=SC2016 # the literal text of the file
-    if grep "$v:" "$ROOT/$f" | grep -qvF "$v: \${$v:-}"; then bad "$f passes $v on unchanged"; else ok "$f passes $v on unchanged"; fi
+    other="$(grep "$v:" "$ROOT/$f" | grep -vF "$v: \${$v:-}" || true)"
+    if [ -n "$other" ]; then bad "$f passes $v on unchanged"; else ok "$f passes $v on unchanged"; fi
   done
 done
 fresh
