@@ -131,7 +131,7 @@ enum MailParser {
         let decoded = decodeTransfer(body, encoding: headers.first("content-transfer-encoding")?.lowercased() ?? "7bit")
         var filename = dparams["filename"] ?? params["name"]
         filename = filename.map { decodeWords($0) }
-        if type.hasPrefix("text/"), filename == nil, disposition != "attachment" {
+        if type.hasPrefix("text/"), type != "text/xml", filename == nil, disposition != "attachment" {
             let text = decodeText(decoded, charset: params["charset"])
             if type == "text/plain" { mail.textBody = (mail.textBodyIsPlain ? mail.textBody.map { $0 + "\n\n" } ?? "" : "") + text; mail.textBodyIsPlain = true }
             else if type == "text/html", mail.htmlBody == nil { mail.htmlBody = String(text.prefix(maxHTMLBytes)) }

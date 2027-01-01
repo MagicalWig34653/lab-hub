@@ -36,7 +36,7 @@ Einstufung: **B** blockiert die Ablösung, **P** hängt vom Probelauf ab, **S** 
 | Export-Manifest wird komplett geladen (Grenze 128 MiB). Messung PA1 (136 KB Manifest, 10 Dokumente und eine Fassung, fast ohne Text): Dokumenteintrag ca. 1,1 KiB, mit Feldwerten, Notizen und Protokolleinträgen (`auditlog.logentry`, ca. 0,9 KiB je Eintrag) ca. 9 KiB je Dokument; mit OCR-Text grob 10 000–14 000 Dokumente bis zur Grenze (Hochrechnung, nicht an einem großen Bestand gemessen) | D6, Code | P | PA6 |
 | ~~REST-Quelle liefert keine Prüfsummen~~ **widerlegt (PA1, AK-PA1-6):** `versions[].checksum` (SHA-256 des Originals je Fassung) und `metadata.archive_checksum`; der Import prüft jede Datei, der Bericht zählt `files_checksum_verified`. Ältere Stände ohne Prüfsummen: `files_without_checksum` | D6 | erledigt | PA1 |
 | Besitzer/Rechte nicht übernommen (F-23), Regeln nur als Vorschläge, `documentlink`-Felder nicht unterstützt, Währung in Geldfeldern geht verloren | MODUL-DMS 10 | P | PA3 Bericht → PA6 |
-| Nur PDF, PNG, JPEG, TIFF, WebP; keine Office-/ZIP-Dateien | Handoff D2/D4 | P | PA6 |
+| Nur PDF, PNG, JPEG, TIFF, WebP und XML-Rechnungen; keine Office-/ZIP-Dateien | Handoff D2/D4 | P | PA6 |
 | Digital signierte und passwortgeschützte PDFs scheitern bei OCR; Textschicht-PDFs ohne PDF/A | Handoff O2 | P | PA6 |
 | Keine Miniaturen | Handoff O2 | B (Alltag) | PA4 |
 | ~~Keine gespeicherten Ansichten, keine Massenbearbeitung/Mehrfachauswahl~~ geschlossen mit PA5 (Ansichten je Nutzer, Mehrfachauswahl mit Typ, Korrespondent, Tags, Papierkorb) | Code, Handoff F4 | B (Alltag, Annahme) | PA5 |

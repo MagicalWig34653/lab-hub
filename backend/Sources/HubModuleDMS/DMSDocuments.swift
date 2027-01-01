@@ -245,13 +245,15 @@ enum DMSDocuments {
         var documentSource: DMSDocumentSource? = nil
         /// Card 02AB965A: folder chosen by a person or by the confirmed mapping; nil = inbox.
         var folderID: UUID? = nil
+        /// Card 72A50AE1: content of an XML invoice. Nothing is left to recognise, so text and facts are written right away and no OCR job is made.
+        var einvoice: EInvoice? = nil
     }
 
     /// Dokument mit Original in einer Transaktion. Gleiches Original im Mandanten: Hinweis `duplicates`, kein Abbruch.
     /// Mit `archive` wird die ASN in derselben Transaktion vergeben (Rollback gibt die Nummer zurück).
     /// `actor`: nil = the system itself (filed records).
     static func create(tenant: UUID, actor: UUID?, requestID: String, doc n: NewDocument, on db: any Database) async throws -> DMSDocumentOut {
-        try await dmsTransaction(db) { _, s in
+        try await dmsTransaction(db) { tx, s in
             // WP-H6: erst Blob-Sperre (serialisiert gegen das Verwerfen unreferenzierter Blobs), dann Mandanten-Quota-Sperre; Reihenfolge immer so.
             try await DMSUpload.lockBlob(tenant: tenant, sha256: n.stored.key.sha256, on: s)
             if try await s.raw("SELECT 1 AS x FROM files WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: n.stored.key.sha256)").first() == nil {
@@ -280,7 +282,9 @@ enum DMSDocuments {
             let ingestID = try await DMSIngest.create(tenant: tenant, document: id, source: n.ingestSource, originRef: n.originRef, sender: n.sender, mailSubject: n.mailSubject, mailDate: n.mailDate, actor: actor, upTo: .hashed, on: s)
             try await AuditLog.record(AuditEvent(action: "dms.ingest.received", actor: actor, tenant: tenant, subjectType: "dms.ingest_item", subjectID: ingestID.uuidString,
                                                  meta: ["source": .safe(n.ingestSource.rawValue)], requestID: requestID), on: s)
-            if let priority = n.ocrPriority { try await DMSOCR.enqueue(item: ingestID, tenant: tenant, priority: priority, on: s) }
+            if let invoice = n.einvoice {
+                try await DMSTextStep.ingest(item: ingestID, document: id, tenant: tenant, engine: DMSEInvoice.engine, text: DMSEInvoice.plainText(invoice), einvoice: invoice, requestID: requestID, on: tx)
+            } else if let priority = n.ocrPriority { try await DMSOCR.enqueue(item: ingestID, tenant: tenant, priority: priority, on: s) }
             if n.archive { asn = try await assignASN(id, tenant: tenant, actor: actor, requestID: requestID, on: s) }
             try await AuditLog.record(AuditEvent(action: "dms.document.created", actor: actor, tenant: tenant, subjectType: "dms.document", subjectID: id.uuidString,
                                                  meta: ["kind": .safe(n.kind.rawValue), "size": .number(n.stored.size), "duplicates": .number(Int64(duplicates.count)),

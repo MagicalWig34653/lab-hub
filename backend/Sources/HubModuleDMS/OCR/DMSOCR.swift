@@ -151,6 +151,14 @@ enum DMSOCR {
         if let url = extraction.archive {
             archive = try await store.put(tenant: tenant, stream: try DMSFiles.stream(url), expectedSHA256: nil)
         } else { archive = nil }
+        // Card 72A50AE1: the embedded invoice next to the original. A filed own invoice carries one as well, but there everything is known from the record.
+        var einvoiceBlob: StoredObject?, einvoice: EInvoice?
+        if case .invoice(let data) = extraction.einvoice, try await DMSRecordFiling.facts(of: document, tenant: tenant, on: s) == nil {
+            einvoice = (try? EInvoiceReader.read(data))?.invoice
+            einvoiceBlob = try await store.put(tenant: tenant, stream: DMSSourceIngest.stream(data), expectedSHA256: nil)
+        }
+        let (invoiceBlob, invoice) = (einvoiceBlob, einvoice)
+        let produced = [archive, invoiceBlob].compactMap { $0 }
         guard let database = s as? any Database else { throw OCRFailure(code: "database_unavailable", permanent: false) }
         do {
         let completed = try await dmsTransaction(database) { txDB, tx in
@@ -169,24 +177,31 @@ enum DMSOCR {
                     ON CONFLICT (document_id, role) WHERE role IN ('archive', 'thumbnail') DO NOTHING
                     """).run()
             }
+            if let invoiceBlob {
+                let file = try await DMSUpload.registerWithinQuota(invoiceBlob, backend: store.kind, contentType: DMSEInvoice.mime, quotaBytes: quotaBytes, on: tx)
+                try await tx.raw("""
+                    INSERT INTO dms_document_files (tenant_id, document_id, role, file_id, mime, size_bytes, sha256, original_name)
+                    VALUES (\(bind: tenant), \(bind: document), 'derivative', \(bind: file), \(bind: DMSEInvoice.mime), \(bind: invoiceBlob.size), \(bind: invoiceBlob.key.sha256), 'e-rechnung.xml')
+                    """).run()
+            }
             if let pages = extraction.pages {
                 try await tx.raw("UPDATE dms_document_files SET page_count = COALESCE(page_count, \(bind: pages)) WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) AND role = 'archive'").run()
             }
             try await DMSIngest.advance(item, tenant: tenant, to: .ocrDone, on: tx)
             // WP-D3/D7: Klassifikation (Regeln, Kontakt-Matching, Duplikate) und Extraktion (Dokumentart, Fakten) zwischen ocr_done und classified, in derselben Transaktion unter der Zeilensperre des Items
-            try await DMSTextStep.complete(item: item, document: document, tenant: tenant, text: extraction.text, on: txDB)
+            try await DMSTextStep.complete(item: item, document: document, tenant: tenant, text: extraction.text, einvoice: invoice, unreadableEInvoice: extraction.einvoice == .unreadable, on: txDB)
             for next in [DMSIngest.State.classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: next, on: tx) }
             try await DMSThumbnail.enqueue(document: document, tenant: tenant, on: tx)   // WP-PA4
             try await AuditLog.record(AuditEvent(action: "dms.ingest.ocr_done", actor: nil, tenant: tenant, subjectType: "dms.ingest_item", subjectID: item.uuidString,
                                                  meta: ["engine": .safe(extraction.engine), "ocr": .number(extraction.usedOCR ? 1 : 0), "pdfa": .number(extraction.pdfa ? 1 : 0),
-                                                        "pages": .number(Int64(extraction.pages ?? 0)), "characters": .number(Int64(extraction.text.count))]), on: tx)
+                                                        "pages": .number(Int64(extraction.pages ?? 0)), "einvoice": .number(invoice == nil ? 0 : 1), "characters": .number(Int64(extraction.text.count))]), on: tx)
             return true
         }
         // Nichts eingetragen (Item weg oder von anderem Worker erledigt): die Archivdatei gehört niemandem, Blob verwerfen (nur wenn nichts auf ihn zeigt)
-        if !completed, let archive { await DMSUpload.discardIfUnreferenced(archive.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) }
+        if !completed { for blob in produced { await DMSUpload.discardIfUnreferenced(blob.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) } }
         } catch let e as HubError where e.code == "storage_quota_exceeded" {
             // Archivdatei verwerfen (nur wenn nichts auf sie zeigt); Auftrag endgültig fehlgeschlagen, wiederholbar über `retryPermanent`, sobald Platz ist
-            if let archive { await DMSUpload.discardIfUnreferenced(archive.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) }
+            for blob in produced { await DMSUpload.discardIfUnreferenced(blob.key, storeFactory: storeFactory, db: database, logger: Logger(label: "dms.ocr")) }
             try await giveUp(item, tenant: tenant, code: "storage_quota_exceeded", job: job, permanent: true, on: s)
             throw PermanentJobError(code: "storage_quota_exceeded")
         }

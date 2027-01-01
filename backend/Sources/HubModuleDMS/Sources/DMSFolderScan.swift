@@ -189,17 +189,28 @@ enum DMSFolderScan {
                 io.discard(id) { try? box.value.close() }
                 try await io.run(id, "move") { try move(url, into: dir, "failed") }; stats["failed", default: 0] += 1; try await forget(name, source, s); continue
             }
-            let stream = ByteStream(unfolding: {
+            var stream = ByteStream(unfolding: {
                 let chunk = try await io.run(id, "read") { try box.value.read(upToCount: objectStoreChunkSize) }
                 guard let d = chunk, !d.isEmpty else { io.discard(id) { try? box.value.close() }; return nil }
                 return ByteBuffer(data: d)
             })
+            var einvoice: EInvoice?
+            if kind == .xml {
+                // XML is read completely first: whatever is no (harmless) invoice goes to `failed/` like any other file the hub does not take.
+                let data = m.size <= Int64(EInvoiceReader.maxBytes) ? try await DMSEInvoice.collect(stream) : Data()
+                guard let file = try? EInvoiceReader.read(data) else {
+                    io.discard(id) { try? box.value.close() }
+                    try await io.run(id, "move") { try move(url, into: dir, "failed") }; stats["failed", default: 0] += 1; try await forget(name, source, s); continue
+                }
+                einvoice = file.invoice
+                stream = DMSSourceIngest.stream(data)
+            }
             let cleaned = DMSSourceIngest.cleanName(name)
             let outcome: SourceIngestOutcome
             do {
                 outcome = try await DMSSourceIngest.ingest(stream: stream, kind: kind, filename: cleaned, title: DMSSourceIngest.title(fromFilename: cleaned, fallback: "Dokument"),
                                                            itemKey: { DMSSourceIngest.itemKey("folder", $0) }, sender: nil, originRef: "folder:\(name)", source: source,
-                                                           ingestSource: .folder, limits: limits, config: objectStore, requestID: requestID, db: db)
+                                                           ingestSource: .folder, limits: limits, config: objectStore, requestID: requestID, einvoice: einvoice, db: db)
             } catch {
                 io.discard(id) { try? box.value.close() }
                 throw error   // Quota, Datenbank: Datei bleibt liegen, nächster Lauf

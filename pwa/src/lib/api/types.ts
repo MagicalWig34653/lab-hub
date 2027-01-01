@@ -1310,7 +1310,8 @@ export interface paths {
          * @description Query: filename, title, doc_date (yyyy-MM-dd), document_type_id, archive (true vergibt die ASN sofort). Idempotency-Key ist Pflicht;
          *     gleicher Key + gleicher Inhalt/Parameter liefert die gespeicherte Antwort, anderer Inhalt 422 idempotency_key_reused.
          *     Ein bereits vorhandenes Original im Mandanten wird nicht abgelehnt, sondern als duplicates gemeldet.
-         *     Zu gross 413 payload_too_large, unbekannter Typ 415 unsupported_media_type.
+         *     Zu gross 413 payload_too_large, unbekannter Typ 415 unsupported_media_type. XML wird nur als Rechnung angenommen (XRechnung UBL/CII): anderes XML 415 xml_not_invoice (errors: field recognized, code was
+         *     erkannt wurde), DTD, Entities oder zu tiefe Verschachtelung 422 xml_unsafe, ueber 30 MB 413 xml_too_large, beschaedigt 422 xml_invalid.
          *     Speicherquota je Mandant (Summe aller Dateien des Mandanten, Dedup zaehlt einmal; Betreiber-Einstellung DMS_TENANT_QUOTA_BYTES, Standard 1 TiB): ueberschreitet der Upload sie, 413 storage_quota_exceeded.
          *     Schlaegt ein Upload nach dem Speichern fehl (Validierung, Key-Konflikt, Quota), wird der Blob verworfen, sofern ihn kein Dokument referenziert. Trifft ein Upload gleichzeitig auf einen
          *     gerade verworfenen Blob gleicher Bytes, antwortet er 409 upload_interrupted; der Client wiederholt mit demselben Idempotency-Key.
@@ -1831,6 +1832,49 @@ export interface paths {
         put?: never;
         /** Aus dem Papierkorb wiederherstellen (Berechtigung dms.document.trash) */
         post: operations["restoreDmsDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/{document}/e-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inhalt einer E-Rechnung lesbar (Berechtigung dms.document.read); 404, wenn das Dokument keine ist
+         * @description XRechnung (UBL oder CII) als XML oder in ein PDF eingebettet (ZUGFeRD/Factur-X). Die Werte stehen so in der Datei, nichts wird berechnet oder berichtigt. Das Original bleibt unveraendert
+         *     und wird ueber /file geladen. embedded=true: Die Daten stammen aus einem PDF; differences nennt Angaben, bei denen das sichtbare PDF etwas anderes sagt (pdf fehlt: dort nicht gefunden).
+         *     compared=false: Das PDF hat noch keinen Text zum Vergleichen. Die Anhaenge stehen hier nur mit Name und Groesse.
+         */
+        get: operations["getDmsDocumentEInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/{document}/e-invoice/attachments/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Anhang aus einer E-Rechnung (Berechtigungen dms.document.read und dms.document.download_original)
+         * @description index aus invoice.attachments. Der Inhaltstyp folgt den Bytes, nicht der Angabe in der Rechnung; disposition=inline gilt nur fuer PDF und Bilder, alles andere wird immer heruntergeladen.
+         *     Gleiche Header wie /file. Der Abruf wird im Audit protokolliert.
+         */
+        get: operations["getDmsDocumentEInvoiceAttachment"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4965,7 +5009,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "xml_not_invoice" | "xml_unsafe" | "xml_too_large" | "xml_invalid" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -5250,6 +5294,123 @@ export interface components {
             seller_name?: string | null;
             seller_iban?: string | null;
             seller_vat_id?: string | null;
+        };
+        DmsEInvoice: {
+            /** Format: uuid */
+            document_id: string;
+            embedded: boolean;
+            compared: boolean;
+            differences: {
+                /** @enum {string} */
+                field: "invoice_number" | "date" | "due_date" | "amount_gross" | "iban";
+                invoice: string;
+                pdf?: string;
+            }[];
+            invoice: components["schemas"]["DmsEInvoiceContent"];
+        };
+        /** @description Inhalt nach EN 16931. Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd; fehlende Angaben fehlen auch hier. */
+        DmsEInvoiceContent: {
+            /** @enum {string} */
+            syntax: "ubl" | "cii";
+            profile: string;
+            specification?: string;
+            number?: string;
+            type_code?: string;
+            issue_date?: string;
+            due_date?: string;
+            currency?: string;
+            buyer_reference?: string;
+            delivery_date?: string;
+            period_start?: string;
+            period_end?: string;
+            payee?: string;
+            payment_reference?: string;
+            lines_total?: string;
+            allowance_total?: string;
+            charge_total?: string;
+            net?: string;
+            tax?: string;
+            gross?: string;
+            prepaid?: string;
+            rounding?: string;
+            payable?: string;
+            notes: string[];
+            payment_terms: string[];
+            seller: components["schemas"]["DmsEInvoiceParty"];
+            buyer: components["schemas"]["DmsEInvoiceParty"];
+            references: {
+                kind: string;
+                id: string;
+            }[];
+            payments: {
+                means_code?: string;
+                means_text?: string;
+                iban?: string;
+                bic?: string;
+                account_name?: string;
+                debited_iban?: string;
+                mandate?: string;
+            }[];
+            allowances: components["schemas"]["DmsEInvoiceAllowance"][];
+            taxes: {
+                category?: string;
+                percent?: string;
+                basis?: string;
+                amount?: string;
+                exemption?: string;
+            }[];
+            lines: {
+                id?: string;
+                name?: string;
+                description?: string;
+                note?: string;
+                item_number?: string;
+                quantity?: string;
+                unit?: string;
+                unit_price?: string;
+                price_quantity?: string;
+                tax_category?: string;
+                tax_percent?: string;
+                net?: string;
+                period_start?: string;
+                period_end?: string;
+                allowances: components["schemas"]["DmsEInvoiceAllowance"][];
+                /** @description Unterposition ab 1 */
+                level: number;
+            }[];
+            attachments: {
+                index: number;
+                id?: string;
+                description?: string;
+                filename?: string;
+                mime?: string;
+                url?: string;
+                /** @description fehlt, wenn die Rechnung nur eine Adresse nennt */
+                size_bytes?: number;
+            }[];
+        };
+        DmsEInvoiceParty: {
+            street: string[];
+            name?: string;
+            trading_name?: string;
+            postal_code?: string;
+            city?: string;
+            region?: string;
+            country?: string;
+            vat_id?: string;
+            tax_number?: string;
+            registration?: string;
+            customer_number?: string;
+            contact_name?: string;
+            phone?: string;
+            email?: string;
+        };
+        DmsEInvoiceAllowance: {
+            /** @description true Zuschlag, false Nachlass */
+            charge: boolean;
+            reason?: string;
+            percent?: string;
+            amount?: string;
         };
         /**
          * @description Ergebnis des deterministischen Extraktors (alle Dokumentarten). amount/currency/extracted_date/due_date/reference sind die Uebersichtswerte
@@ -11312,6 +11473,64 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+        };
+    };
+    getDmsDocumentEInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                document: components["parameters"]["DmsDocument"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description E-Rechnung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsEInvoice"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    getDmsDocumentEInvoiceAttachment: {
+        parameters: {
+            query?: {
+                disposition?: "attachment" | "inline";
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                document: components["parameters"]["DmsDocument"];
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dateiinhalt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     getDmsDocumentExtraction: {

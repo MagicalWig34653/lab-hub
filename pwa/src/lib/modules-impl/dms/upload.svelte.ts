@@ -1,7 +1,7 @@
 import { ApiError, type DmsDocument, type DmsProcessing } from '#lib/api/client';
 
 export type UploadState = 'waiting' | 'uploading' | 'processing' | 'done' | 'duplicate' | 'quarantine' | 'error';
-export type UploadFailure = 'unsupported' | 'too_large' | 'quota' | 'other';
+export type UploadFailure = 'unsupported' | 'not_invoice' | 'xml' | 'too_large' | 'quota' | 'other';
 
 export interface UploadItem {
 	id: string;
@@ -33,6 +33,9 @@ export function classifyUploadError(error: unknown): UploadFailure {
 	if (error instanceof ApiError) {
 		// The two 413 variants differ by code: the tenant quota is not "file too large".
 		if (error.code === 'storage_quota_exceeded') return 'quota';
+		// XML is only taken as an invoice; the server says what the file is instead, or why it cannot be read.
+		if (error.code === 'xml_not_invoice') return 'not_invoice';
+		if (error.code === 'xml_unsafe' || error.code === 'xml_invalid' || error.code === 'xml_too_large') return 'xml';
 		if (error.status === 415 || error.code === 'unsupported_media_type') return 'unsupported';
 		if (error.status === 413 || error.code === 'payload_too_large') return 'too_large';
 	}
