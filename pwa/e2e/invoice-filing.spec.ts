@@ -119,4 +119,47 @@ test('real backend: a finished invoice is filed in docs, with the way there and 
 	const listed = await (await context.request.get(`${tenant}/dms/documents`)).json();
 	expect(listed.items.map((d: { title: string }) => d.title).sort()).toEqual([first, second].sort());
 	await checkView(page, '3-uebersicht');
+
+	// A credit note is an outgoing invoice as well, but is called a credit note everywhere.
+	const note = await send('post', `/invoice/documents/${invoiceId}/credit-note`, { document_type_id: types.find((t: { kind: string }) => t.kind === 'credit_note').id, issue_date: '2026-12-18' });
+	const credit = await finish(note.id);
+	expect(credit).toMatch(/^Gutschrift /);
+	await expect(page.getByTestId('invoice-filed')).toBeVisible({ timeout: 30_000 });
+	await page.getByTestId('invoice-filed').click();
+	await expect(page.getByTestId('dms-detail-title')).toHaveText(credit);
+	const creditUrl = page.url();
+	await expect(page.getByTestId('dms-processing-status')).toHaveCount(0, { timeout: 60_000 });
+	await page.reload();
+	await expect(page.getByTestId('dms-detail-title')).toHaveText(credit);
+	await expect(page.getByTestId('kind-badge')).toHaveText(['Gutschrift', 'Gutschrift']);
+	await expect(page.getByTestId('dms-edit-type').locator('option:checked')).toHaveText('Ausgangsrechnung');
+	await expect(page.getByTestId('dms-facts')).toContainText('Angaben aus dem Beleg');
+	await expect(page.getByTestId('dms-facts')).toContainText('Belegnummer');
+	await expect(page.getByTestId('dms-facts')).not.toContainText(/%|Rechnung|Erkennung/);
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect((await page.getByTestId('dms-download').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	await checkView(page, '4-gutschrift');
+
+	await page.goto('/dms');
+	await expect(page.getByTestId('kind-badge').filter({ hasText: 'Gutschrift' })).toHaveCount(1);
+	await expect(page.getByTestId('kind-badge').filter({ hasText: 'Rechnung' })).toHaveCount(2);
+	await checkView(page, '5-gutschrift-uebersicht');
+
+	// Loading shows the shape of the document; without a connection the page says what to do, and trying again works.
+	const source = `**/dms/documents/${creditUrl.split('/').pop()!.split('?')[0]}`;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(source, async (route) => {
+		await held;
+		await route.abort('connectionfailed').catch(() => {});
+	});
+	await page.goto(creditUrl);
+	await expect(page.getByTestId('dms-detail-loading')).toBeVisible();
+	await checkView(page, '6-laden');
+	release();
+	await expect(page.getByTestId('dms-load-hint')).toBeVisible();
+	await checkView(page, '7-fehler');
+	await page.unroute(source);
+	await page.getByTestId('dms-load-retry').click();
+	await expect(page.getByTestId('dms-detail-title')).toHaveText(credit);
 });

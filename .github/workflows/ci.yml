@@ -292,6 +292,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Both architectures ship the same PWA files
+        run: |
+          refs=()
+          for d in "$RUNNER_TEMP/digests/backend"/*; do refs+=("${IMAGE}@sha256:$(basename "$d")"); done
+          images=()
+          for ref in "${refs[@]}"; do
+            platform=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r '.manifests[].platform | select(.os == "linux") | "linux/" + .architecture')
+            images+=("$ref|$platform")
+          done
+          printf '%s\n' "${images[@]}"
+          scripts/check-pwa-files.sh "${images[@]}"
       - name: Tags bestimmen
         id: tags
         run: |
