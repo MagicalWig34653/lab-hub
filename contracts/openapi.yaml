@@ -1611,7 +1611,7 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: deleteContact
-      summary: Kontakt loeschen (Berechtigung contact.contact.delete); setzt deleted_at, Zeile und links bleiben
+      summary: Kontakt loeschen (Berechtigung contact.contact.delete); entfernt alle Angaben endgueltig, auch die der hierher zusammengefuehrten Kontakte; es bleibt eine leere Zeile ohne Personenbezug
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -2156,7 +2156,7 @@ paths:
   /api/v1/tenants/{tenant}/dms/documents/{document}/trash:
     post:
       operationId: trashDmsDocument
-      summary: In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben
+      summary: In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben. Fuer einen Beleg abgelegt (filed_record) 409 document_linked
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -2867,7 +2867,8 @@ paths:
       summary: Endgueltig loeschen (Berechtigung dms.document.purge, nur Owner)
       description: |
         Nur aus dem Papierkorb, nach Ablauf der Aufbewahrungsfrist, ohne Loeschsperre und ohne aktive Verknuepfung (z. B. von einem Beleg). Sonst 409 mit dem ersten Grund als Code
-        (document_not_trashed, legal_hold, retention_not_expired, document_linked). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
+        (document_not_trashed, legal_hold, retention_not_expired, document_linked). Eine Mail und ihre Anhaenge (mail_attachment) sperren sich nur, solange der andere Teil bleibt
+        (nicht im Papierkorb, Loeschsperre oder laufende Frist). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
         (Hash des Originals, Zeitpunkt, Person; kein Titel); die Bytes im Objektspeicher werden nur geloescht, wenn keine Dateizeile des Mandanten mehr darauf zeigt. Audit dms.document.purged.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -7021,6 +7022,13 @@ components:
         ingest_item_id: { type: string, format: uuid, description: "Nur beim Upload: Eingangsvorgang; Fortschritt ueber GET .../documents/{document}/processing" }
         extraction: { $ref: "#/components/schemas/DmsExtraction", description: "WP-D7: Dokumentart und wichtigste Fakten; fehlt, solange nichts extrahiert wurde. In der Liste ohne facts/reasons/invoice." }
         origin: { $ref: "#/components/schemas/DmsOrigin", description: "Herkunft (nur Einzelansicht)" }
+        filed_record:
+          type: object
+          required: [type, id]
+          description: "Nur Einzelansicht: der fertige Beleg, fuer den dieses Dokument abgelegt ist. Ein solches Dokument laesst sich nicht loeschen (409 document_linked)."
+          properties:
+            type: { type: string, description: "Objekttyp wie in links, z. B. invoice.document" }
+            id: { type: string, format: uuid }
     DmsOrigin:
       type: object
       required: [kind, at]
@@ -7044,8 +7052,8 @@ components:
     # --- WP-D9 ---
     DmsDocumentSource:
       type: string
-      enum: [upload, mail, folder, share, import, api, unknown]
-      description: "upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, unknown = Bestand ohne erkennbare Herkunft"
+      enum: [upload, mail, folder, share, import, api, record, unknown]
+      description: "upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, record = fertiger Beleg eines anderen Moduls (z. B. Ausgangsrechnung), unknown = Bestand ohne erkennbare Herkunft"
     DmsCurrencyTotal:
       type: object
       required: [currency, sum, count]
@@ -7175,7 +7183,7 @@ components:
               id: { type: string, format: uuid }
               status:
                 type: string
-                enum: [updated, conflict, not_found, trashed, invalid]
+                enum: [updated, conflict, not_found, trashed, linked, invalid]
                 description: conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
               rev: { type: integer, description: Neue rev bei updated }
               code: { type: string }

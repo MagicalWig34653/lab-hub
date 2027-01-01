@@ -5,7 +5,7 @@ import HubCore
 //  - `invoice_layouts.is_standard`: the one row per tenant that holds the versions of its standard layout. It is no entry of the list of layouts.
 //  - `invoice_previews`: the preview of the standard layout without a logo has no layout version.
 struct CreateInvoiceStandardLogo: AsyncMigration {
-    let name = "invoice_056_standard_logo"
+    let name = "invoice_058_standard_logo"
 
     private static func source(_ layoutPreview: String) -> String {
         """

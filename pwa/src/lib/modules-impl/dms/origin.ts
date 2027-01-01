@@ -15,6 +15,7 @@ const HEAD = {
 	upload: 'dms.origin.upload',
 	share: 'dms.origin.share',
 	api: 'dms.origin.api',
+	record: 'dms.origin.record',
 	unknown: 'dms.origin.unknown'
 } as const;
 

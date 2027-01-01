@@ -7,7 +7,8 @@
 # Zwischenüberschriften, Einheiten und Leistungsmonat (Karte 694E14F5, pwa/e2e/invoice-texts.spec.ts),
 # Logo im Standardlayout (Karte 1EC875E5), Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts)
 # zwei Firmen mit eigenen Kunden (Karte 2197CF55, pwa/e2e/two-companies.spec.ts)
-# sowie Angebot, Auftrag, Lieferschein und Rechnung nacheinander mit PDF (Karte L-637B, pwa/e2e/invoice-order.spec.ts).
+# sowie Angebot, Auftrag, Lieferschein und Rechnung nacheinander mit PDF (Karte L-637B, pwa/e2e/invoice-order.spec.ts)
+# und die Ablage fertiger Rechnungen in „docs“ (Karte 87B0610A, pwa/e2e/invoice-filing.spec.ts).
 # Aufruf: scripts/e2e-invoice-stack.sh <image> [bildordner] [worker-image]   (Chromium für Playwright muss installiert sein)
 set -euo pipefail
 
@@ -65,9 +66,9 @@ with_worker() {
   cd "$ROOT"
   start_stack
   docker run -d --name "$TAG-worker" --network "$TAG" "${DBENV[@]}" -e SECRET_KEY="$SECRET_KEY" --read-only --tmpfs /tmp \
-    "$WORKER_IMAGE" worker --kinds invoice.render,invoice.preview >/dev/null
+    "$WORKER_IMAGE" worker --kinds "${WORKER_KINDS:-invoice.render,invoice.preview}" >/dev/null
   cd "$ROOT/pwa"
-  env "$1=1" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
+  env "$1=1" E2E_INVOICE_DB_CONTAINER="$TAG-db" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
     npx playwright test -c playwright.stack.config.ts "$2" ||
     { docker logs --tail 40 "$TAG-worker"; exit 1; }
 }
@@ -86,4 +87,6 @@ if [ -n "$WORKER_IMAGE" ]; then
   rm -rf "$XML_DIR"
   with_worker E2E_INVOICE_LAYOUTS e2e/invoice-layouts.spec.ts
   with_worker E2E_TWO_COMPANIES e2e/two-companies.spec.ts
+  # Card 87B0610A: a finished invoice is filed in docs; the kinds of the real worker, so that docs reads it, too
+  WORKER_KINDS=invoice.render,invoice.preview,dms.ocr,dms.thumbnail with_worker E2E_INVOICE_FILING e2e/invoice-filing.spec.ts
 fi

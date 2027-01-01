@@ -147,6 +147,7 @@ export function handleImports(d: TenantData, ctx: DmsContext): boolean {
 			if (source.path.includes('..') || source.path.startsWith('/')) return invalid('source.path', 'invalid');
 			key = `export:${source.path.toLowerCase()}`;
 			config = { path: source.path };
+			if (source.path.includes('missing')) failCode = 'source_not_found';
 		} else {
 			if (!source.base_url) return invalid('source.base_url', 'required');
 			if (!/^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9._/-]*)?$/.test(source.base_url)) return invalid('source.base_url', 'invalid_url');

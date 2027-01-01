@@ -124,6 +124,38 @@ test('AK-F5b-1 mail source: create, never show the password, test, edit, run, di
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 });
 
+test('card 8346CF56: the mail source says what is stored; the choice for the whole mail is saved and survives an edit', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.getByTestId('dms-nav-sources').click();
+	await page.getByTestId('source-new-mail').click();
+	const keep = page.getByTestId('source-keep-mail');
+	const hint = page.getByTestId('source-keep-mail-hint');
+	await expect(page.getByLabel('Ganze Mail speichern')).toHaveValue('relevant');
+	await expect(keep.locator('option')).toHaveText(['Nie', 'Nur bei Geschäftsdokumenten', 'Immer']);
+	await expect(hint).toContainText('speichert er auch die ganze Mail mit Absender, Text und allen Anhängen');
+	await expect(hint).toContainText('Bei jeder anderen Mail, auch privater, vermerkt er Absender, Betreff und Datum bei jedem Anhang.');
+	await expect(page.getByTestId('source-mail-rule')).not.toContainText('nur Anhänge');
+	await keep.selectOption('never');
+	await expect(hint).toHaveText('Die ganze Mail wird nicht gespeichert. Absender, Betreff und Datum werden bei jedem Anhang vermerkt.');
+	await expectNoSeriousA11y(page);
+	await page.getByTestId('source-cancel').click();
+
+	await page.getByTestId('source-new-mail').click();
+	await page.getByTestId('source-name').fill('Posteingang');
+	await page.getByTestId('source-host').fill('imap.example.org');
+	await page.getByTestId('source-username').fill('scan@example.org');
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('source-keep-mail').selectOption('always');
+	await page.getByTestId('source-save').click();
+	const state = row(page, 'Posteingang').getByTestId('source-keep-mail-state');
+	await expect(state).toHaveText('Ganze Mail speichern: Immer');
+	await row(page, 'Posteingang').getByTestId('source-edit').click();
+	await expect(page.getByTestId('source-keep-mail')).toHaveValue('always');
+	await page.getByTestId('source-max').fill('20');
+	await page.getByTestId('source-save').click();
+	await expect(state).toHaveText('Ganze Mail speichern: Immer');
+});
+
 test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate name, consume folder', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.getByTestId('dms-nav-sources').click();
@@ -165,7 +197,7 @@ test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate na
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-problems')).toContainText('relativ');
 	await page.getByTestId('source-path').fill('scans/missing');
-	await expect(page.getByTestId('source-path-preview')).toContainText('scans/missing');
+	await expect(page.getByTestId('server-path')).toContainText('scans/missing');
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-saved')).toBeVisible();
@@ -334,5 +366,33 @@ test('AK-F5b-6 dashboard card "Verarbeitung" and the English UI of the new pages
 	await expectNoSeriousA11y(page);
 	await page.goto('/dms/scanner');
 	await expect(page.getByTestId('scanner-title')).toHaveText('Set up a scanner or share menu');
+	await expectNoSeriousA11y(page);
+});
+
+// The worker looks for `<consume folder>/<tenant id in lower case>/<path>`; the API hands out the id in upper case.
+test('consume folder: the path is shown and copied exactly as the server searches it, and errors name it', async ({ page, context }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await bootstrap(page, context);
+	const tenant: string = (await (await page.request.get('/api/v1/tenants')).json()).items[0].id;
+	const path = `${tenant.toLowerCase()}/scans/missing`;
+
+	await page.getByTestId('dms-nav-sources').click();
+	await page.getByTestId('source-new-folder').click();
+	await page.getByTestId('source-name').fill('Scans');
+	await expect(page.getByTestId('source-path')).toHaveAttribute('autocapitalize', 'none');
+	await page.getByTestId('source-path').fill('scans/missing');
+	await expect(page.getByTestId('server-path')).toHaveText(path);
+	await page.getByTestId('server-path-copy').click();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(path);
+	await expectNoSeriousA11y(page);
+	await page.getByTestId('source-save').click();
+
+	const folder = row(page, 'Scans');
+	await expect(folder.getByTestId('server-path')).toHaveText(path);
+	await folder.getByTestId('source-run').click();
+	await expect(folder.getByTestId('source-error')).toContainText(path);
+	await page.evaluate(() => navigator.clipboard.writeText(''));
+	await folder.getByTestId('server-path-copy').click();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(path);
 	await expectNoSeriousA11y(page);
 });

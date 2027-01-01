@@ -109,11 +109,11 @@ test('customers: empty page, first customer with checks, list, change, delete fo
 	// delete: asks with the consequence, "Abbrechen" is the safe start
 	await row.filter({ hasText: 'Kim Muster' }).getByTestId('customer-edit').click();
 	await page.getByTestId('customer-delete').click();
-	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Seine Daten bleiben vorerst gespeichert.');
-	await expect(page.getByTestId('customer-delete-dialog-confirm')).toHaveText('Aus der Liste entfernen');
+	await expect(page.getByTestId('customer-delete-dialog')).toContainText('Alle Angaben zu diesem Kunden werden entfernt.');
+	await expect(page.getByTestId('customer-delete-dialog-confirm')).toHaveText('Endgültig löschen');
 	await expect(page.getByTestId('customer-delete-dialog-cancel')).toBeFocused();
 	await page.getByTestId('customer-delete-dialog-confirm').click();
-	await expect(page.getByTestId('customers-notice')).toHaveText('Kim Muster steht nicht mehr in der Kundenliste.');
+	await expect(page.getByTestId('customers-notice')).toHaveText('Kim Muster ist gelöscht.');
 	await expect(row).toHaveCount(1);
 
 	// a customer who is also a supplier only leaves the customers, the contact stays
@@ -289,7 +289,7 @@ test('missing sender data: who may not enter them reads whom to ask, without a b
 	await expect(page.getByTestId('invoice-enter-sender')).toHaveCount(0);
 });
 
-test('sender data: first entry, checks, gaps, hidden settings stay, the e-invoice duty can be switched off', async ({ page, context }) => {
+test('sender data: first entry, checks, gaps, hidden settings stay, the e-invoice requirement is saved with the form', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await helper(page, 'invoice/no-sender');
 	await page.getByTestId('nav-invoice').click();
@@ -314,15 +314,12 @@ test('sender data: first entry, checks, gaps, hidden settings stay, the e-invoic
 	await page.getByTestId('sender-save').click();
 	await expect(page.getByTestId('sender-gaps')).toHaveCount(0);
 
-	// what the page does not show survives saving; the duty that locks every invoice can be switched off here
+	// what the page does not show survives saving; the e-invoice requirement is switched off with the same save button
 	await helper(page, 'invoice/sender', { require_einvoice: true, footer_text: 'Danke' });
 	await page.reload();
 	await expect(page.getByTestId('sender-iban')).toHaveValue(/2020\s?51$/);
 	await page.getByTestId('sender-phone').fill('0123 456');
-	await page.getByTestId('sender-duty-off').click();
-	await expect(page.getByTestId('sender-status')).toHaveText('Die Pflicht ist ausgeschaltet.');
-	await expect(page.getByTestId('sender-duty')).toHaveCount(0);
-	await expect(page.getByTestId('sender-phone')).toHaveValue('0123 456');
+	await page.getByRole('checkbox', { name: 'Nur mit E-Rechnung abschließen' }).uncheck();
 	await page.getByTestId('sender-save').click();
 	await expect(page.getByTestId('sender-status')).toContainText('Gespeichert.');
 	const session = (await (await context.request.get('/api/v1/auth/session')).json()) as { memberships: { tenant_id: string }[] };
@@ -609,10 +606,8 @@ for (const mode of ['light', 'dark'] as const) {
 		await both('absender-luecken');
 		await helper(page, 'invoice/sender', { require_einvoice: true });
 		await page.reload();
-		await expect(page.getByTestId('sender-duty')).toBeVisible();
+		await expect(page.getByRole('checkbox', { name: 'Nur mit E-Rechnung abschließen' })).toBeChecked();
 		await both('absender-pflicht');
-		await page.getByTestId('sender-duty-off').click();
-		await expect(page.getByTestId('sender-status')).toBeVisible();
 		await failing('**/invoice/settings', '/invoice/sender', 'absender', 'sender-loading', 'sender-error');
 
 		// at the document

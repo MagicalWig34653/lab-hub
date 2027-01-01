@@ -71,6 +71,9 @@
 	const canSuggestions = $derived(workspace.can(P.suggestionRead));
 	const canOriginal = $derived(workspace.can('dms.document.download_original'));
 	const trashed = $derived(Boolean(doc?.trashed_at));
+	/** Filed for a finished invoice or credit note: kept as long as that exists. */
+	const filedFor = $derived(doc?.filed_record?.type === 'invoice.document' ? doc.filed_record.id : null);
+	const canOpenInvoice = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
 	const original = $derived(doc?.files?.find((f) => f.role === 'original'));
 
 	type FieldDef = { id: string; name: string; code: string; dataType: string; options: string[] };
@@ -375,6 +378,9 @@
 					<p class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-none">{tx('dms.preview.none')}</p>
 				{/if}
 			</div>
+			{#if filedFor && canOpenInvoice}
+				<Button href={`/invoice/${filedFor}`} variant="outline" class="mt-3" data-testid="dms-filed-record">{tx('dms.filed.open')}</Button>
+			{/if}
 			{#if canOriginal && original}
 				<p class="mt-2">
 					<a class="text-sm underline" href={dmsApi.fileUrl(tenantId, doc.id, 'original', 'attachment')} download data-testid="dms-download">
@@ -506,7 +512,9 @@
 						<p class="text-muted-foreground mt-1 text-xs">{tx('dms.actions.archiveHint')}</p>
 					</div>
 				{/if}
-				{#if canTrash && !trashed}
+				{#if filedFor && canTrash && !trashed}
+					<p class="text-muted-foreground text-sm" data-testid="dms-filed-kept">{tx('dms.filed.kept')}</p>
+				{:else if canTrash && !trashed}
 					<div class="flex flex-wrap items-end gap-2">
 						<label class="min-w-48 flex-1 text-sm">
 							<span class="mb-1 block">{tx('dms.trash.reasonLabel')}</span>
