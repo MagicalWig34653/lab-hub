@@ -1,0 +1,34 @@
+import AsyncHTTPClient
+import NIOCore
+import NIOPosix
+
+/// One request to an address somebody entered (webhook endpoints, the operator's Todolino). The connection goes to an address that was just
+/// checked (no second DNS lookup); redirects are not followed.
+enum OutboundHTTP {
+    /// `maxAnswer`: the answer is read up to this size and larger ones fail; `nil` ignores it.
+    static func send(_ request: HTTPClientRequest, to target: WebhookTarget.Target, policy: NetworkTargetPolicy, resolver: NetworkTarget.Resolver,
+                     maxAnswer: Int?) async throws -> (status: Int, body: ByteBuffer) {
+        let addresses = try await WebhookTarget.addresses(target, policy: policy, resolver: resolver)
+        var configuration = HTTPClient.Configuration(redirectConfiguration: .disallow)
+        configuration.timeout = .init(connect: .seconds(10), read: .seconds(10))
+        if NetworkTarget.parseLiteral(target.host) == nil, let first = addresses.first { configuration.dnsOverride = [target.host: first.text] }
+        let client = HTTPClient(eventLoopGroupProvider: .singleton, configuration: configuration)
+        var request = request
+        request.url = target.url
+        do {
+            let response = try await client.execute(request, timeout: .seconds(10))
+            var body = ByteBuffer()
+            if let maxAnswer { body = try await response.body.collect(upTo: maxAnswer) } else { _ = try? await response.body.collect(upTo: 64 * 1024) }
+            try await client.shutdown()
+            return (Int(response.status.code), body)
+        } catch {
+            try? await client.shutdown()
+            throw error
+        }
+    }
+
+    /// Whether the request never reached the other side, so that nothing can have happened there.
+    static func neverArrived(_ error: any Error) -> Bool {
+        error is NetworkTargetError || error is HubError || error is NIOConnectionError || (error as? HTTPClientError) == .connectTimeout
+    }
+}

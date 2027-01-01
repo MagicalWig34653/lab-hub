@@ -163,7 +163,7 @@ package enum MCP {
         + "The instance operator may allow reading the backup state and starting a backup; its target and credentials are set in the app only. "
         + "With the operator's consent it can also create a company with an invitation for its owner, and leave the company of the token, "
         + "and manage accounts except for deleting them and granting operator rights, which people do in the app. An owner may allow inviting members; "
-        + "everybody may allow answering invitations for the own account."
+        + "everybody may allow answering invitations for the own account and sending feedback to the operator."
 
     static func register(_ app: Application) {
         app.on(.POST, "mcp", body: .stream) { req async throws -> Response in try await handle(req) }
@@ -351,7 +351,7 @@ package enum MCP {
     private static func coreTools(_ req: Request, auth: AuthService? = nil) -> [MCPTool] {
         systemMCPTools(intervalHours: req.application.backupIntervalHours, auth: auth)
             + webhookMCPTools(settings: req.application.webhookSettings, eventTypes: req.application.hubModules.eventTypes)
-            + userMCPTools(auth: auth) + memberMCPTools(auth: auth)
+            + userMCPTools(auth: auth) + memberMCPTools(auth: auth) + feedbackMCPTools(Feedback(req.application))
     }
 
     private static func allowed(_ tool: MCPTool, role: Role, isOperator: Bool) -> Bool {

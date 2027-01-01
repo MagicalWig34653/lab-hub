@@ -62,6 +62,14 @@ public struct InvoiceModule: HubModule {
     public var migrations: [any Migration] { [CreateInvoiceMaster(), CreateInvoiceDocuments(), CreateInvoicePayments(), CreateInvoiceRender(), CreateInvoiceLayouts(), CreateInvoiceEInvoice(), CreateInvoiceEInvoicePolicy(), CreateInvoiceImport(), CreateInvoiceChangeFeed(), CreateInvoiceChangeFeedKinds(), CreateInvoiceClientRef(), CreateInvoiceChangeFeedCoreLinks(), CreateInvoiceSyncDevices(), CreateInvoiceForeignOrders(), CreateInvoiceExpenses(), CreateInvoicePaymentDirection(), CreateInvoiceExpenseReverseCharge(), CreateInvoiceExpenseUsefulLife(), CreateInvoiceChangeFeedLock(), CreateInvoiceReportingSettings(), CreateInvoiceReportPDF(), CreateInvoicePositionalLayouts(), CreateInvoiceTakeover(), CreateInvoiceSeriesStart(), CreateInvoiceDocumentTexts(), CreateInvoiceContactErasure(), CreateInvoiceDocumentFiling(), CreateInvoiceStandardLogo()] }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "invoice", labelKey: "nav.invoice", path: "/invoice", permission: "invoice.master.read")] }
+    public var pageNames: [String: String] {
+        ["/invoice": "Belege", "/invoice/new": "Neuer Beleg", "/invoice/*": "Beleg", "/invoice/*/edit": "Beleg bearbeiten", "/invoice/customers": "Kunden",
+         "/invoice/customers/new": "Neuer Kunde", "/invoice/customers/import": "Kunden importieren", "/invoice/customers/*": "Kunde", "/invoice/items": "Artikel",
+         "/invoice/items/new": "Neuer Artikel", "/invoice/items/*": "Artikel bearbeiten", "/invoice/foreign-orders": "Fremdaufträge",
+         "/invoice/foreign-orders/new": "Neuer Fremdauftrag", "/invoice/foreign-orders/*": "Fremdauftrag", "/invoice/layouts": "Rechnungslayout",
+         "/invoice/layouts/standard": "Standardlayout", "/invoice/layouts/*": "Eigenes Layout", "/invoice/sender": "Absenderdaten",
+         "/invoice/masters": "Belegtypen und Serien"]
+    }
 
     public func registerRoutes(_ routes: ModuleRoutes) throws {
         let module = self

@@ -110,7 +110,7 @@ final class OAuthTests: OAuthTestBase {
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
         XCTAssertEqual(pr.json["scopes_supported"] as? [String], [
-            "account.invitation.answer", "backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest", "tenant.member.invite", "tenant.member.read",
+            "account.feedback.send", "account.invitation.answer", "backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest", "tenant.member.invite", "tenant.member.read",
             "tenant.webhook.manage", "tenant.webhook.read", "user.manage", "user.read"
         ])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")

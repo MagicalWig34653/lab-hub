@@ -7,10 +7,12 @@ import Vapor
 /// Scopes of the core that depend on the role in the token's company (as opposed to `SystemScope`, which needs the operator).
 enum TenantScope {
     static let memberRead = "tenant.member.read", memberInvite = "tenant.member.invite"
-    /// Concerns the own account only, so every role may grant it.
+    /// These two concern the own account only, so every role may grant them.
     static let answerInvitation = "account.invitation.answer"
-    static let all = WebhookPermission.all.union([memberRead, memberInvite, answerInvitation])
-    static func granted(to role: Role) -> Set<String> { all.intersection(Permissions.of(role)).union([answerInvitation]) }
+    static let sendFeedback = "account.feedback.send"
+    private static let own: Set<String> = [answerInvitation, sendFeedback]
+    static let all = WebhookPermission.all.union([memberRead, memberInvite]).union(own)
+    static func granted(to role: Role) -> Set<String> { all.intersection(Permissions.of(role)).union(own) }
 }
 
 private struct MemberItem: Encodable { let user_id, handle, display_name, role, created_at: String }
