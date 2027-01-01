@@ -59,7 +59,7 @@ struct MailBodyRule: Codable, Sendable, Equatable {
         return MailBodyRule(match: match, conditions: conditions)
     }
 
-    private static func accepted(_ type: String, _ value: String) -> Bool {
+    static func accepted(_ type: String, _ value: String) -> Bool {
         guard !value.trimmingCharacters(in: .whitespaces).isEmpty, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return false }
         switch type {
         case "folder": return value.unicodeScalars.count <= 200 && ModifiedUTF7.encode(value).utf8.count <= 256
@@ -179,8 +179,8 @@ struct MailRuleProgress: Sendable {
     }
 
     /// Compares what matches now with what is known: returns the mails to work on and how many were set aside because they matched before saving.
-    func open(mailbox: String, validity: Int64, matches: Set<UInt32>, on db: any Database) async throws -> (pending: Set<UInt32>, existing: Int) {
-        let tenant = source.tenant, id = source.id, epoch = source.ruleEpoch, baseline = source.ruleBaseline
+    func open(mailbox: String, validity: Int64, matches: Set<UInt32>, baseline override: Bool? = nil, on db: any Database) async throws -> (pending: Set<UInt32>, existing: Int) {
+        let tenant = source.tenant, id = source.id, epoch = source.ruleEpoch, baseline = override ?? source.ruleBaseline
         return try await dmsTransaction(db) { _, s in
             try await s.raw("DELETE FROM dms_mail_rule_folders WHERE source_id = \(bind: id) AND (epoch < \(bind: epoch) OR (epoch = \(bind: epoch) AND mailbox = \(bind: mailbox) AND uid_validity <> \(bind: validity)))").run()
             let fresh = try await s.raw("""
@@ -229,8 +229,13 @@ extension IMAPSession {
         if let from { filter += " FROM \(try Self.quote(from))" }
         if let subject { filter += " SUBJECT \(try Self.quote(subject))" }
         guard !scope.conditions.isEmpty else { return try await search("ALL" + filter) }
+        return try await matches(scope.conditions, all: all, filter: filter)
+    }
+
+    /// `filter` goes with every search: empty, or starting with a space.
+    func matches(_ conditions: [MailBodyRule.Condition], all: Bool, filter: String) async throws -> Set<UInt32> {
         var result: Set<UInt32>?
-        for condition in scope.conditions {
+        for condition in conditions {
             let found = try await matches(condition, filter: filter)
             result = result.map { all ? $0.intersection(found) : $0.union(found) } ?? found
         }

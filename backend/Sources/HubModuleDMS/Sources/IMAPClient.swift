@@ -166,12 +166,16 @@ final class IMAPSession: @unchecked Sendable {
     private func write(_ s: String) async throws { try await writer.write(ByteBuffer(string: s)) }
     private func write(bytes: [UInt8]) async throws { try await writer.write(ByteBuffer(bytes: bytes)) }
 
+    /// Tests read the commands to prove what is never fetched; credentials go through `commandWithContinuation` or LOGIN and are left out.
+    nonisolated(unsafe) static var onCommand: (@Sendable (String) -> Void)?
+
     /// Sendet `command` (ohne Tag). Mit `literal` endet der Befehl auf `{n}`; der Server muss mit `+` fortsetzen (nicht synchronisierend wird nicht genutzt).
     func command(_ command: String, literal: [UInt8]? = nil) async throws -> IMAPResponse {
         tagCounter += 1
         beginResponse()
         let tag = "A\(String(format: "%03d", tagCounter))"
         guard !command.contains("\r"), !command.contains("\n"), !command.contains("\u{0}") else { throw IMAPError.protocolError }
+        if !command.hasPrefix("LOGIN ") { Self.onCommand?(command) }
         if let literal {
             try await write("\(tag) \(command) {\(literal.count)}\r\n")
             while true {

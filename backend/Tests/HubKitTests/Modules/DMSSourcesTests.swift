@@ -596,6 +596,7 @@ final class DMSSourceAdminTests: DMSSourceTestBase {
         let before = try await count("information_schema.tables", where: "table_name IN ('dms_sources', 'dms_source_items', 'dms_folder_observations', 'api_tokens')")
         XCTAssertEqual(before, 4)
         try await CreateDMSScanBridge().revert(on: app1.db(.psql))   // WP-BR1: die Bridge verweist auf `api_tokens`
+        try await CreateDMSMailFolders().revert(on: app1.db(.psql))
         try await CreateDMSMailBodyRules().revert(on: app1.db(.psql))   // extends the mail sources
         try await CreateDMSSources().revert(on: app1.db(.psql))
         try await CreateApiTokenTenant().revert(on: app1.db(.psql))
@@ -605,6 +606,7 @@ final class DMSSourceAdminTests: DMSSourceTestBase {
         try await CreateApiTokenTenant().prepare(on: app1.db(.psql))
         try await CreateDMSSources().prepare(on: app1.db(.psql))
         try await CreateDMSMailBodyRules().prepare(on: app1.db(.psql))
+        try await CreateDMSMailFolders().prepare(on: app1.db(.psql))
         try await CreateDMSScanBridge().prepare(on: app1.db(.psql))
         try await aEq(try await count("information_schema.tables", where: "table_name IN ('dms_sources', 'dms_source_items', 'dms_folder_observations', 'api_tokens')"), 4)
     }

@@ -950,6 +950,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSDocumentSource().revert(on: app1.db(.psql)) // WP-D9: Quelle, Indizes
         try await CreateDMSExtraction().revert(on: app1.db(.psql)) // WP-D7: Extraktion, Outbox, Quelle `extraction`
         try await CreateDMSImport().revert(on: app1.db(.psql))    // WP-D6: Laeufe, Idempotenz-Zuordnung, Befunde, Notizen
+        try await CreateDMSMailFolders().revert(on: app1.db(.psql))
         try await CreateDMSMailBodyRules().revert(on: app1.db(.psql))   // extends the mail sources
         try await CreateDMSSources().revert(on: app1.db(.psql))   // WP-D4: Quellen, Idempotenz- und Messdaten
         try await CreateDMSRevision().revert(on: app1.db(.psql))  // WP-D5: Spalten an dms_documents, Löschprotokoll, Kette, Läufe
@@ -970,6 +971,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSRevision().prepare(on: app1.db(.psql))
         try await CreateDMSSources().prepare(on: app1.db(.psql))
         try await CreateDMSMailBodyRules().prepare(on: app1.db(.psql))
+        try await CreateDMSMailFolders().prepare(on: app1.db(.psql))
         try await CreateDMSImport().prepare(on: app1.db(.psql))
         try await CreateDMSExtraction().prepare(on: app1.db(.psql))
         try await CreateDMSDocumentSource().prepare(on: app1.db(.psql))

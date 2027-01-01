@@ -3962,6 +3962,56 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sources/mail-preview:
+    post:
+      operationId: previewDmsMailFolder
+      summary: Was die Einstellungen eines Ordners mit seinen neuesten Mails taeten (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.mail_previewed
+      description: |
+        Anmeldung wie bei mail-folders. Laedt nur Kopf und Aufbau hoechstens acht Mails, nie eine Mail vor der Grenze "since". Antwort immer 200 mit ok.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, username, folder]
+              properties:
+                source: { type: string, format: uuid }
+                host: { type: string, maxLength: 253 }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 993 }
+                username: { type: string, maxLength: 256 }
+                password: { type: string, minLength: 1, maxLength: 512 }
+                folder: { $ref: "#/components/schemas/DmsMailFolderSettings" }
+      responses:
+        "200":
+          description: Neueste Mails (neueste zuerst) oder Fehlercode
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMailPreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sources/{source}/mail-log:
+    get:
+      operationId: getDmsMailLog
+      summary: Zuletzt importierte und fehlgeschlagene Mails einer Quelle mit Ordnern (Berechtigung dms.source.manage)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: source, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Fehlgeschlagene zuerst, hoechstens 20
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMailLog" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/sources/{source}:
     get:
       operationId: getDmsSource
@@ -8281,7 +8331,7 @@ components:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [mail, folder] }
         name: { type: string }
-        config: { type: object, additionalProperties: true, description: "ohne Geheimnisse" }
+        config: { type: object, additionalProperties: true, description: "ohne Geheimnisse. Mail mit Ordnern: host, port, username, interval_seconds, folders (je DmsMailFolderSettings); ohne folders die fruehere Form" }
         has_secret: { type: boolean, description: "ein Passwort ist hinterlegt (nie der Wert)" }
         enabled: { type: boolean }
         runs: { type: integer, format: int64 }
@@ -8294,6 +8344,74 @@ components:
           additionalProperties: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    DmsMailRule:
+      type: object
+      required: [match, conditions]
+      properties:
+        match: { type: string, enum: [any, all] }
+        conditions:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [type, value]
+            properties:
+              type: { type: string, enum: [flag, sender, subject, business] }
+              value: { type: string, description: "flag: any oder Farbe; business: document" }
+    DmsMailFolderSettings:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string, maxLength: 200, description: "Ordnername in Klarschrift" }
+        pdf: { type: boolean, default: true }
+        images: { type: boolean, default: false }
+        mail_pdf: { type: string, enum: [never, rule, always], default: never }
+        rule: { $ref: "#/components/schemas/DmsMailRule" }
+        original: { type: boolean, default: false }
+        since: { type: string, format: date, description: "Mails davor werden nicht abgerufen; fehlt: auch aeltere" }
+        only: { $ref: "#/components/schemas/DmsMailRule" }
+        after: { type: string, enum: [keep, read, flag, move], default: keep }
+        flag_color: { type: string, enum: [red, orange, yellow, green, blue, purple, gray] }
+        move_to: { type: string, maxLength: 200 }
+    DmsMailPreview:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        error: { type: string }
+        mails:
+          type: array
+          items:
+            type: object
+            required: [flagged, filtered, mail_pdf, business_check, pdfs, images]
+            properties:
+              subject: { type: string }
+              sender: { type: string }
+              date: { type: string, format: date-time }
+              flagged: { type: boolean }
+              filtered: { type: boolean, description: "passt nicht zu only" }
+              mail_pdf: { type: boolean }
+              business_check: { type: boolean, description: "Mail-PDF nur, wenn der Inhalt beim Import als Geschaeftsdokument erkannt wird" }
+              pdfs: { type: integer }
+              images: { type: integer }
+    DmsMailLog:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            required: [folder, at, pdfs, images, mail_pdf]
+            properties:
+              folder: { type: string }
+              subject: { type: string }
+              sender: { type: string }
+              at: { type: string, format: date-time }
+              pdfs: { type: integer }
+              images: { type: integer }
+              mail_pdf: { type: boolean }
+              error: { type: string }
     DmsSourceInput:
       type: object
       required: [kind, name, config]

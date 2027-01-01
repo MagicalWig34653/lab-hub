@@ -70,6 +70,12 @@ struct MailSourceConfig: Codable, Sendable, Equatable {
 extension MailSourceConfig {
     /// Everything that decides which mails a rule can reach. A change starts the rule anew.
     var ruleScope: [String?] { [host, username, mailbox, processed_mailbox, sender_contains, subject_contains, body_rule.map { "\($0)" }] }
+
+    /// The same for a stored configuration of either form: folders keep their marks per folder, only another mailbox starts anew.
+    static func scope(_ json: Data) throws -> [String?] {
+        if let mailbox = MailboxConfig.of(String(decoding: json, as: UTF8.self)) { return [mailbox.host, mailbox.username] }
+        return try JSONDecoder().decode(MailSourceConfig.self, from: json).ruleScope
+    }
 }
 
 struct FolderSourceConfig: Codable, Sendable, Equatable {
@@ -84,13 +90,18 @@ enum DMSSourceKind: String, Sendable { case mail, folder
 
 /// A value in the configuration of a source: plain, or the rule for the mail text.
 enum DMSSourceConfigValue: Codable, Sendable, Equatable {
-    case plain(DMSFieldValue), rule(MailBodyRule)
+    case plain(DMSFieldValue), rule(MailBodyRule), folders([MailFolderSettings])
 
     init(from decoder: any Decoder) throws {
-        if let value = try? DMSFieldValue(from: decoder) { self = .plain(value) } else { self = .rule(try MailBodyRule(from: decoder)) }
+        if let folders = try? [MailFolderSettings](from: decoder) { self = .folders(folders) }
+        else if let value = try? DMSFieldValue(from: decoder) { self = .plain(value) } else { self = .rule(try MailBodyRule(from: decoder)) }
     }
     func encode(to encoder: any Encoder) throws {
-        switch self { case .plain(let v): try v.encode(to: encoder); case .rule(let r): try r.encode(to: encoder) }
+        switch self {
+        case .plain(let v): try v.encode(to: encoder)
+        case .rule(let r): try r.encode(to: encoder)
+        case .folders(let f): try f.encode(to: encoder)
+        }
     }
 }
 
@@ -158,20 +169,12 @@ enum DMSSources {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         switch kind {
         case .mail:
+            if raw["folders"] != nil { return try encoder.encode(try mailbox(raw, env: env)) }
             for k in raw.keys where !["host", "port", "username", "mailbox", "processed_mailbox", "interval_seconds", "include_body", "sender_contains", "subject_contains", "max_per_run", "keep_mail", "body_rule"].contains(k) {
                 throw DMSError.invalid("config.\(k)", "unknown")
             }
-            let host = try str(raw["host"], "config.host", max: 253)!.lowercased()
-            guard host.range(of: "^[a-z0-9]([a-z0-9.:-]*[a-z0-9])?$", options: .regularExpression) != nil else { throw DMSError.invalid("config.host") }
-            guard hostAllowed(host, env: env) else { throw DMSError.invalid("config.host", "host_not_allowed") }
-            // WP-H10 (Befund 2): nur DNS-Namen. Bei IP-Literalen entfällt die Hostprüfung des Zertifikats (kein SNI, kein Namensabgleich); Zertifikate mit IP-SAN sind bei IMAP-Anbietern unüblich,
-            // und der Connect läuft ohnehin über eine vorab geprüfte IP mit dem DNS-Namen als TLS-Servernamen (Befund 3). Entscheidung: ablehnen statt SAN-IP prüfen.
-            guard NetworkTarget.parseLiteral(host) == nil else { throw DMSError.invalid("config.host", "ip_literal_not_allowed") }
-            // WP-H10 (Befund 3): names blocked by `DMS_ALLOW_INTERNAL_TARGETS` fail when saved (die maßgebliche Prüfung folgt per Auflösung vor jedem Connect).
-            if let refusal = NetworkTargetPolicy.fromEnvironment(env).refusal(host: host) { throw DMSError.invalid("config.host", refusal.code) }
+            let (host, port) = try server(raw, env: env)
             if let flag = raw["include_body"], !(flag is Bool) { throw DMSError.invalid("config.include_body") }
-            let port = try int(raw["port"], "config.port", range: 1...65535, default: 993)
-            guard IMAPOptions.allowedPorts(env).contains(port) else { throw DMSError.invalid("config.port", "port_not_allowed") }   // WP-H10: nur 993 oder `DMS_MAIL_PORT_ALLOWLIST`
             let rule = try MailBodyRule.validate(raw["body_rule"])
             guard rule == nil || raw["include_body"] as? Bool != true else { throw DMSError.invalid("config.body_rule", "include_body_conflict") }
             let config = MailSourceConfig(
@@ -196,6 +199,29 @@ enum DMSSources {
                                             stable_seconds: try int(raw["stable_seconds"], "config.stable_seconds", range: 0...3600, default: 10))
             return try encoder.encode(config)
         }
+    }
+
+    /// Host and port of a mail source, checked the same way for both forms.
+    private static func server(_ raw: [String: Any], env: [String: String]) throws -> (String, Int) {
+        let host = try str(raw["host"], "config.host", max: 253)!.lowercased()
+        guard host.range(of: "^[a-z0-9]([a-z0-9.:-]*[a-z0-9])?$", options: .regularExpression) != nil else { throw DMSError.invalid("config.host") }
+        guard hostAllowed(host, env: env) else { throw DMSError.invalid("config.host", "host_not_allowed") }
+        // WP-H10 (Befund 2): nur DNS-Namen. Bei IP-Literalen entfällt die Hostprüfung des Zertifikats (kein SNI, kein Namensabgleich); Zertifikate mit IP-SAN sind bei IMAP-Anbietern unüblich,
+        // und der Connect läuft ohnehin über eine vorab geprüfte IP mit dem DNS-Namen als TLS-Servernamen (Befund 3). Entscheidung: ablehnen statt SAN-IP prüfen.
+        guard NetworkTarget.parseLiteral(host) == nil else { throw DMSError.invalid("config.host", "ip_literal_not_allowed") }
+        // WP-H10 (Befund 3): names blocked by `DMS_ALLOW_INTERNAL_TARGETS` fail when saved (die maßgebliche Prüfung folgt per Auflösung vor jedem Connect).
+        if let refusal = NetworkTargetPolicy.fromEnvironment(env).refusal(host: host) { throw DMSError.invalid("config.host", refusal.code) }
+        let port = try int(raw["port"], "config.port", range: 1...65535, default: 993)
+        guard IMAPOptions.allowedPorts(env).contains(port) else { throw DMSError.invalid("config.port", "port_not_allowed") }   // WP-H10: nur 993 oder `DMS_MAIL_PORT_ALLOWLIST`
+        return (host, port)
+    }
+
+    private static func mailbox(_ raw: [String: Any], env: [String: String]) throws -> MailboxConfig {
+        for k in raw.keys where !["host", "port", "username", "interval_seconds", "folders"].contains(k) { throw DMSError.invalid("config.\(k)", "unknown") }
+        let (host, port) = try server(raw, env: env)
+        return MailboxConfig(host: host, port: port, username: try str(raw["username"], "config.username", max: 256)!,
+                             interval_seconds: try int(raw["interval_seconds"], "config.interval_seconds", range: 30...86400, default: 300),
+                             folders: try MailboxConfig.folders(raw["folders"]))
     }
 
     private static func keepMail(_ raw: Any?) throws -> String {
@@ -304,8 +330,8 @@ enum DMSSources {
                     let config = try validate(kind: kind, config: dict)
                     try await s.raw("UPDATE dms_sources SET config = \(bind: String(decoding: config, as: UTF8.self))::text::jsonb WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run(); changed.append("config")
                     if kind == .mail {
-                        let old = try JSONDecoder().decode(MailSourceConfig.self, from: Data(try current.decode(column: "config", as: String.self).utf8)), new = try JSONDecoder().decode(MailSourceConfig.self, from: config)
-                        if includeExisting || old.ruleScope != new.ruleScope { try await MailRuleProgress.restart(id, tenant: tenant, includeExisting: includeExisting, on: s) }
+                        let old = try MailSourceConfig.scope(Data(try current.decode(column: "config", as: String.self).utf8))
+                        if try includeExisting || old != MailSourceConfig.scope(config) { try await MailRuleProgress.restart(id, tenant: tenant, includeExisting: includeExisting, on: s) }
                     }
                 }
                 if let p = body["password"] {

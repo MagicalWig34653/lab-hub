@@ -14,7 +14,7 @@ import Logging
 
 final class GreenMail: @unchecked Sendable {
     static let image = "greenmail/standalone:2.1.3"
-    static let users = (1...24).map { "mail\($0)" }
+    static let users = (1...48).map { "mail\($0)" }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var shared: GreenMail?
     nonisolated(unsafe) private static var unavailable: String?
