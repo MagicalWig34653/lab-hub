@@ -72,6 +72,7 @@
 		busy = true;
 		try {
 			await feedback.apply(marking);
+			busy = false; // a disabled button cannot take the focus
 			await show('write', 'feedback-edit');
 		} catch {
 			error = t('feedback.applyFailed');

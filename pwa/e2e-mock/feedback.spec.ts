@@ -105,7 +105,7 @@ test('without a connection there is no button; with one it is at the same place 
 	await expect(page.getByTestId('feedback-open')).toHaveCount(0);
 
 	await mock(page, ON);
-	for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+	for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }, { width: 820, height: 1180 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
 		await page.setViewportSize(size);
 		const places = [];
 		for (const path of ['/dashboard', '/settings/profile', '/settings/members', '/settings/feedback']) {
@@ -115,6 +115,7 @@ test('without a connection there is no button; with one it is at the same place 
 			const box = (await button.boundingBox())!;
 			expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
 			places.push([Math.round(box.x), Math.round(box.y)]);
+			expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 		}
 		expect(new Set(places.map(String)).size).toBe(1);
 	}
@@ -192,7 +193,7 @@ test('what is cut off or blacked out is not in the file, nor is its metadata', a
 		let blue = 0;
 		let covered = 0;
 		for (let i = 0; i < data.length; i += 4) {
-			if (data[i + 2] > 60) blue++;
+			if (data[i + 2] - data[i] > 60) blue++; // grey is the rim of the covered area
 			const x = (i / 4) % bitmap.width;
 			const y = Math.floor(i / 4 / bitmap.width);
 			if (x > bitmap.width * 0.57 && x < bitmap.width * 0.93 && y > bitmap.height * 0.15 && y < bitmap.height * 0.85 && data[i + 1] > 20) covered++;
@@ -385,7 +386,7 @@ test('the operator sees an expired and an unreachable Todolino', async ({ page, 
 });
 
 // Pictures of the real screens for the card; FEEDBACK_SHOTS names the directory.
-for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet', { width: 820, height: 1180 }], ['phone', { width: 390, height: 844 }]] as const) {
 	for (const scheme of ['light', 'dark'] as const) {
 		test(`fits ${name} ${scheme}: button, panel, marking, operator page`, async ({ page, context }) => {
 			const shot = async (state: string) => {
@@ -403,6 +404,9 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['phone',
 			await expect(page.getByTestId('feedback-along')).toBeVisible();
 			await expectFitsAndAccessible(page);
 			await shot('2-panel');
+			await page.getByTestId('feedback-send').scrollIntoViewIfNeeded();
+			await shot('2b-panel-end');
+			await page.getByTestId('feedback-edit').scrollIntoViewIfNeeded();
 			await page.getByTestId('feedback-edit').click();
 			const surface = page.getByTestId('markup-surface');
 			await drag(page, surface, [0.3, 0.2], [0.8, 0.4]);
@@ -417,6 +421,22 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['phone',
 			await expect(page.getByTestId('feedback-sent')).toBeVisible();
 			await shot('4-sent');
 			await page.getByTestId('feedback-done').click();
+			await mock(page, { trouble: { on: 'picture', code: 'feedback_image_failed' } });
+			await open(page);
+			await page.getByTestId('feedback-message').fill('Noch eine');
+			await page.getByTestId('feedback-send').click();
+			await expect(page.getByTestId('feedback-picture-missing')).toBeVisible();
+			await shot('4b-picture-missing');
+			await page.getByTestId('feedback-cancel').click();
+			await mock(page, { connected: false, project: null, trouble: null });
+			await page.goto('/settings/feedback');
+			await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'off');
+			await shot('5-operator-off');
+			await mock(page, { ...ON, ended: true });
+			await page.reload();
+			await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'ended');
+			await shot('5-operator-ended');
+			await mock(page, { ended: false });
 			await page.goto('/settings/feedback');
 			await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'on');
 			await expectFitsAndAccessible(page);

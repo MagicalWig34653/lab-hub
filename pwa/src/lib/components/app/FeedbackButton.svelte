@@ -28,7 +28,7 @@
 		onclick={() => feedback.begin(user, t('feedback.missingInPicture'))}
 		data-testid="feedback-open"
 	>
-		<MessageSquareText class="size-[18px]" aria-hidden="true" /><span class="max-xl:hidden">{t('feedback.open')}</span>
+		<MessageSquareText class="size-[18px]" aria-hidden="true" /><span class="sm:hidden">{t('feedback.openShort')}</span><span class="max-sm:hidden">{t('feedback.open')}</span>
 	</Button>
 {/if}
 {#if feedback.open && feedback.owner === user}
