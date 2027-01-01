@@ -35,10 +35,10 @@ enum InvoicePayments {
                             WHERE l.from_document_id = d.id AND l.kind = 'credit_note') r
         """
 
-    /// The lists and `payment_state` of a balance also mark overdue balances and invoices settled entirely by credit notes.
+    /// The lists and `payment_state` of a balance also mark overdue balances and invoices settled entirely by credit notes (nothing was paid, or all of it went back).
     static func paymentStatus(alias: String, includesListStates: Bool = false) -> String {
         let overdue = includesListStates ? "WHEN \(alias).remaining > 0 AND \(pastDue(alias)) THEN 'overdue'" : ""
-        let settled = includesListStates ? "CASE WHEN \(alias).paid = 0 AND \(alias).skonto = 0 THEN 'credited' ELSE 'settled' END" : "'settled'"
+        let settled = includesListStates ? "CASE WHEN \(alias).paid = \(alias).refunded AND \(alias).skonto = 0 THEN 'credited' ELSE 'settled' END" : "'settled'"
         return """
             CASE \(overdue)
               WHEN \(alias).remaining < 0 THEN 'overpaid'
@@ -378,9 +378,10 @@ enum InvoicePayments {
             """, on: sql(req.db))
     }
 
-    // MARK: Payment on an invoice in one step (card 87A186A3)
+    // MARK: Payment on an invoice, refund on a credit note, each in one step (cards 87A186A3, 4FFFA48B)
 
-    /// Records a payment and allocates it to the invoice in one transaction, so no payment is left without its invoice. Answers with the balance.
+    /// Records a payment and allocates it to the invoice in one transaction, so no payment is left without its invoice. On a credit note the money goes
+    /// back to the customer (`direction = out`). Answers with the balance of the document.
     static func record(_ req: Request) async throws -> Response {
         let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req), body = try InvoiceValidation.body(req)
         return try await IdempotencyService.create(req, tenant: caller.tenant) { s in try await record(id, body, caller, on: s) }
@@ -388,11 +389,13 @@ enum InvoicePayments {
 
     static func record(_ document: UUID, _ body: [String: InvoiceJSON], _ caller: InvoiceCaller, on s: any SQLDatabase) async throws -> String {
         try onlyKeys(body, ["amount", "paid_on", "method", "note", "overpayment"])
-        guard let doc = try await s.raw("SELECT contact_id, currency FROM invoice_documents WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: document)").first()
+        guard let doc = try await s.raw("SELECT kind, contact_id, currency FROM invoice_documents WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: document)").first()
         else { throw InvoiceError.notFound }
         var payment = body
         payment["overpayment"] = nil
         payment["currency"] = .string(try doc.decode(column: "currency", as: String.self))
+        let refund = try doc.decode(column: "kind", as: String.self) == "credit_note"
+        if refund { payment["direction"] = .string("out") }
         // The customer as of today: a merged contact is followed, a deleted one left out (the invoice still names it).
         if let contact = try doc.decode(column: "contact_id", as: UUID?.self) {
             let current = try await ContactService.mergeTarget(of: contact, tenant: caller.tenant, on: s)
@@ -401,6 +404,7 @@ enum InvoicePayments {
             }
         }
         let id = try await insert(payment, caller, on: s)
+        if refund, let amount = try money(body, "amount", min: 0) { try await checkCustomerCredit(document, amount: amount, tenant: caller.tenant, on: s) }
         var allocation: [String: InvoiceJSON] = ["document_id": .string(document.uuidString), "confirmed": .bool(true)]
         allocation["amount"] = body["amount"]
         allocation["overpayment"] = body["overpayment"]
@@ -408,7 +412,31 @@ enum InvoicePayments {
         return try await balance(document, tenant: caller.tenant, on: s)
     }
 
-    /// Takes a payment back from the invoice. One that was recorded for this invoice alone is voided with it; one that covers more stays as unassigned.
+    /// What can still go back to the customer on a final credit note (`n`): the rest of the note, but never more than the credit the customer has on its
+    /// invoice. Money that was never paid is not refunded, otherwise the invoice would be open again.
+    private static let refundable = """
+        SELECT n.*, r.refunded, GREATEST(LEAST(-n.gross_total - r.refunded, coalesce((SELECT -b.remaining FROM invoice_document_links l JOIN (\(balances)) b ON b.id = l.from_document_id
+               WHERE l.to_document_id = n.id AND l.kind = 'credit_note'), -n.gross_total - r.refunded)), 0) AS refundable
+        FROM invoice_documents n
+        CROSS JOIN LATERAL (SELECT coalesce(sum(a.amount), 0) AS refunded FROM invoice_payment_allocations a WHERE a.document_id = n.id AND a.revoked_at IS NULL) r
+        """
+
+    /// Locks the credit note and then its invoice (the order of finalizing), so that refunds on several credit notes of one invoice follow each other.
+    private static func checkCustomerCredit(_ note: UUID, amount: Decimal, tenant: UUID, on s: any SQLDatabase) async throws {
+        guard let doc = try await s.raw("SELECT status FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: note) FOR UPDATE").first() else { throw InvoiceError.notFound }
+        guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
+        _ = try await s.raw("""
+            SELECT 1 AS x FROM invoice_documents WHERE tenant_id = \(bind: tenant)
+              AND id = (SELECT from_document_id FROM invoice_document_links WHERE to_document_id = \(bind: note) AND kind = 'credit_note') FOR UPDATE
+            """).first()
+        var q: SQLQueryString = "SELECT "
+        q += InvoiceValue.decimal(InvoiceDecimal.string(amount, scale: 2)).sql
+        q += " > n.refundable AS too_much FROM (\(unsafeRaw: refundable)) n WHERE n.tenant_id = \(bind: tenant) AND n.id = \(bind: note)"
+        guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
+        if try row.decode(column: "too_much", as: Bool.self) { throw InvoiceError.invalid("amount", "exceeds_refundable") }
+    }
+
+    /// Takes a payment back from the invoice, or a refund from the credit note. One that was recorded for this document alone is voided with it; one that covers more stays as unassigned.
     static func takeBack(_ req: Request) async throws -> Response {
         let caller = try InvoiceCaller(req), id = try InvoiceValidation.id(req)
         guard let payment = req.parameters.get("payment", as: UUID.self) else { throw InvoiceError.notFound }
@@ -420,12 +448,13 @@ enum InvoicePayments {
         guard let row = try await s.raw("""
             UPDATE invoice_payment_allocations a SET revoked_at = now(), revoked_by = \(bind: caller.user) FROM invoice_payments p
             WHERE a.tenant_id = \(bind: caller.tenant) AND a.payment_id = \(bind: payment) AND a.document_id = \(bind: document) AND a.revoked_at IS NULL AND p.id = a.payment_id
-            RETURNING a.id, a.amount = p.amount AS whole
+            RETURNING a.id, a.amount = p.amount AS whole, p.direction = 'out' AS refund
             """).first() else { throw InvoiceError.notFound }
         try await caller.audit("invoice.payment.allocation_revoked", "invoice.payment_allocation", try row.decode(column: "id", as: UUID.self), on: s)
         if try row.decode(column: "whole", as: Bool.self) {
+            let reason = try row.decode(column: "refund", as: Bool.self) ? "Rückzahlung an der Gutschrift zurückgenommen" : "Zahlung an der Rechnung zurückgenommen"
             try await s.raw("""
-                UPDATE invoice_payments SET voided_at = now(), voided_by = \(bind: caller.user), void_reason = 'Zahlung an der Rechnung zurückgenommen'
+                UPDATE invoice_payments SET voided_at = now(), voided_by = \(bind: caller.user), void_reason = \(bind: reason)
                 WHERE tenant_id = \(bind: caller.tenant) AND id = \(bind: payment)
                 """).run()
             try await caller.audit("invoice.payment.voided", "invoice.payment", payment, on: s)
@@ -433,7 +462,31 @@ enum InvoicePayments {
         return try await balance(document, tenant: caller.tenant, on: s)
     }
 
-    /// Saldo einer finalen Rechnung.
+    /// Refunds on the credit notes that `notes` selects, as part of a balance. The inner aliases start with `r`: `notes` refers to the
+    /// document outside, and an inner table of the same name would hide it and list the refunds of every tenant.
+    private static func refundsJSON(notes: String) -> String {
+        """
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(ra.id::text), 'payment_id', upper(ra.payment_id::text), 'paid_on', rp.paid_on::text, 'method', rp.method,
+            'amount', round(ra.amount, 2)::text, 'credit_note_id', upper(rn.id::text), 'credit_note_number', rn.number, 'confirmed_at', ra.confirmed_at,
+            'confirmed_by', upper(ra.confirmed_by::text)) ORDER BY rp.paid_on, ra.confirmed_at, ra.id)
+            FROM invoice_payment_allocations ra JOIN invoice_payments rp ON rp.id = ra.payment_id JOIN invoice_documents rn ON rn.id = ra.document_id AND rn.tenant_id = ra.tenant_id
+            WHERE ra.revoked_at IS NULL AND ra.document_id IN (\(notes))), '[]'::jsonb)
+        """
+    }
+
+    /// Balance of a final credit note in the same shape: `total_balance` is the credit of the customer that can still be paid back (negative, as on the invoice).
+    private static func creditNoteBalance(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
+        guard let row = try await s.raw("""
+            SELECT jsonb_build_object('document_id', upper(n.id::text), 'currency', n.currency, 'gross_total', round(n.gross_total, 2)::text, 'paid', '0.00', 'skonto', '0.00',
+              'credited', '0.00', 'refunded', round(n.refunded, 2)::text, 'open_balance', round(n.gross_total + n.refunded, 2)::text, 'total_balance', round(-n.refundable, 2)::text,
+              'payment_status', CASE WHEN n.refundable > 0 THEN 'overpaid' ELSE 'settled' END, 'payment_state', CASE WHEN n.refundable > 0 THEN 'overpaid' ELSE 'settled' END,
+              'skonto_terms', NULL, 'allocations', '[]'::jsonb, 'refunds', \(unsafeRaw: refundsJSON(notes: "n.id")), 'credit_notes', '[]'::jsonb)::text AS j
+            FROM (\(unsafeRaw: refundable)) n WHERE n.tenant_id = \(bind: tenant) AND n.id = \(bind: id)
+            """).first() else { throw InvoiceError.notFound }
+        return try row.decode(column: "j", as: String.self)
+    }
+
+    /// Balance of a final invoice or credit note.
     static func balance(_ req: Request) async throws -> Response {
         invoiceJSONResponse(try await balance(try InvoiceValidation.id(req), tenant: try req.requireTenant().tenantID, on: try sql(req.db)), status: .ok)
     }
@@ -441,7 +494,9 @@ enum InvoicePayments {
     static func balance(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String {
         guard let doc = try await s.raw("SELECT kind, status FROM invoice_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first() else { throw InvoiceError.notFound }
         guard try doc.decode(column: "status", as: String.self) == "final" else { throw HubError(.conflict, "document_not_final") }
-        guard try doc.decode(column: "kind", as: String.self) == "invoice" else { throw InvoiceError.invalid("id", "not_an_invoice") }
+        let kind = try doc.decode(column: "kind", as: String.self)
+        if kind == "credit_note" { return try await creditNoteBalance(id, tenant: tenant, on: s) }
+        guard kind == "invoice" else { throw InvoiceError.invalid("id", "not_an_invoice") }
         guard let row = try await s.raw("""
             SELECT jsonb_build_object('document_id', upper(b.id::text), 'currency', b.currency, 'gross_total', round(b.gross_total, 2)::text, 'paid', round(b.paid, 2)::text,
               'skonto', round(b.skonto, 2)::text, 'credited', round(b.credited, 2)::text, 'refunded', round(b.refunded, 2)::text, 'open_balance', round(b.gross_total - b.paid - b.skonto, 2)::text,
@@ -454,6 +509,7 @@ enum InvoicePayments {
                   'amount', round(a.amount, 2)::text, 'skonto_amount', round(a.skonto_amount, 2)::text, 'overpayment', a.overpayment, 'confirmed_at', a.confirmed_at,
                   'confirmed_by', upper(a.confirmed_by::text)) ORDER BY p.paid_on, a.confirmed_at, a.id)
                   FROM invoice_payment_allocations a JOIN invoice_payments p ON p.id = a.payment_id WHERE a.document_id = b.id AND a.revoked_at IS NULL), '[]'::jsonb),
+              'refunds', \(unsafeRaw: refundsJSON(notes: "SELECT l.to_document_id FROM invoice_document_links l WHERE l.from_document_id = b.id AND l.kind = 'credit_note'")),
               'credit_notes', coalesce((SELECT jsonb_agg(jsonb_build_object('id', upper(n.id::text), 'number', n.number, 'gross_total', round(n.gross_total, 2)::text) ORDER BY n.number)
                   FROM invoice_document_links l JOIN invoice_documents n ON n.id = l.to_document_id
                   WHERE l.from_document_id = b.id AND l.kind = 'credit_note' AND n.status = 'final'), '[]'::jsonb))::text AS j

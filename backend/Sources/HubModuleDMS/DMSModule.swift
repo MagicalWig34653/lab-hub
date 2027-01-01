@@ -47,6 +47,8 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.document.download_original", roles: [.accountant, .member, .taxAdvisor]),
          PermissionDefinition("dms.tag.manage", roles: [.accountant]),
          PermissionDefinition("dms.master.manage", roles: [.accountant]),
+         // Card 02AB965A: changing the tree and filing the existing documents; filing single documents is `dms.document.update`
+         PermissionDefinition("dms.folder.manage", roles: [.accountant]),
          // WP-D5: endgültiges Löschen nur Owner (Standardrollen MODUL-DMS 3); Frist/Sperre und Prüfung: Buchhaltung; Export auch Steuerberater (Prüfzugriff)
          PermissionDefinition("dms.document.purge"),
          PermissionDefinition("dms.document.retention", roles: [.accountant]),
@@ -64,7 +66,7 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.settings.read", roles: [.accountant]), PermissionDefinition("dms.settings.manage")] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
     }
 
-    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CorrectDMSFilingKind()] }
+    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CreateDMSFolders(), CorrectDMSFilingKind()] }
     /// WP-H12 (Codex-Befund 10): Ein abgeschaltetes DMS beendet die Job-Kette jeder Quelle (die Läufe enden ohne Folgejob). Beim Wiedereinschalten wird die
     /// Kette für jede aktive Quelle neu angestoßen; `DMSSources.schedule` legt nur dann einen Job an, wenn kein queued/running Job existiert (idempotent).
     public func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {
@@ -225,6 +227,9 @@ public struct DMSModule: HubModule {
         routes.on(.GET, "search", "selection", permission: "dms.document.read") { req in
             try dmsJSON(["items": try await DMSSearch.selection(try DMSSearch.parse(req, tenant: try req.requireTenant().tenantID), on: req.db)])
         }
+
+        // Folders, automatic folders, filing existing documents (card 02AB965A)
+        registerFolderRoutes(routes)
 
         // Regeln, Vorschläge, Duplikate (WP-D3)
         registerRuleRoutes(routes)
