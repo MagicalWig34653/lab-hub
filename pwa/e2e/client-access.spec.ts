@@ -89,11 +89,13 @@ test('T3 Code connects to a company without invoices and later loses the right t
 		await expect(page.getByTestId('oauth-consent').getByTestId('error-banner')).toContainText('„invoice“');
 		await clientAccessPicture(page, '3-modul-inzwischen-aus', 'Modul wurde währenddessen ausgeschaltet', 'Die rote Meldung nennt Firma, Modul und Recht.', page.getByTestId('error-banner'));
 
-		await page.goto(authorize);
+		// a client that asks for documents only finds nothing in a company without modules
+		await page.goto(`${authorize}&scope=dms.read+dms.suggest`);
 		await company.selectOption(emptyCompany);
 		await expect(page.getByTestId('oauth-no-module')).toContainText('Leerstand GmbH');
 		await clientAccessPicture(page, '4-firma-ohne-modul', 'Firma ohne passendes Modul', 'Statt eines Fehlers steht dort, was zu tun ist.', page.getByTestId('oauth-no-module'));
 
+		await page.goto(authorize);
 		await company.selectOption(docsCompany);
 		await page.getByTestId('oauth-allow').click();
 		await expect.poll(() => callbacks.length).toBe(1);
