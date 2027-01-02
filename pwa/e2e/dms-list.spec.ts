@@ -61,9 +61,12 @@ async function shots(page: Page, name: string, widths = [360, 728, 1440]) {
 async function accessible(page: Page) {
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
+		// axe must not sample colours in the middle of the theme transition
+		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+		await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).length)).toBe(0);
 		const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).exclude('iframe').analyze();
 		const bad = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-		expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
+		expect(bad.map((v) => `${scheme} ${v.id}: ${v.nodes.map((n) => n.target.join(' ') + ' ' + n.any.map((a) => a.message).join()).join(' | ')}`)).toEqual([]);
 	}
 	await page.emulateMedia({ colorScheme: 'light' });
 }
@@ -82,7 +85,7 @@ test('All documents: folder on the left, filtered list, document beside it; 5,00
 	await expect(page.getByTestId('nav-dms')).toBeAttached();
 
 	const log = process.env.E2E_WORKER_LOG ? openSync(process.env.E2E_WORKER_LOG, 'a') : 'ignore';
-	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });
+	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--kinds', 'dms.ocr,dms.thumbnail', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });
 
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
@@ -124,6 +127,7 @@ test('All documents: folder on the left, filtered list, document beside it; 5,00
 	await expect(page.getByTestId('dms-preview-pdf')).toHaveAttribute('src', /^blob:/);
 	await page.waitForTimeout(1500); // the PDF viewer paints after the frame is there
 	await accessible(page);
+	await expect(page.getByTestId('dms-side-preview')).toContainText('Wohnung');
 	await shots(page, 'ordner-vorschau', [1440]);
 	await shots(page, 'ordner-gefiltert', [360, 728]);
 

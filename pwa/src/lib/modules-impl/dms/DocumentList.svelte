@@ -146,7 +146,7 @@
 	let scrolled = $state(0);
 	const wide = $derived(windowWidth >= 1200);
 	// Beside the preview the list keeps its row height: otherwise the second click of a double click misses the row.
-	const narrow = $derived(width > 0 && width < (wide ? 480 : 640));
+	const narrow = $derived(width > 0 && width < (wide ? 480 : 720));
 	const rowHeight = $derived(narrow ? 64 : 48);
 	const range = $derived(visibleRange(scrolled, windowHeight, rowHeight, rows.count, 10));
 	const visible = $derived(Array.from({ length: range[1] - range[0] }, (_, i) => range[0] + i));
@@ -237,7 +237,7 @@
 			case 'kind':
 				return kindOf(item);
 			case 'folder':
-				return folders.name(item.folder_id?.toLowerCase());
+				return folders.name(item.folder_id);
 			case 'reference':
 				return item.reference ?? '';
 			case 'source':
@@ -860,11 +860,11 @@
 										</div>
 										{#each columns as column (column.key)}
 											{#if column.key === 'title'}
-												<div role="cell" class="min-w-0 px-2">
+												<div role="cell" class="@container min-w-0 px-2">
 													<div class="flex min-w-0 items-center gap-2">
 														<a href={`/dms/${item.id}`} data-row-link data-offset={row.offset} tabindex={row.offset === focused || !visible.some((i) => rows.rowOf(focused) === i) ? 0 : -1} class="focus-visible:ring-ring/50 min-w-0 truncate rounded-sm py-1 font-medium focus-visible:ring-3 focus-visible:outline-none" title={item.title} onclick={(e) => rowClick(e, row.offset, item)}>{item.title}</a>
 														{#if item.detected_kind}<span class="shrink-0 rounded-md border px-1.5 text-xs max-sm:hidden" data-testid="dms-row-kind-conflict">{tx('dms.kind.detected', { kind: kindName(item.detected_kind) })}</span>{/if}
-														{#if item.open_suggestions}<span class="text-muted-foreground shrink-0 rounded-md border px-1.5 text-xs max-sm:hidden" data-testid="dms-row-suggestions">{item.open_suggestions === 1 ? tx('dms.all.suggestionOne') : tx('dms.all.suggestions', { count: count(item.open_suggestions) })}</span>{/if}
+														{#if item.open_suggestions}<span class="text-muted-foreground shrink-0 rounded-md border px-1.5 text-xs @max-[20rem]:hidden" data-testid="dms-row-suggestions">{item.open_suggestions === 1 ? tx('dms.all.suggestionOne') : tx('dms.all.suggestions', { count: count(item.open_suggestions) })}</span>{/if}
 														{#if item.duplicate}<span class="shrink-0 rounded-md border px-1.5 text-xs">{tx('dms.all.duplicate')}</span>{/if}
 														{#if item.status === 'quarantine'}<span class="text-destructive shrink-0 rounded-md border px-1.5 text-xs" data-testid="dms-row-quarantine">{tx('dms.all.unreadable')}</span>{/if}
 														{#if item.status === 'processing'}<span class="text-muted-foreground shrink-0 rounded-md border px-1.5 text-xs">{tx('dms.all.processing')}</span>{/if}
@@ -901,7 +901,7 @@
 				tenant={tenantId}
 				item={chosenItem}
 				kind={kindOf(chosenItem)}
-				folder={folders.name(chosenItem.folder_id?.toLowerCase()) || tx('dms.all.inbox')}
+				folder={folders.name(chosenItem.folder_id) || tx('dms.all.inbox')}
 				tags={tagNames(chosenItem.tag_ids)}
 				onopen={() => open(chosen!.offset, chosenItem)}
 				onclose={() => (chosen = null)}

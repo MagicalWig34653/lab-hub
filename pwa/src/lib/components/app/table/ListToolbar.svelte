@@ -211,7 +211,7 @@
 	{:else if open === 'filter' && category}
 		<div class="flex max-h-[85dvh] flex-col">
 			<div class="flex min-h-0 flex-1 flex-col sm:flex-row">
-				<ul class="flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-b-0" role="list">
+				<ul class="flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-56 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-b-0" role="list">
 					{#each categories as c (c.key)}
 						<li>
 							<button

@@ -50,7 +50,9 @@ class Folders {
 	}
 
 	name(id: string | null | undefined): string {
-		return (id && this.tree.find((f) => f.id === id)?.name) || '';
+		// the table sends lower-case IDs, the tree upper-case ones
+		const key = id?.toUpperCase();
+		return (key && this.tree.find((f) => f.id.toUpperCase() === key)?.name) || '';
 	}
 
 	/** Every folder with its depth, parents before children, names sorted. */
