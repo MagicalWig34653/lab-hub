@@ -24,7 +24,9 @@
 	const errorText = {
 		integrity_failed: 'dms.exports.error.integrity_failed',
 		export_too_large: 'dms.exports.error.export_too_large',
-		export_failed: 'dms.exports.error.export_failed'
+		export_failed: 'dms.exports.error.export_failed',
+		store_unavailable: 'dms.exports.error.store_unavailable',
+		storage_quota_exceeded: 'dms.exports.error.storage_quota_exceeded'
 	} as const;
 
 	let jobs = $state<DmsExport[]>([]);
