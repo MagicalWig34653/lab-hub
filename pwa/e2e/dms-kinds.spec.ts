@@ -7,7 +7,7 @@ import { addVirtualAuthenticator } from './virtual-authenticator';
 
 const token = process.env.E2E_SETUP_TOKEN;
 const out = process.env.E2E_SCREENSHOT_DIR;
-test.use({ locale: 'de-DE' });
+test.use({ locale: 'de-DE', launchOptions: { args: ['--lang=de-DE'] } });
 test.skip(!token || !process.env.E2E_KINDS || !process.env.E2E_APP_BIN, 'use scripts/e2e-dms-kinds.sh');
 
 let worker: ChildProcess | undefined;
@@ -105,14 +105,21 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	await expect(page.getByTestId('dms-kind-conflicts')).toBeVisible();
 	await expect(page.getByTestId('dms-row')).toHaveCount(documents.length);
 	await shot(page, '1-overview', 'dms-kind-conflicts');
+	await shot(page, '5-list', 'dms-list');
 
 	await page.getByTestId('dms-row').getByRole('link', { name: 'Rechnung Garagentor' }).click();
 	await expect(page.getByTestId('dms-edit-type')).toBeVisible();
 	await shot(page, '2-detail', 'dms-edit-type');
 	// the one list, opened for the picture: built-in kinds and the company's own ones
-	await page.getByTestId('dms-edit-type').evaluate((el: HTMLSelectElement) => (el.size = el.querySelectorAll('option, optgroup').length));
+	await page.getByTestId('dms-edit-type').evaluate((el: HTMLSelectElement) => {
+		el.size = el.querySelectorAll('option, optgroup').length;
+		el.style.height = 'auto';
+	});
 	await shot(page, '4-one-list', 'dms-edit-type');
-	await page.getByTestId('dms-edit-type').evaluate((el: HTMLSelectElement) => (el.size = 0));
+	await page.getByTestId('dms-edit-type').evaluate((el: HTMLSelectElement) => {
+		el.size = 0;
+		el.style.height = '';
+	});
 	await expect(page.getByTestId('dms-edit-type').locator('option:checked')).toHaveText('Mietvertrag Garage');
 	await expect(page.getByTestId('dms-detail-kind-conflict')).toBeVisible();
 
