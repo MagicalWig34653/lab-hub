@@ -117,7 +117,9 @@ und schreibt das ins Log. Aufträge dieser Art bleiben liegen und laufen nach de
 ### Sicherung
 
 **Von selbst (Datenbank im Stack):** Der Dienst `<stack>_backup` sichert alle `BACKUP_INTERVAL_HOURS` (24) Datenbank und Dateien,
-spielt jede Sicherung zur Probe in eine Wegwerf-Datenbank zurück und behält die letzten `BACKUP_KEEP` (14) geprüften. Kein Cron, nichts
+spielt jede Sicherung zur Probe in eine Wegwerf-Datenbank zurück und behält die letzten `BACKUP_KEEP` (14) geprüften (mit
+Repository am Ziel genau eine, siehe unten). `BACKUP_INTERVAL_HOURS` und `BACKUP_KEEP` sind nur Anfangswerte: in der Anwendung
+gespeicherte Werte gelten ohne Neustart. Kein Cron, nichts
 von Hand. Ziel ist `BACKUP_TARGET`: Standard ist das Volume `<stack>_labhub-backups` auf dem Datenbank-Knoten, möglich ist auch ein
 absoluter Host-Pfad; er wird beim Deploy auf dem Datenbank-Knoten angelegt, falls er fehlt (ein Netzlaufwerk muss dort eingehängt
 sein). Alle drei Werte fragt `setup.sh` ab, ändern mit `settings.sh`, danach `update.sh --force`; `BACKUP_ENABLED=false`
@@ -139,7 +141,7 @@ Bei `OBJECT_STORE=fs` und mehreren Knoten muss der Dateispeicher geteilt sein (A
 **Freier Platz:** Vor jeder Sicherung (geplant, „Jetzt sichern“, vor Upgrade und Umzug) und vor jedem Zurückspielen wird gemessen, ob
 der Platz am Sicherungsziel und auf der Platte der Datenbank reicht. Reicht er nicht, beginnt nichts, und die Anwendung wird auch nicht
 angehalten. Der Hinweis in der App und die Meldung im Terminal nennen freien, nötigen und fehlenden Platz.
-- Nötig am Ziel: 1,2 × Datenbank plus 2 × Dateien aus dem Volume (Kopie und Test-Restore). Auf der Platte der Datenbank: einmal die
+- Nötig am Ziel: 1,2 × Datenbank (mit Repository 2 ×, weil der Dump dann unkomprimiert ist) plus 2 × Dateien aus dem Volume (Kopie und Test-Restore). Auf der Platte der Datenbank: einmal die
   Datenbank für den Test-Restore plus Journal (höchstens `max_wal_size`, 1 GB). Je Platte bleiben zusätzlich 1 GB frei. Liegt beides auf
   einer Platte, zählt die Summe. In der App abgewählte Inhalte zählen nicht mit.
 - Der Dienst misst außerdem stündlich und warnt in der App, bevor es zu eng wird.
@@ -158,8 +160,8 @@ des Dienstes.
   Sicherung vor einem Datenbank-Upgrade oder Umzug und nicht für `deploy/backup.sh` von Hand (dort `--without`).
 - **Ziel:** SFTP oder S3. Der Dienst `<stack>_backup-upload` (App-Image) kopiert jede geprüfte Sicherung dorthin, je Sicherung
   in einen Ordner `<Datum_Uhrzeit>`; `manifest.sha256` und `manifest.hash` kommen zuletzt, erst damit ist die Kopie vollständig.
-  Am Ziel wird nichts gelöscht: dort selbst aufräumen (Lebenszyklus-Regel oder Cron). Ein Fehlschlag erscheint als roter Hinweis,
-  der nächste Versuch folgt nach 15 Minuten oder gleich nach dem Speichern.
+  Ohne bestätigtes Repository wird am Ziel nichts gelöscht: dort selbst aufräumen (Lebenszyklus-Regel oder Cron). Ein Fehlschlag
+  erscheint als roter Hinweis, der nächste Versuch folgt nach 15 Minuten oder gleich nach dem Speichern.
 - **Zugangsdaten** liegen verschlüsselt in der Datenbank (`SECRET_KEY`) und werden nie wieder angezeigt. Ändert sich Server oder
   Benutzer, müssen sie neu eingegeben werden. Bei SFTP merkt sich der Hub beim ersten Mal den Schlüssel des Servers und bricht
   ab, wenn er sich ändert (Server erneut eintragen, wenn die Änderung gewollt ist).
@@ -167,6 +169,32 @@ des Dienstes.
   `deploy/restore.sh <Ordner> --verify-only` und wie unten wiederherstellen.
 - Wer als Betreiber angemeldet ist, kann die ganze Datenbank an das eingetragene Ziel schicken lassen. Jede Änderung steht im
   Protokoll (`backup.settings.update`, `backup.run.request`).
+
+**Repository am Ziel (restic)**, bisher nur über die Schnittstelle (`/api/v1/system/backup/…`), die Seite dazu folgt:
+
+- Einrichten: Ziel speichern, `POST repository` erzeugt das Passwort, `POST repository/confirm` mit diesem Passwort bestätigt, dass
+  es **getrennt gesichert** ist. Die gespeicherte Fassung liegt in der gesicherten Datenbank und hilft bei einem Totalverlust
+  nicht. Ohne Passwort sind die Kopien wertlos.
+- Danach ist jede Kopie ein Stand im Ordner `lab-hub-repository` unter dem eingestellten Ordner, verschlüsselt und nur mit den
+  Änderungen. Frühere einfache Kopien bleiben unberührt liegen.
+- Auf dem Server liegt dann **genau eine** Sicherung. Die alte wird vor der nächsten erst gelöscht, wenn `backup-upload` bestätigt,
+  dass ihre Kopie am Ziel liegt. Antwortet das Ziel nicht, bleibt sie, und eine neue entsteht nur, wenn Platz für beide ist.
+  Sicherungen vor Upgrade, Umzug und Zurückspielen löschen nichts.
+- Aufbewahrung am Ziel: Vorgabe **nie löschen**. Gestaffelt (alles der letzten Tage, dann eine pro Tag, dann eine pro Monat) nur
+  nach Bestätigung (`POST retention/preview` nennt vorher die Zahl). Entfernt wird nur, was diese Installation angelegt hat;
+  jede Entfernung steht im Protokoll (`backup.copy.remove`).
+- Geht die Uhr hinter der neuesten Sicherung nach, wird nichts gesichert, kopiert oder gelöscht. Liegt die neueste Kopie am Ziel
+  ungewöhnlich lange zurück (länger als „alles behalten“, mindestens 7 Tage; auch bei vorgehender Uhr oder langer Pause), schaltet
+  sich die Aufbewahrung auf „nie löschen“, bis sie neu bestätigt wird.
+- Nach dem Zurückspielen steht die Aufbewahrung ebenfalls auf „nie löschen“, und die Installation bekommt eine neue Kennung: eine
+  zweite Installation aus derselben Sicherung löscht nichts. Frühere Stände bleiben unter der alten Kennung liegen.
+- Solange noch keine Kopie angekommen ist, bleiben auf dem Server höchstens so viele Sicherungen wie eingestellt.
+- Wer die Zugangsdaten des Ziels hat, kann das Repository löschen. Dagegen helfen Schnappschüsse der Storage Box bzw.
+  Versionierung oder Object Lock beim S3-Anbieter.
+- **Zurückholen ohne laufende Anwendung:**
+  `deploy/restore-from-target.sh --repository sftp:benutzer@server:ordner/lab-hub-repository --password-file pw --ssh-key schluessel --out zurueck`
+  (S3: `--repository s3:https://endpunkt/bucket/praefix/lab-hub-repository`, Zugang in `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`), danach `deploy/restore.sh zurueck --verify-only` und wie gewohnt.
 
 **Von Hand** (jederzeit zusätzlich, auch mit externer Datenbank):
 

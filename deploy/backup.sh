@@ -85,8 +85,10 @@ else
   lh_info "Hinweis: Größe der Datenbank nicht lesbar, der freie Platz wurde nicht geprüft"
 fi
 
+# Without compression for the restic repository, which compresses itself and then finds the unchanged parts.
+DUMP_LEVEL=(); [ "${LH_DUMP_UNCOMPRESSED:-0}" != 1 ] || DUMP_LEVEL=(-Z0)
 lh_info "1/3 Datenbank $DB_NAME sichern (pg_dump, konsistenter Snapshot)"
-lh_pg pg_dump -Fc --no-owner ${SKIP[@]+"${SKIP[@]}"} -d "$DB_NAME" > "$OUT/db.dump"
+lh_pg pg_dump -Fc --no-owner ${DUMP_LEVEL[@]+"${DUMP_LEVEL[@]}"} ${SKIP[@]+"${SKIP[@]}"} -d "$DB_NAME" > "$OUT/db.dump"
 [ -s "$OUT/db.dump" ] || lh_die "Dump ist leer"
 
 if [ -n "$OBJECTS" ]; then

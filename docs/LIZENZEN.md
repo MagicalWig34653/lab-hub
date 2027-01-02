@@ -131,6 +131,12 @@ Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0
 
 Paket der Distribution (Ubuntu 22.04), Lizenzen BSD-artig (`/usr/share/doc/openssh-client/copyright` im Image). Nur als eigenes
 Programm aufgerufen (`sftp`, Kopie der Sicherungen), nichts gelinkt. Quellen: Ubuntu-Quellpaket (`apt-get source openssh`).
+
+## restic im API-Image (Karte 79785115, 02.01.2027, keine Rechtsberatung)
+
+restic 0.20.0, BSD-2-Clause (`legal/third-party/restic/LICENSE`, im Image unter `/usr/share/doc/lab-hub/legal/`). Das offizielle,
+statisch gelinkte Programm der Veröffentlichung mit fester Prüfsumme (`Dockerfile`), nur als eigener Prozess aufgerufen. Die
+Lizenzen der in restic einkompilierten Go-Bibliotheken sind noch nicht einzeln aufgeführt.
 S3 nutzt die vorhandene eigene Anbindung, keine neue Bibliothek.
 
 ## E-Rechnungs-Prüfwerkzeuge (WP-R5, 29.11.2026, keine Rechtsberatung)

@@ -61,20 +61,34 @@ struct BackupSettings: Sendable {
     var secret: String?
     var hostKey: String?
     var revision: Int
+    var intervalHours: Int?
+    var keepLocal: Int?
+    var retention = BackupRetention()
+    var installationID = ""
+    var repositorySecret: String?
+    var repositoryConfirmed = false
 
     static let secretInfo = "backup-target v1"
     static let secretAAD = Data("backup-target".utf8)
 
     static func load(_ db: any SQLDatabase, forUpdate: Bool = false) async throws -> BackupSettings {
         let lock: SQLQueryString = forUpdate ? "FOR UPDATE" : ""
-        guard let row = try await db.raw("SELECT excluded, target, config, secret, host_key, revision FROM backup_settings \(lock)").first() else {
+        guard let row = try await db.raw("SELECT excluded, target, config, secret, host_key, revision, interval_hours, keep_local, retention, keep_all_days, keep_daily_months, keep_monthly_years, installation_id::text AS installation_id, repository_secret, repository_confirmed_at IS NOT NULL AS confirmed FROM backup_settings \(lock)").first() else {
             throw HubError(.internalServerError, "internal_error")
         }
         return BackupSettings(excluded: try row.decode(column: "excluded", as: String.self).split(separator: ",").map(String.init),
                               target: try row.decode(column: "target", as: String.self),
                               config: try JSONDecoder().decode(BackupTargetConfig.self, from: Data(try row.decode(column: "config", as: String.self).utf8)),
                               secret: try row.decode(column: "secret", as: String?.self), hostKey: try row.decode(column: "host_key", as: String?.self),
-                              revision: try row.decode(column: "revision", as: Int.self))
+                              revision: try row.decode(column: "revision", as: Int.self),
+                              intervalHours: try row.decode(column: "interval_hours", as: Int?.self), keepLocal: try row.decode(column: "keep_local", as: Int?.self),
+                              retention: BackupRetention(mode: try row.decode(column: "retention", as: String.self),
+                                                         keep_all_days: try row.decode(column: "keep_all_days", as: Int.self),
+                                                         keep_daily_months: try row.decode(column: "keep_daily_months", as: Int.self),
+                                                         keep_monthly_years: try row.decode(column: "keep_monthly_years", as: Int.self)),
+                              installationID: try row.decode(column: "installation_id", as: String.self),
+                              repositorySecret: try row.decode(column: "repository_secret", as: String?.self),
+                              repositoryConfirmed: try row.decode(column: "confirmed", as: Bool.self))
     }
 }
 
@@ -84,9 +98,20 @@ struct BackupSettingsResponse: Content {
     let s3: BackupS3Target?
     let sftp: BackupSFTPTarget?
     let secret_set: Bool
+    /// Hours between backups; `nil` when no backup service runs.
+    let interval_hours: Int?
+    /// Backups kept on the server without a target; with a repository it is always one.
+    let keep_local: Int
+    let retention: BackupRetention
+    /// `off`, `pending` (password created, not confirmed) or `active`.
+    let repository: String
 
-    init(_ s: BackupSettings) {
+    init(_ s: BackupSettings, application: Application) {
         exclude = s.excluded; target = s.target; s3 = s.config.s3; sftp = s.config.sftp; secret_set = s.secret != nil
+        interval_hours = application.backupIntervalHours.map { s.intervalHours ?? $0 }
+        keep_local = s.keepLocal ?? application.backupKeep
+        retention = s.retention
+        repository = s.repositoryState
     }
 }
 
@@ -97,6 +122,12 @@ struct BackupSettingsInput: Content {
     var sftp: BackupSFTPTarget?
     /// S3 secret key, SFTP password or private key. Left out: the stored one stays (same destination only).
     var secret: String?
+    /// Left out: the stored value stays.
+    var interval_hours: Int?
+    var keep_local: Int?
+    var retention: BackupRetention?
+    /// Needed to turn on or change a staged retention: the person has seen how many copies it removes.
+    var retention_confirmed: Bool?
 
     /// Checked and trimmed target; only the chosen one is kept. The values reach `sftp` arguments and batch commands, hence the rules.
     func targetConfig() throws -> BackupTargetConfig {
@@ -169,6 +200,18 @@ private func save(_ input: BackupSettingsInput, parts: [String], actor: UUID, re
     new.target = input.target
     new.config = config
     new.excluded = parts.filter(wanted.contains)
+    if let hours = input.interval_hours {
+        guard (1...720).contains(hours) else { throw HubError.invalid("interval_hours") }
+        new.intervalHours = hours
+    }
+    if let keep = input.keep_local {
+        guard (1...999).contains(keep) else { throw HubError.invalid("keep_local") }
+        new.keepLocal = keep
+    }
+    if let retention = try input.retention?.checked(), retention != old.retention {
+        guard retention.mode == "never" || input.retention_confirmed == true else { throw HubError(.conflict, "backup_retention_unconfirmed") }
+        new.retention = retention
+    }
     let moved = credentialDestination(old.target, old.config) != credentialDestination(new.target, new.config)
     let secret = input.secret.flatMap { $0.isEmpty ? nil : $0 }
     if new.target == "none" {
@@ -188,7 +231,10 @@ private func save(_ input: BackupSettingsInput, parts: [String], actor: UUID, re
     let json = String(decoding: try JSONEncoder().encode(new.config), as: UTF8.self)
     try await db.raw("""
         UPDATE backup_settings SET excluded = \(bind: new.excluded.joined(separator: ",")), target = \(bind: new.target), config = \(bind: json),
-          secret = \(bind: new.secret), host_key = \(bind: new.hostKey), revision = \(bind: new.revision)
+          secret = \(bind: new.secret), host_key = \(bind: new.hostKey), revision = \(bind: new.revision),
+          interval_hours = \(bind: new.intervalHours), keep_local = \(bind: new.keepLocal), retention = \(bind: new.retention.mode),
+          keep_all_days = \(bind: new.retention.keep_all_days), keep_daily_months = \(bind: new.retention.keep_daily_months),
+          keep_monthly_years = \(bind: new.retention.keep_monthly_years)
         """).run()
     // Saving is also the way to say "try again now".
     try await db.raw("UPDATE backup_status SET upload_failed_at = NULL, upload_failure = NULL").run()
@@ -212,19 +258,21 @@ func requestBackup(hours: Int?, actor: UUID, requestID: String, on db: any Datab
 public func registerBackupSettingsRoutes(_ app: Application) {
     let system = app.grouped("api", "v1", "system", "backup").grouped(SessionMiddleware(), RequireSession(operator: true))
     system.get("settings") { req async throws -> BackupSettingsResponse in
-        BackupSettingsResponse(try await BackupSettings.load(try sql(req.db(.psql))))
+        BackupSettingsResponse(try await BackupSettings.load(try sql(req.db(.psql))), application: req.application)
     }
     system.put("settings") { req async throws -> BackupSettingsResponse in
         let input = try req.content.decode(BackupSettingsInput.self)
         let actor = try req.requireAuth().user.id
         let box = req.application.backupSecretBox
         let parts = req.application.hubModules.modules.map(\.key) + ["files"]
-        return BackupSettingsResponse(try await req.db(.psql).transaction { tx in
+        let saved = try await req.db(.psql).transaction { tx in
             try await save(input, parts: parts, actor: actor, requestID: req.requestId, box: box, on: try sql(tx))
-        })
+        }
+        return BackupSettingsResponse(saved, application: req.application)
     }
     system.post("run") { req async throws -> HTTPStatus in
         try await requestBackup(hours: req.application.backupIntervalHours, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db(.psql))
         return .accepted
     }
+    registerBackupRepositoryRoutes(system)
 }

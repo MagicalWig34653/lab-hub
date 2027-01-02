@@ -192,7 +192,7 @@
 							{#if status.last_success_at && without}{t('bkset.without', { parts: without })}{/if}
 						</p>
 						{#if status.state === 'failed' && status.failure !== 'upload' && status.failure !== 'space' && status.last_failure_at}
-							<p class="text-destructive">{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}</p>
+							<p class="text-destructive">{t(status.failure === 'verify' ? 'backup.failedVerify' : status.failure === 'clock' ? 'backup.failedClock' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}</p>
 						{/if}
 						{#if status.running}
 							<p class="font-medium">{t('bkset.running')}</p>

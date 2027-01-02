@@ -69,8 +69,22 @@ ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["worker", "--kinds", "dms.ocr,dms.thumbnail"]
 
 # Nur für Tests: Swift-Toolchain plus dieselben Werkzeuge (swift test mit echtem ocrmypdf und Typst, siehe scripts/ocr-container-test.sh, scripts/ci-backend.sh)
+# restic (card 79785115): the official static program of the release, checked against its published SHA-256.
+FROM ubuntu:22.04 AS restic
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl bzip2 && rm -rf /var/lib/apt/lists/* \
+ && case "$TARGETARCH" in \
+      amd64) sum=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 ;; \
+      arm64) sum=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef ;; \
+      *) echo "no restic for '$TARGETARCH'" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/restic.bz2 "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_$TARGETARCH.bz2" \
+ && echo "$sum  /tmp/restic.bz2" | sha256sum -c - \
+ && bunzip2 -c /tmp/restic.bz2 > /restic && chmod 0755 /restic && /restic version
+
 FROM swift:6.2-noble AS worker-test
 ARG OCR_PACKAGES
 RUN apt-get update && apt-get install -y --no-install-recommends ${OCR_PACKAGES} git openssh-client && rm -rf /var/lib/apt/lists/*
+COPY --from=restic /restic /usr/local/bin/restic
 COPY --from=typst /bin/typst /usr/local/bin/typst
 COPY --from=fonts /fonts/ /usr/local/share/lab-hub/fonts/

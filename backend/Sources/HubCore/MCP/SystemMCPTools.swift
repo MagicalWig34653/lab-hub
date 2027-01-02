@@ -26,11 +26,17 @@ private struct BackupToolState: Encodable {
     let last_excluded: [String]
     let upload: BackupUploadState
     let space: BackupSpace?
+    let keep_local: Int?
+    let retention: BackupRetention?
+    let repository: String
+    let earlier_copy, retention_failure: String?
 
     init(_ s: BackupStatusResponse) {
         state = s.state; failure = s.failure; interval_hours = s.interval_hours; last_success_at = s.last_success_at
         last_failure_at = s.last_failure_at; requested = s.requested; running = s.running; last_excluded = s.last_excluded
         upload = s.upload; space = s.space
+        keep_local = s.keep_local; retention = s.retention; repository = s.repository; earlier_copy = s.earlier_copy
+        retention_failure = s.retention_failure
     }
 }
 
@@ -41,14 +47,14 @@ private struct CreatedCompany: Encodable {
 
 /// `intervalHours`: `BACKUP_INTERVAL_HOURS`; `nil` when no backup service runs. `auth` creates the owner's invitation;
 /// it is `nil` only where the tools are listed, not called.
-func systemMCPTools(intervalHours: Int?, auth: AuthService? = nil) -> [MCPTool] {
+func systemMCPTools(intervalHours: Int?, keepLocal: Int = 14, auth: AuthService? = nil) -> [MCPTool] {
     let schema = #"{"type":"object","properties":{},"additionalProperties":false}"#
     let state: @Sendable (MCPContext) async throws -> Data = { context in
-        try mcpResult(BackupToolState(try await loadBackupStatus(hours: intervalHours, on: context.db)))
+        try mcpResult(BackupToolState(try await loadBackupStatus(hours: intervalHours, keepLocal: keepLocal, on: context.db)))
     }
     return [
         MCPTool(name: "backup_status", title: "Read the backup state",
-                description: "State of the instance backup: last checked backup, failures, a pending or running one, too little disk space for it and the copy to the target. It does not say where the target is.",
+                description: "State of the instance backup: last checked backup, failures, a pending or running one, too little disk space for it and the copy to the target, how often backups run and how long copies are kept. It does not say where the target is. Retention cannot be changed over MCP.",
                 scope: SystemScope.backupRead, permission: "", readOnly: true, inputSchema: schema) { context, arguments in
             try arguments.only([])
             return try await state(context)

@@ -759,6 +759,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/backup/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Passwort des Sicherungs-Repositorys erzeugen und anzeigen (nur Betreiber)
+         * @description Liefert bis zur Bestätigung dasselbe Passwort, danach 409 backup_repository_active.
+         */
+        post: operations["createBackupRepositoryPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backup/repository/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bestätigen, dass das Passwort getrennt gesichert ist (nur Betreiber)
+         * @description Ab dann sind die Kopien am Ziel Stände eines restic-Repositorys. Frühere einfache Kopien bleiben liegen.
+         */
+        post: operations["confirmBackupRepository"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backup/retention/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Wie viele Kopien am Ziel eine Aufbewahrung entfernt (nur Betreiber) */
+        post: operations["previewBackupRetention"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/backup/run": {
         parameters: {
             query?: never;
@@ -4635,7 +4692,26 @@ export interface components {
             /** @enum {string} */
             auth: "password" | "key";
         };
+        BackupRetention: {
+            /**
+             * @description never: am Ziel wird nichts gelöscht.
+             * @enum {string}
+             */
+            mode: "never" | "staged";
+            keep_all_days: number;
+            keep_daily_months: number;
+            keep_monthly_years: number;
+        };
+        BackupRepositoryPassword: {
+            password: string;
+        };
         BackupSettings: {
+            /** @description Fehlt ohne Sicherungsdienst. */
+            interval_hours?: number;
+            keep_local: number;
+            retention: components["schemas"]["BackupRetention"];
+            /** @enum {string} */
+            repository: "off" | "pending" | "active";
             exclude: components["schemas"]["BackupContent"][];
             /** @enum {string} */
             target: "none" | "s3" | "sftp";
@@ -5009,7 +5085,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "backup_repository_active" | "backup_retention_unconfirmed" | "backup_target_failed" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -8977,10 +9053,10 @@ export interface operations {
                         /** @enum {string} */
                         state: "off" | "ok" | "failed" | "overdue";
                         /**
-                         * @description Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel.
+                         * @description Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space), Uhr hinter der letzten Sicherung oder Kopie zum Ziel.
                          * @enum {string}
                          */
-                        failure?: "backup" | "verify" | "space" | "upload";
+                        failure?: "backup" | "verify" | "space" | "clock" | "upload";
                         interval_hours?: number;
                         /** Format: date-time */
                         last_success_at?: string;
@@ -9000,7 +9076,7 @@ export interface operations {
                              * @description Nur bei state failed.
                              * @enum {string}
                              */
-                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "local_file" | "error";
+                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "local_file" | "clock" | "wrong_password" | "locked" | "error";
                             /**
                              * Format: date-time
                              * @description Zeit der Kopie (done) oder des Fehlschlags (failed).
@@ -9024,6 +9100,17 @@ export interface operations {
                              */
                             needed_bytes: number;
                         };
+                        keep_local?: number;
+                        retention?: components["schemas"]["BackupRetention"];
+                        /**
+                         * @description active: die Kopien am Ziel sind Stände eines restic-Repositorys.
+                         * @enum {string}
+                         */
+                        repository: "off" | "pending" | "active";
+                        /** @description Name der letzten einfachen Kopie vor der Umstellung; sie bleibt am Ziel. */
+                        earlier_copy?: string;
+                        /** @description Das letzte Entfernen alter Kopien ist gescheitert (Codes wie upload.failure). */
+                        retention_failure?: string;
                     };
                 };
             };
@@ -9070,6 +9157,13 @@ export interface operations {
                     sftp?: components["schemas"]["BackupSFTPTarget"];
                     /** @description S3 Secret Key, SFTP-Passwort oder privater Schlüssel. Weglassen: das gespeicherte bleibt. */
                     secret?: string;
+                    /** @description Abstand zweier Sicherungen. Weglassen: bleibt; Anfangswert aus BACKUP_INTERVAL_HOURS. Gilt ohne Neustart. */
+                    interval_hours?: number;
+                    /** @description Auf dem Server behalten, solange kein Repository am Ziel eingerichtet ist; Anfangswert aus BACKUP_KEEP. */
+                    keep_local?: number;
+                    retention?: components["schemas"]["BackupRetention"];
+                    /** @description Nötig, um gestaffeltes Löschen am Ziel einzuschalten oder zu ändern (sonst 409 backup_retention_unconfirmed). */
+                    retention_confirmed?: boolean;
                 };
             };
         };
@@ -9085,7 +9179,90 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    createBackupRepositoryPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passwort */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRepositoryPassword"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    confirmBackupRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRepositoryPassword"];
+            };
+        };
+        responses: {
+            /** @description Bestätigt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    previewBackupRetention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRetention"];
+            };
+        };
+        responses: {
+            /** @description Vorschau, es wird nichts gelöscht */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        remove: number;
+                        keep: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
         };
     };
     runBackup: {

@@ -56,7 +56,7 @@
 					{/if}
 				{:else if failed}
 					<p>
-						{#if status.last_failure_at}{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}{/if}
+						{#if status.last_failure_at}{t(status.failure === 'verify' ? 'backup.failedVerify' : status.failure === 'clock' ? 'backup.failedClock' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}{/if}
 						{status.last_success_at ? t('backup.lastGood', { time: formatDateTime(status.last_success_at, i18n.locale) }) : t('backup.noneGood')}
 					</p>
 					<p>{t('backup.failedTodo')}</p>

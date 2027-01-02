@@ -5,7 +5,8 @@ import Vapor
 
 /// Card 2EB68EE8: copies the latest checked backup to the target the operator set (`App backup-upload`, its own service that mounts
 /// the backup directory read-only). State lives in the database, so restarts and a second instance are safe. Nothing is deleted at
-/// the target, and the copy keeps the layout of the local backup, so deploy/restore.sh works on it.
+/// the target by this code, and a plain copy keeps the layout of the local backup, so deploy/restore.sh works on it.
+/// With a confirmed repository password (card 79785115) the copy is a restic snapshot instead (BackupRepository.swift).
 enum BackupUploadOutcome: Equatable, Sendable { case idle, uploaded(String), failed(String) }
 
 /// Code the operator sees (`upload.failure`): `auth`, `host_key`, `unreachable`, `not_found`, `secret_key`, `local_file`, `error`.
@@ -45,6 +46,10 @@ struct BackupUploader: Sendable {
     let directory: URL
     let secretKey: String?
     let logger: Logger
+    /// Limit for reaching the repository and looking into it; an unreachable target must not hang the service.
+    var targetTimeout: TimeInterval = 120
+    /// Limit for a backup or the removal of old copies.
+    var transferTimeout: TimeInterval = 12 * 3600
 
     /// Seconds between signs of life of a running copy; one silent for two minutes may be taken over.
     static let heartbeat = 30
@@ -52,13 +57,20 @@ struct BackupUploader: Sendable {
     func runOnce() async throws -> BackupUploadOutcome {
         let settings = try await BackupSettings.load(db)
         guard settings.target != "none" else { return .idle }
+        let outcome = try await copyLatest(settings)
+        if settings.repositoryConfirmed { try await answerRelease() }
+        return outcome
+    }
+
+    private func copyLatest(_ settings: BackupSettings) async throws -> BackupUploadOutcome {
         // One statement claims the work: the latest backup is not at this target yet, nobody else is on it, and a failure is either
         // 15 minutes old or older than the latest backup.
         guard let row = try await db.raw("""
             UPDATE backup_status SET upload_running_since = now()
             WHERE latest_name IS NOT NULL AND (upload_name IS DISTINCT FROM latest_name OR upload_revision IS DISTINCT FROM \(bind: settings.revision))
               AND (upload_running_since IS NULL OR upload_running_since < now() - interval '2 minutes')
-              AND (upload_failed_at IS NULL OR upload_failed_at < now() - interval '15 minutes' OR upload_failed_at < last_success_at)
+              AND (upload_failed_at IS NULL OR upload_failed_at < now() - interval '15 minutes' OR upload_failed_at < last_success_at
+                   OR upload_failed_at < release_requested_at)
             RETURNING latest_name
             """).first() else { return .idle }
         let name = try row.decode(column: "latest_name", as: String.self)
@@ -70,7 +82,7 @@ struct BackupUploader: Sendable {
         }
         defer { alive.cancel() }
         do {
-            try await copy(name, settings)
+            if settings.repositoryConfirmed { try await snapshot(name, settings) } else { try await copy(name, settings) }
         } catch {
             let failure = BackupUploadFailure.of(error)
             logger.error("Backup \(name) not copied: \(failure.code) \(failure.detail)")
@@ -86,8 +98,116 @@ struct BackupUploader: Sendable {
             UPDATE backup_status SET upload_running_since = NULL, upload_name = \(bind: name), upload_revision = \(bind: settings.revision),
               uploaded_at = now(), upload_failed_at = NULL, upload_failure = NULL
             """).run()
+        // No more signs of life: removing old copies is not the copy the app shows as running.
+        alive.cancel()
         logger.info("Backup \(name) copied to the \(settings.target) target")
+        if settings.repositoryConfirmed, settings.retention.mode == "staged" { try await applyRetention() }
         return .uploaded(name)
+    }
+
+    /// One snapshot of the checked backup. Nothing is written while the clock is behind the newest copy: that would sort the new
+    /// one behind the old ones and the retention would remove it.
+    private func snapshot(_ name: String, _ settings: BackupSettings) async throws {
+        guard name.range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$", options: .regularExpression) != nil else {
+            throw BackupUploadFailure(code: "error", detail: "unexpected backup name")
+        }
+        let folder = directory.appendingPathComponent(name).resolvingSymlinksInPath()
+        _ = try Self.files(in: folder)
+        let repository = try settings.repository(SecretBox(secretKey: secretKey, info: BackupSettings.secretInfo))
+        let tag = settings.snapshotTag
+        let (_, hostKey) = try await repository.session { restic in
+            try await restic.create(timeout: targetTimeout)
+            try await restic.unlock(timeout: targetTimeout)
+            let existing = try await restic.snapshots(of: tag, timeout: targetTimeout)
+            try await checkClock(existing)
+            try await suspendRetentionAfterAJump(existing, settings)
+            try await restic.run(["backup", "--quiet", "--host", tag, "--tag", tag, "--group-by", "host,tags", folder.path], timeout: transferTimeout)
+        }
+        try await remember(hostKey, settings)
+    }
+
+    /// Five minutes of difference between clocks are normal.
+    private func checkClock(_ snapshots: [ResticSnapshot]) async throws {
+        guard let row = try await db.raw("SELECT now() AS now").first() else { return }
+        let now = min(Date(), try row.decode(column: "now", as: Date.self))
+        if let newest = snapshots.compactMap(\.date).max(), newest > now.addingTimeInterval(300) {
+            throw BackupUploadFailure(code: "clock", detail: "the clock is behind the newest copy at the target")
+        }
+    }
+
+    /// Retention counts from the newest copy, so a clock that runs far ahead would make every earlier one look old. A gap that
+    /// long before a new copy therefore stops removing until the operator looks at the count and confirms again. Written before
+    /// the copy, so an abort in between changes nothing.
+    private func suspendRetentionAfterAJump(_ snapshots: [ResticSnapshot], _ settings: BackupSettings) async throws {
+        guard settings.retention.mode == "staged", let newest = snapshots.compactMap(\.date).max() else { return }
+        let normal = max(7, settings.retention.keep_all_days) * 86_400
+        guard Date().timeIntervalSince(newest) > Double(max(normal, 3 * (settings.intervalHours ?? 24) * 3600)) else { return }
+        logger.warning("Long gap since the newest copy at the target: retention is switched off until it is confirmed again")
+        try await db.raw("UPDATE backup_settings SET retention = 'never'").run()
+        try await db.raw("UPDATE backup_status SET retention_failure = 'clock'").run()
+        try await AuditLog.record(AuditEvent(action: "backup.retention.suspend", subjectType: "backup"), on: db)
+    }
+
+    /// Trust on first use: the server key of the first successful login is required from then on.
+    private func remember(_ hostKey: String?, _ settings: BackupSettings) async throws {
+        guard let hostKey, !hostKey.isEmpty else { return }
+        try await db.raw("UPDATE backup_settings SET host_key = \(bind: hostKey) WHERE host_key IS NULL AND revision = \(bind: settings.revision)").run()
+    }
+
+    /// Runs only after a copy that arrived, with the settings as they are now. Each removal is written down before restic does it.
+    private func applyRetention() async throws {
+        let settings = try await BackupSettings.load(db)
+        guard settings.retention.mode == "staged" else { return }
+        do {
+            let repository = try settings.repository(SecretBox(secretKey: secretKey, info: BackupSettings.secretInfo))
+            let tag = settings.snapshotTag
+            _ = try await repository.session { restic in
+                try await restic.unlock(timeout: targetTimeout)
+                try await checkClock(restic.snapshots(of: tag, timeout: targetTimeout))
+                let plan = try await restic.preview(of: tag, settings.retention, timeout: targetTimeout)
+                // A retention never takes the last copy.
+                guard !plan.remove.isEmpty, !plan.keep.isEmpty else { return }
+                for old in plan.remove {
+                    let taken = old.date.map(iso) ?? old.time
+                    logger.info("Removing the copy \(old.short_id) of \(taken) at the target (retention)")
+                    try await AuditLog.record(AuditEvent(action: "backup.copy.remove", subjectType: "backup", subjectID: old.short_id,
+                                                         meta: ["taken_at": .safe(taken)]), on: db)
+                }
+                try await restic.forget(of: tag, settings.retention, timeout: transferTimeout)
+            }
+            try await db.raw("UPDATE backup_status SET retention_failure = NULL").run()
+        } catch {
+            let failure = BackupUploadFailure.of(error)
+            logger.error("Old copies not removed: \(failure.code) \(failure.detail)")
+            try await db.raw("UPDATE backup_status SET retention_failure = \(bind: failure.code)").run()
+        }
+    }
+
+    /// The backup service wants to remove the backup on the server before it writes the next one. It may, when the latest one
+    /// is a snapshot at the target that answers right now.
+    private func answerRelease() async throws {
+        let settings = try await BackupSettings.load(db)
+        guard settings.repositoryConfirmed, let row = try await db.raw("""
+            SELECT latest_name FROM backup_status
+            WHERE release_requested_at > coalesce(released_at, '-infinity') AND upload_name = latest_name
+              AND upload_revision = \(bind: settings.revision)
+            """).first() else { return }
+        let name = try row.decode(column: "latest_name", as: String.self)
+        do {
+            let repository = try settings.repository(SecretBox(secretKey: secretKey, info: BackupSettings.secretInfo))
+            let (found, _) = try await repository.session { restic in
+                try await restic.snapshots(of: settings.snapshotTag, timeout: targetTimeout).contains { $0.paths.contains { $0.hasSuffix("/" + name) } }
+            }
+            guard found else {
+                // Removed or never there: copy it again.
+                try await db.raw("UPDATE backup_status SET upload_name = NULL").run()
+                return
+            }
+            try await db.raw("UPDATE backup_status SET released_at = now() WHERE latest_name = \(bind: name)").run()
+        } catch {
+            let failure = BackupUploadFailure.of(error)
+            logger.warning("Copy at the target not confirmed: \(failure.code) \(failure.detail)")
+        }
     }
 
     /// Files of a backup, relative paths; the two manifest files last, so their presence means the copy is complete.
@@ -158,6 +278,21 @@ struct BackupSFTP: Sendable {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("lh-sftp-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: work) }
+        let ssh = try connection(in: work)
+        let batch = work.appendingPathComponent("batch").path
+        guard FileManager.default.createFile(atPath: batch, contents: Data((commands.joined(separator: "\n") + "\n").utf8)) else {
+            throw BackupUploadFailure.local("work directory not writable", path: batch)
+        }
+        let host = target.host.contains(":") ? "[\(target.host)]" : target.host
+        // -o before -b: ssh keeps the first value, and -b would switch password prompts off.
+        let arguments = ssh.arguments + ["-P", "\(target.port)", "-b", batch, "--", "\(target.user)@\(host)"]
+        let result = try await ToolProcess.run("sftp", arguments, workDir: work, timeout: 12 * 3600, environment: ssh.environment, inheritEnvironment: false)
+        guard result.exitCode == 0, !result.timedOut else { throw Self.failure(result.stderr) }
+        return (try? String(contentsOf: ssh.knownHosts, encoding: .utf8)) ?? ""
+    }
+
+    /// Options and environment that `sftp` and `ssh` (for restic) share; the files go into `work`.
+    func connection(in work: URL) throws -> (arguments: [String], environment: [String: String], knownHosts: URL) {
         func write(_ name: String, _ content: String, mode: Int = 0o600) throws -> String {
             let path = work.appendingPathComponent(name).path
             guard FileManager.default.createFile(atPath: path, contents: Data(content.utf8), attributes: [.posixPermissions: mode]) else {
@@ -166,7 +301,6 @@ struct BackupSFTP: Sendable {
             return path
         }
         let knownHosts = try write("known_hosts", hostKey ?? "")
-        let batch = try write("batch", commands.joined(separator: "\n") + "\n")
         var options = ["BatchMode=no", "StrictHostKeyChecking=\(hostKey == nil ? "accept-new" : "yes")", "UserKnownHostsFile=\(knownHosts)",
                        "GlobalKnownHostsFile=/dev/null", "HashKnownHosts=no", "UpdateHostKeys=no", "ConnectTimeout=20", "ServerAliveInterval=15",
                        "ServerAliveCountMax=4", "NumberOfPasswordPrompts=1", "IdentityAgent=none"]
@@ -182,13 +316,7 @@ struct BackupSFTP: Sendable {
             environment = ["SSH_ASKPASS": script, "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": "none", "LH_SSH_SECRET": secret]
             options += ["PreferredAuthentications=password,keyboard-interactive", "PubkeyAuthentication=no"]
         }
-        let host = target.host.contains(":") ? "[\(target.host)]" : target.host
-        // -o before -b: ssh keeps the first value, and -b would switch password prompts off.
-        let arguments = ["-F", "/dev/null", "-P", "\(target.port)"] + options.flatMap { ["-o", $0] } + identity
-            + ["-b", batch, "--", "\(target.user)@\(host)"]
-        let result = try await ToolProcess.run("sftp", arguments, workDir: work, timeout: 12 * 3600, environment: environment, inheritEnvironment: false)
-        guard result.exitCode == 0, !result.timedOut else { throw Self.failure(result.stderr) }
-        return (try? String(contentsOfFile: knownHosts, encoding: .utf8)) ?? ""
+        return (["-F", "/dev/null"] + options.flatMap { ["-o", $0] } + identity, environment, URL(fileURLWithPath: knownHosts))
     }
 
     static func failure(_ stderr: String) -> BackupUploadFailure {

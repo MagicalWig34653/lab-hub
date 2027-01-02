@@ -8,6 +8,7 @@ services:
   backend:
     environment:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
   backup:
     image: postgres:${PG_MAJOR:-17}
     entrypoint: [bash, /lh/backup-service.sh]
@@ -47,6 +48,8 @@ services:
   backup-upload:
     image: ${LABHUB_IMAGE_REPO:-ghcr.io/magicalwig34653/lab-hub}:${LABHUB_IMAGE_TAG:-latest}
     command: [backup-upload, --env, production]
+    # A fixed host name: restic recognises the left-over lock of a killed run at once.
+    hostname: labhub-backup-upload
     user: "0"
     cap_drop: [ALL]
     environment:
@@ -68,7 +71,7 @@ services:
       placement: { constraints: ["${BACKUP_CONSTRAINT:-node.role == manager}"] }
       update_config: { order: stop-first }
       restart_policy: { condition: any, delay: 30s }
-      resources: { limits: { cpus: "0.5", memory: 512M } }
+      resources: { limits: { cpus: "0.5", memory: 1024M } }
 volumes:
   labhub-backups:
 configs:
