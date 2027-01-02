@@ -149,14 +149,14 @@ enum DMSSearch {
             // Durchsuchen ohne Suchbegriff: Score = Eingangszeit (Sekunden seit Epoche), damit Sortierung und Cursor (Score absteigend, id) unverändert greifen
             s = """
                 SELECT d.id, extract(epoch FROM d.created_at)::float8 AS score
-                FROM dms_documents d LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
+                FROM dms_documents d \(unsafeRaw: DMSDocuments.extractionJoin)
                 WHERE d.tenant_id = \(bind: p.tenant) AND d.trashed_at \(unsafeRaw: p.trashed ? "IS NOT NULL" : "IS NULL")
                 """
         } else {
             s = """
                 SELECT d.id, (CASE WHEN d.search_tsv @@ \(tsq) THEN 1 + ts_rank_cd('{0.1, 0.2, 0.4, 1.0}', d.search_tsv, \(tsq), 32)
                                    ELSE word_similarity(\(bind: plain)::text, d.trgm_src) END)::float8 AS score
-                FROM dms_documents d LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
+                FROM dms_documents d \(unsafeRaw: DMSDocuments.extractionJoin)
                 WHERE d.tenant_id = \(bind: p.tenant) AND d.trashed_at \(unsafeRaw: p.trashed ? "IS NOT NULL" : "IS NULL")
                   AND (d.search_tsv @@ \(tsq) OR (\(bind: p.trigramActive)::boolean AND \(bind: plain)::text <% d.trgm_src))
                 """
@@ -204,7 +204,7 @@ enum DMSSearch {
                     : "(\(unsafeRaw: spec.expr), d.id) \(unsafeRaw: op) (\(bind: p.page.cursor!.createdAt)::\(unsafeRaw: spec.cast), \(bind: p.page.cursor!.id)::uuid)"
                 pageSQL = """
                     page AS (SELECT h.id, h.score, \(unsafeRaw: spec.text) AS sort_text FROM hits h JOIN dms_documents d ON d.id = h.id
-                             LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
+                             \(unsafeRaw: DMSDocuments.extractionJoin)
                              WHERE \(cursorClause)
                              ORDER BY \(unsafeRaw: spec.expr) \(unsafeRaw: dir), d.id \(unsafeRaw: dir) LIMIT \(bind: p.page.limit + 1))
                     """

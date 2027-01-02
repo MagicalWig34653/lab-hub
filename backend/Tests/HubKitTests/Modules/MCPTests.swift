@@ -327,11 +327,15 @@ final class MCPTests: DMSTestBase {
                 XCTAssertFalse(tool.contains(word), "Werkzeug \(tool) enthält \(word)")
             }
         }
-        for name in ["dms_delete_document", "dms_trash_document", "dms_accept_suggestion", "dms_set_role", "dms_update_document"] {
+        for name in ["dms_delete_document", "dms_trash_document", "dms_accept_suggestion", "dms_set_role"] {
             let r = try await tool(token, name, ["document_id": d.id])
             XCTAssertTrue(r.error)
             XCTAssertEqual(errorCode(r), "unknown_tool")
         }
+        // Changing a document needs its own scope (card 19349F2B); reading and proposing do not reach it.
+        let refused = try await tool(token, "dms_update_document", ["document_id": d.id, "amount": "1"])
+        XCTAssertTrue(refused.error)
+        XCTAssertEqual(errorCode(refused), "insufficient_scope")
         let stillThere = try await call(app1, .GET, base(w.tenantA) + "/documents/\(d.id)", token: w.alice.token)
         XCTAssertEqual(stillThere.status, .ok)
         XCTAssertNil(stillThere.json["trashed_at"] as? String)

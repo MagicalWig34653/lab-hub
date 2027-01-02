@@ -5,7 +5,7 @@ import { en } from './i18n/en';
 
 // Card CFEFB4A7 (acceptance): consent page and client list word every access of an AI client and say how far it reaches.
 const scopes = [
-	'backup.read', 'backup.run', 'dms.read', 'dms.suggest', 'dms.folders.write',
+	'backup.read', 'backup.run', 'dms.read', 'dms.suggest', 'dms.write', 'dms.folders.write', 'contact.contact.read', 'contact.contact.update',
 	'invoice.items.read', 'invoice.items.write', 'invoice.customers.read', 'invoice.customers.write', 'invoice.layouts.read', 'invoice.layouts.write',
 	'invoice.sender.read', 'invoice.sender.write',
 	'invoice.documents.read', 'invoice.documents.write', 'invoice.documents.finalize',
@@ -20,7 +20,7 @@ describe('access of AI clients', () => {
 			for (const scope of scopes) {
 				for (const key of [`access.${scope}.title`, `access.${scope}.text`]) {
 					expect(catalogue[key], key).toBeTruthy();
-				expect(catalogue[key]).not.toMatch(/\b(backup|dms|invoice|tenant)[._][a-z]/);
+				expect(catalogue[key]).not.toMatch(/\b(backup|contact|dms|invoice|tenant)[._][a-z]/);
 				}
 			}
 		}

@@ -25,20 +25,26 @@ enum DMSDocuments {
         EXISTS (SELECT 1 FROM dms_document_files tf WHERE tf.tenant_id = d.tenant_id AND tf.document_id = d.id AND tf.role = 'thumbnail') AS has_thumbnail
         """
 
-    /// WP-D7: Übersichtsspalten der Extraktion (Join `dms_extractions x`), gleiche Spaltenaliase in Liste und Einzelansicht.
+    /// WP-D7: overview columns of the values that count (`DMSCorrections.join`, alias `x`), the same aliases in list and single view.
     static let extractionColumns = """
         x.kind AS x_kind, x.kind_score::float8 AS x_score, x.kind_certain AS x_certain, x.extractor_version AS x_version, x.amount::text AS x_amount, x.currency AS x_currency,
-        x.extracted_date::text AS x_date, x.due_date::text AS x_due, x.reference AS x_reference, x.updated_at AS x_updated
+        x.extracted_date::text AS x_date, x.due_date::text AS x_due, x.reference AS x_reference, x.updated_at AS x_updated, x.corrected AS x_corrected
         """
-    static let extractionJoin = "LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id"
+    static let extractionJoin = DMSCorrections.join
 
     static func extractionSummary(_ r: any SQLRow) throws -> DMSExtractionOut? {
-        guard let kind = try r.decode(column: "x_kind", as: String?.self) else { return nil }
-        return DMSExtractionOut(kind: kind, kind_score: try r.decode(column: "x_score", as: Double.self), kind_certain: try r.decode(column: "x_certain", as: Bool.self),
-                                extractor_version: Int(try r.decode(column: "x_version", as: Int32.self)), amount: try r.decode(column: "x_amount", as: String?.self),
-                                currency: try r.decode(column: "x_currency", as: String?.self), extracted_date: try r.decode(column: "x_date", as: String?.self),
-                                due_date: try r.decode(column: "x_due", as: String?.self), reference: try r.decode(column: "x_reference", as: String?.self),
-                                updated_at: iso(try r.decode(column: "x_updated", as: Date.self)))
+        let kind = try r.decode(column: "x_kind", as: String?.self)
+        let corrected = try r.decode(column: "x_corrected", as: [String].self)
+        // Own values of a document nothing was read from are a result of their own.
+        guard kind != nil || !corrected.isEmpty else { return nil }
+        var out = DMSExtractionOut(kind: kind ?? DocumentKind.other.rawValue, kind_score: try r.decode(column: "x_score", as: Double?.self) ?? 0,
+                                   kind_certain: try r.decode(column: "x_certain", as: Bool?.self) ?? false,
+                                   extractor_version: Int(try r.decode(column: "x_version", as: Int32?.self) ?? 0), amount: try r.decode(column: "x_amount", as: String?.self),
+                                   currency: try r.decode(column: "x_currency", as: String?.self), extracted_date: try r.decode(column: "x_date", as: String?.self),
+                                   due_date: try r.decode(column: "x_due", as: String?.self), reference: try r.decode(column: "x_reference", as: String?.self),
+                                   updated_at: iso(try r.decode(column: "x_updated", as: Date.self)))
+        out.corrected = corrected.isEmpty ? nil : corrected
+        return out
     }
 
     /// Same rule as `DMSKinds.effective`: the chosen kind counts, a credit note filed with the invoices stays a credit note.
@@ -75,7 +81,7 @@ enum DMSDocuments {
         var out = try summary(row)
         out.origin = try await DMSDocumentOrigin.load(id, tenant: tenant, on: s)
         out.filed_record = try await DMSRecordFiling.record(of: id, tenant: tenant, on: s)
-        if out.extraction != nil, let f = try await DMSExtraction.loadFacts(document: id, tenant: tenant, on: s) { out.extraction = DMSExtraction.out(f, detail: true) }
+        if out.extraction != nil, let f = try await DMSExtraction.loadFacts(document: id, tenant: tenant, on: s) { out.extraction = try await DMSCorrections.detail(f, tenant: tenant, on: s) }
         out.tag_ids = try await s.raw("SELECT tag_id FROM dms_document_tags WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: id) ORDER BY tag_id").all()
             .map { try $0.decode(column: "tag_id", as: UUID.self) }
         var fields: [String: DMSFieldValue] = [:]
@@ -372,6 +378,7 @@ enum DMSDocuments {
         let present = body.present
         let title: String? = present.contains("title") ? try DMSError.title(body.title) : nil
         let docDate: String? = present.contains("doc_date") ? try body.doc_date.map { try DMSError.date($0, "doc_date") } : nil
+        let own = try DMSCorrections.Change(body)
         return try await dmsTransaction(db) { tx, s in
             // The folder before the document, the same order as deleting a folder.
             if let folder = body.folder_id { try await DMSFolders.requireTarget(folder, tenant: tenant, on: s) }
@@ -395,6 +402,7 @@ enum DMSDocuments {
             if present.contains("correspondent_id") { try await setCorrespondent(id, to: body.correspondent_id, tenant: tenant, actor: actor, requestID: requestID, db: tx, s: s) }
             if present.contains("tag_ids") { try await setTags(id, to: body.tag_ids ?? [], tenant: tenant, actor: actor, on: s) }
             if let fields = body.fields { try await setFields(id, fields, tenant: tenant, on: s) }
+            if let own { try await own.apply(to: id, tenant: tenant, actor: actor, on: s) }
 
             var meta: [String: AuditValue] = [:]
             for key in present.sorted() { meta[key] = .number(1) }
