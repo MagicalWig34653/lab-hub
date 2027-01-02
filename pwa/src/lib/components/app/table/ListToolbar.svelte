@@ -96,11 +96,10 @@
 			dialog.style.removeProperty('left');
 			return;
 		}
+		// Percentages of a fixed element leave out the scrollbar gutter; innerWidth and clientWidth do not reliably.
 		const box = opener.getBoundingClientRect();
-		// without the scrollbar: innerWidth would put the panel underneath it
-		const { clientWidth, clientHeight } = document.documentElement;
-		dialog.style.left = `${Math.max(8, Math.min(box.left, clientWidth - dialog.offsetWidth - 8))}px`;
-		dialog.style.top = `${Math.max(8, Math.min(box.bottom + 6, clientHeight - dialog.offsetHeight - 8))}px`;
+		dialog.style.left = `max(8px, min(${box.left}px, calc(100% - ${dialog.offsetWidth + 8}px)))`;
+		dialog.style.top = `max(8px, min(${box.bottom + 6}px, calc(100% - ${dialog.offsetHeight + 8}px)))`;
 	}
 
 	function close() {
