@@ -45,6 +45,11 @@ async function expectFitsAndAccessible(page: Page) {
 /** Draws from one point of the surface to another; both as a share of its size. */
 async function drag(page: Page, surface: Locator, from: [number, number], to: [number, number]) {
 	await surface.scrollIntoViewIfNeeded();
+	// on a phone the picture is taller than the screen: the middle of the stroke goes to the middle of the screen
+	await surface.evaluate((el, middle) => {
+		const shown = el.getBoundingClientRect();
+		el.closest('dialog')!.scrollTop += shown.top + shown.height * middle - innerHeight / 2;
+	}, (from[1] + to[1]) / 2);
 	const box = (await surface.boundingBox())!;
 	await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
 	await page.mouse.down();
@@ -461,6 +466,78 @@ test('the keyboard hint shows only where there is a keyboard', async ({ page, co
 	await touch.close();
 });
 
+test.describe('on a phone', () => {
+	test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+	const SIZES = [PHONE, { width: 390, height: 664 }, { width: 360, height: 640 }, { width: 320, height: 568 }];
+
+	test('everything to do with the picture is in view without scrolling', async ({ page, context }) => {
+		await bootstrap(page, context);
+		const inView = async () => {
+			expect(await page.getByTestId('feedback').evaluate((el) => el.scrollTop)).toBe(0);
+			const bar = (await page.getByTestId('feedback-footer').boundingBox())!.y;
+			for (const id of ['feedback-edit', 'feedback-leave-out', 'feedback-choose']) {
+				await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+				const box = (await page.getByTestId(id).boundingBox())!;
+				expect(box.y + box.height).toBeLessThanOrEqual(bar);
+				expect(box.height).toBeGreaterThanOrEqual(44);
+			}
+		};
+		for (const size of SIZES) {
+			await page.setViewportSize(size);
+			await open(page);
+			await expect(page.getByTestId('feedback-along')).toBeVisible();
+			await inView();
+			await expectFitsAndAccessible(page);
+			await page.getByTestId('feedback-cancel').click();
+		}
+		await mock(page, { trouble: { on: 'picture', code: 'feedback_image_failed' } });
+		await page.setViewportSize(SIZES[1]);
+		await open(page);
+		await page.getByTestId('feedback-message').fill('Mit Bild');
+		await page.getByTestId('feedback-send').click();
+		await expect(page.getByTestId('feedback-reference')).toBeVisible();
+		await inView();
+	});
+
+	test('the picture to mark has the full width; one finger marks, two fingers move it', async ({ page, context }) => {
+		await bootstrap(page, context);
+		const surface = page.getByTestId('markup-surface');
+		const dialog = page.getByTestId('feedback');
+		for (const size of SIZES) {
+			await page.setViewportSize(size);
+			await open(page);
+			await page.getByTestId('feedback-edit').click();
+			// all but the 16 px at each side of the panel and its border
+			expect((await surface.boundingBox())!.width).toBeGreaterThanOrEqual(size.width - 36);
+			await expectFitsAndAccessible(page);
+			await page.getByTestId('feedback-cancel').click();
+			await page.getByTestId('feedback-cancel').click();
+		}
+		await page.setViewportSize(PHONE);
+		await open(page);
+		await page.getByTestId('feedback-edit').click();
+		await expect(page.getByTestId('markup-touch-help')).toBeVisible();
+		const cdp = await context.newCDPSession(page);
+		const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]) =>
+			cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+		const undo = page.getByTestId('markup-undo');
+		await touch('touchStart', [120, 600]);
+		await touch('touchStart', [120, 600], [240, 600]);
+		for (const y of [550, 500, 450, 400, 350, 300]) await touch('touchMove', [120, y], [240, y]);
+		await touch('touchEnd');
+		await expect.poll(() => dialog.evaluate((el) => el.scrollTop)).toBeGreaterThan(150);
+		await expect(undo).toBeDisabled();
+		// the lower edge of the picture can be reached
+		await dialog.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+		const shown = (await surface.boundingBox())!;
+		expect(shown.y + shown.height).toBeLessThanOrEqual((await page.getByTestId('feedback-edit-footer').boundingBox())!.y);
+		await touch('touchStart', [100, 300]);
+		for (const y of [340, 380, 420]) await touch('touchMove', [100 + y / 4, y]);
+		await touch('touchEnd');
+		await expect(undo).toBeEnabled();
+	});
+});
+
 test('the operator sees that the project is missing', async ({ page, context }) => {
 	await bootstrap(page, context, { ...ON, project: null });
 	await page.goto('/settings/feedback');
@@ -505,6 +582,8 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet'
 			await page.getByTestId('markup-cover').click();
 			await drag(page, surface, [0.3, 0.75], [0.7, 0.85]);
 			await expectFitsAndAccessible(page);
+			await shot('3-marking-end');
+			await page.getByTestId('feedback').evaluate((el) => el.scrollTo(0, 0));
 			await shot('3-marking');
 			await page.getByTestId('feedback-apply').click();
 			await page.getByTestId('feedback-send').click();
@@ -544,7 +623,9 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet'
 			await expect(page.getByTestId('markup-corner-se')).toBeVisible();
 			// nothing disappears behind the bar with the button
 			const bar = (await page.getByTestId('feedback-edit-footer').boundingBox())!.y;
-			for (const part of [page.getByTestId('markup-whole'), page.getByTestId('markup-surface'), page.locator('#image-markup-help')]) {
+			// on a phone the picture has the full width and is moved with two fingers
+			await page.getByTestId('feedback').evaluate((el) => el.scrollTo(0, 0));
+			for (const part of [page.getByTestId('markup-whole'), ...(name === 'phone' ? [] : [page.getByTestId('markup-surface')]), page.locator('#image-markup-help')]) {
 				const box = await part.boundingBox();
 				if (box) expect(box.y + box.height).toBeLessThanOrEqual(bar);
 			}
