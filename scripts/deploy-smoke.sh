@@ -121,6 +121,20 @@ ctr() {
   else docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_$1" | sed -n 1p; fi
 }
 replicas() { docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}={{.Replicas}}' | sort | tr '\n' ' '; }
+# Card C60FB99A: the page can come from one replica and its scripts from the other. Through the published port the requests
+# are spread over both; then each replica is asked for the files the page names.
+start_files() {
+  local out c file files n=0 bad=0 want
+  if out="$(scripts/check-start-files.sh "$BASE" 10 2>&1)"; then ok "Startdateien über den Port: $out"; else fail "Startdateien über den Port: $out"; fi
+  files="$(curl -fsS --max-time 5 "$BASE/" | grep -oE '_app/immutable/[A-Za-z0-9_./-]+\.(js|css)' | sort -u)" || true
+  for c in $(docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_backend"); do
+    n=$((n + 1))
+    for file in $files; do docker exec "$c" curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:8080/$file" || bad=$((bad + 1)); done
+  done
+  # with a second active node (cluster suite) only the replicas of this node can be asked directly
+  want="$(docker service ps "${STACK}_backend" --filter desired-state=running --filter "node=$(docker node inspect self --format '{{.ID}}')" -q | wc -l | tr -d ' ')"
+  if [ -n "$files" ] && [ "$n" = "$want" ] && [ "$bad" = 0 ]; then ok "Startdateien auf jeder Replik dieses Knotens ($n)"; else fail "Startdateien: $n von $want Repliken gefragt, $bad Abrufe ohne 200"; fi
+}
 check_stack() { # erwartetes Backend-Image
   local r s
   wait_ready && ok "/ready 200" || fail "/ready"
@@ -128,6 +142,7 @@ check_stack() { # erwartetes Backend-Image
   curl -fsS --max-time 3 "$BASE/" | match -i '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
   for _ in $(seq 1 45); do r="$(replicas)"; [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && break; sleep 2; done
   [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && ok "Repliken: $r" || fail "Repliken: $r"
+  start_files
   [ "$(svc_image backend)" = "$1" ] && ok "backend läuft mit $1" || fail "backend läuft mit $(svc_image backend), erwartet $1"
   [ "$(svc_image worker)" = "$1-worker" ] && ok "worker läuft mit $1-worker" || fail "worker läuft mit $(svc_image worker)"
   for s in backend worker; do volume_writable "$s"; done
