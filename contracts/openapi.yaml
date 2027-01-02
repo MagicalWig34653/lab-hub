@@ -5699,6 +5699,50 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/duplicate:
+    post:
+      operationId: duplicateInvoiceLayout
+      summary: "Layout fuer eine Belegart kopieren (Berechtigung invoice.master.manage)"
+      description: "Legt ein neues Layout an, das Original bleibt. Bei einem importierten Layout wird der Titel passend gesetzt; Texte und Spalten, die zur Belegart nicht passen, werden ausgeblendet und in adjustments genannt (Lieferschein ohne Preise, Angebot ohne Zahlungsaufforderung). Die Kopie wird nicht zugeordnet. Das Standardlayout gilt ohnehin fuer jede Belegart und laesst sich nicht kopieren (404)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_kind]
+              additionalProperties: false
+              properties:
+                document_kind: { $ref: "#/components/schemas/InvoiceDocumentKind" }
+                name: { type: string, minLength: 1, maxLength: 100, description: "Ohne Angabe: Name des Originals mit der Belegart" }
+      responses:
+        "201":
+          description: Kopie
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/InvoiceLayout" }
+                  - type: object
+                    required: [adjustments]
+                    properties:
+                      adjustments:
+                        type: array
+                        items:
+                          type: object
+                          required: [element, action, text]
+                          properties:
+                            element: { type: string }
+                            action: { type: string, enum: [retitled, hidden, removed] }
+                            text: { type: string, description: "Neuer Titel bzw. Text, der nicht mehr gedruckt wird" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/{id}/preview:
     post:
       operationId: requestInvoiceLayoutPreview
@@ -5784,7 +5828,7 @@ paths:
     put:
       operationId: replaceInvoiceLayoutAssignments
       summary: "Zuordnung ersetzen (Berechtigung invoice.master.manage)"
-      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte Layouts gelten nur fuer document_kind invoice (422 invoice_only)."
+      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte und kopierte Layouts gelten nur fuer ihre eigene Belegart (422 kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5803,14 +5847,15 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
-  /api/v1/tenants/{tenant}/invoice/layout-assignments/invoice:
+  /api/v1/tenants/{tenant}/invoice/layout-assignments/{kind}:
     put:
       operationId: setDefaultInvoiceLayout
-      summary: "Layout fuer neue Rechnungen waehlen (Berechtigung invoice.master.manage)"
-      description: "layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found."
+      summary: "Layout fuer neue Belege einer Belegart waehlen (Berechtigung invoice.master.manage)"
+      description: "layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found; ein importiertes oder kopiertes Layout gilt nur fuer seine Belegart (422 kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { name: kind, in: path, required: true, schema: { $ref: "#/components/schemas/InvoiceDocumentKind" } }
       requestBody:
         required: true
         content:
@@ -5835,7 +5880,7 @@ paths:
     post:
       operationId: requestInvoiceDocumentPreview
       summary: "Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)"
-      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes Layout nur bei Rechnungen (422 layout_id invoice_only)."
+      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes oder kopiertes Layout nur bei seiner Belegart (422 layout_id kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -8934,9 +8979,19 @@ components:
     InvoiceImportedLayoutParams:
       type: object
       description: "Importiertes Layout (Schema 2): was man wissen und aendern kann. Die Anordnung selbst liefert der Export."
-      required: [schema, logo_place, logo_sha256, fonts, warnings]
+      required: [schema, logo_place, logo_sha256, fonts, warnings, document_kind, hidden]
       properties:
         schema: { type: integer, enum: [2] }
+        document_kind: { $ref: "#/components/schemas/InvoiceDocumentKind" }
+        hidden:
+          type: array
+          description: "Ausgeblendete Texte des Layouts"
+          items:
+            type: object
+            required: [element, text]
+            properties:
+              element: { type: string }
+              text: { type: string }
         logo_place: { type: boolean, description: "Das Layout hat einen Platz fuer ein Logo" }
         logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
         fonts:
@@ -8958,6 +9013,9 @@ components:
             properties:
               code: { type: string, enum: [unknown_placeholder, unsupported_element, picture_not_supported, missing_number, missing_date, missing_recipient, missing_total, missing_positions] }
               detail: { type: [string, "null"] }
+    InvoiceDocumentKind:
+      type: string
+      enum: [quote, order_confirmation, delivery_note, invoice, credit_note]
     InvoiceLayoutFont:
       type: object
       required: [sha256, label, size]

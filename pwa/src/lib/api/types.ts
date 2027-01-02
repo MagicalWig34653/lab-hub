@@ -3899,6 +3899,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Layout fuer eine Belegart kopieren (Berechtigung invoice.master.manage)
+         * @description Legt ein neues Layout an, das Original bleibt. Bei einem importierten Layout wird der Titel passend gesetzt; Texte und Spalten, die zur Belegart nicht passen, werden ausgeblendet und in adjustments genannt (Lieferschein ohne Preise, Angebot ohne Zahlungsaufforderung). Die Kopie wird nicht zugeordnet. Das Standardlayout gilt ohnehin fuer jede Belegart und laesst sich nicht kopieren (404).
+         */
+        post: operations["duplicateInvoiceLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/layouts/{id}/preview": {
         parameters: {
             query?: never;
@@ -3967,7 +3987,7 @@ export interface paths {
         get: operations["listInvoiceLayoutAssignments"];
         /**
          * Zuordnung ersetzen (Berechtigung invoice.master.manage)
-         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte Layouts gelten nur fuer document_kind invoice (422 invoice_only).
+         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte und kopierte Layouts gelten nur fuer ihre eigene Belegart (422 kind_mismatch).
          */
         put: operations["replaceInvoiceLayoutAssignments"];
         post?: never;
@@ -3977,7 +3997,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/tenants/{tenant}/invoice/layout-assignments/invoice": {
+    "/api/v1/tenants/{tenant}/invoice/layout-assignments/{kind}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3986,8 +4006,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Layout fuer neue Rechnungen waehlen (Berechtigung invoice.master.manage)
-         * @description layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found.
+         * Layout fuer neue Belege einer Belegart waehlen (Berechtigung invoice.master.manage)
+         * @description layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found; ein importiertes oder kopiertes Layout gilt nur fuer seine Belegart (422 kind_mismatch).
          */
         put: operations["setDefaultInvoiceLayout"];
         post?: never;
@@ -4008,7 +4028,7 @@ export interface paths {
         put?: never;
         /**
          * Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)
-         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes Layout nur bei Rechnungen (422 layout_id invoice_only).
+         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes oder kopiertes Layout nur bei seiner Belegart (422 layout_id kind_mismatch).
          */
         post: operations["requestInvoiceDocumentPreview"];
         delete?: never;
@@ -6949,6 +6969,12 @@ export interface components {
         InvoiceImportedLayoutParams: {
             /** @enum {integer} */
             schema: 2;
+            document_kind: components["schemas"]["InvoiceDocumentKind"];
+            /** @description Ausgeblendete Texte des Layouts */
+            hidden: {
+                element: string;
+                text: string;
+            }[];
             /** @description Das Layout hat einen Platz fuer ein Logo */
             logo_place: boolean;
             logo_sha256: string | null;
@@ -6969,6 +6995,8 @@ export interface components {
                 detail: string | null;
             }[];
         };
+        /** @enum {string} */
+        InvoiceDocumentKind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
         InvoiceLayoutFont: {
             sha256: string;
             label: string;
@@ -16032,6 +16060,50 @@ export interface operations {
             409: components["responses"]["Problem"];
         };
     };
+    duplicateInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    document_kind: components["schemas"]["InvoiceDocumentKind"];
+                    /** @description Ohne Angabe: Name des Originals mit der Belegart */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kopie */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"] & {
+                        adjustments: {
+                            element: string;
+                            /** @enum {string} */
+                            action: "retitled" | "hidden" | "removed";
+                            /** @description Neuer Titel bzw. Text, der nicht mehr gedruckt wird */
+                            text: string;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     requestInvoiceLayoutPreview: {
         parameters: {
             query?: never;
@@ -16186,6 +16258,7 @@ export interface operations {
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
+                kind: components["schemas"]["InvoiceDocumentKind"];
             };
             cookie?: never;
         };

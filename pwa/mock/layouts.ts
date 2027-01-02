@@ -59,7 +59,7 @@ export function createLayoutsMock() {
 		id: l.id, name: l.name, is_default: chosen.get(l.tenant) === l.id, version: l.version, version_id: `${l.id}-${l.version}`,
 		created_at: l.created_at, updated_at: l.created_at, version_created_at: l.created_at,
 		params: {
-			schema: 2, logo_place: true, logo_sha256: l.logo, warnings: [],
+			schema: 2, document_kind: 'invoice', hidden: [], logo_place: true, logo_sha256: l.logo, warnings: [],
 			fonts: USES.map((u) => {
 				const own = l.fonts[`${u.area}:${u.name}`] ?? null;
 				return { ...u, sha256: own, label: fonts.find((f) => f.sha256 === own)?.label ?? null };
