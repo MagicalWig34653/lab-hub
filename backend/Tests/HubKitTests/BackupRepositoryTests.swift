@@ -259,6 +259,76 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
         XCTAssertEqual(status.json["earlier_copy"] as? String, Self.name, "\(status.json)")
     }
 
+    // MARK: restore on an empty server
+
+    /// The real scripts: deploy/backup.sh, the uploader, deploy/restore-from-target.sh and deploy/restore.sh into an empty database.
+    /// PostgreSQL client tools from PATH, otherwise the postgres image (LH_PG_IMAGE, needs docker).
+    private func script(_ name: String, _ arguments: [String], _ extra: [String: String]) async throws {
+        let process = ProcessInfo.processInfo.environment
+        func tool(_ tool: String) -> Bool {
+            (process["PATH"] ?? "").split(separator: ":").contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(tool)") }
+        }
+        var env = ["DB_HOST": process["TEST_DB_HOST"] ?? "127.0.0.1", "DB_PORT": process["TEST_DB_PORT"] ?? "15432",
+                   "DB_USER": process["TEST_DB_USER"] ?? "labhub", "DB_PASSWORD": process["TEST_DB_PASSWORD"] ?? "devtest-pw",
+                   "DB_NAME": process["TEST_DB_NAME"] ?? "labhub"]
+        if !tool("pg_dump") {
+            guard tool("docker") else { throw XCTSkip("neither pg_dump nor docker for the restore test") }
+            env["LH_PG_IMAGE"] = "postgres:17"
+        }
+        env.merge(extra) { $1 }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+        let result = try await ToolProcess.run("bash", [name.hasPrefix("/") ? name : root.appendingPathComponent("deploy/\(name)").path] + arguments, workDir: directory,
+                                               timeout: 300, environment: env)
+        XCTAssertEqual(result.exitCode, 0, "\(name): \(result.stdout)\n\(result.stderr)")
+    }
+
+    private func restoresOnAnEmptyServer(_ target: Target) async throws {
+        let password = try await activate(target)
+        let name = "2026-12-20_101010"
+        let objects = directory.appendingPathComponent("store/ab")
+        try FileManager.default.createDirectory(at: objects, withIntermediateDirectories: true)
+        try Data("a stored document".utf8).write(to: objects.appendingPathComponent("one"))
+        try await script("backup.sh", ["--out", directory.appendingPathComponent(name).path, "--objects", directory.appendingPathComponent("store").path],
+                         ["LH_DUMP_UNCOMPRESSED": "1"])
+        try await db.raw("UPDATE backup_status SET latest_name = \(bind: name), last_success_at = now()").run()
+        let outcome = try await uploader().runOnce()
+        XCTAssertEqual(outcome, .uploaded(name))
+        // Total loss: the folder on the server is gone, only the target and the password are left.
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+
+        let passwordFile = directory.appendingPathComponent("password")
+        try Data(password.utf8).write(to: passwordFile)
+        let fetched = directory.appendingPathComponent("fetched")
+        var arguments = ["--repository", target.repository, "--password-file", passwordFile.path, "--out", fetched.path]
+        if target.repository.hasPrefix("sftp:") {
+            let env = ProcessInfo.processInfo.environment
+            let folder = (target.body["sftp"] as! [String: Any])["path"] as! String
+            arguments = ["--repository", "sftp:\(env["LH_TEST_SFTP_USER"]!)@\(env["LH_TEST_SFTP_HOST"]!):\(folder)/\(ResticRepository.folder)",
+                         "--password-file", passwordFile.path, "--out", fetched.path,
+                         "--ssh-key", directory.appendingPathComponent("test-key").path, "--ssh-port", env["LH_TEST_SFTP_PORT"]!]
+        }
+        try await script("restore-from-target.sh", arguments, target.environment)
+        let database = "lh_restore_\(UUID().uuidString.prefix(8).lowercased())"
+        try await db.raw("CREATE DATABASE \(unsafeRaw: database)").run()
+        let restored = directory.appendingPathComponent("restored-store")
+        try await script("restore.sh", [fetched.path, "--db", database, "--objects", restored.path], [:])
+        XCTAssertEqual(try String(contentsOf: restored.appendingPathComponent("ab/one"), encoding: .utf8), "a stored document")
+        // The restored database is the one that was saved: the setting made above is in it.
+        let check = directory.appendingPathComponent("check.sh")
+        try Data("""
+            . "$1"; lh_db_init
+            [ "$(lh_sql \(database) "SELECT count(*) FROM users")" = 1 ] && [ "$(lh_sql \(database) "SELECT repository_confirmed_at IS NOT NULL FROM backup_settings")" = t ]
+
+            """.utf8).write(to: check)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+        try await script(check.path, [root.appendingPathComponent("deploy/backup-common.sh").path], [:])
+        try await db.raw("DROP DATABASE \(unsafeRaw: database) WITH (FORCE)").run()
+    }
+
+    func testE2E_s3BackupRestoresOnAnEmptyServer() async throws { try await restoresOnAnEmptyServer(try s3()) }
+
+    func testE2E_sftpBackupRestoresOnAnEmptyServer() async throws { try await restoresOnAnEmptyServer(try sftp()) }
+
     // MARK: retention
 
     private let staged: [String: Any] = ["mode": "staged", "keep_all_days": 7, "keep_daily_months": 1, "keep_monthly_years": 1]

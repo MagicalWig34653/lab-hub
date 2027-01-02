@@ -49,7 +49,7 @@ docker run --rm --network host ${docker_args[@]+"${docker_args[@]}"} \
   -e LH_TEST_SFTP_HOST -e LH_TEST_SFTP_PORT -e LH_TEST_SFTP_USER -e LH_TEST_SFTP_PASSWORD -e LH_TEST_SFTP_KEY_BASE64 -e LH_TEST_SFTP_PATH \
   -e LH_RENDER_OUT=/build/render-out -e LH_EINVOICE_OUT=/build/einvoice-out \
   -v "$PWD:/repo:ro" -v "$VOLUME:/build" \
-  "$IMAGE" sh -c 'rm -rf /build/src /build/render-out /build/einvoice-out && mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend \
+  "$IMAGE" sh -c 'rm -rf /build/src /build/render-out /build/einvoice-out && mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/deploy /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend \
     && swift test --force-resolved-versions --explicit-target-dependency-import-check=error --scratch-path /build/scratch --cache-path /build/cache ${1:+--filter "$1"} ${2:+--skip "$2"} 2>&1' sh "$FILTER" "$SKIP" | tee "$LOG" || status=$?
 
 red=""

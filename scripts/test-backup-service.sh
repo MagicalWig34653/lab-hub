@@ -125,6 +125,7 @@ psql_db "update backup_status set last_success_at = null"
 out="$(service 2>&1)" || { bad "restart"; echo "$out"; }
 [ "$(status)" = "- true false" ] && ok "restart reports the newest backup on disk" || bad "status after restart: $(status)"
 # Card 79785115: stored interval and count, and with a repository exactly one backup on the server. The uploader is played by SQL.
+psql_db "$(sed -n '/--space-begin/,/--space-end/{p;/--space-end/q;}' "$ROOT/backend/Sources/HubCore/System/BackupSpace.swift")"
 psql_db "$(sed -n '/--repository-begin/,/--repository-end/{p;/--repository-end/q;}' "$ROOT/backend/Sources/HubCore/System/BackupRepository.swift")"
 app() { service -e BACKUP_USE_SETTINGS=1 -e BACKUP_KEEP=14 -e BACKUP_RELEASE_WAIT=15 "$@"; }
 count() { verified | grep -c . || true; }
@@ -156,7 +157,7 @@ uploader=$!
 out="$(app 2>&1)" || { bad "run with answer"; echo "$out"; }
 kill "$uploader" 2>/dev/null; wait "$uploader" 2>/dev/null || true
 [ "$(count)" = 1 ] && [ "$(newest)" != "$old" ] && grep -q "removed: $old (its copy is at the target)" <<< "$out" \
-  && [ "$(grep -n "removed: $old" <<< "$out" | cut -d: -f1)" -lt "$(grep -n 'Sicherung geprüft' <<< "$out" | cut -d: -f1)" ] \
+  && [ "$(grep -n -m1 "removed: $old" <<< "$out" | cut -d: -f1)" -lt "$(grep -n -m1 'Sicherung geprüft' <<< "$out" | cut -d: -f1)" ] \
   && ok "old backup removed before the new one, one on the server" || { bad "release before the run: $(verified)"; echo "$out"; }
 
 copied; old="$(newest)"; again
