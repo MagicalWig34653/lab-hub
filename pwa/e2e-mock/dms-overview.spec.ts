@@ -65,7 +65,7 @@ test('overview: kind badges, filters kind + amount + due date, sorting, search (
 	await expectNoSeriousA11y(page);
 
 	// kind
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await page.getByTestId('dms-filter-kind').selectOption('kind:invoice');
 	await expect(page).toHaveURL(/kind=invoice/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 	// amount range
@@ -119,7 +119,7 @@ test('overview: kind badges, filters kind + amount + due date, sorting, search (
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText('Vertrag Gamma');
 	// since WP-D9 kind + search stay on the search route (no route hint, snippets and facets remain)
-	await page.getByTestId('dms-filter-kind').selectOption('contract');
+	await page.getByTestId('dms-filter-kind').selectOption('kind:contract');
 	await expect(page.getByTestId('dms-list-route-hint')).toHaveCount(0);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });
@@ -253,7 +253,7 @@ test('keyboard: arrows move in the table, Enter opens; filter bar is operable by
 	await page.keyboard.press('/');
 	await expect(page.getByTestId('dms-search')).toBeFocused();
 	await page.getByTestId('dms-filter-kind').focus();
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await page.getByTestId('dms-filter-kind').selectOption('kind:invoice');
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 	await page.getByTestId('dms-filter-min').focus();
 	await page.keyboard.type('200');

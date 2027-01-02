@@ -43,7 +43,7 @@ test('review 1+2: docs has a lead line; on a phone the filters are folded and th
 	await page.getByTestId('dms-filter-toggle').click();
 	await expect(page.getByTestId('dms-filter-kind')).toBeVisible();
 	// an active filter is counted on the folded button and the panel stays reachable
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await page.getByTestId('dms-filter-kind').selectOption('kind:invoice');
 	await expect(page.getByTestId('dms-filter-toggle')).toContainText('(1)');
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });

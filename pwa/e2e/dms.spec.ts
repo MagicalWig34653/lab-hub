@@ -284,7 +284,7 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 	await expect(invoiceRow.getByTestId('dms-row-amount')).toContainText('119,00');
 	await expectNoSeriousA11y(page);
 	// filter by amount: the range 100..150 finds it, 200 and up does not
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await page.getByTestId('dms-filter-kind').selectOption('kind:invoice');
 	await page.getByTestId('dms-filter-min').fill('100');
 	await page.getByTestId('dms-filter-min').blur();
 	await page.getByTestId('dms-filter-max').fill('150');

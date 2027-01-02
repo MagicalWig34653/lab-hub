@@ -59,7 +59,7 @@ test('totals per currency over the whole filtered set, source column and filter 
 	await expectNoSeriousA11y(page);
 
 	// the sum follows the filters
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await page.getByTestId('dms-filter-kind').selectOption('kind:invoice');
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
 	await expect(page.locator('[data-testid=dms-total][data-currency=EUR]')).toContainText('569,50');
 	await page.getByTestId('dms-filters').locator('summary').click();
