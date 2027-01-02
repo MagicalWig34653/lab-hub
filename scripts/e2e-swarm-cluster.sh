@@ -8,6 +8,7 @@
 #   defaults  scripts/e2e-swarm-defaults.sh instead: installation, setting, update from an old version and rollback with the
 #             default values of setup.sh
 #   LH_CLUSTER_KEEP=1  keep the two containers afterwards
+#   LH_SMOKE_PART      move mode only: one part of the smoke (scripts/deploy-smoke.sh); the move belongs to `db`
 # Runs the committed state (git HEAD). Creates its own network and containers and removes only those.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -75,4 +76,4 @@ if [ "$MODE" = pinned ]; then
 fi
 
 say "deploy-smoke --mode 1 mit Umzug auf $WORKER"
-docker exec -e LH_SMOKE_DB_NODE="$WORKER" -w /repo "$MANAGER" scripts/deploy-smoke.sh "$IMAGE" --mode 1
+docker exec -e LH_SMOKE_DB_NODE="$WORKER" -e LH_SMOKE_PART="${LH_SMOKE_PART:-}" -w /repo "$MANAGER" scripts/deploy-smoke.sh "$IMAGE" --mode 1

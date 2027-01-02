@@ -5,8 +5,9 @@
 docs: only texts. small: script and unit checks, plus the mock E2E specs of the touched screens. full: everything (every
 backend change too: a Swift build alone takes longer than the 10 minutes of a small change). Anything that is not clearly harmless is full (sign-in, rights, secrets, encryption,
 migrations, deleting, mail, deploy, CI and test tools, dependencies, shared code, removed files, unknown files).
+A full run includes the image suites (docker.yml) everywhere except on a single pull request that leaves the image alone.
 
-    test_level.py select      write level/e2e/specs of the current GitHub event to GITHUB_OUTPUT
+    test_level.py select      write level/e2e/specs/images of the current GitHub event to GITHUB_OUTPUT
     test_level.py gate        exit 1 unless every job needed for the level succeeded (env NEEDS = toJSON(needs))
     test_level.py nightly     start a full run unless the current main commit already has one
 """
@@ -16,8 +17,8 @@ import re
 import subprocess
 import sys
 
-JOBS = ('level', 'docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'images', 'bridge', 'backend-e2e')
-FULL_JOBS = ('docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'images', 'bridge', 'backend-e2e')
+JOBS = ('level', 'docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'build', 'images', 'bridge', 'backend-e2e')
+FULL_JOBS = JOBS[1:]
 
 # Documents that a script check or the deploy tests read: they run the script checks of a small change.
 CHECKED_DOCS = ('docs/LIZENZEN.md', 'docs/DEPLOYMENT.md', 'docs/BETRIEB.md', 'docs/ANLEITUNG-S3.md', 'deploy/README.md')
@@ -73,13 +74,30 @@ def select(paths, force=False, read=lambda path: None):
     return {'level': 'small', 'e2e': bool(specs), 'specs': pattern}
 
 
+# What goes into the images or only the image suites run: a single pull request runs them only for these.
+_IMAGE = re.compile(r'Dockerfile[\w.]*|\.dockerignore|docker-entrypoint\.sh|deploy/.*|\.github/workflows/(docker|image-build)\.yml|'
+                    r'scripts/(deploy-smoke|sync-deploy-branch|swarm-backup-copy-check|export-image-licenses|test-update|'
+                    r'test-backup-(service|space)|check-(pwa|start)-files|image-[\w-]+|e2e-swarm-\w+|e2e-invoice-stack)\.sh|'
+                    r'pwa/e2e/(invoice-[\w-]+|two-companies)\.spec\.ts|pwa/playwright\.stack\.config\.ts')
+_BUNDLE = re.compile(r'(brain/)?bundle[-/]')
+
+
+def needs_images(got, event, head, labels, paths):
+    """Do the image suites (docker.yml) belong to this run? head = branch of the pull request, paths [] = unknown."""
+    if got['level'] != 'full':
+        return False
+    if event != 'pull_request' or _BUNDLE.match(head) or 'full-tests' in labels or not paths:
+        return True
+    return any(_IMAGE.fullmatch(p) for p in paths)
+
+
 def expected(outputs):
     """Jobs that have to succeed for the outputs of the level job."""
     level = outputs.get('level')
     if level == 'docs':
         return ['docs']
     if level == 'full':
-        return list(FULL_JOBS)
+        return [job for job in FULL_JOBS if job != 'images' or outputs.get('images') != 'false']
     jobs = ['docs', 'pwa']
     if outputs.get('e2e') == 'true':
         jobs.append('pwa-e2e')
@@ -163,10 +181,13 @@ def main(argv):
         with open(os.environ['GITHUB_EVENT_PATH']) as handle:
             event = json.load(handle)
         name, ref = os.environ['GITHUB_EVENT_NAME'], os.environ['GITHUB_REF']
-        labels = [label['name'] for label in event.get('pull_request', {}).get('labels', [])]
-        got = select(changed_paths(name, event, ref), force='full-tests' in labels,
-                     read=content_reader(base_revision(name, event, ref)))
-        lines = f'level={got["level"]}\ne2e={str(got["e2e"]).lower()}\nspecs={got["specs"]}\n'
+        pull = event.get('pull_request', {})
+        labels = [label['name'] for label in pull.get('labels', [])]
+        paths = changed_paths(name, event, ref)
+        got = select(paths, force='full-tests' in labels, read=content_reader(base_revision(name, event, ref)))
+        images = needs_images(got, name, pull.get('head', {}).get('ref', ''), labels, paths)
+        lines = (f'level={got["level"]}\ne2e={str(got["e2e"]).lower()}\nspecs={got["specs"]}\n'
+                 f'images={str(images).lower()}\n')
         print(lines, end='')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as handle:
             handle.write(lines)

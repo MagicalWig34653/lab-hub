@@ -4,7 +4,7 @@
 # Alle Workflows: Actions auf Commit gepinnt, oberste Ebene `permissions` mit `contents: read` und ohne Schreibrecht,
 #   kein pull_request_target.
 # Prüf-Workflows (alle außer den publizierenden): keine Secrets, kein Schreibrecht, kein Image-Push, kein Release.
-# Publizierende Workflows (WP-ST8: ci.yml, docker.yml, release.yml, deploy-branch.yml):
+# Publizierende Workflows (WP-ST8: ci.yml, image-build.yml, release.yml, deploy-branch.yml):
 #   Schreibrecht nur auf Job-Ebene und nur `contents` oder `packages`; als Secret nur GITHUB_TOKEN;
 #   mit `contents: write` kein Auslöser pull_request (Fremdcode darf nie mit Schreibrecht laufen).
 # nightly.yml: only `actions: write` on job level (starts ci.yml) and the workflow token; no pull_request.
@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dir="${1:-.github/workflows}"
-PUBLISH=" ci.yml docker.yml release.yml deploy-branch.yml "
+PUBLISH=" ci.yml image-build.yml release.yml deploy-branch.yml "
 fail=0
 err() { echo "FEHLER: $*" >&2; fail=1; }
 
