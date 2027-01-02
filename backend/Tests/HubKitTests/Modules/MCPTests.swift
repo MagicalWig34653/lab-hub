@@ -77,10 +77,10 @@ final class MCPTests: DMSTestBase {
         let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
         let suggest = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.suggest"]).token
         let both = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"]
+        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_list_reminders", "dms_search"]
         try await XCTAssertEqualAsync(try await names(read), readTools)
-        try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest"])
-        try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest"]).sorted())
+        try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest", "dms_suggest_reminder"])
+        try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest", "dms_suggest_reminder"]).sorted())
         // der Server meldet sich mit Name und Protokollversion
         let initialize = try await rpc(read, "initialize", ["protocolVersion": "2025-06-18"])
         let result = initialize.json["result"] as? [String: Any] ?? [:]
@@ -417,7 +417,7 @@ final class MCPTests: DMSTestBase {
         // ein Steuerberater sieht `dms_suggest` gar nicht erst (Recht fehlt), die Lesewerkzeuge schon
         let advisor = try await addUser("tax_advisor", handle: "berta", tenant: w.tenantA, by: w.alice)
         let advisorToken = try await makeToken(advisor, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
+        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_list_reminders", "dms_search"])
     }
 
     func testAKMCP3_everyCallIsLoggedWithoutContent() async throws {

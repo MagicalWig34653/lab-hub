@@ -4580,10 +4580,168 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Offene (oder erledigte) Erinnerungen und Fristen nach Datum (Berechtigung reminder.reminder.read, dazu das Leserecht des Moduls) */
+        get: operations["listReminders"];
+        put?: never;
+        /** Erinnerung oder Frist an einem Datensatz anlegen (Berechtigung reminder.reminder.write, dazu das Aenderungsrecht des Moduls) */
+        post: operations["createReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/reminders/{reminder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Erinnerung entfernen; stammt sie aus einem Vorschlag, ist dieser wieder offen */
+        delete: operations["deleteReminder"];
+        options?: never;
+        head?: never;
+        /** Spaeter erinnern und/oder erledigen; die Frist (deadline_on) laesst sich nicht aendern */
+        patch: operations["updateReminder"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/reminders/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Erkannte Fristen mit Fundstelle und Rechenweg sowie Vorschlaege von KI-Clients, ueber die noch niemand entschieden hat */
+        get: operations["listReminderSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/reminders/suggestions/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Vorschlag uebernehmen oder verwerfen */
+        post: operations["decideReminderSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ReminderKind: "reminder" | "payment" | "cancellation" | "objection" | "deadline";
+        ReminderEvidence: {
+            excerpt?: string | null;
+            offset?: number | null;
+            page?: number | null;
+            steps: {
+                label: string;
+                value: string;
+            }[];
+        };
+        Reminder: {
+            /** Format: uuid */
+            id: string;
+            record_type: string;
+            /** Format: uuid */
+            record_id: string;
+            record_title: string;
+            record_detail?: string | null;
+            kind: components["schemas"]["ReminderKind"];
+            title: string;
+            /** Format: date */
+            deadline_on?: string | null;
+            /** Format: date */
+            remind_on: string;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            group: "overdue" | "soon" | "later";
+            /** Format: date-time */
+            done_at?: string | null;
+            rev: number;
+            evidence?: components["schemas"]["ReminderEvidence"] | null;
+        };
+        ReminderSuggestion: {
+            key: string;
+            record_type: string;
+            /** Format: uuid */
+            record_id: string;
+            record_title: string;
+            record_detail?: string | null;
+            kind: components["schemas"]["ReminderKind"];
+            title: string;
+            /** Format: date */
+            deadline_on?: string | null;
+            /** Format: date */
+            remind_on: string;
+            /** @enum {string} */
+            source: "document" | "ai";
+            evidence: components["schemas"]["ReminderEvidence"];
+        };
+        ReminderList: {
+            items: components["schemas"]["Reminder"][];
+            has_more: boolean;
+        };
+        ReminderSuggestionList: {
+            items: components["schemas"]["ReminderSuggestion"][];
+            has_more: boolean;
+        };
+        ReminderInput: {
+            /** @enum {string} */
+            record_type: "dms.document";
+            /** Format: uuid */
+            record_id: string;
+            kind: components["schemas"]["ReminderKind"];
+            title: string;
+            /** Format: date */
+            deadline_on?: string | null;
+            /** Format: date */
+            remind_on?: string | null;
+        };
+        ReminderChange: {
+            /** Format: date */
+            remind_on?: string;
+            done?: boolean;
+            rev?: number;
+        };
+        ReminderDecision: {
+            /** @enum {string} */
+            record_type: "dms.document";
+            /** Format: uuid */
+            record_id: string;
+            key: string;
+            /** @enum {string} */
+            decision: "accept" | "dismiss";
+            /** Format: date */
+            remind_on?: string | null;
+        };
         /** @description True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege. */
         LimitedListHasMore: boolean;
         Webhook: {
@@ -17246,6 +17404,205 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             412: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listReminders: {
+        parameters: {
+            query?: {
+                record_type?: "dms.document";
+                /** @description nur zusammen mit record_type */
+                record_id?: string;
+                done?: boolean;
+                /** @description Stichtag, Standard Datenbankdatum */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hoechstens 1000 Eintraege */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                reminder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entfernt */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                reminder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderChange"];
+            };
+        };
+        responses: {
+            /** @description Geaendert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listReminderSuggestions: {
+        parameters: {
+            query?: {
+                record_type?: "dms.document";
+                /** @description nur zusammen mit record_type */
+                record_id?: string;
+                /** @description Stichtag, Standard Datenbankdatum */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hoechstens 1000 Eintraege */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSuggestionList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    decideReminderSuggestion: {
+        parameters: {
+            query?: {
+                /** @description Stichtag, Standard Datenbankdatum */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderDecision"];
+            };
+        };
+        responses: {
+            /** @description Verworfen (Loeschen des Eintrags holt den Vorschlag zurueck) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"];
+                };
+            };
+            /** @description Uebernommen */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

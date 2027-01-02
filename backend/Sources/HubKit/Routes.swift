@@ -16,6 +16,7 @@ public func routes(_ app: Application) throws {
     registerUserRoutes(app)
     try registerModuleRoutes(app)
     registerContactRoutes(app)
+    registerReminderRoutes(app)  // card 46E0D83B
     registerApiTokenRoutes(app)  // WP-D4
     registerDeviceLoginRoutes(app)  // WP-AB1
     registerMCPRoutes(app)

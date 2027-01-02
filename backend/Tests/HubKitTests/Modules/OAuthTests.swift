@@ -158,7 +158,7 @@ final class OAuthTests: OAuthTestBase {
     func testAKOA2_fullFlowAndRefreshRotation() async throws {
         let w = try await world()
         let c = try await connect(w)
-        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search", "dms_suggest"])
+        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_list_reminders", "dms_search", "dms_suggest", "dms_suggest_reminder"])
         let search = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "dms_search", "arguments": [String: Any]()]], token: c.access)
         XCTAssertEqual((search.json["result"] as? [String: Any])?["isError"] as? Bool, false, "\(search.json)")
         // Refresh: neues Paar, das alte Refresh-Token ist verbraucht
@@ -330,7 +330,7 @@ final class OAuthTests: OAuthTestBase {
     func testAKOA4_scopesNarrowAndAccessTokenWorksOnlyOnMCP() async throws {
         let w = try await world()
         let c = try await connect(w, scope: "dms.read")
-        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
+        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_list_reminders", "dms_search"])
         let suggest = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["name": "dms_suggest", "arguments": [String: Any]()]], token: c.access)
         let error = ((suggest.json["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
         XCTAssertEqual(error?["code"] as? String, "insufficient_scope")

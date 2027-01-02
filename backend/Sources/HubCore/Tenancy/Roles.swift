@@ -18,7 +18,8 @@ public enum Permissions {
         "tenant.module.read", "tenant.module.manage",
         WebhookPermission.read, WebhookPermission.manage,
         "contact.contact.read", "contact.contact.create", "contact.contact.update", "contact.contact.delete", "contact.contact.merge",
-        "contact.link.read", "contact.link.write"
+        "contact.link.read", "contact.link.write",
+        "reminder.reminder.read", "reminder.reminder.write"
     ]
 
     private static let table: [Role: Set<String>] = [
@@ -26,11 +27,12 @@ public enum Permissions {
         .accountant: [
             "tenant.tenant.read", "tenant.member.read", "tenant.module.read",
             "contact.contact.read", "contact.contact.create", "contact.contact.update", "contact.contact.delete", "contact.contact.merge",
-            "contact.link.read", "contact.link.write"],
+            "contact.link.read", "contact.link.write", "reminder.reminder.read", "reminder.reminder.write"],
         .member: [
             "tenant.tenant.read", "tenant.member.read", "tenant.module.read",
-            "contact.contact.read", "contact.contact.create", "contact.contact.update", "contact.link.read", "contact.link.write"],
-        .taxAdvisor: ["tenant.tenant.read", "tenant.module.read", "contact.contact.read", "contact.link.read"],
+            "contact.contact.read", "contact.contact.create", "contact.contact.update", "contact.link.read", "contact.link.write",
+            "reminder.reminder.read", "reminder.reminder.write"],
+        .taxAdvisor: ["tenant.tenant.read", "tenant.module.read", "contact.contact.read", "contact.link.read", "reminder.reminder.read"],
         .customerViewer: ["tenant.tenant.read", "tenant.module.read"]
     ]
 

@@ -6663,6 +6663,133 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/reminders:
+    get:
+      operationId: listReminders
+      summary: Offene (oder erledigte) Erinnerungen und Fristen nach Datum (Berechtigung reminder.reminder.read, dazu das Leserecht des Moduls)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: record_type, in: query, schema: { type: string, enum: [dms.document] } }
+        - { name: record_id, in: query, description: "nur zusammen mit record_type", schema: { type: string, format: uuid } }
+        - { name: done, in: query, schema: { type: boolean, default: false } }
+        - { name: today, in: query, description: "Stichtag, Standard Datenbankdatum", schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Hoechstens 1000 Eintraege
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReminderList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createReminder
+      summary: Erinnerung oder Frist an einem Datensatz anlegen (Berechtigung reminder.reminder.write, dazu das Aenderungsrecht des Moduls)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReminderInput" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reminder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/reminders/{reminder}:
+    patch:
+      operationId: updateReminder
+      summary: Spaeter erinnern und/oder erledigen; die Frist (deadline_on) laesst sich nicht aendern
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: reminder, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReminderChange" }
+      responses:
+        "200":
+          description: Geaendert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reminder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteReminder
+      summary: Erinnerung entfernen; stammt sie aus einem Vorschlag, ist dieser wieder offen
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: reminder, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204":
+          description: Entfernt
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/reminders/suggestions:
+    get:
+      operationId: listReminderSuggestions
+      summary: Erkannte Fristen mit Fundstelle und Rechenweg sowie Vorschlaege von KI-Clients, ueber die noch niemand entschieden hat
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: record_type, in: query, schema: { type: string, enum: [dms.document] } }
+        - { name: record_id, in: query, description: "nur zusammen mit record_type", schema: { type: string, format: uuid } }
+        - { name: today, in: query, description: "Stichtag, Standard Datenbankdatum", schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Hoechstens 1000 Eintraege
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReminderSuggestionList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/reminders/suggestions/decide:
+    post:
+      operationId: decideReminderSuggestion
+      summary: Vorschlag uebernehmen oder verwerfen
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: today, in: query, description: "Stichtag, Standard Datenbankdatum", schema: { type: string, format: date } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReminderDecision" }
+      responses:
+        "201":
+          description: Uebernommen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reminder" }
+        "200":
+          description: Verworfen (Loeschen des Eintrags holt den Vorschlag zurueck)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reminder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Sitzungstoken fuer Apps (Header X-Auth-Transport: bearer bei der Anmeldung)" }
@@ -6792,6 +6919,100 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    ReminderKind:
+      type: string
+      enum: [reminder, payment, cancellation, objection, deadline]
+    ReminderEvidence:
+      type: object
+      required: [steps]
+      properties:
+        excerpt: { type: [string, "null"] }
+        offset: { type: [integer, "null"] }
+        page: { type: [integer, "null"] }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [label, value]
+            properties:
+              label: { type: string }
+              value: { type: string }
+    Reminder:
+      type: object
+      required: [id, record_type, record_id, record_title, kind, title, remind_on, date, group, rev]
+      properties:
+        id: { type: string, format: uuid }
+        record_type: { type: string }
+        record_id: { type: string, format: uuid }
+        record_title: { type: string }
+        record_detail: { type: [string, "null"] }
+        kind: { $ref: "#/components/schemas/ReminderKind" }
+        title: { type: string }
+        deadline_on: { type: [string, "null"], format: date }
+        remind_on: { type: string, format: date }
+        date: { type: string, format: date }
+        group: { type: string, enum: [overdue, soon, later] }
+        done_at: { type: [string, "null"], format: date-time }
+        rev: { type: integer }
+        evidence:
+          oneOf:
+            - { $ref: "#/components/schemas/ReminderEvidence" }
+            - { type: "null" }
+    ReminderSuggestion:
+      type: object
+      required: [key, record_type, record_id, record_title, kind, title, remind_on, source, evidence]
+      properties:
+        key: { type: string }
+        record_type: { type: string }
+        record_id: { type: string, format: uuid }
+        record_title: { type: string }
+        record_detail: { type: [string, "null"] }
+        kind: { $ref: "#/components/schemas/ReminderKind" }
+        title: { type: string }
+        deadline_on: { type: [string, "null"], format: date }
+        remind_on: { type: string, format: date }
+        source: { type: string, enum: [document, ai] }
+        evidence: { $ref: "#/components/schemas/ReminderEvidence" }
+    ReminderList:
+      type: object
+      required: [items, has_more]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Reminder" } }
+        has_more: { type: boolean }
+    ReminderSuggestionList:
+      type: object
+      required: [items, has_more]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ReminderSuggestion" } }
+        has_more: { type: boolean }
+    ReminderInput:
+      type: object
+      required: [record_type, record_id, kind, title]
+      additionalProperties: false
+      properties:
+        record_type: { type: string, enum: [dms.document] }
+        record_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/ReminderKind" }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        deadline_on: { type: [string, "null"], format: date }
+        remind_on: { type: [string, "null"], format: date }
+    ReminderChange:
+      type: object
+      additionalProperties: false
+      properties:
+        remind_on: { type: string, format: date }
+        done: { type: boolean }
+        rev: { type: integer }
+    ReminderDecision:
+      type: object
+      required: [record_type, record_id, key, decision]
+      additionalProperties: false
+      properties:
+        record_type: { type: string, enum: [dms.document] }
+        record_id: { type: string, format: uuid }
+        key: { type: string }
+        decision: { type: string, enum: [accept, dismiss] }
+        remind_on: { type: [string, "null"], format: date }
     LimitedListHasMore:
       type: boolean
       description: "True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege."

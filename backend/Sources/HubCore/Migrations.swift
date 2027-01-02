@@ -7,7 +7,7 @@ enum HubMigrations {
         CreateUsers(), CreatePasskeyCredentials(), CreateSessions(), CreateInvitations(), CreateRecoveryCodes(), CreateAuditLog(), CreateAuthSupport(), CreateTenants(),
         CreateModules(), CreateContacts(), CreateJobsPriority(), HardenAuditLog(), RestoreAuditTriggerPrivilege(), CreateApiTokens(), CreateApiTokenTenant(), CreateIdempotencyLease(), CreateUserAccent(), CreateObjectChunkAge(), CreateDeviceLogins(), CreateMcpAudit(), CreateOAuth(), CreateBackupStatus(), CreateBackupSettings(), CreateEventsAndWebhooks(),
         AddBackupSpace(), CreateUserManagement(), CreateContactErasure(), CreateDocumentFilings(), AddDocumentFilingKind(),
-         AddTableRetentionIndexes()]
+         AddTableRetentionIndexes(), CreateReminders()]
 }
 
 package func run(_ db: any Database, _ stmts: [String]) async throws {
