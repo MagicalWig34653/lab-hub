@@ -268,7 +268,7 @@ enum DMSExtraction {
             }
         }
         if row.docDate == nil, let date = r.facts(.date).max(by: { ($0.confidence, -($0.source?.offset ?? 0)) < ($1.confidence, -($1.source?.offset ?? 0)) }), date.confidence >= 0.6 {
-            list.append(C(kind: "date", value: ["doc_date": date.value], key: date.value, confidence: (date.confidence * 0.9 * 1000).rounded() / 1000, reason: "Belegdatum aus dem Text: " + date.reason,
+            list.append(C(kind: "date", value: ["doc_date": date.value], key: date.value, confidence: (date.confidence * 0.9 * 1000).rounded() / 1000, reason: date.reason == DMSEInvoice.factReason ? date.reason : "Belegdatum aus dem Text: " + date.reason,
                           evidence: ev.merging(["offset": String(date.source?.offset ?? -1), "excerpt": date.source?.excerpt ?? ""]) { a, _ in a }))
         }
         let stem = row.filename.map { ($0 as NSString).deletingPathExtension }

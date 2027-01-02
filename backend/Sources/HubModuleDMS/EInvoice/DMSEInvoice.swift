@@ -30,6 +30,7 @@ struct DMSEInvoiceOut: Content, Sendable {
 enum DMSEInvoice {
     static let mime = "application/xml"
     static let engine = "einvoice"
+    static let factReason = "Steht so in der E-Rechnung"
 
     // MARK: Reading
 
@@ -80,7 +81,7 @@ enum DMSEInvoice {
 
     /// The values of the invoice as recognition result. They replace what the text of the PDF would give, so nothing uncertain stands next to them.
     static func extraction(_ v: EInvoice) -> ExtractionResult {
-        let reason = "Steht so in der E-Rechnung"
+        let reason = factReason
         var facts: [ExtractedFact] = []
         func add(_ type: FactType, _ value: String?, currency: String? = nil, _ why: String? = nil) {
             if let value { facts.append(ExtractedFact(type, value: value, currency: currency, confidence: 1, reason: why ?? reason, source: nil)) }

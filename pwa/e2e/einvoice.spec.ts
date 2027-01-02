@@ -53,7 +53,8 @@ async function shots(page: Page, name: string, target = 'dms-einvoice') {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-			await page.getByTestId(target).first().scrollIntoViewIfNeeded();
+			await page.getByTestId(target).first().waitFor();
+			await page.evaluate(() => window.scrollTo(0, 0)); // the sticky header would cover the middle of a full-page picture
 			await page.waitForTimeout(600); // theme and layout transitions are over
 			await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png`, fullPage: true });
 		}
@@ -69,7 +70,7 @@ async function expectAccessible(page: Page) {
 
 test('a person uploads e-invoices of a supplier and reads them in the hub', async ({ browser }) => {
 	test.setTimeout(240_000);
-	const context = await browser.newContext();
+	const context = await browser.newContext({ locale: 'de-DE' });
 	const page = await context.newPage();
 	await addVirtualAuthenticator(context, page);
 	await page.goto('/setup');
@@ -97,6 +98,7 @@ test('a person uploads e-invoices of a supplier and reads them in the hub', asyn
 	await expect(view.getByTestId('dms-einvoice-payment')).toContainText('DE02 1203 0000 0000 2020 51');
 	await expect(page.locator('[data-testid=dms-fact][data-type=iban]')).toContainText('Steht so in der E-Rechnung');
 	await expect(page.getByTestId('dms-preview')).toHaveCount(0);
+	await expect(page.getByText('aus dem Text:')).toHaveCount(0);
 	await expectAccessible(page);
 
 	// While it loads, and when the server cannot answer: the page says so and offers another try.
