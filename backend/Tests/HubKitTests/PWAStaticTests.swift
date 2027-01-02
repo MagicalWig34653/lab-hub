@@ -118,7 +118,7 @@ final class PWAStaticTests: XCTestCase {
         defer { cleanup(dir) }
         let app = try await makeApp(["PWA_DIR": dir])
         defer { Task { try? await app.asyncShutdown() } }
-        for path in ["/api/v1/nope", "/api/v1/tenants/x/dms/inbox", "/api", "/api/", "/API/v1/nope"] {
+        for path in ["/api/v1/nope", "/api/v1/tenants/x/dms/nope", "/api", "/api/", "/API/v1/nope"] {
             try await app.test(.GET, path) { res async in
                 XCTAssertEqual(res.status, .notFound, path)
                 XCTAssertFalse(res.body.string.contains("<html"), path)
