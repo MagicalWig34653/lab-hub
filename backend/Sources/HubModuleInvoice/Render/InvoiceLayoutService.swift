@@ -149,9 +149,7 @@ struct InvoiceLayoutService: Sendable {
         return try await invoiceTransaction(c.db) { s in
             for (picture, object) in pictures.sorted(by: { $0.1.key.sha256 < $1.1.key.sha256 }) { try await register(picture, object, c, on: s) }
             try await s.raw("SELECT pg_advisory_xact_lock(hashtextextended(\(bind: "invoice-layout-names:" + c.tenant.uuidString), 0))").run()
-            let taken = Set(try await s.raw("SELECT lower(name) AS n FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND archived_at IS NULL AND NOT is_standard").all().map { try $0.decode(column: "n", as: String.self) })
-            var name = wanted, n = 2
-            while taken.contains(name.lowercased()) { name = "\(wanted.prefix(94)) (\(n))"; n += 1 }
+            let name = try await freeName(imported.name, c, on: s)
             guard let row = try await s.raw("INSERT INTO invoice_layouts (tenant_id, name) VALUES (\(bind: c.tenant), \(bind: name)) RETURNING id").first() else { throw InvoiceError.notFound }
             let id = try row.decode(column: "id", as: UUID.self)
             try await s.raw("""
@@ -159,6 +157,50 @@ struct InvoiceLayoutService: Sendable {
                 """).run()
             try await Self.audit(c, "imported", id.uuidString, ["bytes": data.count, "pictures": pictures.count], on: s)
             return try await InvoiceLayouts.fetch(id, tenant: c.tenant, on: s)
+        }
+    }
+
+    /// A name not used yet: „Name“, „Name (2)“, … Call inside the transaction that creates the layout.
+    private func freeName(_ wanted: String, _ c: Caller, on s: any SQLDatabase) async throws -> String {
+        let taken = Set(try await s.raw("SELECT lower(name) AS n FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND archived_at IS NULL AND NOT is_standard").all().map { try $0.decode(column: "n", as: String.self) })
+        var name = wanted, n = 2
+        while taken.contains(name.lowercased()) { name = "\(wanted.prefix(94)) (\(n))"; n += 1 }
+        return name
+    }
+
+    // MARK: Duplicate
+
+    /// A copy of the newest version for documents of `kind`. The original and finished documents stay as they are; the copy is not assigned.
+    /// `adjustments` names every title rewritten and every text that the copy no longer prints.
+    func duplicate(_ id: UUID, kind: String, name wanted: String?, _ c: Caller) async throws -> String {
+        guard let kindTitle = InvoiceRenderData.titles[kind]?.0 else { throw InvoiceError.invalid("document_kind") }
+        return try await invoiceTransaction(c.db) { s in
+            guard let source = try await s.raw("SELECT name FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard FOR SHARE").first(),
+                  let stored = try await s.raw("SELECT params::text AS params FROM invoice_layout_versions WHERE tenant_id = \(bind: c.tenant) AND layout_id = \(bind: id) ORDER BY version DESC LIMIT 1")
+                      .first()?.decode(column: "params", as: String.self) else { throw InvoiceError.notFound }
+            let canonical: String, adjustments: [InvoiceLayoutAdjustment]
+            if InvoicePositionalLayout.schemaNumber(stored) == InvoicePositionalLayout.schema {
+                let adapted = try InvoicePositionalLayout.fromStored(stored).adapted(to: kind)
+                (canonical, adjustments) = (adapted.layout.canonicalJSON, adapted.adjustments)
+            } else {
+                var params = try InvoiceLayoutParams.fromStored(stored)
+                var removed: [InvoiceLayoutAdjustment] = []
+                if let text = params.headerText, !InvoiceLayoutKind.fits(text, kind) { params.headerText = nil; removed.append(.init(element: "header", action: "removed", text: text)) }
+                if let text = params.footerText, !InvoiceLayoutKind.fits(text, kind) { params.footerText = nil; removed.append(.init(element: "footer", action: "removed", text: text)) }
+                (canonical, adjustments) = (params.canonicalJSON, removed)
+            }
+            try await s.raw("SELECT pg_advisory_xact_lock(hashtextextended(\(bind: "invoice-layout-names:" + c.tenant.uuidString), 0))").run()
+            let suffix = " (\(kindTitle))", original = try source.decode(column: "name", as: String.self)
+            let name = try await freeName(wanted ?? String(original.prefix(100 - suffix.count)) + suffix, c, on: s)
+            guard let copy = try await s.raw("INSERT INTO invoice_layouts (tenant_id, name) VALUES (\(bind: c.tenant), \(bind: name)) RETURNING id").first()?.decode(column: "id", as: UUID.self)
+            else { throw InvoiceError.notFound }
+            try await s.raw("""
+                INSERT INTO invoice_layout_versions (tenant_id, layout_id, version, params, created_by) VALUES (\(bind: c.tenant), \(bind: copy), 1, \(bind: canonical)::jsonb, \(bind: c.user))
+                """).run()
+            try await Self.audit(c, "duplicated", copy.uuidString, ["adjustments": adjustments.count], on: s)
+            var out = try JSONSerialization.jsonObject(with: Data(try await InvoiceLayouts.fetch(copy, tenant: c.tenant, on: s).utf8)) as? [String: Any] ?? [:]
+            out["adjustments"] = adjustments.map { ["element": $0.element, "action": $0.action, "text": $0.text] }
+            return try InvoiceLayouts.json(out)
         }
     }
 
@@ -258,18 +300,20 @@ struct InvoiceLayoutService: Sendable {
         }
     }
 
-    /// Default for new invoices; nil goes back to the standard layout. A layout chosen for one number series stays in force for that series.
-    func setDefault(_ id: UUID?, _ c: Caller) async throws -> String {
-        try await invoiceTransaction(c.db) { s in
+    /// Layout for new documents of one kind; nil goes back to the standard layout. A layout chosen for one number series stays in force for that series.
+    func setDefault(_ id: UUID?, kind: String = "invoice", _ c: Caller) async throws -> String {
+        guard InvoiceLayouts.kinds.contains(kind) else { throw InvoiceError.invalid("document_kind") }
+        return try await invoiceTransaction(c.db) { s in
             if let id {
                 guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard FOR SHARE").first() != nil
                 else { throw InvoiceError.invalid("layout_id", "not_found") }
+                if let only = try await InvoiceLayouts.onlyKind(id, tenant: c.tenant, on: s), only != kind { throw InvoiceError.invalid("layout_id", "kind_mismatch") }
                 try await s.raw("""
-                    INSERT INTO invoice_layout_assignments (tenant_id, document_kind, series_id, layout_id) VALUES (\(bind: c.tenant), 'invoice', NULL, \(bind: id))
+                    INSERT INTO invoice_layout_assignments (tenant_id, document_kind, series_id, layout_id) VALUES (\(bind: c.tenant), \(bind: kind), NULL, \(bind: id))
                     ON CONFLICT (tenant_id, coalesce(document_kind, ''), coalesce(series_id, '00000000-0000-0000-0000-000000000000'::uuid)) DO UPDATE SET layout_id = EXCLUDED.layout_id
                     """).run()
             } else {
-                try await s.raw("DELETE FROM invoice_layout_assignments WHERE tenant_id = \(bind: c.tenant) AND document_kind = 'invoice' AND series_id IS NULL").run()
+                try await s.raw("DELETE FROM invoice_layout_assignments WHERE tenant_id = \(bind: c.tenant) AND document_kind = \(bind: kind) AND series_id IS NULL").run()
             }
             try await Self.audit(c, "assigned", type: "invoice.layout_assignments", c.tenant.uuidString, on: s)
             return try await InvoiceLayouts.assignments(tenant: c.tenant, on: s)
@@ -293,7 +337,7 @@ struct InvoiceLayoutService: Sendable {
         try await invoiceTransaction(c.db) { s in
             guard try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: c.tenant) AND id = \(bind: id) AND archived_at IS NULL AND NOT is_standard").first() != nil,
                   let version = try await InvoiceLayouts.latestVersion(layout: id, tenant: c.tenant, on: s) else { throw InvoiceError.notFound }
-            return try await sample(version: version, c, on: s)
+            return try await sample(version: version, kind: try await InvoiceLayouts.onlyKind(id, tenant: c.tenant, on: s) ?? "invoice", c, on: s)
         }
     }
 
@@ -302,9 +346,9 @@ struct InvoiceLayoutService: Sendable {
         try await invoiceTransaction(c.db) { s in try await sample(version: try await InvoiceLayouts.standardVersion(tenant: c.tenant, on: s), c, on: s) }
     }
 
-    private func sample(version: UUID?, _ c: Caller, on s: any SQLDatabase) async throws -> String {
+    private func sample(version: UUID?, kind: String = "invoice", _ c: Caller, on s: any SQLDatabase) async throws -> String {
         let sender = try await InvoiceDocuments.senderJSON(tenant: c.tenant, on: s)?.json
-        return try await InvoicePreviewJob.enqueue(input: InvoiceLayoutSample.document(sender: sender), document: nil, version: version, tenant: c.tenant, actor: c.user, on: s)
+        return try await InvoicePreviewJob.enqueue(input: InvoiceLayoutSample.document(sender: sender, kind: kind), document: nil, version: version, tenant: c.tenant, actor: c.user, on: s)
     }
 }
 
@@ -315,7 +359,7 @@ enum InvoiceLayoutSample {
         "email":"post@muster.example","phone":"0123 456 78 90","mobile":"0170 123 45 67","website":"www.muster.example","bank_name":"Musterbank","iban":"DE02120300000000202051"}
         """
 
-    static func document(sender own: String?) throws -> String {
+    static func document(sender own: String?, kind: String = "invoice") throws -> String {
         let today = ISO8601DateFormatter.string(from: Date(), timeZone: .gmt, formatOptions: [.withFullDate])
         let due = ISO8601DateFormatter.string(from: Date().addingTimeInterval(14 * 86400), timeZone: .gmt, formatOptions: [.withFullDate])
         func item(_ text: String, _ quantity: String, _ unit: String, _ price: String) -> [String: Any] {
@@ -329,7 +373,7 @@ enum InvoiceLayoutSample {
             item("PROGRAMMHEFT\n24 Seiten im Format A5,\nBildbearbeitung für zwölf Fotos,\nTexte aus der gelieferten Datei setzen.", "1", "Stk.", "380.0000"),
             item("SCHILDER für den Eingangsbereich\nSechs Schilder im Format A3,\ngedruckt und auf Karton aufgezogen.", "6", "Stk.", "18.5000")]
         let object: [String: Any] = [
-            "kind": "invoice", "status": "preview", "number": "2031-007", "issue_date": today, "delivery_date": today, "due_date": due, "finalized_at": today + "T09:00:00Z", "currency": "EUR", "price_mode": "net",
+            "kind": kind, "status": "preview", "number": "2031-007", "issue_date": today, "delivery_date": today, "due_date": due, "finalized_at": today + "T09:00:00Z", "currency": "EUR", "price_mode": "net",
             "header_text": "Guten Tag Frau Beispiel,\nwir berechnen Ihnen wie folgt:",
             "footer_text": "Bitte prüfen Sie alle Angaben und melden Sie Abweichungen innerhalb einer Woche.\n\nVielen Dank und freundliche Grüße",
             "net_total": "1111.00", "gross_total": "1322.09", "discount_total": "0.00", "rounding_mode": "halfAwayFromZero", "tax_regime": "standard", "lines": lines, "charges": [Any](),

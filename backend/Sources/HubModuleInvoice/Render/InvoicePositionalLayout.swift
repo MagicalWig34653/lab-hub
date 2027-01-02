@@ -136,7 +136,7 @@ struct InvoicePositionalLayout: Sendable, Equatable {
         }
         layout["media"] = .array(media)
         let name = String((file["name"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
-        let result = try parse(.object(["schema": .int(schema), "layout": layout, "options": options, "fonts": .array([])]))
+        let result = try parse(.object(["schema": .int(schema), "layout": layout, "options": options, "fonts": .array([])])).stampingKind()
         return Imported(name: name.isEmpty ? "Rechnungslayout" : name, layout: result, pictures: pictures, vectors: vectors)
     }
 
@@ -155,7 +155,7 @@ struct InvoicePositionalLayout: Sendable, Equatable {
         return try? JSONDecoder().decode(Head.self, from: Data(json.utf8)).schema
     }
 
-    private static func parse(_ document: JSONValue) throws -> InvoicePositionalLayout {
+    static func parse(_ document: JSONValue) throws -> InvoicePositionalLayout {
         struct Stored: Decodable { let schema: Int; let layout: Layout; let options: Options; let fonts: [Font]? }
         guard let bytes = try? JSONEncoder().encode(document), let stored = try? JSONDecoder().decode(Stored.self, from: bytes), stored.schema == schema, stored.layout.modelVersion == 1
         else { throw InvoiceError.invalid("file", "damaged") }

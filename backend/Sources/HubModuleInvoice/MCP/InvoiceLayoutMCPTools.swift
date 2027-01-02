@@ -12,6 +12,8 @@ enum InvoiceLayoutMCP {
     private static let layoutID = #""layout_id":{"type":"string","format":"uuid"}"#
     private static let layoutOrStandard = #""layout_id":{"type":"string","description":"Id of a layout, or \"standard\" for the built-in layout."}"#
 
+    private static let kindProperty = #""document_kind":{"type":"string","enum":["quote","order_confirmation","delivery_note","invoice","credit_note"]}"#
+
     private static func binary(_ a: MCPArguments, _ key: String, maxBytes: Int) throws -> Data? {
         guard let text = try a.string(key, max: MCP.maxBodyBytes) else { return nil }
         guard let data = Data(base64Encoded: text) else { throw InvoiceError.invalid(key) }
@@ -34,13 +36,15 @@ enum InvoiceLayoutMCP {
 
         return [
             tool("invoice_list_layouts", "List invoice layouts",
-                 "All invoice layouts of the tenant and the fonts it uploaded. is_default marks the layout used for new invoices; without one the standard layout is used. "
+                 "All invoice layouts of the tenant, which document kind and number series use which one (assignments), and the fonts it uploaded. "
+                    + "A layout whose params name a document_kind prints that kind only. is_default marks the layout used for new invoices; without one the standard layout is used. "
                     + "standard is the built-in layout with the logo of the tenant (logo_sha256). "
                     + "For imported layouts params names the logo, the fonts by area (letterhead or document) and warnings about parts that cannot be printed.", reads: true, []) { c, _ in
                 let s = try sql(c.db)
                 let layouts = try await InvoiceLayouts.list(tenant: c.tenant, on: s), fonts = try await service.listFonts(c), standard = try await InvoiceLayouts.standard(tenant: c.tenant, on: s)
                 // Lists are finished JSON objects with `items`
-                return "{\"standard\":\(standard),\"items\":\(try items(layouts)),\"fonts\":\(try items(fonts))}"
+                let assignments = try await InvoiceLayouts.assignments(tenant: c.tenant, on: s)
+                return "{\"standard\":\(standard),\"items\":\(try items(layouts)),\"assignments\":\(try items(assignments)),\"fonts\":\(try items(fonts))}"
             },
             tool("invoice_import_layout", "Import an invoice layout", "Adds a layout from the content of a .taxlayout file. It is not used until it is set as default. A name already taken gets a number.",
                  required: ["file"], properties: [#""file":{"type":"string","description":"The whole .taxlayout file as text (JSON)."}"#], ["file"]) { c, a in
@@ -96,9 +100,21 @@ enum InvoiceLayoutMCP {
                 } catch let e as HubError where e.code == "render_pending" { return #"{"status":"pending"}"#
                 } catch let e as HubError where e.code == "render_failed" { return #"{"status":"failed"}"# }
             },
-            tool("invoice_set_default_layout", "Choose the layout for new invoices", "New invoices use this layout from now on. A layout chosen in the app for one number series stays in force for that series.",
-                 required: ["layout_id"], properties: [layoutOrStandard], ["layout_id"]) { c, a in
-                try await service.setDefault(try a.string("layout_id", max: 36) == "standard" ? nil : try a.requiredUUID("layout_id"), c)
+            tool("invoice_set_default_layout", "Choose the layout for new documents", "New documents of document_kind (default invoice) use this layout from now on. A layout made for another kind is refused. "
+                     + "A layout chosen in the app for one number series stays in force for that series.",
+                 required: ["layout_id"], properties: [layoutOrStandard, kindProperty], ["layout_id", "document_kind"]) { c, a in
+                try await service.setDefault(try a.string("layout_id", max: 36) == "standard" ? nil : try a.requiredUUID("layout_id"), kind: try a.string("document_kind", max: 40) ?? "invoice", c)
+            },
+            tool("invoice_duplicate_layout", "Duplicate a layout for a document kind",
+                 "Copies a layout for documents of one kind and rewrites its title. Texts and columns that do not fit the kind are hidden and named in adjustments "
+                     + "(a delivery note shows no prices, a quote asks for no payment). The copy is not used until it is set with invoice_set_default_layout.",
+                 required: ["layout_id", "document_kind"], properties: [layoutID, kindProperty, #""name":{"type":"string","maxLength":100}"#], ["layout_id", "document_kind", "name"]) { c, a in
+                var name: String?
+                if let raw = try a.string("name", max: 200) {
+                    guard let clean = InvoiceLayouts.cleanName(raw) else { throw InvoiceError.invalid("name") }
+                    name = clean
+                }
+                return try await service.duplicate(try a.requiredUUID("layout_id"), kind: try a.requiredString("document_kind", max: 40), name: name, c)
             },
             tool("invoice_export_layout", "Export an invoice layout", "The imported layout as the text of a .taxlayout file.", reads: true, required: ["layout_id"], properties: [layoutID], ["layout_id"]) { c, a in
                 let (name, file) = try await service.export(try a.requiredUUID("layout_id"), c)

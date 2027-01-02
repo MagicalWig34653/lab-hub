@@ -97,9 +97,15 @@ enum InvoiceLayouts {
             """).first()?.decode(column: "id", as: UUID.self)
     }
 
-    /// Imported layouts carry the word „RECHNUNG“ in their own artwork, so they print invoices only.
     static func isPositional(_ layout: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> Bool {
         try await s.raw("SELECT 1 AS x FROM invoice_layout_versions WHERE tenant_id = \(bind: tenant) AND layout_id = \(bind: layout) AND params ->> 'schema' = '2' LIMIT 1").first() != nil
+    }
+
+    /// The only document kind a layout may print; nil: every kind (parameter layouts take the title from the document).
+    static func onlyKind(_ layout: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> String? {
+        guard let stored = try await s.raw("SELECT params::text AS params FROM invoice_layout_versions WHERE tenant_id = \(bind: tenant) AND layout_id = \(bind: layout) ORDER BY version DESC LIMIT 1")
+            .first()?.decode(column: "params", as: String.self), InvoicePositionalLayout.schemaNumber(stored) == InvoicePositionalLayout.schema else { return nil }
+        return try InvoicePositionalLayout.fromStored(stored).documentKind
     }
 
     // MARK: Eingabe
@@ -147,7 +153,7 @@ enum InvoiceLayouts {
 
     /// What people and agents need to know about an imported layout; the coordinates themselves come with the export.
     private static func summary(_ layout: InvoicePositionalLayout) throws -> [String: Any] {
-        ["schema": InvoicePositionalLayout.schema, "logo_place": layout.hasLogoPlace, "logo_sha256": layout.logo ?? NSNull(),
+        ["schema": InvoicePositionalLayout.schema, "document_kind": layout.documentKind, "hidden": layout.hiddenTexts.map { ["element": $0.element, "text": $0.text] }, "logo_place": layout.hasLogoPlace, "logo_sha256": layout.logo ?? NSNull(),
          "fonts": layout.fontUses.map { use -> [String: Any] in
              let own = layout.font(use), substitute = InvoiceFontSubstitute(for: use.name, area: use.area)
              return ["area": use.area.rawValue, "name": use.name, "substitute": substitute.family, "sha256": own?.sha256 ?? NSNull(), "label": own?.label ?? NSNull()]
@@ -383,13 +389,27 @@ enum InvoiceLayouts {
         return Response(status: .noContent)
     }
 
-    /// `PUT layout-assignments/invoice`: `layout_id` (null: standard layout).
+    /// `POST layouts/{id}/duplicate`: `document_kind`, optional `name`.
+    static func duplicate(_ req: Request, _ service: InvoiceLayoutService) async throws -> Response {
+        let b = try body(req)
+        for key in b.keys.sorted() where !["document_kind", "name"].contains(key) { throw InvoiceError.invalid(key, "unknown") }
+        guard case .string(let kind)? = b["document_kind"] else { throw InvoiceError.invalid("document_kind", b["document_kind"] == nil ? "required" : "invalid") }
+        var name: String?
+        if let raw = b["name"] {
+            guard case .string(let text) = raw, let clean = cleanName(text) else { throw InvoiceError.invalid("name", "invalid") }
+            name = clean
+        }
+        return invoiceJSONResponse(try await service.duplicate(try InvoiceValidation.id(req), kind: kind, name: name, try caller(req)), status: .created)
+    }
+
+    /// `PUT layout-assignments/{kind}`: `layout_id` (null: standard layout).
     static func putDefault(_ req: Request, _ service: InvoiceLayoutService) async throws -> Response {
+        guard let kind = req.parameters.get("kind"), kinds.contains(kind) else { throw InvoiceError.notFound }
         let b = try body(req)
         guard Set(b.keys) == ["layout_id"] else { throw InvoiceError.invalid("layout_id", "required") }
         let id = uuid(b["layout_id"])
         guard id != nil || b["layout_id"] == .null else { throw InvoiceError.invalid("layout_id", "invalid") }
-        return invoiceJSONResponse(try await service.setDefault(id, try caller(req)), status: .ok)
+        return invoiceJSONResponse(try await service.setDefault(id, kind: kind, try caller(req)), status: .ok)
     }
 
     // MARK: Zuordnung
@@ -434,7 +454,7 @@ enum InvoiceLayouts {
                 }
                 guard let layout = uuid(o["layout_id"]), try await s.raw("SELECT 1 AS x FROM invoice_layouts WHERE tenant_id = \(bind: tenant) AND id = \(bind: layout) AND archived_at IS NULL AND NOT is_standard FOR SHARE").first() != nil
                 else { throw InvoiceError.invalid("items[\(i)].layout_id", "not_found") }
-                if kind != "invoice", try await isPositional(layout, tenant: tenant, on: s) { throw InvoiceError.invalid("items[\(i)].layout_id", "invoice_only") }
+                if let only = try await onlyKind(layout, tenant: tenant, on: s), kind != only { throw InvoiceError.invalid("items[\(i)].layout_id", "kind_mismatch") }
                 guard seen.insert("\(kind ?? "")|\(series?.uuidString ?? "")").inserted else { throw InvoiceError.invalid("items[\(i)]", "duplicate") }
                 rows.append((kind, series, layout))
             }
