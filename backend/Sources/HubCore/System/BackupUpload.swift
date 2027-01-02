@@ -50,6 +50,8 @@ struct BackupUploader: Sendable {
     var targetTimeout: TimeInterval = 120
     /// Limit for a backup or the removal of old copies.
     var transferTimeout: TimeInterval = 12 * 3600
+    /// Time limit of removing old copies at the target.
+    var removalTimeout: TimeInterval = 12 * 3600
 
     /// Seconds between signs of life of a running copy; one silent for two minutes may be taken over.
     static let heartbeat = 30
@@ -173,7 +175,7 @@ struct BackupUploader: Sendable {
                     try await AuditLog.record(AuditEvent(action: "backup.copy.remove", subjectType: "backup", subjectID: old.short_id,
                                                          meta: ["taken_at": .safe(taken)]), on: db)
                 }
-                try await restic.forget(of: tag, settings.retention, timeout: transferTimeout)
+                try await restic.forget(of: tag, settings.retention, timeout: removalTimeout)
             }
             try await db.raw("UPDATE backup_status SET retention_failure = NULL").run()
         } catch {

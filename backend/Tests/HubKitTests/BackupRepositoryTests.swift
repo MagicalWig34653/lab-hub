@@ -44,9 +44,9 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
         if let extra { try extra.write(to: directory.appendingPathComponent(name).appendingPathComponent("db.dump")) }
     }
 
-    private func uploader(timeout: TimeInterval = 120, transfer: TimeInterval = 600) -> BackupUploader {
+    private func uploader(timeout: TimeInterval = 120, transfer: TimeInterval = 600, removal: TimeInterval = 600) -> BackupUploader {
         BackupUploader(db: app1.db(.psql) as! any SQLDatabase, directory: directory, secretKey: Self.secretKey, logger: app1.logger,
-                       targetTimeout: timeout, transferTimeout: transfer)
+                       targetTimeout: timeout, transferTimeout: transfer, removalTimeout: removal)
     }
 
     private func operatorToken() async throws -> String {
@@ -498,6 +498,34 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
         XCTAssertEqual(outcome, .uploaded(Self.name))
         count = try await snapshots(target, password).count
         XCTAssertEqual(count, 1)
+    }
+
+    func testAnAbortedRemovalKeepsTheCopiesAndTheNextRunFinishesIt() async throws {
+        let target = try s3()
+        let password = try await activate(target)
+        var outcome = try await uploader().runOnce()
+        XCTAssertEqual(outcome, .uploaded(Self.name))
+        try await seedHistory(target, password)
+        try await api(.PUT, "/settings", stagedBody(target))
+
+        try writeBackup("2026-12-19_101010")
+        try await db.raw("UPDATE backup_status SET latest_name = '2026-12-19_101010', last_success_at = now()").run()
+        // restic is killed while it removes: the time limit of that one step ends at once.
+        outcome = try await uploader(removal: 0.01).runOnce()
+        XCTAssertEqual(outcome, .uploaded("2026-12-19_101010"))
+        var count = try await snapshots(target, password).count
+        XCTAssertEqual(count, 6, "nothing is gone")
+        let reason = try await scalar("SELECT retention_failure AS v FROM backup_status", as: String.self)
+        XCTAssertEqual(reason, "unreachable")
+
+        try writeBackup("2026-12-20_101010")
+        try await db.raw("UPDATE backup_status SET latest_name = '2026-12-20_101010', last_success_at = now()").run()
+        outcome = try await uploader().runOnce()
+        XCTAssertEqual(outcome, .uploaded("2026-12-20_101010"))
+        count = try await snapshots(target, password).count
+        XCTAssertEqual(count, 4, "three of this installation within 7 days, one of the other")
+        let cleared = try await scalar("SELECT count(*) AS v FROM backup_status WHERE retention_failure IS NULL", as: Int.self)
+        XCTAssertEqual(cleared, 1)
     }
 
     func testAWrongRepositoryPasswordIsNamed() async throws {
