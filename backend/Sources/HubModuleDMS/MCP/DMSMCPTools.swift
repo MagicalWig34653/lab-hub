@@ -15,6 +15,7 @@ struct MCPSearchResult: Encodable { let items: [MCPSearchItem]; let next_cursor:
 struct MCPFolderItem: Encodable { let id: UUID, name: String, parent_id: UUID?, path: String, documents: Int, documents_total: Int }
 struct MCPAutoFolderItem: Encodable { let id: UUID, name: String, filter: [String: String], group_by: String? }
 struct MCPFolderResult: Encodable { let folders: [MCPFolderItem], inbox: Int, automatic_folders: [MCPAutoFolderItem] }
+struct MCPSuggestManyResult: Encodable { let proposed: Int, skipped: Int }
 struct MCPKindItem: Encodable { let id: UUID, name: String, counts_as: String? }
 struct MCPKindResult: Encodable { let kinds: [MCPKindItem] }
 struct MCPTextResult: Encodable {
@@ -29,6 +30,12 @@ enum DMSMCP {
         let limit = try a.int("limit", in: 1...maxLimit) ?? defaultLimit
         let cursor = try a.string("cursor", max: 400).map { try PageCursor.decode($0) }
         return HubPageRequest(limit: limit, cursor: cursor)
+    }
+
+    private static func tableRequest(_ a: MCPArguments) throws -> DMSTableRequest {
+        let values = try a.stringMap("filter", maxCount: 24) ?? [:]
+        if let unknown = Set(values.keys).subtracting(DMSTableRequest.keys).sorted().first { throw DMSError.invalid("filter.\(unknown)", "unknown_field") }
+        return try DMSTableRequest(values)
     }
 
     static let tools: [MCPTool] = [
@@ -150,6 +157,59 @@ enum DMSMCP {
                                                         reason: try a.requiredString("reason"), confidence: try a.double("confidence", in: 0...1) ?? 0.5,
                                                         tenant: ctx.tenant, actor: ctx.user, requestID: ctx.requestID, on: ctx.db)
             return try mcpResult(out)
+        }
+        ,
+        // Card 62A39513: the list of "all documents" with the same filters, sort orders, numbers and sums as the page.
+        MCPTool(name: "dms_list_documents", title: "List documents",
+                description: "All documents as the page \"Alle Dokumente\" lists them: filtered and sorted by the server, readable from any position (offset), with total, sums per currency and, on request, value counts (facets) and month groups. "
+                    + "filter keys: q (words, \"phrase\", -exclude), folder (id or \"inbox\"), subfolders (\"false\" for the folder alone), type (ids from dms_list_kinds, comma separated), kind (built-in kinds), corr (contact ids), tags (tag ids), tagmode (all, any), "
+                    + "source (upload, mail, folder, share, import, api, record, unknown), state (inbox, review, duplicate, overdue, unreadable, kind_conflict), from, to (YYYY-MM-DD), min, max, cur (EUR), due (overdue, due, week, month, none), "
+                    + "auto (id of an automatic folder), group (one of its subfolders).",
+                scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{
+                "filter":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":24},
+                "sort":{"type":"string","enum":["title","sender","date","received","amount","due","folder","kind","source","asn","reference","relevance"],"default":"date"},
+                "order":{"type":"string","enum":["asc","desc"]},
+                "offset":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},
+                "facets":{"type":"boolean","default":false},"groups":{"type":"boolean","default":false}}}
+                """) { ctx, a in
+            try a.only(["filter", "sort", "order", "offset", "limit", "facets", "groups"])
+            let order = try a.string("order", max: 4)
+            if let order, order != "asc", order != "desc" { throw DMSError.invalid("order") }
+            let page = try TableQuery.Page(sort: try a.string("sort", max: 20), descending: order.map { $0 == "desc" }, limit: try a.int("limit", in: 1...maxLimit) ?? defaultLimit,
+                                           offset: try a.int("offset", in: 0...1_000_000), facets: try a.bool("facets") ?? false)
+            let body = try await DMSTable.list(try tableRequest(a), page: page, groups: try a.bool("groups") ?? false, tenant: ctx.tenant, user: ctx.user, on: ctx.db)
+            return try mcpResult(try JSONDecoder().decode(DMSJSON.self, from: Data(body.utf8)))
+        },
+        MCPTool(name: "dms_suggest_many", title: "Propose one change for every matching document",
+                description: "Adds the same proposal (folder, type, correspondent or tag) to every document the filter finds (keys as in dms_list_documents). It changes nothing until a person confirms. "
+                    + "expected_count must be the total dms_list_documents returned for this filter, otherwise nothing happens.",
+                scope: suggestScope, permission: "dms.document.update", readOnly: false, proposesOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["filter","kind","value","reason","expected_count"],"properties":{
+                "filter":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":24},
+                "kind":{"type":"string","enum":["correspondent","type","tag","folder"]},
+                "value":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":1},
+                "reason":{"type":"string","minLength":1,"maxLength":400},
+                "expected_count":{"type":"integer","minimum":1}}}
+                """) { ctx, a in
+            try a.only(["filter", "kind", "value", "reason", "expected_count"])
+            let kind = try a.requiredString("kind", max: 20)
+            guard ["correspondent", "type", "tag", "folder"].contains(kind) else { throw DMSError.invalid("kind") }
+            let value = try a.stringMap("value") ?? [:], reason = try a.requiredString("reason")
+            let hits = try await DMSTable.selection(try tableRequest(a), tenant: ctx.tenant, user: ctx.user, on: ctx.db)
+            guard let expected = try a.int("expected_count", in: 1...1_000_000) else { throw DMSError.invalid("expected_count", "required") }
+            guard expected == hits.count else { throw HubError(.conflict, "selection_changed", errors: [FieldError(field: "expected_count", code: "changed", max: hits.count)]) }
+            var proposed = 0, skipped = 0
+            for hit in hits {
+                do {
+                    _ = try await DMSSuggestions.createAI(document: hit.id, kind: kind, value: value, reason: reason, confidence: 0.5,
+                                                          tenant: ctx.tenant, actor: ctx.user, requestID: ctx.requestID, on: ctx.db)
+                    proposed += 1
+                } catch let error as HubError where error.errors.contains(where: { $0.code == "tag_group_exclusive" }) {
+                    skipped += 1
+                }
+            }
+            return try mcpResult(MCPSuggestManyResult(proposed: proposed, skipped: skipped))
         }
     ]
 }

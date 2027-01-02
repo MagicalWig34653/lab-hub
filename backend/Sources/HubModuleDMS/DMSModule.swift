@@ -150,6 +150,26 @@ public struct DMSModule: HubModule {
             try dmsJSON(try await DMSBulk.trash(try req.content.decode(DMSBulkTrash.self), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
                                                 requestID: req.requestId, on: req.db))
         }
+        // Card 62A39513: the list of "all documents", every hit of it, taking a bulk change back and the selected originals as one ZIP.
+        routes.on(.GET, "table", permission: "dms.document.read") { req in
+            let body = try await DMSTable.list(try req.dmsTableRequest(), page: try TableQuery.Page(req), groups: req.query[String.self, at: "groups"] == "true",
+                                               tenant: try req.requireTenant().tenantID, user: try req.requireAuth().user.id, on: req.db)
+            return Response(status: .ok, headers: ["Content-Type": "application/json; charset=utf-8"], body: .init(string: body))
+        }
+        routes.on(.GET, "table", "selection", permission: "dms.document.read") { req in
+            try dmsJSON(["items": try await DMSTable.selection(try req.dmsTableRequest(), tenant: try req.requireTenant().tenantID, user: try req.requireAuth().user.id, on: req.db)])
+        }
+        routes.on(.POST, "documents", "bulk-revert", permission: "dms.document.update", body: .collect(maxSize: "1mb")) { req in
+            try dmsJSON(try await DMSBulk.revert(try req.content.decode(DMSBulkRevert.self), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
+                                                 requestID: req.requestId, on: req.db))
+        }
+        routes.on(.POST, "documents", "bulk-restore", permission: "dms.document.trash") { req in
+            try dmsJSON(try await DMSBulk.restore(try req.content.decode(DMSBulkTrash.self), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
+                                                  requestID: req.requestId, on: req.db))
+        }
+        routes.on(.POST, "documents", "zip", permission: "dms.document.download_original", body: .collect(maxSize: "2mb")) { req in
+            try await DMSSelectionZip.response(req, module: module)
+        }
         routes.on(.GET, "views", permission: "dms.document.read") { req in
             try dmsJSON(["items": try await DMSSavedViews.list(tenant: try req.requireTenant().tenantID, user: try req.requireAuth().user.id, on: try sql(req.db))])
         }

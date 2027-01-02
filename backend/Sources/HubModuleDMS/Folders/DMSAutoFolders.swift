@@ -29,7 +29,7 @@ enum DMSAutoFolders {
     static let none = "none"
 
     /// Value of a document for the subfolder (text, NULL = none). The date is the document date, else the recognised one.
-    private static func expression(_ by: String) -> String {
+    static func expression(_ by: String) -> String {
         let date = "COALESCE(d.doc_date, x.extracted_date)"
         switch by {
         case "year": return "to_char(\(date), 'YYYY')"
@@ -188,7 +188,7 @@ enum DMSAutoFolders {
     }
 
     /// The key as the database writes it; `nil` if it cannot be one of this grouping.
-    private static func normalized(_ group: String, by: String) -> String? {
+    static func normalized(_ group: String, by: String) -> String? {
         if group == none { return none }
         switch by {
         case "year": return group.range(of: "^[0-9]{4}$", options: .regularExpression) != nil ? group : nil

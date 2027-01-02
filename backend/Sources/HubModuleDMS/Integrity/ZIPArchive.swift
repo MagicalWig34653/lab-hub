@@ -24,7 +24,7 @@ struct ZIPTooLarge: Error {}
 
 final class ZIPWriter {
     private struct Entry { let name: [UInt8]; let crc: UInt32; let size: UInt32; let offset: UInt64 }
-    private let handle: FileHandle
+    private let sink: (Data) throws -> Void
     private var offset: UInt64 = 0
     private var entries: [Entry] = []
     private let dosTime: UInt16, dosDate: UInt16
@@ -32,8 +32,13 @@ final class ZIPWriter {
     /// From this offset on the ZIP64 fields are used; lower only in tests.
     private let wideFrom: UInt64
 
-    init(handle: FileHandle, timestamp: Date, wideFrom: UInt64 = 0xFFFF_FFFF) {
-        self.handle = handle; self.wideFrom = wideFrom
+    convenience init(handle: FileHandle, timestamp: Date, wideFrom: UInt64 = 0xFFFF_FFFF) {
+        self.init(timestamp: timestamp, wideFrom: wideFrom) { try handle.write(contentsOf: $0) }
+    }
+
+    /// `sink` takes the archive piece by piece (card 62A39513: a download that is built while it is sent).
+    init(timestamp: Date, wideFrom: UInt64 = 0xFFFF_FFFF, sink: @escaping (Data) throws -> Void) {
+        self.sink = sink; self.wideFrom = wideFrom
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: timestamp)
         let year: Int = max((c.year ?? 1980) - 1980, 0)
@@ -51,7 +56,7 @@ final class ZIPWriter {
     private func u16(_ v: UInt16) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8)] }
     private func u32(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8(v >> 24)] }
     private func u64(_ v: UInt64) -> [UInt8] { u32(UInt32(truncatingIfNeeded: v)) + u32(UInt32(v >> 32)) }
-    private func write(_ bytes: [UInt8]) throws { try handle.write(contentsOf: Data(bytes)); offset += UInt64(bytes.count) }
+    private func write(_ bytes: [UInt8]) throws { try sink(Data(bytes)); offset += UInt64(bytes.count) }
 
     /// Fügt einen Eintrag aus einem Datenstrom hinzu; liefert SHA-256 (Hex) und Größe der Eintragsdaten.
     @discardableResult
@@ -63,7 +68,7 @@ final class ZIPWriter {
         var crc: UInt32 = 0, size: UInt64 = 0, sha = SHA256()
         for try await chunk in stream {
             chunk.withUnsafeReadableBytes { crc = CRC32.update(crc, $0); sha.update(bufferPointer: $0) }
-            try handle.write(contentsOf: Data(buffer: chunk))
+            try sink(Data(buffer: chunk))
             size += UInt64(chunk.readableBytes); offset += UInt64(chunk.readableBytes)
             guard size < 0xFFFF_FFFF else { throw ZIPTooLarge() }
         }

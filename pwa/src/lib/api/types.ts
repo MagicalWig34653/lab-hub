@@ -1474,6 +1474,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alle Dokumente als Liste - filtern, sortieren, Summen, Monatsgruppen, ab jeder Stelle lesbar (Berechtigung dms.document.read) */
+        get: operations["getDmsTable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/table/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** IDs und rev aller Treffer eines Filters fuer Massenaktionen (Berechtigung dms.document.read) */
+        get: operations["getDmsTableSelection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/bulk-revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Massenbearbeitung zuruecknehmen - je Dokument die vorherigen Werte aus dem Ergebnis (Berechtigung dms.document.update) */
+        post: operations["revertBulkDmsDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/bulk-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mehrere Dokumente aus dem Papierkorb zurueckholen (Berechtigung dms.document.trash) */
+        post: operations["restoreBulkDmsDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Originale einer Auswahl als ZIP (Berechtigung dms.document.download_original), je Dokument im Audit */
+        post: operations["downloadDmsDocumentsZip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/views": {
         parameters: {
             query?: never;
@@ -5458,6 +5543,9 @@ export interface components {
             open?: string;
             source?: string;
             folder?: string;
+            subfolders?: string;
+            tagmode?: string;
+            state?: string;
         };
         DmsSavedView: {
             /** Format: uuid */
@@ -5581,6 +5669,83 @@ export interface components {
             id: string;
             rev: number;
         }[];
+        /** @description Vorherige Werte der geaenderten Felder (null = war leer) */
+        DmsBulkPrevious: {
+            /** Format: uuid */
+            kind_id?: string | null;
+            /** Format: uuid */
+            correspondent_id?: string | null;
+            /** Format: uuid */
+            folder_id?: string | null;
+            tag_ids?: string[];
+        };
+        DmsBulkSelection: {
+            /** Format: uuid */
+            id: string;
+            rev: number;
+            amount?: string | null;
+            currency?: string | null;
+        }[];
+        DmsCurrencySum: {
+            currency?: string | null;
+            sum?: string | null;
+            count: number;
+        };
+        DmsFacetValue: {
+            value?: string | null;
+            label?: string | null;
+            count: number;
+        };
+        DmsTableItem: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            rev: number;
+            status: string;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: uuid */
+            kind_id?: string | null;
+            kind?: string | null;
+            /** Format: uuid */
+            folder_id?: string | null;
+            source: string;
+            asn?: number | null;
+            tag_ids: string[];
+            has_thumbnail: boolean;
+            open_suggestions: number;
+            duplicate: boolean;
+            overdue: boolean;
+            date?: string | null;
+            amount?: string | null;
+            currency?: string | null;
+            due_date?: string | null;
+            reference?: string | null;
+            /** Format: uuid */
+            correspondent_id?: string | null;
+            correspondent?: string | null;
+            snippet?: string | null;
+        };
+        DmsTablePage: {
+            items: components["schemas"]["DmsTableItem"][];
+            total: number;
+            has_more: boolean;
+            next_offset?: number | null;
+            /** @description Anzahl ohne die gesetzten Filter */
+            all: number;
+            sums: components["schemas"]["DmsCurrencySum"][];
+            groups?: {
+                /** @description JJJJ-MM, null = ohne Datum */
+                key?: string | null;
+                count: number;
+                sums: components["schemas"]["DmsCurrencySum"][];
+            }[];
+            facets?: {
+                [key: string]: components["schemas"]["DmsFacetValue"][];
+            };
+            tag_values?: components["schemas"]["DmsFacetValue"][];
+            state_values?: components["schemas"]["DmsFacetValue"][];
+        };
         DmsBulkResult: {
             /** @description Anzahl geaenderter Dokumente */
             updated: number;
@@ -5595,6 +5760,7 @@ export interface components {
                 /** @description Neue rev bei updated */
                 rev?: number;
                 code?: string;
+                previous?: components["schemas"]["DmsBulkPrevious"];
             }[];
         };
         /** @description Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, counts_as, exclusive, group_id, color, template, data_type, options). */
@@ -10737,6 +10903,247 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsTable: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriff (Volltext wie dms/search) */
+                q?: string;
+                /** @description Arten (IDs, Komma) */
+                type?: string;
+                /** @description erkannte Arten (Komma) */
+                kind?: string;
+                /** @description Absender (Kontakt-IDs, Komma) */
+                corr?: string;
+                /** @description Markierungen (IDs, Komma) */
+                tags?: string;
+                /** @description all (Standard) oder any */
+                tagmode?: string;
+                /** @description Herkunft (Komma) */
+                source?: string;
+                /** @description inbox, review, duplicate, overdue, unreadable, kind_conflict (Komma) */
+                state?: string;
+                open?: string;
+                from?: string;
+                to?: string;
+                min?: string;
+                max?: string;
+                cur?: string;
+                /** @description overdue, due, week, month, none */
+                due?: string;
+                /** @description Ordner-ID oder inbox */
+                folder?: string;
+                /** @description false = ohne Unterordner */
+                subfolders?: string;
+                /** @description 1 = Papierkorb */
+                trash?: string;
+                /** @description ID eines automatischen Ordners; sein Filter gilt zusaetzlich */
+                auto?: string;
+                /** @description Unterordner des automatischen Ordners */
+                group?: string;
+                /** @description Stichtag fuer Faelligkeiten (Datum der Person) */
+                today?: string;
+                sort?: "title" | "sender" | "date" | "received" | "amount" | "due" | "folder" | "kind" | "source" | "asn" | "reference" | "relevance";
+                order?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+                facets?: boolean;
+                /** @description Monatsgruppen mitliefern (Sortierung date oder received) */
+                groups?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsTablePage"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsTableSelection: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriff (Volltext wie dms/search) */
+                q?: string;
+                /** @description Arten (IDs, Komma) */
+                type?: string;
+                /** @description erkannte Arten (Komma) */
+                kind?: string;
+                /** @description Absender (Kontakt-IDs, Komma) */
+                corr?: string;
+                /** @description Markierungen (IDs, Komma) */
+                tags?: string;
+                /** @description all (Standard) oder any */
+                tagmode?: string;
+                /** @description Herkunft (Komma) */
+                source?: string;
+                /** @description inbox, review, duplicate, overdue, unreadable, kind_conflict (Komma) */
+                state?: string;
+                open?: string;
+                from?: string;
+                to?: string;
+                min?: string;
+                max?: string;
+                cur?: string;
+                /** @description overdue, due, week, month, none */
+                due?: string;
+                /** @description Ordner-ID oder inbox */
+                folder?: string;
+                /** @description false = ohne Unterordner */
+                subfolders?: string;
+                /** @description 1 = Papierkorb */
+                trash?: string;
+                /** @description ID eines automatischen Ordners; sein Filter gilt zusaetzlich */
+                auto?: string;
+                /** @description Unterordner des automatischen Ordners */
+                group?: string;
+                /** @description Stichtag fuer Faelligkeiten (Datum der Person) */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        items: components["schemas"]["DmsBulkSelection"];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    revertBulkDmsDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documents: {
+                        /** Format: uuid */
+                        id: string;
+                        rev: number;
+                        previous: components["schemas"]["DmsBulkPrevious"];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsBulkResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    restoreBulkDmsDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documents: components["schemas"]["DmsBulkTargets"];
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsBulkResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    downloadDmsDocumentsZip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description ZIP-Datei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

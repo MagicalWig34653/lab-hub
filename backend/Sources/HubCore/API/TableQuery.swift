@@ -59,6 +59,15 @@ package struct TableQuery {
     package let tiebreak: String
     package let facets: [Facet]
 
+    /// A further field of the answer over the same hits (card 62A39513: sums, groups, value lists of multi-valued columns).
+    /// `sql` is a scalar JSON subquery; it selects from `base` with the condition it is given: every set filter except those of `facet`.
+    package struct Extra {
+        package let name: String, facet: String?
+        package let sql: (String) -> SQLQueryString
+        package init(_ name: String, facet: String? = nil, _ sql: @escaping (String) -> SQLQueryString) { self.name = name; self.facet = facet; self.sql = sql }
+    }
+    package var extras: [Extra] = []
+
     package init(rows: SQLQueryString, filters: [Filter], sorts: [String: String], defaultSort: (String, Bool), tiebreak: String, facets: [Facet]) {
         self.rows = rows; self.filters = filters; self.sorts = sorts; self.defaultSort = defaultSort; self.tiebreak = tiebreak; self.facets = facets
     }
@@ -70,19 +79,9 @@ package struct TableQuery {
         let descending = page.descending ?? (page.sort == nil ? defaultSort.descending : false)
         let order = "\(column) \(descending ? "DESC" : "ASC") NULLS LAST, \(tiebreak)"
 
-        var q: SQLQueryString = "WITH base AS MATERIALIZED (SELECT r.*"
-        for (index, filter) in filters.enumerated() {
-            q += ", coalesce(("
-            q += filter.condition
-            q += "), false) AS f\(unsafeRaw: String(index))"
-        }
-        q += " FROM ("
-        q += rows
-        q += ") r), "
-        let flags = filters.indices.map { "f\($0)" }
+        var q = hitsCTE
         q += """
-            hit AS (SELECT * FROM base WHERE \(unsafeRaw: flags.isEmpty ? "TRUE" : flags.joined(separator: " AND "))),
-            paged AS (SELECT id, row_number() OVER (ORDER BY \(unsafeRaw: order)) AS n FROM hit ORDER BY n LIMIT \(bind: page.limit) OFFSET \(bind: page.offset))
+            , paged AS (SELECT id, row_number() OVER (ORDER BY \(unsafeRaw: order)) AS n FROM hit ORDER BY n LIMIT \(bind: page.limit) OFFSET \(bind: page.offset))
             SELECT json_build_object('total', (SELECT count(*) FROM hit),
               'items', (SELECT coalesce(jsonb_agg((
             """
@@ -91,15 +90,19 @@ package struct TableQuery {
         if page.facets, !facets.isEmpty {
             q += ", 'facets', json_build_object("
             for (index, facet) in facets.enumerated() {
-                let others = filters.indices.filter { filters[$0].facet != facet.name }.map { "f\($0)" }
+                let others = condition(without: facet.name)
                 if index > 0 { q += ", " }
                 q += """
                     '\(unsafeRaw: facet.name)', (SELECT coalesce(json_agg(json_build_object('value', v, 'label', l, 'count', c) ORDER BY lower(l) COLLATE "und-x-icu", v), '[]'::json)
                       FROM (SELECT \(unsafeRaw: facet.value)::text AS v, \(unsafeRaw: facet.label)::text AS l, count(*) AS c FROM base
-                            WHERE \(unsafeRaw: others.isEmpty ? "TRUE" : others.joined(separator: " AND ")) AND \(unsafeRaw: facet.value) IS NOT NULL GROUP BY 1, 2) x)
+                            WHERE \(unsafeRaw: others) AND \(unsafeRaw: facet.value) IS NOT NULL GROUP BY 1, 2) x)
                     """
             }
             q += ")"
+        }
+        for extra in extras {
+            q += ", '\(unsafeRaw: extra.name)', "
+            q += extra.sql(condition(without: extra.facet))
         }
         q += ")::text AS j"
         guard let row = try await s.raw(q).first() else { throw Abort(.internalServerError) }
@@ -108,6 +111,35 @@ package struct TableQuery {
         guard let object = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any], let total = object["total"] as? Int else { throw Abort(.internalServerError) }
         let next = page.offset + page.limit
         return String(raw.dropLast()) + (next < total ? ",\"has_more\":true,\"next_offset\":\(next)}" : ",\"has_more\":false}")
+    }
+
+    private var hitsCTE: SQLQueryString {
+        var q: SQLQueryString = "WITH base AS MATERIALIZED (SELECT r.*"
+        for (index, filter) in filters.enumerated() {
+            q += ", coalesce(("
+            q += filter.condition
+            q += "), false) AS f\(unsafeRaw: String(index))"
+        }
+        q += " FROM ("
+        q += rows
+        q += ") r), hit AS (SELECT * FROM base WHERE \(unsafeRaw: condition(without: nil)))"
+        return q
+    }
+
+    private func condition(without facet: String?) -> String {
+        let flags = filters.indices.filter { facet == nil || filters[$0].facet != facet }.map { "f\($0)" }
+        return flags.isEmpty ? "TRUE" : flags.joined(separator: " AND ")
+    }
+
+    /// Every hit, unpaged and in the order of the table: `select` reads from `h` (a row of `rows`). "Select all" means all hits.
+    package func hits(select: SQLQueryString, sort: String? = nil, descending: Bool? = nil, on s: any SQLDatabase) async throws -> [any SQLRow] {
+        guard let column = sorts[sort ?? defaultSort.key] else { throw HubError.invalid("sort") }
+        let down = descending ?? (sort == nil ? defaultSort.descending : false)
+        var q = hitsCTE
+        q += " SELECT "
+        q += select
+        q += " FROM hit h ORDER BY \(unsafeRaw: column) \(unsafeRaw: down ? "DESC" : "ASC") NULLS LAST, \(unsafeRaw: tiebreak)"
+        return try await s.raw(q).all()
     }
 
     /// `%text%` for ILIKE with the wildcards of the input taken literally.

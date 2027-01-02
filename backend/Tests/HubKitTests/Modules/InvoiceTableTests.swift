@@ -222,7 +222,7 @@ final class InvoiceTableTests: InvoicePaymentTestBase, @unchecked Sendable {
     func testAK841_MCPToolsSortAndFilterLikeThePages() async throws {
         let s = try await setup()
         let tenant = UUID(uuidString: s.w.tenantA)!
-        try await bulk(s, documents: 60, tenant: tenant, prefix: "Muster")
+        try await bulk(s, documents: 60, prefix: "Muster")
         try await sql(app1.db).raw("""
             INSERT INTO invoice_items (tenant_id, sku, name, unit, unit_price, tax_rate, active)
             SELECT \(bind: tenant), 'S-' || g, 'Artikel ' || lpad(g::text, 2, '0'), CASE WHEN g % 2 = 0 THEN 'Std.' ELSE 'Stk.' END, g, CASE WHEN g % 3 = 0 THEN 7 ELSE 19 END, g % 5 <> 0
