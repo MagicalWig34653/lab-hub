@@ -189,6 +189,7 @@ Akzeptanz: gleiche Eingabe + gleiche Regelversion = gleiche Vorschläge (determi
 - **`GET dms/table`:** dieselben Filter wie Liste und Suche, dazu Ordner bzw. automatischer Ordner (`auto`, `group`), Zustand, Sortierung und `offset`/`limit` (höchstens 200). Antwort mit `total`, `all`, Summen je Währung, Monatsgruppen und den Werten je Filter mit Anzahl. Recht `dms.document.read`, immer auf die Firma begrenzt.
 - **`GET dms/table/selection`:** die Kennungen aller Treffer für „wirklich alle“; ändert sich die Menge während der Auswahl, antwortet die Blockabfrage mit 409 `selection_changed`.
 - **Sammeln:** `POST dms/documents/bulk`, `bulk-trash`, Rücknahme über `bulk-revert` und `bulk-restore`, Herunterladen als ZIP über `zip`. Rechte wie beim Einzeldokument.
+- **Kurze Wege:** Nennt das Suchwort einen Absender, eine Art oder eine Markierung, macht ein Klick daraus einen Filter. Bei automatischen Ordnern öffnet „Filter ändern“ die Filter und speichert sie zurück. Die Auswahlleiste vergibt Archivnummern für alle gewählten Dokumente (mit Rückfrage, nicht rückgängig).
 - **MCP:** `dms_list_documents` (lesen), `dms_suggest_many` (Vorschläge für mehrere Dokumente). Mit dem eigenen Recht `dms.folders.write` außerdem Ordner (`dms_create_folder`, `dms_update_folder`, `dms_delete_folder`) und automatische Ordner (`dms_save_auto_folder`, `dms_delete_auto_folder`); Ablegen bleibt ein Vorschlag, ZIP gibt es nur in der Oberfläche.
 
 ## 7. Speicherpfade und Dateinamen

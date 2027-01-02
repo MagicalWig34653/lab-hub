@@ -718,7 +718,7 @@ final class DMSTests: DMSTestBase {
                 case "POST documents/bulk": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"document_type_id":null}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk-revert": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1,"previous":{}}]}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk-restore": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
-                case "POST documents/zip": body = Data(#"{"ids":["\#(docID.uuidString)"]}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/zip": body = Data(#"{"ids":["\#(fileDoc)"]}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk-trash": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "PUT settings": body = Data(#"{"retention_years":10}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST views": body = Data(#"{"name":"Probe \#(cells)","filter":{"q":"probe"}}"#.utf8); headers["Content-Type"] = "application/json"

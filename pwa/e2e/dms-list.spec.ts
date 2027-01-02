@@ -142,6 +142,72 @@ test('All documents: folder on the left, filtered list, document beside it; 5,00
 	await page.getByTestId('dms-back').click();
 	await expect(page.getByTestId('dms-title')).toHaveText('Wohnung');
 
+	// suggestions, the filter of an automatic folder, archive numbers
+	await page.goto('/dms?q=rechnung');
+	await expect(page.getByTestId('dms-suggest-filter').first()).toBeVisible();
+	await shots(page, 'vorschlag', [360, 1440]);
+	await page.getByTestId('dms-view-save').click();
+	await page.getByTestId('dms-view-name').fill('Alle Rechnungen');
+	await page.getByTestId('dms-view-submit').click();
+	await expect(page.getByTestId('dms-view')).toContainText('Alle Rechnungen');
+	await page.getByTestId('dms-view-actions').click();
+	await page.getByTestId('dms-view-actions-filter').click();
+	await expect(page.getByTestId('dms-filter-save')).toBeVisible();
+	await shots(page, 'filter-aendern', [360, 1440]);
+	await page.goto('/dms');
+	await page.getByTestId('dms-select-all').check();
+	await page.getByTestId('dms-bulk-asn').click();
+	await expect(page.getByTestId('dms-bulk-asn-dialog')).toBeVisible();
+	await shots(page, 'archivnummer', [360, 1440]);
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('dms-bulk-asn-dialog')).toBeHidden();
+
+	// keyboard only: search, move through the list, open, leave
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-row')).toHaveCount(documents.length);
+	await page.keyboard.press('/');
+	await expect(page.getByTestId('dms-search')).toBeFocused();
+	const links = page.locator('a[data-row-link]');
+	await links.first().focus();
+	await page.keyboard.press('ArrowDown');
+	await expect(links.nth(1)).toBeFocused();
+	await expect(page.getByTestId('dms-side-title')).toBeVisible();
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('dms-detail-title')).toBeVisible();
+
+	// loading, failure and no permission, as the app shows them
+	const table = /\/dms\/table\?/;
+	let release = () => {};
+	const held = new Promise<void>((done) => (release = done));
+	await page.route(table, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-loading')).toBeAttached();
+	await shots(page, 'laden', [360, 1440]);
+	release();
+	await expect(page.getByTestId('dms-row')).toHaveCount(documents.length);
+	await page.unroute(table);
+
+	await page.route(table, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"status":500,"code":"internal"}' }));
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-load-error')).toBeVisible();
+	await shots(page, 'fehler', [360, 1440]);
+	await page.unroute(table);
+	await page.getByTestId('dms-retry').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(documents.length);
+
+	await page.route(/\/api\//, async (route) => {
+		const answer = await route.fetch();
+		if (!answer.headers()['content-type']?.includes('json')) return route.fulfill({ response: answer });
+		await route.fulfill({ response: answer, body: (await answer.text()).replaceAll('"dms.document.read"', '"none"') });
+	});
+	await page.goto('/dms');
+	await expect(page.getByTestId('dms-forbidden')).toBeVisible();
+	await shots(page, 'ohne-rechte', [360, 1440]);
+	await page.unrouteAll({ behavior: 'wait' });
+
 	// 5,000 invented documents
 	const tenant = sql('SELECT tenant_id FROM dms_documents LIMIT 1');
 	sql(`INSERT INTO dms_documents (tenant_id, title, doc_date, source) SELECT '${tenant}', 'Beleg ' || n, DATE '2026-11-01' - (n % 900), 'upload' FROM generate_series(1, 5000) n`);

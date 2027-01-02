@@ -187,6 +187,12 @@ test('the selected documents get archive numbers after a confirmation', async ({
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('dms-bulk-asn-dialog').getByRole('button', { name: 'Archivnummer vergeben' }).click();
 	await expect(page.getByTestId('dms-bulk-asn-dialog')).toHaveCount(0);
-	await page.goto('/dms?state=archived');
-	await expect(page.getByTestId('dms-row')).toHaveCount(3);
+	const numbers: string[] = [];
+	for (const title of ['Stromrechnung', 'Mietvertrag', 'Beitragsrechnung']) {
+		await page.goto('/dms');
+		await row(page, title).getByRole('link').first().dblclick();
+		await expect(page.getByTestId('dms-detail-asn')).toHaveText(/^\d+$/);
+		numbers.push((await page.getByTestId('dms-detail-asn').textContent())!);
+	}
+	expect(new Set(numbers).size).toBe(3);
 });

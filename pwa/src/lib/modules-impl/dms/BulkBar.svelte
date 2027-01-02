@@ -275,13 +275,13 @@
 		{/if}
 		{#if !payload}<span class="text-muted-foreground text-xs">{tx('dms.bulk.hint')}</span>{/if}
 	</div>
-	{#if !trashOpen}{@render progressLine()}{/if}
+	{#if !trashOpen && !asnOpen}{@render progressLine()}{/if}
 	<ErrorBanner message={error} />
 </section>
 
 <ConfirmDialog open={asnOpen} title={tx('dms.bulk.asnTitle')} confirmLabel={tx('dms.bulk.asn')} {busy} testid="dms-bulk-asn-dialog" onconfirm={assignNumbers} oncancel={() => (asnOpen = false)}>
 	<p class="text-sm">{tx('dms.bulk.asnText')}</p>
-	{@render progressLine()}
+	{#if asnOpen}{@render progressLine()}{/if}
 </ConfirmDialog>
 
 <ConfirmDialog
