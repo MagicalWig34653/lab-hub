@@ -6,7 +6,7 @@ import SQLKit
 @testable import HubModuleDMS
 
 // Card 19349F2B: a person corrects amount, due date, number and sender; the own value wins over every later reading. Invented documents only.
-final class DMSCorrectionTests: DMSTestBase {
+final class DMSCorrectionTests: DMSTestBase, @unchecked Sendable {
     static let invoice = """
         Rechnung
         Musterbetrieb Beispiel GmbH
@@ -89,7 +89,8 @@ final class DMSCorrectionTests: DMSTestBase {
         XCTAssertEqual(invoice["gross"] as? String, "42.50")
         XCTAssertEqual(invoice["due_date"] as? String, "2026-12-24")
         XCTAssertEqual(invoice["number"] as? String, "OWN-1")
-        let listed = try XCTUnwrap(items(try await get(w, "/documents")).first)
+        let list = try await get(w, "/documents")
+        let listed = try XCTUnwrap(items(list).first)
         assertValues(listed["extraction"] as? [String: Any] ?? [:], "42.50", "2026-12-24", "OWN-1")
         XCTAssertEqual((listed["extraction"] as? [String: Any])?["corrected"] as? [String], ["amount", "due_date", "reference"])
 
@@ -152,8 +153,12 @@ final class DMSCorrectionTests: DMSTestBase {
             let r = try await patch(w, id, body)
             XCTAssertTrue(r.status == .unprocessableEntity || r.status == .badRequest, "\(body): \(r.status) \(r.json)")
         }
-        let foreign = try await call(app1, .PATCH, base(w.tenantB) + "/documents/\(id)", json: ["amount": "1"], token: w.bob.token)
-        XCTAssertEqual(foreign.status, .notFound)
+        // the same user in a second tenant does not reach the document of the first one
+        let created = try await call(app1, .POST, "api/v1/tenants", json: ["name": "Zweiter Mandant"], token: w.alice.token)
+        let tenantB = try XCTUnwrap(created.json["id"] as? String)
+        try await setModule(tenantB, true, by: w.alice)
+        let foreign = try await call(app1, .PATCH, base(tenantB) + "/documents/\(id)", json: ["amount": "1"], token: w.alice.token)
+        XCTAssertEqual(foreign.status, HTTPStatus.notFound)
         assertValues(extraction(try await get(w, "/documents/\(id)")), "119.00", "2026-11-21", "RE-100")
     }
 
@@ -214,7 +219,8 @@ final class DMSCorrectionTests: DMSTestBase {
         let renamed = try await tool(access, "contact_rename", ["contact_id": contact, "name": "Absender Neu AG"])
         XCTAssertEqual(renamed["name"] as? String, "Absender Neu AG", "\(renamed)")
 
-        let double = try XCTUnwrap(try await tool(access, "contact_create", ["name": "Absender Neu"])["id"] as? String)
+        let second = try await tool(access, "contact_create", ["name": "Absender Neu"])
+        let double = try XCTUnwrap(second["id"] as? String, "\(second)")
         let unconfirmed = try await tool(access, "contact_merge", ["source_id": contact, "target_id": double])
         XCTAssertNotNil(code(unconfirmed), "\(unconfirmed)")
         let merged = try await tool(access, "contact_merge", ["source_id": contact, "target_id": double, "confirmed": true])
