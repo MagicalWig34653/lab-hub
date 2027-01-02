@@ -346,12 +346,12 @@ enum InvoicePayments {
     private static func pastDue(_ alias: String) -> String { "\(alias).due_date < current_date" }
 
     /// Conditions on `balances` (alias `r`); the start page counts and the filtered list share them.
-    private static let openItemFilters = [
+    static let openItemFilters = [
         "open": "TRUE",
         "overdue": pastDue("r"),
         "due_soon": "r.due_date >= current_date AND r.due_date - current_date <= \(openItemWarnDays)",
     ]
-    private static let openItemBase = "r.status = 'final' AND r.kind = 'invoice' AND r.remaining > 0"
+    static let openItemBase = "r.status = 'final' AND r.kind = 'invoice' AND r.remaining > 0"
 
     static func openItemsSummary(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID

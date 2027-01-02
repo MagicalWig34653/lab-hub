@@ -1,3 +1,5 @@
+import type { MockContact } from './contacts.ts';
+import { tableAnswer } from './table.ts';
 import { randomUUID } from 'node:crypto';
 import { formatProblem, formatScope, previewNumber } from '../src/lib/modules-impl/invoice/masters.ts';
 import { defaultSender, once, patchSender, senderView } from './contacts.ts';
@@ -177,7 +179,10 @@ interface Item {
 	updated_at: string;
 }
 
-export function createInvoiceMock(contactName: (tenantId: string, id: string) => string | undefined = () => undefined) {
+export function createInvoiceMock(
+	contactName: (tenantId: string, id: string) => string | undefined = () => undefined,
+	contactsOf: (tenantId: string) => MockContact[] = () => []
+) {
 	const tenants = new Map<string, TenantState>();
 	const foreign = new Map<string, Foreign[]>();
 	let seedMasters = true;
@@ -362,12 +367,24 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		const taken = (sku: unknown, except?: Item) => typeof sku === 'string' && list.some((x) => x !== except && x.sku?.toLowerCase() === sku.toLowerCase());
 		if (ctx.method === 'GET' && !id) {
 			can('invoice.master.read');
-			const q = (ctx.query.get('q') ?? '').toLowerCase();
-			const active = ctx.query.get('active');
-			const found = list
-				.filter((x) => (active === null || String(x.active) === active) && (x.name.toLowerCase().includes(q) || (x.sku ?? '').toLowerCase().includes(q)))
-				.sort((a, b) => a.name.localeCompare(b.name, 'de'));
-			ctx.send(200, { items: found.map(itemView), has_more: false });
+			ctx.send(
+				200,
+				tableAnswer(
+					{
+						entries: list,
+						text: (x) => `${x.name} ${x.sku ?? ''}`,
+						facets: [
+							{ name: 'unit', value: (x) => x.unit ?? '' },
+							{ name: 'tax_rate', value: (x) => String(Number(x.tax_rate)) },
+							{ name: 'active', value: (x) => String(x.active) }
+						],
+						sorts: { name: (x) => x.name, sku: (x) => x.sku ?? '', unit: (x) => x.unit ?? '', price: (x) => Number(x.unit_price), tax: (x) => Number(x.tax_rate) },
+						defaultSort: ['name', false]
+					},
+					ctx.query,
+					itemView
+				)
+			);
 			return true;
 		}
 		if (ctx.method === 'POST' && !id) {
@@ -455,6 +472,89 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	}
 
 	/** Both lists name the customer and include the payment state when permitted. */
+	/** The state filter of the list: what the row's badge says, as the backend maps it. */
+	function listState(s: TenantState, d: Doc): string {
+		if (d.status !== 'final') return d.status;
+		if (d.kind !== 'invoice') return 'final';
+		const payment = balance(s, d).payment_state;
+		if (payment === 'overdue') return 'overdue';
+		if (payment === 'open' || payment === 'partial') return 'open';
+		return payment === 'credited' ? 'cancelled' : 'paid';
+	}
+
+	function documentTable(ctx: DmsContext, s: TenantState) {
+		const param = (name: string) => ctx.query.get(name);
+		const unpaid = param('unpaid');
+		const entries = s.docs.map((d) => ({ d, row: listed(ctx, s, d) as Record<string, unknown> & { contact_name: string | null }, state: listState(s, d) }));
+		return tableAnswer(
+			{
+				entries,
+				text: ({ d, row }) => `${d.number ?? ''} ${row.contact_name ?? ''} ${JSON.stringify(row)}`,
+				where: ({ d, row, state }) => {
+					const total = Number(row.gross_total);
+					return (
+						(!param('status') || d.status === param('status')) &&
+						(!param('from') || d.issue_date >= param('from')!) &&
+						(!param('to') || d.issue_date <= param('to')!) &&
+						(!param('min') || total >= Number(param('min'))) &&
+						(!param('max') || total <= Number(param('max'))) &&
+						(!unpaid ||
+							((state === 'open' || state === 'overdue') &&
+								(unpaid === 'open' || (unpaid === 'overdue' ? state === 'overdue' : Boolean(d.due_date) && d.due_date! >= isoDay(0) && d.due_date! <= isoDay(7)))))
+					);
+				},
+				facets: [
+					{ name: 'kind', value: ({ d }) => d.kind },
+					{ name: 'state', value: ({ state }) => state },
+					{ name: 'contact', param: 'contact_id', value: ({ d }) => d.contact_id ?? '', label: ({ row }) => row.contact_name ?? '–' },
+					{ name: 'year', param: 'year', value: ({ d }) => d.issue_date.slice(0, 4) },
+					{ name: 'currency', value: ({ row }) => String(row.currency) }
+				],
+				sorts: {
+					created: ({ d }) => d.created_at,
+					date: ({ d }) => d.issue_date,
+					number: ({ d }) => d.number ?? '',
+					kind: ({ d }) => ['quote', 'order_confirmation', 'delivery_note', 'invoice', 'credit_note'].indexOf(d.kind),
+					customer: ({ row }) => row.contact_name ?? '',
+					total: ({ row }) => Number(row.gross_total),
+					state: ({ state }) => ['overdue', 'open', 'draft', 'final', 'paid', 'cancelled'].indexOf(state),
+					due: ({ d }) => d.due_date ?? '9999'
+				},
+				defaultSort: ['created', true]
+			},
+			ctx.query,
+			({ row }) => row
+		);
+	}
+
+	function customerTable(ctx: DmsContext, s: TenantState) {
+		const payments = ctx.permissions.includes('invoice.payment.read');
+		const entries = contactsOf(ctx.tenantId)
+			.filter((c) => c.is_customer && !c.merged_into)
+			.map((c) => ({
+				id: c.id,
+				name: c.name,
+				city: c.addresses[0]?.city ?? null,
+				email: c.emails[0]?.email ?? null,
+				vat_id: c.vat_id,
+				open_invoices: payments ? s.docs.filter((d) => d.contact_id === c.id && ['open', 'overdue'].includes(listState(s, d))).length : null
+			}));
+		return tableAnswer(
+			{
+				entries,
+				text: (c) => `${c.name} ${c.vat_id ?? ''} ${c.email ?? ''} ${c.city ?? ''}`,
+				facets: [
+					{ name: 'city', value: (c) => c.city ?? '' },
+					{ name: 'open', value: (c) => (c.open_invoices ? 'true' : '') }
+				],
+				sorts: { name: (c) => c.name.toLowerCase(), city: (c) => (c.city ?? '').toLowerCase(), email: (c) => (c.email ?? '').toLowerCase(), open: (c) => c.open_invoices ?? 0 },
+				defaultSort: ['name', false]
+			},
+			ctx.query,
+			(c) => c
+		);
+	}
+
 	function listed(ctx: DmsContext, s: TenantState, d: Doc) {
 		const bill = ctx.permissions.includes('invoice.payment.read') && d.kind === 'invoice' && d.status === 'final' ? balance(s, d) : null;
 		return { ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null, payment_state: bill?.payment_state ?? null };
@@ -593,6 +693,11 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		}
 		if (handleMasters(ctx, s, resource, id)) return true;
 		if (resource === 'items') return handleItems(ctx, id);
+		if (resource === 'customers' && !id && ctx.method === 'GET') {
+			can('contact.contact.read');
+			ctx.send(200, customerTable(ctx, s));
+			return true;
+		}
 		if (layouts.handle(ctx)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource === 'open-items') return handleOpenItems(ctx, s, id);
@@ -600,13 +705,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 
 		if (ctx.method === 'GET' && !id) {
 			can('invoice.document.read');
-			const kind = ctx.query.get('kind');
-			const status = ctx.query.get('status');
-			const items = s.docs
-				.filter((d) => (!kind || d.kind === kind) && (!status || d.status === status))
-				.sort((a, b) => b.created_at.localeCompare(a.created_at))
-				.map((d) => listed(ctx, s, d));
-			ctx.send(200, { items });
+			ctx.send(200, documentTable(ctx, s));
 			return true;
 		}
 		if (ctx.method === 'GET' && id && !action) {

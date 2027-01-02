@@ -1,5 +1,6 @@
 import { ApiError, problemFromResponse } from './errors';
 import type { components, operations, paths } from './types';
+import type { TablePage } from '#lib/table/paged-list.svelte';
 
 export { ApiError } from './errors';
 
@@ -54,6 +55,7 @@ export type InvoiceSeriesInput = Schemas['InvoiceSeriesInput'];
 export type InvoiceSettings = Schemas['InvoiceSettings'];
 export type InvoiceSettingsPatch = Schemas['InvoiceSettingsPatch'];
 export type InvoiceItem = Schemas['InvoiceItem'];
+export type InvoiceCustomer = Schemas['InvoiceCustomer'];
 /** Stock keeping comes later; the server keeps what is stored. */
 export type InvoiceItemInput = Omit<Schemas['InvoiceItemInput'], 'track_stock'>;
 export type InvoiceLayout = Schemas['InvoiceLayout'];
@@ -303,6 +305,9 @@ function withQuery(path: string, query: Query): string {
 	const text = params.toString();
 	return text ? `${path}?${text}` : path;
 }
+
+/** A route of a sorted and filtered table: filter names repeat, so the query comes ready made. */
+const tableRequest = <T>(path: string, query: URLSearchParams) => request<T>('GET', query.size ? `${path}?${query}` : path);
 
 export interface DocumentPage {
 	items: DmsDocument[];
@@ -648,6 +653,7 @@ const itemBase = (tenant: string) => `/tenants/${tenant}/invoice/items`;
 export const invoiceItemApi = {
 	list: (tenant: string, query: { q?: string; active?: boolean } = {}) =>
 		request<{ items: InvoiceItem[]; has_more: boolean }>('GET', withQuery(itemBase(tenant), { ...query })),
+	table: (tenant: string, query: URLSearchParams) => tableRequest<TablePage<InvoiceItem>>(itemBase(tenant), query),
 	get: (tenant: string, id: string) => request<InvoiceItem>('GET', `${itemBase(tenant)}/${id}`),
 	create: (tenant: string, input: InvoiceItemInput, key: string) => request<InvoiceItem>('POST', itemBase(tenant), input, { 'Idempotency-Key': key }),
 	update: (tenant: string, id: string, input: Partial<InvoiceItemInput>) => request<InvoiceItem>('PATCH', `${itemBase(tenant)}/${id}`, input),
@@ -728,6 +734,8 @@ export const invoiceApi = {
 	types: (tenant: string) => request<{ items: InvoiceDocumentType[] }>('GET', `/tenants/${tenant}/invoice/document-types`),
 	list: (tenant: string, query: { kind?: string; status?: string } = {}) =>
 		request<operations['listInvoiceDocuments']['responses'][200]['content']['application/json']>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
+	table: (tenant: string, query: URLSearchParams) => tableRequest<TablePage<InvoiceDocument>>(`/tenants/${tenant}/invoice/documents`, query),
+	customers: (tenant: string, query: URLSearchParams) => tableRequest<TablePage<InvoiceCustomer>>(`/tenants/${tenant}/invoice/customers`, query),
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
 	/** `key`: the same request under the same key creates nothing twice, see `CreateOnce`. */
 	create: (tenant: string, input: InvoiceDocumentInput, key: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input, { 'Idempotency-Key': key }),

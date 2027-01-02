@@ -142,7 +142,7 @@ test('HIG-10 the list of documents on a phone shows state, a localized amount an
 	await expect(page.getByTestId('invoice-finalize')).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/invoice');
-	await expect(page.getByTestId('invoice-count')).toHaveText('1 Beleg');
+	await expect(page.getByTestId('invoice-shown')).toHaveText('1 von 1 angezeigt');
 	await expect(page.getByTestId('invoice-row')).toContainText('1.190,00');
 	await expect(page.getByTestId('invoice-state')).toBeInViewport({ ratio: 1 });
 });

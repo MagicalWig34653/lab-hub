@@ -116,7 +116,7 @@ test('quick actions, open items and both cards, each one click away', async ({ p
 	await expect(page.getByTestId('invoice-title')).toHaveText('Überfällige Rechnungen');
 	await expect(page.getByTestId('invoice-row')).toHaveCount(2);
 	await shots(page, 'invoices-overdue', false);
-	await page.getByTestId('invoice-filter-clear').click();
+	await page.getByTestId('invoice-chips').getByRole('button', { name: 'Filter entfernen: Überfällige Rechnungen' }).click();
 	await expect(page.getByTestId('invoice-title')).toHaveText('Belege');
 
 	await page.goto('/dashboard');

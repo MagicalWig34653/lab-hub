@@ -58,6 +58,18 @@ extension InvoiceMCP {
         return try row.decode(column: "id", as: UUID.self)
     }
 
+    /// One row of `invoice_list_documents`, with the same fields as `DocumentRow`.
+    private static var documentRowJSON: SQLQueryString {
+        """
+        jsonb_strip_nulls(jsonb_build_object('id', upper(r.id::text), 'kind', r.kind, 'status', r.status, 'number', r.number,
+          'customer', coalesce(r.recipient->>'display_name', (SELECT c.display_name FROM contacts c WHERE c.tenant_id = r.tenant_id AND c.id = r.contact_id AND c.deleted_at IS NULL)),
+          'issue_date', r.issue_date::text, 'due_date', r.due_date::text, 'gross_total', round(r.gross_total, 2)::text,
+          'open_amount', (SELECT round(b.remaining, 2)::text FROM (\(unsafeRaw: InvoicePayments.balances)) b
+                          WHERE b.tenant_id = r.tenant_id AND b.id = r.id AND b.kind = 'invoice' AND b.status = 'final'),
+          'currency', r.currency))::text
+        """
+    }
+
     private static func rows(_ condition: SQLQueryString, limit: Int, tenant: UUID, on s: any SQLDatabase) async throws -> LimitedList<DocumentRow> {
         var q: SQLQueryString = """
             SELECT r.id, r.kind, r.status, r.number, r.issue_date::text AS issue, r.due_date::text AS due, round(r.gross_total, 2)::text AS gross, r.currency,
@@ -79,20 +91,36 @@ extension InvoiceMCP {
     }
 
     static func documentTools(store: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> [MCPTool] { [
-        MCPTool(name: "invoice_list_documents", title: "List documents", description: "Quotes, orders, delivery notes, invoices and credit notes, newest first. has_more is true if more documents match.",
+        MCPTool(name: "invoice_list_documents", title: "List documents",
+                description: "Quotes, orders, delivery notes, invoices and credit notes, newest first unless sort says otherwise. Filtering and sorting run over all documents; total counts the matches. "
+                    + "state: draft, open (unpaid, partly paid included), overdue, paid, cancelled (cancelled or fully credited), final (finished quote, order, delivery note or credit note). "
+                    + "has_more is true if more documents match; pass next_offset as offset.",
                 scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["quote","order_confirmation","delivery_note","invoice","credit_note"]},
-                "status":{"type":"string","enum":["draft","final"]},"customer_id":{"type":"string","format":"uuid"},"number":{"type":"string","maxLength":100,"description":"Exact document number."},
-                "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}}}
+                "status":{"type":"string","enum":["draft","final"]},"state":{"type":"array","items":{"type":"string","enum":["draft","open","overdue","paid","cancelled","final"]}},
+                "customer_id":{"type":"string","format":"uuid"},"number":{"type":"string","maxLength":100,"description":"Exact document number."},
+                "query":{"type":"string","maxLength":200,"description":"Part of the number, customer name or text."},
+                "unpaid":{"type":"string","enum":["open","overdue","due_soon"],"description":"Only finished invoices with an open amount."},
+                "from":{"type":"string","description":"Document date from, YYYY-MM-DD."},"to":{"type":"string","description":"Document date to, YYYY-MM-DD."},
+                "min":{"type":"string","description":"Smallest gross total, decimal string."},"max":{"type":"string","description":"Largest gross total, decimal string."},
+                "sort":{"type":"string","enum":["created","date","number","kind","customer","total","state","due"]},"order":{"type":"string","enum":["asc","desc"]},
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":50},"offset":{"type":"integer","minimum":0}}}
                 """) { ctx, a in
-            try a.only(["kind", "status", "customer_id", "number", "limit"])
-            var condition: SQLQueryString = ""
-            if let kind = try a.string("kind") { guard kinds.contains(kind) else { throw InvoiceError.invalid("kind") }; condition += " AND r.kind = \(bind: kind)" }
-            if let status = try a.string("status") { guard ["draft", "final"].contains(status) else { throw InvoiceError.invalid("status") }; condition += " AND r.status = \(bind: status)" }
-            if let customer = try a.uuid("customer_id") { condition += " AND r.contact_id = \(bind: customer)" }
-            if let number = try a.string("number", max: 100) { condition += " AND r.number = \(bind: number)" }
-            condition += " ORDER BY r.created_at DESC, r.id"
-            return try mcpResult(try await rows(condition, limit: try a.int("limit", in: 1...200) ?? 50, tenant: ctx.tenant, on: try sql(ctx.db)))
+            try a.only(["kind", "status", "state", "customer_id", "number", "query", "unpaid", "from", "to", "min", "max", "sort", "order", "limit", "offset"])
+            var filter = DocumentFilter()
+            if let kind = try a.string("kind") { filter.kinds = [kind] }
+            filter.status = try a.string("status")
+            if let status = filter.status, !["draft", "final"].contains(status) { throw InvoiceError.invalid("status") }
+            filter.states = try a.stringList("state")
+            if let customer = try a.uuid("customer_id") { filter.contacts = [customer] }
+            filter.number = try a.string("number", max: 100)
+            filter.q = try a.string("query", max: 200, min: 0)
+            filter.unpaid = try a.string("unpaid")
+            filter.from = try a.string("from"); filter.to = try a.string("to")
+            filter.min = try a.string("min"); filter.max = try a.string("max")
+            let json = try await InvoiceTables.documents(filter, page: try tablePage(a, defaultLimit: 50, maxLimit: 200), tenant: ctx.tenant,
+                                                         canSeePayments: ctx.permissions.contains("invoice.payment.read"), item: documentRowJSON, on: try sql(ctx.db))
+            return Data(json.utf8)
         },
         MCPTool(name: "invoice_get_document", title: "Get a document", description: "One document with its lines, totals and texts. filed_document_id: the document it is filed as in docs.",
                 scope: readDocuments, permission: "invoice.document.read", readOnly: true, inputSchema: documentIDSchema) { ctx, a in
