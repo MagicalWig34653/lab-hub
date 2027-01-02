@@ -55,6 +55,13 @@ test('real backend: documents, customers and articles are sorted and filtered ov
 	await page.getByTestId('invoice-setup').click();
 	await expect(page.getByTestId('type-row')).toHaveCount(5, { timeout: 30_000 });
 
+	// ---- the three tables before there is anything in them ----
+	for (const [path, testid, name] of [['/invoice', 'invoice-empty', 'belege-leer'], ['/invoice/customers', 'customers-empty', 'kunden-leer'], ['/invoice/items', 'items-empty', 'artikel-leer']]) {
+		await page.goto(path);
+		await expect(page.getByTestId(testid)).toBeVisible();
+		await view(page, name);
+	}
+
 	// ---- invented data through the API ----
 	const session = await (await context.request.get('/api/v1/auth/session')).json();
 	const tenant = `/api/v1/tenants/${session.memberships[0].tenant_id}`;
