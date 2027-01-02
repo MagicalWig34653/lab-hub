@@ -3,6 +3,7 @@
 	import { onDestroy } from 'svelte';
 	import { dmsAdminApi, type DmsIntegrityRun } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDateTime, formatNumber } from '#lib/format';
@@ -42,6 +43,7 @@
 	let loading = $state(true);
 	let starting = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
 
@@ -53,9 +55,9 @@
 	async function load() {
 		try {
 			runs = (await dmsAdminApi.integrityRuns(tenantId)).items;
-			error = null;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -92,6 +94,7 @@
 <PageHeader title={tx('dms.integrity.title')} lead={tx('dms.integrity.intro')} testid="integrity-title">
 	<p class="text-muted-foreground mt-1 text-[13px]">{tx('dms.integrity.gobdNote')}</p>
 </PageHeader>
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 
 <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -110,7 +113,8 @@
 </section>
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && runs.length === 0}
 {:else if runs.length === 0}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="integrity-empty">{tx('dms.integrity.empty')}</p>
 {:else}

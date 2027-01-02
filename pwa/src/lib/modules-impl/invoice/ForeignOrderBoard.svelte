@@ -3,6 +3,7 @@
 	import { motionMs } from '#lib/motion/duration';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { ApiError, foreignOrderApi, type InvoiceForeignOrder, type InvoiceForeignOrderStatus } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
@@ -19,6 +20,7 @@
 	let items = $state<InvoiceForeignOrder[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let notice = $state('');
 	let onlyOverdue = $state(false);
 	let supplierFilter = $state('');
@@ -39,9 +41,9 @@
 	async function load() {
 		try {
 			items = (await foreignOrderApi.list(tenant)).items;
-			error = null;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -96,6 +98,7 @@
 	{/snippet}
 </PageHeader>
 
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 <p class="sr-only" role="status" aria-live="polite" data-testid="fo-notice">{notice}</p>
 
@@ -125,7 +128,8 @@
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && items.length === 0}
 {:else if items.length === 0}
 	<p class="text-muted-foreground" data-testid="fo-empty">{tx('invoice.fo.empty')}</p>
 {:else}

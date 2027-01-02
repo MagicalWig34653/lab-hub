@@ -12,13 +12,15 @@
 
 	let sessions = $state<SessionInfo[]>([]);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let confirmAll = $state(false);
 
 	async function load() {
 		try {
 			sessions = (await authApi.sessions()).items;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		}
 	}
 	onMount(() => void load());
@@ -58,7 +60,8 @@
 		<Card.Description>{t('sessions.description')}</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-4">
-		<ErrorBanner message={error} />
+		<ErrorBanner message={loadError} onRetry={load} />
+<ErrorBanner message={error} />
 		<ul class="divide-y" data-testid="session-list">
 			{#each sessions as item (item.id)}
 				<li class="flex flex-wrap items-center justify-between gap-2 py-2" data-current={item.current}>

@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { ApiError, dmsAdminApi, type DmsRule, type DmsSuggestion } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -32,6 +33,7 @@
 	let total = $state<number | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let kind = $state('');
 	let active = $state(0);
 	let busyId = $state<string | null>(null);
@@ -48,6 +50,7 @@
 		const mine = ++seq;
 		loading = true;
 		error = null;
+		loadError = null;
 		try {
 			const page = await dmsAdminApi.suggestions(tenantId, {
 				state: 'open',
@@ -62,7 +65,7 @@
 			total = page.total ?? null;
 			if (reset) active = 0;
 		} catch (e) {
-			if (mine === seq) error = errorMessage(e);
+			if (mine === seq) loadError = errorMessage(e);
 		} finally {
 			if (mine === seq) loading = false;
 		}
@@ -133,6 +136,7 @@
 
 <PageHeader title={tx('dms.review.title')} lead={tx('dms.review.intro')} testid="review-title" />
 
+<ErrorBanner message={loadError} onRetry={() => load(true)} />
 <ErrorBanner message={error} />
 
 <div class="mb-3 flex flex-wrap items-end gap-3">
@@ -143,14 +147,15 @@
 			{#each kinds as k (k)}<option value={k}>{tx(KIND_TEXT[k])}</option>{/each}
 		</select>
 	</label>
-	<p class="text-muted-foreground text-sm" data-testid="review-count">{tx((total ?? items.length) === 1 ? 'dms.review.countOne' : 'dms.review.count', { count: total ?? items.length })}</p>
+	<p class="text-muted-foreground text-sm" data-testid="review-count" hidden={(loading || Boolean(loadError)) && items.length === 0}>{tx((total ?? items.length) === 1 ? 'dms.review.countOne' : 'dms.review.count', { count: total ?? items.length })}</p>
 </div>
 
-<p class="text-muted-foreground mb-3 text-xs" data-testid="review-shortcuts">{tx('dms.review.shortcuts')}</p>
+<p class="text-muted-foreground mb-3 text-xs max-sm:hidden" data-testid="review-shortcuts">{tx('dms.review.shortcuts')}</p>
 <p class="sr-only" role="status" data-testid="review-announce">{announcement}</p>
 
 {#if loading && items.length === 0}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && items.length === 0}
 {:else if items.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="review-empty">{tx('dms.review.empty')}</p>
 {:else}

@@ -49,7 +49,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.list.more': 'Mehr laden',
 
 			'dms.search.label': 'Dokumente durchsuchen',
-			'dms.search.placeholder': 'Suchen in Titel und Text …',
+			'dms.search.placeholder': 'Titel oder Text …',
 			'dms.search.submit': 'Suchen',
 			'dms.search.shortcuts': 'Tastatur: „/“ springt zur Suche, Pfeiltasten (oder J/K) wechseln in der Liste, Enter öffnet.',
 
@@ -73,6 +73,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.field.received': 'Eingang',
 			'dms.field.file': 'Datei',
 			'dms.field.pages': '{count} Seiten',
+			'dms.field.pagesOne': '{count} Seite',
 			'dms.field.sha': 'SHA-256',
 
 			'dms.status.processing': 'In Verarbeitung',
@@ -154,7 +155,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.list.more': 'Load more',
 
 			'dms.search.label': 'Search documents',
-			'dms.search.placeholder': 'Search title and text …',
+			'dms.search.placeholder': 'Title or text …',
 			'dms.search.submit': 'Search',
 			'dms.search.shortcuts': 'Keyboard: “/” jumps to search, arrow keys (or J/K) move in the list, Enter opens.',
 
@@ -178,6 +179,7 @@ export const dmsManifest: ModuleManifest = {
 			'dms.field.received': 'Received',
 			'dms.field.file': 'File',
 			'dms.field.pages': '{count} pages',
+			'dms.field.pagesOne': '{count} page',
 			'dms.field.sha': 'SHA-256',
 
 			'dms.status.processing': 'Processing',

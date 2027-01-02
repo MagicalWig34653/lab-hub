@@ -15,6 +15,7 @@
 	let devices = $state<Device[]>([]);
 	let loaded = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let confirming = $state<string | null>(null);
 	const canReachClientList = $derived(workspace.moduleEffective('dms')
 		? workspace.can('dms.document.create')
@@ -23,8 +24,9 @@
 	async function load() {
 		try {
 			devices = (await deviceApi.list()).items;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loaded = true;
 		}
@@ -55,8 +57,9 @@
 		<Card.Description>{t('devices.description')}</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-4">
-		<ErrorBanner message={error} />
-		{#if loaded && devices.length === 0 && !error}
+		<ErrorBanner message={loadError} onRetry={load} />
+<ErrorBanner message={error} />
+		{#if loaded && devices.length === 0 && !error && !loadError}
 			<p class="text-muted-foreground text-sm" data-testid="device-empty">{t('devices.empty')}</p>
 		{/if}
 		<ul class="divide-y" data-testid="device-list">

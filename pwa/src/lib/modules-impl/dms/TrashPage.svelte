@@ -3,6 +3,7 @@
 	import { ApiError, dmsAdminApi, dmsApi, type DmsDeletionLogEntry, type DmsDocument, type DmsRetention } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format';
@@ -40,6 +41,8 @@
 	const showTypeHint = $derived(docs.some((d) => periodByType(retention[d.id])));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+	let logError = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let busyId = $state<string | null>(null);
 	let extendDate = $state<Record<string, string>>({});
@@ -69,6 +72,7 @@
 		const mine = ++seq;
 		loading = true;
 		error = null;
+		loadError = null;
 		try {
 			const page = await dmsApi.documents(tenantId, { trashed: true, cursor: reset ? null : nextCursor, limit: 25 });
 			if (mine !== seq) return;
@@ -76,7 +80,7 @@
 			nextCursor = page.next_cursor ?? null;
 			void loadRetention(page.items);
 		} catch (e) {
-			if (mine === seq) error = errorMessage(e);
+			if (mine === seq) loadError = errorMessage(e);
 		} finally {
 			if (mine === seq) loading = false;
 		}
@@ -88,8 +92,9 @@
 			const page = await dmsAdminApi.deletionLog(tenantId, more ? logCursor : null);
 			log = more ? [...log, ...page.items] : page.items;
 			logCursor = page.next_cursor ?? null;
+			logError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			logError = errorMessage(e);
 		}
 	}
 
@@ -164,11 +169,13 @@
 	<p class="text-muted-foreground mt-1 text-[13px]" data-testid="trash-gobd">{tx('dms.trash.gobdNote')}</p>
 </PageHeader>
 
+<ErrorBanner message={loadError ?? logError} onRetry={() => (void load(true), void loadLog())} />
 <ErrorBanner message={error} />
 {#if notice}<p role="status" class="mb-3 text-sm" data-testid="trash-notice">{notice}</p>{/if}
 
 {#if loading && docs.length === 0}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && docs.length === 0}
 {:else if docs.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="trash-empty">{tx('dms.list.trashEmpty')}</p>
 {:else}
@@ -184,7 +191,7 @@
 			<li class="bg-card rounded-[10px] border p-4" data-testid="trash-row" data-can-purge={r?.can_purge ?? false}>
 				<div class="flex flex-wrap items-start justify-between gap-3">
 					<div class="min-w-0">
-						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${doc.id}`} data-testid="trash-doc-title">{doc.title}</a>
+						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${doc.id}`} data-touch data-testid="trash-doc-title">{doc.title}</a>
 						<p class="text-muted-foreground text-xs">
 							{tx('dms.trash.trashedAt', { date: doc.trashed_at ? formatDateTime(doc.trashed_at, i18n.locale) : '' })}
 							· {tx('dms.trash.reasonLabel')}: {doc.trash_reason ?? ''}
@@ -249,6 +256,7 @@
 {/if}
 {#if !canPurge}<p class="text-muted-foreground mt-3 text-xs" data-testid="trash-owner-only">{tx('dms.trash.ownerOnly')}</p>{/if}
 
+{#if !logError || log.length > 0}
 <h2 class="mt-8 mb-2 panel-title">{tx('dms.trash.logTitle')}</h2>
 <p class="text-muted-foreground mb-2 text-xs">{tx('dms.trash.logIntro')}</p>
 {#if log.length === 0}
@@ -286,6 +294,7 @@
 	{#if logCursor}
 		<p class="mt-3 text-center"><Button type="button" variant="outline" onclick={() => loadLog(true)} data-testid="deletion-log-more">{tx('dms.list.more')}</Button></p>
 	{/if}
+{/if}
 {/if}
 
 <ConfirmDialog

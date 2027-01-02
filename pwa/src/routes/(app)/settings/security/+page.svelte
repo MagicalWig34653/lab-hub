@@ -17,6 +17,7 @@
 	let name = $state('');
 	let pending = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let removing = $state<PasskeyInfo | null>(null);
 	let removeBusy = $state(false);
 	let removeError = $state<string | null>(null);
@@ -24,9 +25,10 @@
 	async function load() {
 		try {
 			passkeys = (await meApi.passkeys()).items;
+			loadError = null;
 			return passkeys;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 			return null;
 		}
 	}
@@ -79,7 +81,8 @@
 	<Card.Root>
 		<Card.Header><Card.Title><h2 class="panel-title">{t('passkeys.title')}</h2></Card.Title></Card.Header>
 		<Card.Content class="space-y-4">
-			<ErrorBanner message={error} />
+			<ErrorBanner message={loadError} onRetry={load} />
+<ErrorBanner message={error} />
 			<ul class="divide-y" data-testid="passkey-list">
 				{#each passkeys as passkey (passkey.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -105,7 +108,7 @@
 					</li>
 				{/each}
 			</ul>
-			{#if passkeys.length <= 1}
+			{#if passkeys.length === 1}
 				<p class="text-muted-foreground text-xs">{t('passkeys.lastHint')}</p>
 			{/if}
 			<form class="flex flex-wrap items-end gap-2" onsubmit={add}>

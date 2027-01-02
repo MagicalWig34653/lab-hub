@@ -4,6 +4,7 @@
 	import { ApiError, dmsAdminApi, type DmsMaster, type MasterResource } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, tx } from '#lib/i18n/index.svelte';
@@ -95,6 +96,7 @@
 	let groups = $state<DmsMaster[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let saved = $state(false);
 	/** `undefined`: no form; `null`: creating; a row: editing it. */
 	let editing = $state<DmsMaster | null | undefined>(undefined);
@@ -116,13 +118,14 @@
 		const mine = ++seq;
 		loading = true;
 		error = null;
+		loadError = null;
 		try {
 			const result = await dmsAdminApi.masters(tenantId, active);
 			if (active === 'tags') groups = (await dmsAdminApi.masters(tenantId, 'tag-groups').catch(() => ({ items: [] }))).items;
 			if (mine !== seq) return;
 			items = result.items;
 		} catch (e) {
-			if (mine === seq) error = errorMessage(e);
+			if (mine === seq) loadError = errorMessage(e);
 		} finally {
 			if (mine === seq) loading = false;
 		}
@@ -241,6 +244,7 @@
 	{/each}
 </div>
 
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 {#if saved}<p role="status" class="mb-3 text-sm" data-testid="masters-saved">{tx('dms.masters.saved')}</p>{/if}
 {#if active === 'tags'}<p class="text-muted-foreground mb-3 text-xs" data-testid="masters-merge-note">{tx('dms.masters.mergeNote')}</p>{/if}
@@ -296,7 +300,8 @@
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && items.length === 0}
 {:else if items.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="masters-empty">{tx('dms.masters.empty')}</p>
 {:else}

@@ -19,6 +19,7 @@
 
 	let members = $state<Member[]>([]);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	/** The companies page links here with `?invite=owner` right after a company was created. */
 	let inviteRole = $state<Role>(page.url.searchParams.get('invite') === 'owner' ? 'owner' : 'member');
 	let invitation = $state<{ created: InvitationCreated; link: string } | null>(null);
@@ -46,10 +47,10 @@
 	async function load(tenant: string) {
 		try {
 			const items = (await tenantApi.members(tenant)).items;
-			if (tenant === workspace.activeId) members = items;
+			if (tenant === workspace.activeId) (members = items), (loadError = null);
 			return items;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 			return null;
 		}
 	}
@@ -141,14 +142,17 @@
 
 <svelte:head><title>{t('settings.members')} · {t('app.name')}</title></svelte:head>
 
-{#if !canRead}
+{#if workspace.error}
+	<!-- the shell reports the failed load -->
+{:else if !canRead}
 	<Alert.Root data-testid="members-forbidden"><Alert.Description>{t('error.forbidden')}</Alert.Description></Alert.Root>
 {:else}
 	<div class="space-y-6">
 		<Card.Root>
 			<div class="sr-only"><h2>{t('members.title')}</h2></div>
 			<Card.Content class="space-y-4">
-				<ErrorBanner message={error} />
+				<ErrorBanner message={loadError} onRetry={() => workspace.activeId && load(workspace.activeId)} />
+<ErrorBanner message={error} />
 				<ul class="divide-y" data-testid="member-list">
 					{#each members as member (member.user_id)}
 						<li class="flex flex-wrap items-center justify-between gap-2 py-2" data-handle={member.handle}>

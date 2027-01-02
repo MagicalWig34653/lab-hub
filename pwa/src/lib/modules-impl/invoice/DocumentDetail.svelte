@@ -312,7 +312,7 @@
 	}
 </script>
 
-<ErrorBanner message={error} />
+<ErrorBanner message={error} onRetry={doc ? undefined : load} />
 <div bind:this={warnings}>
 {#if changed && doc?.status === 'draft'}
 	<div role="alert" class="mb-4 rounded-lg bg-warning px-3 py-3 text-sm text-warning-foreground" data-testid="invoice-changed">

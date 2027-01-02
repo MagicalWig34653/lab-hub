@@ -3,6 +3,7 @@
 	import { dmsSourcesApi, type DmsSource, type DmsSourceTest } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
@@ -22,6 +23,7 @@
 	let sources = $state<DmsSource[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	/** `undefined`: list; otherwise the editor (new: `source` null). */
 	let editing = $state<{ kind: SourceKind; source: DmsSource | null } | undefined>(undefined);
 	let saved = $state<string | null>(null);
@@ -36,9 +38,9 @@
 		loading = sources.length === 0;
 		try {
 			sources = (await dmsSourcesApi.list(tenantId)).items;
-			error = null;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -126,11 +128,13 @@
 			{/if}
 		{/snippet}
 	</PageHeader>
+	<ErrorBanner message={loadError} onRetry={load} />
 	<ErrorBanner message={error} />
 	{#if saved}<p role="status" class="mb-3 text-sm" data-testid="source-saved">{tx('dms.sources.saved', { name: saved })}</p>{/if}
 
 	{#if loading}
-		<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+		<Skeleton />
+	{:else if loadError && sources.length === 0}
 	{:else if sources.length === 0 && !error}
 		<p class="panel text-muted-foreground text-center text-sm" data-testid="sources-empty">{tx('dms.sources.empty')}</p>
 	{:else}

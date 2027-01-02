@@ -5,6 +5,7 @@
 	import ConnectedClients from '#lib/components/app/ConnectedClients.svelte';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { formatDateTime } from '#lib/format';
@@ -18,6 +19,7 @@
 	const activeTenantName = $derived(tenantName(workspace.activeId));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let name = $state('');
 	let days = $state('365');
 	let scope = $state<'upload' | 'bridge' | 'mcp'>('upload');
@@ -43,9 +45,9 @@
 	async function load() {
 		try {
 			tokens = (await apiTokenApi.list()).items;
-			error = null;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -111,8 +113,9 @@
 </script>
 
 <PageHeader title={tx('dms.tokens.title')} lead={tx('dms.tokens.intro')} testid="tokens-title">
-	<p class="mt-1 text-sm"><a class="text-ui-accent-ink underline" href="/dms/scanner" data-testid="tokens-to-scanner">{tx('dms.tokens.toScanner')}</a></p>
+	<p class="mt-1 text-sm"><a class="text-ui-accent-ink underline" href="/dms/scanner" data-touch data-testid="tokens-to-scanner">{tx('dms.tokens.toScanner')}</a></p>
 </PageHeader>
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 
 {#if fresh}
@@ -158,7 +161,8 @@
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && tokens.length === 0}
 {:else if tokens.length === 0}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="tokens-empty">{tx('dms.tokens.empty')}</p>
 {:else}

@@ -3,6 +3,7 @@
 	import { onDestroy } from 'svelte';
 	import { dmsAdminApi, type DmsExport, type DmsExportParams } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format';
@@ -33,6 +34,7 @@
 	let loading = $state(true);
 	let starting = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let dateFrom = $state('');
 	let dateTo = $state('');
 	let typeId = $state('');
@@ -44,9 +46,9 @@
 	async function load() {
 		try {
 			jobs = (await dmsAdminApi.exports(tenantId)).items;
-			error = null;
+			loadError = null;
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -99,6 +101,7 @@
 <PageHeader title={tx('dms.exports.title')} lead={tx('dms.exports.intro')} testid="exports-title">
 	<p class="text-muted-foreground mt-1 text-[13px]">{tx('dms.exports.gobdNote')}</p>
 </PageHeader>
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 
 <form onsubmit={start} class="mb-5 flex flex-wrap items-end gap-3 panel" data-testid="export-form">
@@ -123,7 +126,8 @@
 <p class="text-muted-foreground mb-3 text-xs" data-testid="export-retention-note">{tx('dms.exports.retentionNote')}</p>
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && jobs.length === 0}
 {:else if jobs.length === 0}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="exports-empty">{tx('dms.exports.empty')}</p>
 {:else}

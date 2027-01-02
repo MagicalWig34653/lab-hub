@@ -20,6 +20,7 @@
 	async function loadStatus() {
 		try {
 			remaining = (await meApi.recoveryCodeStatus()).remaining;
+			error = null;
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -101,9 +102,13 @@
 			</label>
 			<Button disabled={!confirmed} onclick={done} data-testid="recovery-done">{t('recovery.done')}</Button>
 		{:else}
-			<p class="text-sm" data-testid="recovery-remaining">
-				{remaining === null ? t('common.loading') : t('recovery.remaining', { count: remaining })}
-			</p>
+			{#if remaining === null && error}
+				<Button variant="outline" size="sm" onclick={() => void loadStatus()} data-testid="error-retry">{t('common.retry')}</Button>
+			{:else}
+				<p class="text-sm" data-testid="recovery-remaining">
+					{remaining === null ? t('common.loading') : t('recovery.remaining', { count: remaining })}
+				</p>
+			{/if}
 			{#if confirmReplace}
 				<Alert.Root variant="destructive"><Alert.Description>{t('recovery.replaceWarning')}</Alert.Description></Alert.Root>
 			{/if}

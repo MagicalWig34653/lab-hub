@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { ApiError, dmsImportApi, type DmsImport, type DmsImportReport } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import Skeleton from '#lib/components/app/Skeleton.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -26,6 +27,7 @@
 	let loading = $state(true);
 	let starting = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 	let formError = $state<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
@@ -60,10 +62,10 @@
 			const { items } = await dmsImportApi.list(tenantId);
 			if (requested !== version) return schedule(500);
 			runs = items;
-			error = null;
+			loadError = null;
 			await loadReport();
 		} catch (e) {
-			error = errorMessage(e);
+			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
@@ -130,6 +132,7 @@
 </script>
 
 <PageHeader title={tx('dms.import.title')} lead={tx('dms.import.intro')} testid="import-title" />
+<ErrorBanner message={loadError} onRetry={load} />
 <ErrorBanner message={error} />
 
 {#if canManage}
@@ -200,7 +203,8 @@
 
 <h2 class="panel-title mb-2">{tx('dms.import.runs')}</h2>
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<Skeleton />
+{:else if loadError && runs.length === 0}
 {:else if runs.length === 0}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="import-empty">{tx('dms.import.empty')}</p>
 {:else}
