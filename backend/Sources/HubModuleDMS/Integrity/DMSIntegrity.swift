@@ -82,6 +82,14 @@ enum DMSIntegrity {
         try await s.raw("SELECT \(unsafeRaw: columns) FROM dms_integrity_runs WHERE tenant_id = \(bind: tenant) ORDER BY created_at DESC, id DESC LIMIT 50").all().map(out)
     }
 
+    /// Closes runs whose job failed for good without the handler finishing them (crash loop). Also catches rows stuck from earlier.
+    static func closeAbandoned(on s: any SQLDatabase) async throws {
+        try await s.raw("""
+            UPDATE dms_integrity_runs r SET state = 'error', error_code = 'run_aborted', finished_at = now()
+            FROM jobs j WHERE r.job_id = j.id AND j.kind = \(bind: kind) AND j.state = 'failed_permanent' AND r.state IN ('queued', 'running')
+            """).run()
+    }
+
     // MARK: Handler
 
     static func handler(storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
