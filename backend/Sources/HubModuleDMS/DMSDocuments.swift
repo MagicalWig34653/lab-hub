@@ -19,7 +19,7 @@ enum DMSDocuments {
         d.id, d.title, d.doc_date::text AS doc_date, d.received_at, d.document_type_id, d.storage_path_id, d.folder_id,
         (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
            AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
-        d.asn, d.status, d.trashed_at, d.trash_reason, d.created_by, d.created_at, d.updated_at, d.rev, d.source,
+        d.asn, d.status, d.done_at, d.trashed_at, d.trash_reason, d.created_by, d.created_at, d.updated_at, d.rev, d.source,
         (SELECT count(*) FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open')::int AS open_suggestions,
         EXISTS (SELECT 1 FROM dms_document_files tf WHERE tf.tenant_id = d.tenant_id AND tf.document_id = d.id AND tf.role = 'thumbnail') AS has_thumbnail
         """
@@ -51,6 +51,7 @@ enum DMSDocuments {
             created_at: iso(try r.decode(column: "created_at", as: Date.self)), updated_at: iso(try r.decode(column: "updated_at", as: Date.self)),
             rev: Int(try r.decode(column: "rev", as: Int32.self)), source: try r.decode(column: "source", as: String.self),
             open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self))
+        out.done_at = try r.decode(column: "done_at", as: Date?.self).map(iso)
         out.extraction = try extractionSummary(r)
         return out
     }
@@ -390,7 +391,7 @@ enum DMSDocuments {
         }
     }
 
-    private static func setCorrespondent(_ id: UUID, to contact: UUID?, tenant: UUID, actor: UUID, requestID: String, db: any Database, s: any SQLDatabase) async throws {
+    static func setCorrespondent(_ id: UUID, to contact: UUID?, tenant: UUID, actor: UUID, requestID: String, db: any Database, s: any SQLDatabase) async throws {
         if let contact, !(try await ContactService.exists(contact, tenant: tenant, on: s)) { throw DMSError.invalid("correspondent_id", "unknown") }
         let current = try await LinkService.list(tenant: tenant, type: "dms.document", id: id, includeRemoved: false, on: db)
             .filter { $0.from_type == "dms.document" && $0.to_type == "contact" && $0.kind == correspondentKind }

@@ -66,6 +66,10 @@ struct DMSStatsOut: Content, Sendable, Equatable {
     let overdue: Int
     /// Dokumente, die in den letzten 7 Tagen eingegangen sind (Datenbankzeit).
     let new_last_7_days: Int
+    /// Documents without a folder: the one number of the inbox (card E6DED770).
+    let inbox: Int
+    /// Open due dates up to `today`.
+    let due: Int
 }
 
 enum DMSStats {
@@ -79,10 +83,13 @@ enum DMSStats {
               (SELECT count(*) FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL
                  AND EXISTS (SELECT 1 FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open'))::bigint AS open_suggestions,
               (SELECT count(*) FROM dms_documents d JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
-                 WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND x.kind <> 'contract' AND x.due_date < COALESCE(\(bind: today)::text::date, current_date))::bigint AS overdue,
+                 WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND x.kind <> 'contract' AND d.done_at IS NULL AND x.due_date < COALESCE(\(bind: today)::text::date, current_date))::bigint AS overdue,
+              (SELECT count(*) FROM dms_documents d JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
+                 WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND x.kind <> 'contract' AND d.done_at IS NULL AND x.due_date <= COALESCE(\(bind: today)::text::date, current_date))::bigint AS due,
+              (SELECT count(*) FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND d.folder_id IS NULL)::bigint AS inbox,
               (SELECT count(*) FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND d.created_at >= now() - interval '7 days')::bigint AS new_last_7_days
             """).first()!
         func n(_ c: String) throws -> Int { Int(try row.decode(column: c, as: Int64.self)) }
-        return DMSStatsOut(queued: try n("queued"), failed: try n("failed"), open_suggestions: try n("open_suggestions"), overdue: try n("overdue"), new_last_7_days: try n("new_last_7_days"))
+        return DMSStatsOut(queued: try n("queued"), failed: try n("failed"), open_suggestions: try n("open_suggestions"), overdue: try n("overdue"), new_last_7_days: try n("new_last_7_days"), inbox: try n("inbox"), due: try n("due"))
     }
 }

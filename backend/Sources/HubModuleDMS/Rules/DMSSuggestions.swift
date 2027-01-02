@@ -57,7 +57,7 @@ enum DMSSuggestions {
         var rule: UUID?
     }
 
-    static let kinds: Set<String> = ["correspondent", "type", "tag", "date", "title", "path", "folder", "amount", "note"]
+    static let kinds: Set<String> = ["correspondent", "type", "tag", "date", "title", "path", "folder", "amount", "note", "done"]
 
     /// Liste für den Mandanten oder ein Dokument. Papierkorb-Dokumente erscheinen nicht. Reihenfolge: Dokument-bezogene Anzeige zuerst nach Konfidenz wäre nicht cursorfähig,
     /// daher `(created_at, id)`; die Oberfläche sortiert die Seite nach `confidence`.
@@ -215,6 +215,8 @@ enum DMSSuggestions {
         case "note":
             guard let body = value["body"], noteBody(body) else { throw stale }
             try await s.raw("INSERT INTO dms_document_notes (tenant_id, document_id, body, created_by) VALUES (\(bind: tenant), \(bind: document), \(bind: body), \(bind: actor))").run()
+        case "done":
+            try await s.raw("UPDATE dms_documents SET done_at = COALESCE(done_at, now()), done_by = COALESCE(done_by, \(bind: actor)) WHERE tenant_id = \(bind: tenant) AND id = \(bind: document)").run()
         default:
             throw stale
         }

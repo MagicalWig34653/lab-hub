@@ -947,6 +947,7 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSChangeFeed().revert(on: app1.db(.psql)) // WP-AB2: Log und Trigger auf DMS-Tabellen
         try await CreateDMSExportExpiry().revert(on: app1.db(.psql)) // WP-PA7: Zustand `expired` an dms_exports
         try await CreateDMSScanBridge().revert(on: app1.db(.psql)) // WP-BR1: Bridge, Geräte, Aufträge (verweist auf api_tokens und users)
+        try await CreateDMSInbox().revert(on: app1.db(.psql))   // card E6DED770: refers to documents, sources and suggestions
         try await CreateDMSDocumentSource().revert(on: app1.db(.psql)) // WP-D9: Quelle, Indizes
         try await CreateDMSExtraction().revert(on: app1.db(.psql)) // WP-D7: Extraktion, Outbox, Quelle `extraction`
         try await CreateDMSImport().revert(on: app1.db(.psql))    // WP-D6: Laeufe, Idempotenz-Zuordnung, Befunde, Notizen

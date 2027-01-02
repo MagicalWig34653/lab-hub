@@ -56,7 +56,7 @@ package enum ToolProcess {
     /// (Linux: `timeout(1)` mit TERM, nach 5 s KILL, Exit 124 oder Signal 9; Swift-Zeitgeber als Rückfall nach timeout + 10 s).
     /// `inheritEnvironment: false`: der Prozess sieht nur `PATH` und `environment` (keine Zugangsdaten des Hubs).
     package static func run(_ executable: String, _ arguments: [String], workDir: URL, timeout: TimeInterval, memoryBytes: Int64? = nil,
-                    environment: [String: String] = [:], inheritEnvironment: Bool = true, maxCapture: Int = 4 << 20) async throws -> ToolProcessResult {
+                    environment: [String: String] = [:], inheritEnvironment: Bool = true, maxCapture: Int = 4 << 20, stdin: Data? = nil) async throws -> ToolProcessResult {
         let id = UUID().uuidString
         let outURL = workDir.appendingPathComponent(".out-\(id)"), errURL = workDir.appendingPathComponent(".err-\(id)")
         guard FileManager.default.createFile(atPath: outURL.path, contents: nil), FileManager.default.createFile(atPath: errURL.path, contents: nil)
@@ -81,9 +81,16 @@ package enum ToolProcess {
         var env = inheritEnvironment ? own : own.filter { $0.key == "PATH" }
         for (k, v) in environment { env[k] = v }
         p.environment = env
-        p.standardOutput = outHandle; p.standardError = errHandle; p.standardInput = FileHandle.nullDevice
+        p.standardOutput = outHandle; p.standardError = errHandle
+        // `stdin` is for secrets: a pipe, never a file or an argument. Small input only (it fits the pipe buffer).
+        let pipe = stdin.map { _ in Pipe() }
+        if let pipe { p.standardInput = pipe } else { p.standardInput = FileHandle.nullDevice }
         p.terminationHandler = { _ in running.markFinished() }
         do { try p.run() } catch { throw ToolProcessError.launchFailed("\(error)") }
+        if let pipe, let stdin {
+            try? pipe.fileHandleForWriting.write(contentsOf: stdin)
+            try? pipe.fileHandleForWriting.close()
+        }
 
         let started = Date()
         let timedOut = TimeoutFlag()

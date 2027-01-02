@@ -119,7 +119,14 @@ enum DMSOCR {
         guard let file = try await s.raw("""
             SELECT sha256, mime FROM dms_document_files WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) AND role = 'original'
             """).first() else { try await giveUp(item, tenant: tenant, code: "original_missing", job: job, permanent: true, on: s); throw PermanentJobError(code: "original_missing") }
-        let sha = try file.decode(column: "sha256", as: String.self), mime = try file.decode(column: "mime", as: String.self)
+        var sha = try file.decode(column: "sha256", as: String.self), mime = try file.decode(column: "mime", as: String.self)
+        // Card E6DED770: a PDF unlocked with its password is read from the unlocked copy, which only exists then before the first result
+        var isUnlocked = false
+        if let unlocked = try await s.raw("SELECT sha256 FROM dms_document_files WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) AND role = 'archive'").first() {
+            sha = try unlocked.decode(column: "sha256", as: String.self)
+            mime = "application/pdf"
+            isUnlocked = true
+        }
 
         let workDir = URL(fileURLWithPath: tempRoot, isDirectory: true).appendingPathComponent("lh-ocr-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -148,7 +155,7 @@ enum DMSOCR {
 
         // Archivdatei in den Objektspeicher (inhaltsadressiert, idempotent), danach alles Weitere in einer Transaktion
         let archive: StoredObject?
-        if let url = extraction.archive {
+        if let url = extraction.archive, !isUnlocked {
             archive = try await store.put(tenant: tenant, stream: try DMSFiles.stream(url), expectedSHA256: nil)
         } else { archive = nil }
         guard let database = s as? any Database else { throw OCRFailure(code: "database_unavailable", permanent: false) }

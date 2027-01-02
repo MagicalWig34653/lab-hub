@@ -27,7 +27,7 @@ final class DMSInboxTests: DMSRulesTestBase, @unchecked Sendable {
     }
     private func sender(_ w: World, _ name: String) async throws -> String { try await makeContact(w, ["kind": "organization", "display_name": name]) }
     /// Uploads do not wait for a worker here: the ingest items are closed, as after reading.
-    private func markRead() async throws { try await db.raw("UPDATE dms_ingest_items SET state = 'done', attempts = 1 WHERE state <> 'done'").run() }
+    private func markRead() async throws { try await db.raw("UPDATE dms_ingest_items SET state = 'done' WHERE state <> 'done'").run() }
 
     private func inbox(_ w: World, token: String? = nil, query: String = "") async throws -> [String: Any] {
         let r = try await call(app2, .GET, api(w) + "/inbox" + query, token: token ?? w.alice.token)
@@ -264,7 +264,7 @@ final class DMSInboxTests: DMSRulesTestBase, @unchecked Sendable {
         let second = r.json["id"] as? String ?? ""
         let broken = try await document(w, "kaputt")
         try await markRead()
-        try await db.raw("UPDATE dms_ingest_items SET state = 'failed_permanent', last_error = 'input_invalid' WHERE document_id = \(bind: UUID(uuidString: broken))").run()
+        try await db.raw("UPDATE dms_ingest_items SET state = 'failed_permanent', error_code = 'input_invalid', resume_state = 'ocr_queued' WHERE document_id = \(bind: UUID(uuidString: broken))").run()
         let value = try await inbox(w)
         XCTAssertTrue(same((entry(value, second)["duplicate"] as? [String: Any])?["document_id"], first), "\(value)")
         XCTAssertEqual(entry(value, broken)["group"] as? String, "unreadable")
