@@ -2523,7 +2523,7 @@ paths:
       operationId: getDmsDocumentExtraction
       summary: Dokumentart und Fakten eines Dokuments (WP-D7, Berechtigung dms.document.read); ohne Extraktion 404
       description: |
-        Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
+        Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
         facts mit Typ, Wert (Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd, IBAN/USt-ID kompakt), Konfidenz, Begruendung und Fundstelle (offset, length, excerpt).
         Nur fuer kind=invoice liefert invoice das typisierte Faktenprofil (Grundlage der Eingangsrechnung-Vorschlaege, WP X1). Nichts wird angewendet, Vorschlaege stehen unter suggestions.
       security: [{ bearer: [] }, { cookie: [] }]
@@ -7454,7 +7454,7 @@ components:
     # --- WP-D7 ---
     DmsDocumentKind:
       type: string
-      enum: [invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other]
+      enum: [invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other]
     DmsFact:
       type: object
       required: [type, value, confidence, reason]
