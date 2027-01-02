@@ -1433,7 +1433,7 @@ export interface paths {
         head?: never;
         /**
          * Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
-         * @description Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
+         * @description Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge). amount, currency, due_date und reference sind eigene Werte, die ueber den erkannten stehen; null kehrt zum erkannten zurueck. currency nur zusammen mit amount (ohne eigene oder erkannte Waehrung EUR). Bei einem fuer einen Beleg abgelegten Dokument (filed_record) sind diese vier Felder 409 document_linked.
          */
         patch: operations["updateDmsDocument"];
         trace?: never;
@@ -2755,7 +2755,7 @@ export interface paths {
          *     max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
          *     {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
          *     Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
-         *     Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+         *     Ohne include_existing_mails bleibt draussen, was beim ersten Lauf nach dem Speichern schon passt (last_stats.existing = beiseitegelassen; rule_waiting = dieser Lauf steht noch aus). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
          *     (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
          *     kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
          *     Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -5460,6 +5460,8 @@ export interface components {
          * @description Ergebnis des deterministischen Extraktors (alle Dokumentarten). amount/currency/extracted_date/due_date/reference sind die Uebersichtswerte
          *     (Brutto- bzw. Gesamtbetrag, Belegdatum, Faelligkeit, Rechnungsnummer bzw. Aktenzeichen) und per Liste filter- und sortierbar.
          *     kind_certain=false: Art unsicher (Score zwischen 0,35 und 0,6).
+         *     Eigene Werte (PATCH des Dokuments) gewinnen auch nach erneutem Lesen; sie stehen in amount/currency/due_date/reference (auch in invoice) und in corrected
+         *     genannt, Filter, Sortierung und Summen rechnen mit ihnen. Wurde nichts gelesen, liefert ein Dokument mit eigenen Werten kind=other, extractor_version 0.
          */
         DmsExtraction: {
             kind: components["schemas"]["DmsDocumentKind"];
@@ -5481,6 +5483,16 @@ export interface components {
             facts?: components["schemas"]["DmsFact"][];
             /** @description Nur bei kind=invoice in der Einzelansicht */
             invoice?: components["schemas"]["DmsInvoiceProfile"];
+            /** @description Welche Werte eigene sind; fehlt ohne eigene Werte */
+            corrected?: ("amount" | "due_date" | "reference")[];
+            /** @description Nur in der Einzelansicht eines gelesenen Dokuments mit eigenen Werten - die erkannten Werte */
+            detected?: {
+                amount?: string | null;
+                currency?: string | null;
+                /** Format: date */
+                due_date?: string | null;
+                reference?: string | null;
+            };
         };
         /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
         DmsSavedViewFilter: {
@@ -5874,7 +5886,7 @@ export interface components {
             sha256?: string | null;
             /** @description SHA-256 der manifest.json im ZIP */
             manifest_sha256?: string | null;
-            /** @description integrity_failed, export_too_large, export_failed */
+            /** @description integrity_failed, export_too_large, export_failed, store_unavailable, storage_quota_exceeded */
             error_code?: string | null;
             /**
              * Format: date-time
@@ -6390,6 +6402,8 @@ export interface components {
             last_stats?: {
                 [key: string]: number;
             } | null;
+            /** @description der erste Lauf der Mailtext-Regel steht noch aus; er legt beiseite, was bis dahin passt */
+            rule_waiting: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -10657,6 +10671,13 @@ export interface operations {
                     fields?: {
                         [key: string]: unknown;
                     };
+                    /** @description Dezimalzahl mit Punkt, hoechstens zwei Nachkommastellen */
+                    amount?: string | null;
+                    /** @description ISO-Code, nur zusammen mit amount */
+                    currency?: string | null;
+                    /** Format: date */
+                    due_date?: string | null;
+                    reference?: string | null;
                 };
             };
         };

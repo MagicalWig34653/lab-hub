@@ -153,7 +153,7 @@ enum DMSAutoFolders {
             let p = params(folder.filter, today: try await today(raw, on: s), tenant: tenant, page: HubPageRequest(limit: 1, cursor: nil))
             let rows = try await s.raw("""
                 WITH hits AS (\(DMSSearch.hitsSQL(p))), g AS (SELECT \(unsafeRaw: by.map(expression) ?? "NULL::text") AS key, count(*)::bigint AS n
-                  FROM hits h JOIN dms_documents d ON d.id = h.id LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id GROUP BY 1)
+                  FROM hits h JOIN dms_documents d ON d.id = h.id \(unsafeRaw: DMSDocuments.extractionJoin) GROUP BY 1)
                 SELECT g.key, g.n, CASE \(bind: by)::text
                   WHEN 'type' THEN (SELECT t.name FROM dms_document_types t WHERE t.tenant_id = \(bind: tenant) AND t.id::text = g.key)
                   WHEN 'correspondent' THEN (SELECT c.display_name FROM contacts c WHERE c.tenant_id = \(bind: tenant) AND c.id::text = g.key)

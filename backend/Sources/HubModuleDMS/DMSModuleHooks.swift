@@ -5,7 +5,7 @@ import HubCore
 // WP-ST2: Was der Kern früher beim Namen kannte, liefert das DMS-Modul über die Haken von `HubModule`: Job-Handler (vorher `WorkerHandlers`),
 // OCR-Vorabprüfung (vorher `WorkerCommand`), den Token-Scope `dms.upload` (vorher `ApiTokens.scopes`) und den Link-Schutz (vorher `LinkService`, WP-H14).
 extension DMSModule {
-    public var tokenScopes: [String] { ["dms.upload", "dms.scan.bridge", "dms.read", "dms.suggest"] }
+    public var tokenScopes: [String] { ["dms.upload", "dms.scan.bridge", "dms.read", "dms.suggest", "dms.write"] }
 
     public func jobHandlers(environment: [String: String]) -> [String: JobHandler] {
         var map: [String: JobHandler] = [:]
@@ -51,9 +51,13 @@ extension DMSModule {
                     try await DMSImport.sweepOrphans(s)
                     try await DMSImportFollowUp.run(on: s)
                 },
-                DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
-                DMSExport.advisorKind: { s in try await DMSExport.discardFailedAdvisorReports(on: s) },
+                DMSIntegrity.kind: { s in
+                    try await DMSIntegrity.closeAbandoned(on: s)
+                    try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s)
+                },
+                DMSExport.advisorKind: { s in try await DMSExport.closeAbandoned(on: s) },
                 DMSExport.kind: { s in
+                    try await DMSExport.closeAbandoned(on: s)
                     try await DMSExportExpiry.run(retentionDays: exportDays, config: { try ObjectStoreConfig.fromEnvironment(environment) }, on: s)
                     try await DMSChangeFeed.feed.purgeDeleteMarkers(retentionDays: changeDays, on: s)
                 }]

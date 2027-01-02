@@ -107,16 +107,20 @@ struct DMSExtractionOut: Content, Sendable {
     let kind_score: Double
     let kind_certain: Bool
     let extractor_version: Int
-    let amount: String?
-    let currency: String?
+    var amount: String?
+    var currency: String?
     let extracted_date: String?
-    let due_date: String?
-    let reference: String?
+    var due_date: String?
+    var reference: String?
     let updated_at: String
     /// Nur in der Detailansicht und unter `documents/{id}/extraction`.
     var reasons: [String]?
     var facts: [DMSFactOut]?
     var invoice: InvoiceProfile?
+    /// Card 19349F2B: which of `amount`, `due_date`, `reference` are own values.
+    var corrected: [String]?
+    /// Single view only, when something is corrected: what was recognised.
+    var detected: DMSDetectedValues?
 }
 
 extension FactSource: @unchecked Sendable {}
@@ -306,7 +310,7 @@ enum DMSExtraction {
             _ = try await run(document: document, tenant: tenant, text: try t.decode(column: "text", as: String.self), requestID: requestID, actor: actor, rerun: true, einvoice: einvoice, on: tx)
             try await DMSImportStatus.settle(document, tenant: tenant, on: s)
             guard let f = try await loadFacts(document: document, tenant: tenant, on: s) else { throw DMSError.notFound }
-            return out(f, detail: true)
+            return try await DMSCorrections.detail(f, tenant: tenant, on: s)
         }
     }
 }

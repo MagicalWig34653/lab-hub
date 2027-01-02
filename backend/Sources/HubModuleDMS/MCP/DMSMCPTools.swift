@@ -5,7 +5,8 @@ import HubCore
 import Crypto
 
 // MCP-Werkzeuge des DMS (Karte 7D0C2DE4). Reine Adapter: Suche, Dokument, Vorschlagsliste und Vorschlag anlegen laufen über dieselben Dienste wie die Routen
-// (`DMSSearch`, `DMSDocuments`, `DMSSuggestions`). Gelesen wird mit `dms.read`, vorgeschlagen mit `dms.suggest`; es gibt weder Löschen noch Annehmen noch Rechte.
+// (`DMSSearch`, `DMSDocuments`, `DMSSuggestions`). Gelesen wird mit `dms.read`, vorgeschlagen mit `dms.suggest`; mit `dms.write` (card 19349F2B) setzt ein Client
+// die eigenen Werte eines Dokuments wie ein Mensch. Es gibt weder Löschen noch Annehmen noch Rechte.
 
 struct MCPSearchItem: Encodable {
     let id: UUID, title: String, doc_date: String?, status: String, created_at: String, score: Double, snippet: String?
@@ -20,7 +21,7 @@ struct MCPTextResult: Encodable {
 }
 
 enum DMSMCP {
-    static let readScope = "dms.read", suggestScope = "dms.suggest"
+    static let readScope = "dms.read", suggestScope = "dms.suggest", writeScope = "dms.write"
     static let defaultLimit = 20, maxLimit = 50, defaultTextChars = 20_000, maxTextChars = 100_000
 
     private static func page(_ a: MCPArguments) throws -> HubPageRequest {
@@ -29,7 +30,31 @@ enum DMSMCP {
         return HubPageRequest(limit: limit, cursor: cursor)
     }
 
+    static let updateKeys = DMSCorrections.keys.union(["correspondent_id"])
+
     static let tools: [MCPTool] = [
+        MCPTool(name: "dms_update_document", title: "Correct a document",
+                description: "Sets a person's own amount, due date, number or sender of a document. An own value wins over the recognised one, also after reading the document again, "
+                    + "and counts in lists, filters and sums; null returns to the recognised value (sender: removes it). Takes effect at once, so change only what the person asked for.",
+                scope: writeScope, permission: "dms.document.update", readOnly: false, inputSchema: """
+                {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{"document_id":{"type":"string","format":"uuid"},
+                "amount":{"type":["string","null"],"description":"Decimal with a dot and at most two places, e.g. 119.00."},
+                "currency":{"type":["string","null"],"description":"ISO code, only together with amount."},
+                "due_date":{"type":["string","null"],"description":"YYYY-MM-DD."},"reference":{"type":["string","null"],"maxLength":100,"description":"Invoice, contract or policy number."},
+                "correspondent_id":{"type":["string","null"],"format":"uuid","description":"The sender, a contact id (contact_list, contact_create)."},
+                "rev":{"type":"integer","minimum":1,"description":"rev of dms_get_document; the change is refused if the document changed since."}}}
+                """) { ctx, a in
+            try a.only(updateKeys.union(["document_id", "rev"]))
+            let id = try a.requiredUUID("document_id")
+            let changes = a.values(for: updateKeys)
+            guard !changes.isEmpty else { throw DMSError.invalid("document_id", "nothing_to_change") }
+            for (key, value) in changes where !(value is String || value is NSNull) { throw DMSError.invalid(key) }
+            let body: DMSDocumentPatch
+            do { body = try JSONDecoder().decode(DMSDocumentPatch.self, from: try JSONSerialization.data(withJSONObject: changes)) }
+            catch { throw DMSError.invalid("correspondent_id") }
+            return try mcpResult(try await DMSDocuments.patch(id, tenant: ctx.tenant, actor: ctx.user, requestID: ctx.requestID, body: body,
+                                                             ifMatch: try a.int("rev", in: 1...Int(Int32.max)), on: ctx.db))
+        },
         MCPTool(name: "dms_search", title: "Search documents",
                 description: "Full-text search in the tenant's documents (title, metadata, OCR text). Without a query it lists documents, newest first. Returns ids, titles and snippets; use dms_get_document for details.",
                 scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """

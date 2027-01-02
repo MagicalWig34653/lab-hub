@@ -1967,7 +1967,10 @@ paths:
     patch:
       operationId: updateDmsDocument
       summary: Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
-      description: Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
+      description: >-
+        Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
+        amount, currency, due_date und reference sind eigene Werte, die ueber den erkannten stehen; null kehrt zum erkannten zurueck. currency nur zusammen mit amount
+        (ohne eigene oder erkannte Waehrung EUR). Bei einem fuer einen Beleg abgelegten Dokument (filed_record) sind diese vier Felder 409 document_linked.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1988,6 +1991,10 @@ paths:
                 correspondent_id: { type: [string, "null"], format: uuid }
                 tag_ids: { type: array, items: { type: string, format: uuid } }
                 fields: { type: object, additionalProperties: true }
+                amount: { type: [string, "null"], description: "Dezimalzahl mit Punkt, hoechstens zwei Nachkommastellen" }
+                currency: { type: [string, "null"], description: "ISO-Code, nur zusammen mit amount" }
+                due_date: { type: [string, "null"], format: date }
+                reference: { type: [string, "null"], maxLength: 100 }
       responses:
         "200":
           description: Aktualisiertes Dokument
@@ -3937,7 +3944,7 @@ paths:
         max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
         {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
         Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
-        Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+        Ohne include_existing_mails bleibt draussen, was beim ersten Lauf nach dem Speichern schon passt (last_stats.existing = beiseitegelassen; rule_waiting = dieser Lauf steht noch aus). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
         (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
         kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
         Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -7722,6 +7729,8 @@ components:
         Ergebnis des deterministischen Extraktors (alle Dokumentarten). amount/currency/extracted_date/due_date/reference sind die Uebersichtswerte
         (Brutto- bzw. Gesamtbetrag, Belegdatum, Faelligkeit, Rechnungsnummer bzw. Aktenzeichen) und per Liste filter- und sortierbar.
         kind_certain=false: Art unsicher (Score zwischen 0,35 und 0,6).
+        Eigene Werte (PATCH des Dokuments) gewinnen auch nach erneutem Lesen; sie stehen in amount/currency/due_date/reference (auch in invoice) und in corrected
+        genannt, Filter, Sortierung und Summen rechnen mit ihnen. Wurde nichts gelesen, liefert ein Dokument mit eigenen Werten kind=other, extractor_version 0.
       properties:
         kind: { $ref: "#/components/schemas/DmsDocumentKind" }
         kind_score: { type: number, minimum: 0, maximum: 1 }
@@ -7736,6 +7745,15 @@ components:
         reasons: { type: array, items: { type: string }, description: Nur in der Einzelansicht }
         facts: { type: array, items: { $ref: "#/components/schemas/DmsFact" }, description: Nur in der Einzelansicht }
         invoice: { $ref: "#/components/schemas/DmsInvoiceProfile", description: "Nur bei kind=invoice in der Einzelansicht" }
+        corrected: { type: array, items: { type: string, enum: [amount, due_date, reference] }, description: "Welche Werte eigene sind; fehlt ohne eigene Werte" }
+        detected:
+          type: object
+          description: Nur in der Einzelansicht eines gelesenen Dokuments mit eigenen Werten - die erkannten Werte
+          properties:
+            amount: { type: [string, "null"] }
+            currency: { type: [string, "null"] }
+            due_date: { type: [string, "null"], format: date }
+            reference: { type: [string, "null"] }
     DmsSavedViewFilter:
       type: object
       description: >-
@@ -8086,7 +8104,7 @@ components:
         size_bytes: { type: [integer, "null"], format: int64 }
         sha256: { type: [string, "null"], description: "SHA-256 des ZIP" }
         manifest_sha256: { type: [string, "null"], description: "SHA-256 der manifest.json im ZIP" }
-        error_code: { type: [string, "null"], description: "integrity_failed, export_too_large, export_failed" }
+        error_code: { type: [string, "null"], description: "integrity_failed, export_too_large, export_failed, store_unavailable, storage_quota_exceeded" }
         expired_at: { type: [string, "null"], format: date-time, description: "Zeitpunkt, an dem die ZIP-Datei entfernt wurde (Zustand expired)" }
     # --- WP-D3 ---
     DmsRuleCondition:
@@ -8506,7 +8524,7 @@ components:
         lease_seconds: { type: integer }
     DmsSource:
       type: object
-      required: [id, kind, name, config, has_secret, enabled, runs, created_at, updated_at]
+      required: [id, kind, name, config, has_secret, enabled, runs, rule_waiting, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [mail, folder] }
@@ -8522,6 +8540,7 @@ components:
           type: [object, "null"]
           description: "Zaehler des letzten Laufs (Mail: messages, ingested, duplicates, skipped, failed; Ordner: files, ingested, duplicates, waiting, failed)"
           additionalProperties: { type: integer }
+        rule_waiting: { type: boolean, description: "der erste Lauf der Mailtext-Regel steht noch aus; er legt beiseite, was bis dahin passt" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     DmsSourceInput:
