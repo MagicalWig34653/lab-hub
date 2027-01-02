@@ -292,3 +292,9 @@ test('HIG-18 the two documents of a duplicate hint are at least 28 px to hit on 
 	await page.goto('/dms/duplicates');
 	for (const link of ['duplicate-a', 'duplicate-b']) expect((await page.getByTestId(link).boundingBox())?.height ?? 0, link).toBeGreaterThanOrEqual(28);
 });
+
+test('HIG-19 the general error page shows no status number and offers a retry', async ({ page }) => {
+	await page.goto('/there-is-no-such-page');
+	await expect(page.getByTestId('error-retry')).toBeVisible();
+	await expect(page.getByRole('alert')).not.toContainText('404');
+});
