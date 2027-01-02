@@ -154,7 +154,7 @@
 					<Alert.Root variant="destructive">
 						<Alert.Title>{tx(stateText[selected.state])}</Alert.Title>
 						<Alert.Description data-testid="integrity-failed">
-							{selected.state === 'error' ? tx('dms.integrity.errorText', { code: selected.error_code ?? '' }) : tx('dms.integrity.failedText', { bad: selected.files_bad })}
+							{selected.state === 'error' ? tx('dms.integrity.errorText') : tx('dms.integrity.failedText', { bad: selected.files_bad })}
 						</Alert.Description>
 					</Alert.Root>
 				</div>

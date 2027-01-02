@@ -10,7 +10,7 @@
 	import { P } from './permissions';
 	import ServerPath from './ServerPath.svelte';
 	import SourceEditor from './SourceEditor.svelte';
-	import { bodyOf, ruleSentence } from './mail-rule';
+	import { bodyOf, folderLabel, ruleSentence } from './mail-rule';
 	import { keepMailLabel, keepMailOf, serverPath, sourceErrorKey, statKeys, type SourceKind } from './sources';
 
 	let { tenant }: { tenant: string } = $props();
@@ -108,7 +108,7 @@
 
 	function summary(source: DmsSource): string {
 		const c = source.config as Record<string, unknown>;
-		return tx('dms.sources.summaryMail', { user: String(c.username ?? ''), host: String(c.host ?? ''), port: String(c.port ?? 993), mailbox: String(c.mailbox ?? 'INBOX') });
+		return tx('dms.sources.summaryMail', { user: String(c.username ?? ''), host: String(c.host ?? ''), port: String(c.port ?? 993), mailbox: folderLabel(String(c.mailbox ?? 'INBOX')) });
 	}
 
 	const folderPath = (source: DmsSource) => serverPath(tenantId, String((source.config as Record<string, unknown>).path ?? ''));
@@ -153,6 +153,7 @@
 								<p class="text-muted-foreground text-xs" data-testid="source-keep-mail-state">{tx('dms.sources.summaryKeepMail', { mode: tx(keepMailLabel[keepMailOf(source.config as Record<string, unknown>)]) })}</p>
 								{@const body = bodyOf(source.config as Record<string, unknown>)}
 								<p class="text-muted-foreground text-xs break-words" data-testid="source-body-state">{ruleSentence(body.mode, body.rule)}</p>
+								{#if source.rule_waiting}<p class="mt-1 text-sm" data-testid="source-rule-waiting">{tx('dms.sources.rule.waiting')}</p>{/if}
 							{/if}
 							<p class="mt-1 text-sm" data-testid="source-enabled-state">{tx(source.enabled ? 'dms.sources.enabled' : 'dms.sources.disabled')}</p>
 						</div>

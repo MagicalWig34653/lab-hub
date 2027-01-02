@@ -76,7 +76,7 @@ public struct WorkerCommand: AsyncCommand {
         let sweeps = modules.flatMap { $0.jobSweeps(environment: environment).filter { kinds.contains($0.key) }.values }
         let coreSweeps: [JobSweep] = kinds.contains(WebhookDelivery.kind) ? [WebhookDelivery.sweep] : []
         let worker = JobWorker(db: try sql(app.db(.psql)), kinds: kinds, handlers: registry.filter { kinds.contains($0.key) }, leaseSeconds: lease,
-                               pollInterval: .milliseconds(poll), retryBackoffSeconds: backoff, logger: app.logger, sweeps: sweeps + coreSweeps)
+                               pollInterval: .milliseconds(poll), retryBackoffSeconds: backoff, logger: app.logger, sweeps: sweeps + coreSweeps, housekeeping: TableRetention.step)
         signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN)
         let sources = [SIGTERM, SIGINT].map { sig -> any DispatchSourceSignal in
             let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())

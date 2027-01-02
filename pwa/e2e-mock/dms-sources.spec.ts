@@ -179,8 +179,22 @@ test('card 2769FC47: rules for the mail text, from the folders and colours of th
 	await page.getByTestId('rule-folders-load').click();
 	await expect(page.getByTestId('rule-folders-state')).toContainText('Die Ordner konnten nicht geladen werden.');
 	await page.getByTestId('source-host').fill('imap.example.org');
+	// while the folders load, a placeholder stands where the condition will be
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route('**/dms/sources/mail-folders', async (route) => (await held, await route.continue()));
 	await page.getByTestId('rule-folders-load').click();
-	await expect(page.getByTestId('rule-folders-load')).toHaveCount(0);
+	await expect(page.getByTestId('rule-skeleton')).toBeVisible();
+	await expect(page.getByTestId('rule-folders-state')).toHaveText('Ordner werden vom Mailserver geladen …');
+	await page.getByTestId('rule-add').click();
+	await page.getByTestId('rule-type').selectOption('folder');
+	await expect(page.getByTestId('rule-skeleton')).toHaveCount(0);
+	await expect(page.getByTestId('rule-value-skeleton'), 'the folder choice itself is still on its way').toBeVisible();
+	await expectNoSeriousA11y(page);
+	await page.getByTestId('rule-remove').click();
+	answer();
+	await expect(page.getByTestId('rule-folders-state')).toHaveText('');
+	await expect(page.getByTestId('rule-skeleton')).toHaveCount(0);
 
 	const condition = (n: number) => page.getByTestId('rule-condition').nth(n);
 	await page.getByTestId('rule-add').click();
@@ -210,11 +224,25 @@ test('card 2769FC47: rules for the mail text, from the folders and colours of th
 	});
 	await expect(row(page, 'Belege').getByTestId('source-body-state')).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt und orange markiert ist.');
 
+	// with the choice for existing mails nothing is set aside, so the list does not ask to wait
+	await expect(row(page, 'Belege').getByTestId('source-rule-waiting')).toHaveCount(0);
+	await expect(row(page, 'Belege').getByTestId('source-summary')).toContainText('Ordner Posteingang');
+
 	// editing loads the folders with the stored password; the choice for existing mails starts off again
 	await row(page, 'Belege').getByTestId('source-edit').click();
 	await expect(condition(0).getByTestId('rule-value')).toHaveValue('Büro');
 	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveCount(5);
 	await expect(page.getByTestId('rule-existing')).not.toBeChecked();
+	await expect(page.locator('#rule-existing-hint')).toHaveText('Sonst bleibt draußen, was beim ersten Abruf schon passt. Er startet gleich nach dem Speichern.');
+
+	// a changed rule starts anew: the list says so until the first fetch is done
+	await page.getByTestId('rule-match').selectOption('any');
+	await page.getByTestId('source-save').click();
+	await expect(row(page, 'Belege').getByTestId('source-rule-waiting')).toHaveText('Der erste Abruf steht noch aus. Mails, die bis dahin schon passen, bleiben draußen.');
+	await row(page, 'Belege').getByTestId('source-run').click();
+	await page.getByTestId('source-refresh').click();
+	await expect(row(page, 'Belege').getByTestId('source-rule-waiting')).toHaveCount(0);
+	await row(page, 'Belege').getByTestId('source-edit').click();
 
 	// a server without colours only offers any flag; the stored colour stays visible
 	await page.getByTestId('source-cancel').click();
