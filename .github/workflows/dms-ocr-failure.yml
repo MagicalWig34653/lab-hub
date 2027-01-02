@@ -264,3 +264,10 @@ jobs:
           name: review-pictures-local-mail
           path: ${{ runner.temp }}/shots-local-mail/*.png
           retention-days: 3
+      - name: E2E worker removes old helper rows on its own (card D7342E93)
+        if: success() || failure()
+        timeout-minutes: 5
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/e2e-table-retention.sh
