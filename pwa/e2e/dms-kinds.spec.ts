@@ -102,7 +102,7 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	await expect(page.getByTestId('dms-row')).toHaveCount(documents.length);
 	await shot(page, '1-overview');
 
-	await page.getByTestId('dms-row').getByRole('link', { name: 'Rechnung Garagentor' }).click();
+	await page.getByTestId('dms-row').getByRole('link', { name: 'Rechnung Garagentor' }).dblclick();
 	await expect(page.getByTestId('dms-edit-type')).toBeVisible();
 	await page.getByTestId('dms-edit-type').scrollIntoViewIfNeeded();
 	await shot(page, '2-detail');
@@ -110,7 +110,7 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	await expect(page.getByTestId('dms-detail-kind-conflict')).toBeVisible();
 
 	await page.goto('/dms');
-	await page.getByTestId('dms-row').getByRole('link', { name: 'Mahnung Zeitschrift' }).click();
+	await page.getByTestId('dms-row').getByRole('link', { name: 'Mahnung Zeitschrift' }).dblclick();
 	await page.getByTestId('dms-edit-type').selectOption({ label: 'Nebenkosten' });
 	await expect(page.getByTestId('dms-edit-type').locator('option:checked')).toHaveText('Nebenkosten');
 

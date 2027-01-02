@@ -214,7 +214,9 @@
 	};
 	/** The one "Art" of a document: the chosen kind by name, otherwise the detected one. */
 	const kindOf = (item: DmsTableItem) => {
-		const name = masters.types.find((t) => t.id.toUpperCase() === item.kind_id?.toUpperCase())?.name || kindName(item.kind);
+		// A credit note is filed with the invoices and stays a credit note there (card 87B0610A).
+		const chosen = item.kind === 'credit_note' ? undefined : masters.types.find((t) => t.id.toUpperCase() === item.kind_id?.toUpperCase())?.name;
+		const name = chosen || kindName(item.kind);
 		return item.kind_uncertain ? `${name} (${tx('dms.all.uncertain')})` : name;
 	};
 	const tagNames = (ids: string[]) => ids.map((id) => masters.tags.find((t) => t.id.toUpperCase() === id.toUpperCase())?.name).filter((n): n is string => !!n);

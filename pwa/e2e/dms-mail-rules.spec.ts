@@ -158,7 +158,7 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText(MARKED);
 	await shots(page, 'documents-after', page.getByTestId('dms-row'));
-	await page.getByTestId('dms-row').getByRole('link').first().click();
+	await page.getByTestId('dms-row').getByRole('link').first().dblclick();
 	await expect(page.getByRole('heading', { name: MARKED }).first()).toBeVisible();
 	const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Original herunterladen' }).click()]);
 	const pdf = readFileSync(await download.path());

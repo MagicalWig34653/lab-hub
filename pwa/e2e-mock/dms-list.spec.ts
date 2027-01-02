@@ -135,3 +135,13 @@ test('5,000 documents: one scrolling list, only the rows on screen are built, th
 	await expect(page.locator('a[data-row-link][data-offset="4999"]')).toBeVisible();
 	expect(await page.getByTestId('dms-row').count()).toBeLessThan(60);
 });
+
+test('a credit note filed with the outgoing invoices is still called a credit note in the list', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seed(request, { title: 'Beleg Eins', type_name: 'Rechnung', extraction: { kind: 'credit_note' } });
+	await page.goto('/dms');
+	await page.getByTestId('dms-sort').click();
+	await page.getByTestId('dms-column-kind').check();
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('dms-row-kind')).toHaveText('Gutschrift');
+});

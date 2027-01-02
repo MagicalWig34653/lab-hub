@@ -126,7 +126,7 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(4);
 	await shots(page, 'documents');
-	await row(PRIVATE_MAIL).getByRole('link').first().click();
+	await row(PRIVATE_MAIL).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-link')).toContainText(PRIVATE_FILE);
 	const mailUrl = page.url();
 	await shots(page, 'stored-mail', page.getByTestId('dms-links'));
@@ -170,7 +170,7 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) await row(title).getByTestId('dms-row-select').check();
 	await page.getByTestId('dms-bulk-type').selectOption({ label: 'Privat' });
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.', { timeout: 20_000 });
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('2 Dokumente geändert.', { timeout: 20_000 });
 
 	// 5. only the mail is in the trash: still blocked, and the text says what to do
 	await trash(PRIVATE_MAIL);

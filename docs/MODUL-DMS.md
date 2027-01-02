@@ -183,6 +183,14 @@ Akzeptanz: gleiche Eingabe + gleiche Regelversion = gleiche Vorschläge (determi
 - **Offene Vorschläge:** `open_suggestions` je Dokument (Zählung nur für die Seite, Index `dms_suggestions_open_document`), Filter `has_open_suggestions`.
 - **Zähler:** `GET dms/stats` (Recht `dms.document.read`): `queued`, `failed` (Quarantäne), `open_suggestions`, `overdue` (Fälligkeit vor `today`, Standard Datenbankdatum; Verträge zählen nicht), `new_last_7_days`; je Dokument einmal gezählt, Papierkorb nie.
 
+### 6.2 Seite „Alle Dokumente“ (Karte 62A39513)
+
+- **Aufbau:** links Ordner und automatische Ordner, Mitte die Liste (Monatsgruppen mit Summen, Spalten wählbar unter „Anzeige“, Sortieren über den Spaltennamen), ab 1200 px Fensterbreite rechts die Vorschau. Die Adresse trägt Ordner, Suche, Filter und Reihenfolge; alte Links (`open=1`, `due=overdue`, `kind=…`) gelten weiter.
+- **`GET dms/table`:** dieselben Filter wie Liste und Suche, dazu Ordner bzw. automatischer Ordner (`auto`, `group`), Zustand, Sortierung und `offset`/`limit` (höchstens 200). Antwort mit `total`, `all`, Summen je Währung, Monatsgruppen und den Werten je Filter mit Anzahl. Recht `dms.document.read`, immer auf die Firma begrenzt.
+- **`GET dms/table/selection`:** die Kennungen aller Treffer für „wirklich alle“; ändert sich die Menge während der Auswahl, antwortet die Blockabfrage mit 409 `selection_changed`.
+- **Sammeln:** `POST dms/documents/bulk`, `bulk-trash`, Rücknahme über `bulk-revert` und `bulk-restore`, Herunterladen als ZIP über `zip`. Rechte wie beim Einzeldokument.
+- **MCP:** `dms_list_documents` (lesen), `dms_suggest_many` (Vorschläge für mehrere Dokumente).
+
 ## 7. Speicherpfade und Dateinamen
 
 - **Physisch** immer inhaltsadressiert (ARCHITEKTUR 4.5), nie vom Titel abhängig.
@@ -192,10 +200,10 @@ Akzeptanz: gleiche Eingabe + gleiche Regelversion = gleiche Vorschläge (determi
 
 ### 7.1 Ordner (Karte 02AB965A)
 
-**Was Menschen sehen.** Genau eine Ablage: Ordner. Speicherpfade bleiben als übernommene Stammdaten und für Export-Dateinamen erhalten, sind aber keine zweite Ablage; die KI schlägt sie nicht mehr vor. Die Oberfläche folgt mit Karte 62A39513; bis dahin gibt es die Ordner über API und MCP.
+**Was Menschen sehen.** Genau eine Ablage: Ordner. Speicherpfade bleiben als übernommene Stammdaten und für Export-Dateinamen erhalten, sind aber keine zweite Ablage; die KI schlägt sie nicht mehr vor. In der Oberfläche stehen die Ordner links in der Seitenleiste neben „Alle Dokumente“ (Karte 62A39513, Abschnitt 6.2).
 
 - **Feste Ordner** gehören der Firma. Ein Dokument liegt in höchstens einem, ohne Ordner im Eingang. Anlegen, umbenennen, verschieben und löschen darf die Buchhaltung (`dms.folder.manage`), ablegen jeder, der Dokumente ändern darf. Löschen entfernt nie Dokumente: sie liegen danach im Eingang. Der Aufruf verlangt die Zahl, die der Mensch gesehen hat (`expected_documents`), sonst 409 `folder_count_changed`.
-- **Automatische Ordner** sind die gespeicherten Ansichten: derselbe Datenbestand (`dms_saved_views`), dieselben Filter, auf Wunsch mit Unterordnern nach Jahr, Monat, Korrespondent, Typ oder Art. Sie enthalten keine Dokumente, sondern zeigen Treffer; jedes Dokument bleibt in seinem festen Ordner. Sie bleiben persönlich, weil die Ansichten es waren. Jahr und Monat kommen aus dem Dokumentdatum, sonst aus dem erkannten Datum. Die Routen `views` bleiben für die heutige Oberfläche.
+- **Automatische Ordner** sind die gespeicherten Ansichten: derselbe Datenbestand (`dms_saved_views`), dieselben Filter, auf Wunsch mit Unterordnern nach Jahr, Monat, Korrespondent, Typ oder Art. Sie enthalten keine Dokumente, sondern zeigen Treffer; jedes Dokument bleibt in seinem festen Ordner. Sie bleiben persönlich, weil die Ansichten es waren. Jahr und Monat kommen aus dem Dokumentdatum, sonst aus dem erkannten Datum. Die Routen `views` bleiben für API-Nutzer.
 - **Ablegen** über `folder_id` bei `PATCH documents/{id}`, `documents/bulk` (`null` = Eingang) und `uploads`. Liste und Suche filtern mit `folder_id=<id>|inbox` und `subfolders=true`. Der Status eines Dokuments ändert sich dadurch nicht.
 
 **Bestand einmalig ablegen.** Vorschlag (`folder-mapping/proposal`, legt nichts an) → bearbeiten → Zahlen je Ordner (`preview`) → bestätigen (`PUT folder-mapping`, legt die Ordner an) → ablegen (`runs` mit der gesehenen Zahl) → auf Wunsch `remove-tags` → jederzeit `undo`.

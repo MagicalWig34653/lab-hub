@@ -225,7 +225,7 @@ test('AK-PA2 real: dry run, progress, cancel, resume, report, export source, not
 	// 9. AK-PA2-2: the note of the document, imported from the instance, is visible at the document.
 	await page.getByTestId('nav-dms').click();
 	await page.getByTestId('dms-search').fill('');
-	await page.getByTestId('dms-row').filter({ hasText: withNotes.title }).first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: withNotes.title }).first().getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-detail-title')).toHaveText(withNotes.title);
 	const notes = page.getByTestId('dms-notes');
 	await expect(notes.getByTestId('dms-note')).toHaveCount(withNotes.notes.length);

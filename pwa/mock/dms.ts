@@ -248,6 +248,8 @@ export function createDmsMock() {
 	function effectiveKind(d: TenantData, doc: MockDoc): string | null {
 		const name = d.types.find((t) => t.id === doc.document_type_id)?.name;
 		const chosen = name === undefined ? null : (Object.keys(BUILTIN_NAMES).find((k) => BUILTIN_NAMES[k] === name) ?? 'other');
+		// Like the server: a credit note filed with the invoices stays a credit note (card 87B0610A).
+		if (chosen === 'invoice' && doc.extraction?.kind === 'credit_note') return 'credit_note';
 		return chosen ?? doc.extraction?.kind ?? null;
 	}
 
