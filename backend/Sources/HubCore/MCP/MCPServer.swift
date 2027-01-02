@@ -81,6 +81,15 @@ public struct MCPArguments: @unchecked Sendable {
             return id
         }
     }
+    /// A list of texts (at most `maxCount`), e.g. the values of a filter.
+    public func stringList(_ key: String, maxCount: Int = 50) throws -> [String] {
+        guard let raw = values[key] else { return [] }
+        guard let list = raw as? [Any], !list.isEmpty, list.count <= maxCount else { throw HubError.invalid(key) }
+        return try list.map { item in
+            guard let text = item as? String, (1...400).contains(text.count), !text.contains("\0") else { throw HubError.invalid(key) }
+            return text
+        }
+    }
     /// The arguments as JSON for services that check nested objects themselves; `excluding` drops keys the tool has handled.
     public func json(excluding: Set<String> = []) throws -> Data {
         try JSONSerialization.data(withJSONObject: values.filter { !excluding.contains($0.key) })

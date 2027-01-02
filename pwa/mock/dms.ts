@@ -920,5 +920,6 @@ export function createDmsMock() {
 	/** Stored bytes of the tenant (settings page: used storage). */
 	const usedBytes = (tenantId: string): number => tenantData(tenantId).docs.reduce((sum, doc) => sum + doc.file.bytes.length, 0);
 
-	return { handle, contacts, takeover, seedContacts, links, reset, seed, contactName, usedBytes };
+	const contactsOf = (tenantId: string): MockContact[] => tenantData(tenantId).contacts;
+	return { handle, contacts, takeover, seedContacts, links, reset, seed, contactName, contactsOf, usedBytes };
 }
