@@ -168,7 +168,7 @@ struct BackupUploader: Sendable {
                 // A retention never takes the last copy.
                 guard !plan.remove.isEmpty, !plan.keep.isEmpty else { return }
                 for old in plan.remove {
-                    let taken = old.date.map { ISO8601DateFormatter().string(from: $0) } ?? old.time
+                    let taken = old.date.map(iso) ?? old.time
                     logger.info("Removing the copy \(old.short_id) of \(taken) at the target (retention)")
                     try await AuditLog.record(AuditEvent(action: "backup.copy.remove", subjectType: "backup", subjectID: old.short_id,
                                                          meta: ["taken_at": .safe(taken)]), on: db)

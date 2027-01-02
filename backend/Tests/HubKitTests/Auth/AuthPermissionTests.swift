@@ -51,6 +51,8 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/system/backup", .operator),
         ("GET", "/api/v1/system/backup/settings", .operator), ("PUT", "/api/v1/system/backup/settings", .operator),
         ("POST", "/api/v1/system/backup/run", .operator),
+        ("POST", "/api/v1/system/backup/repository", .operator), ("POST", "/api/v1/system/backup/repository/confirm", .operator),
+        ("POST", "/api/v1/system/backup/retention/preview", .operator),
         // WP-K5: Kontakte und Links (Matrix in ContactTests)
         ("GET", "/api/v1/tenants/{tenant}/contacts", .tenant), ("POST", "/api/v1/tenants/{tenant}/contacts", .tenant),
         ("GET", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant), ("PATCH", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant),
