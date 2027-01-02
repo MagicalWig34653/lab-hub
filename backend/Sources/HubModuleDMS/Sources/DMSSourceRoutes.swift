@@ -156,7 +156,7 @@ extension DMSModule {
                 """).all()
             return try dmsJSON(MailLog(entries: try rows.map { r in
                 MailLogEntry(folder: try r.decode(column: "folder", as: String.self), subject: try r.decode(column: "subject", as: String?.self), sender: try r.decode(column: "sender", as: String?.self),
-                             at: ISO8601DateFormatter().string(from: try r.decode(column: "created_at", as: Date.self)), pdfs: try r.decode(column: "pdfs", as: Int.self),
+                             at: HubCore.iso(try r.decode(column: "created_at", as: Date.self)), pdfs: try r.decode(column: "pdfs", as: Int.self),
                              images: try r.decode(column: "images", as: Int.self), mail_pdf: try r.decode(column: "mail_pdf", as: Bool.self), error: try r.decode(column: "error", as: String?.self))
             }))
         }

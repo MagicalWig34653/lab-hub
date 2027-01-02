@@ -220,14 +220,14 @@
 	{/if}
 
 	{#if submitted && problems.length}
-		<ul role="alert" class="text-destructive list-disc pl-5 text-sm" data-testid="source-problems">
+		<div role="alert"><ul class="text-destructive list-disc pl-5 text-sm" data-testid="source-problems">
 			{#each problems as p (p.key + (p.folder ?? ''))}<li>{p.folder ? `${folderLabel(p.folder)}: ` : ''}{tx(p.key)}</li>{/each}
-		</ul>
+		</ul></div>
 	{/if}
 	{#if fieldErrors.length}
-		<ul role="alert" class="text-destructive list-disc pl-5 text-sm" data-testid="source-field-errors">
+		<div role="alert"><ul class="text-destructive list-disc pl-5 text-sm" data-testid="source-field-errors">
 			{#each fieldErrors as fe (fe.field + fe.code)}<li data-field={fe.field}>{tx(fieldErrorKey(fe.field, fe.code), { field: fe.field })}</li>{/each}
-		</ul>
+		</ul></div>
 	{/if}
 
 	<div class="flex flex-wrap items-center gap-2">
@@ -237,6 +237,6 @@
 	</div>
 </form>
 
-<ConfirmDialog open={asking} title={tx('dms.sources.delete')} confirmLabel={tx('dms.sources.delete')} destructive busy={deleteBusy} error={deleteError} testid="source-delete-dialog" onconfirm={remove} oncancel={() => (asking = false)}>
+<ConfirmDialog open={asking} title={tx('dms.sources.delete')} confirmLabel={tx('dms.sources.delete')} destructive busy={deleteBusy} error={deleteError} testid="mailbox-delete-dialog" onconfirm={remove} oncancel={() => (asking = false)}>
 	<p>{tx('dms.sources.deleteText', { name: source?.name ?? '' })}</p>
 </ConfirmDialog>

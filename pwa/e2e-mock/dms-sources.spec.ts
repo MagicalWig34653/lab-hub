@@ -144,10 +144,10 @@ test('AK-F5b-1 mail source: create, never show the password, test, edit, run, di
 	await row(page, 'Posteingang').getByTestId('source-edit').click();
 	await page.getByTestId('source-delete').click();
 	await expectNoSeriousA11y(page);
-	await page.getByTestId('source-delete-dialog-cancel').click();
+	await page.getByTestId('mailbox-delete-dialog-cancel').click();
 	await expect(page.getByTestId('source-form')).toBeVisible();
 	await page.getByTestId('source-delete').click();
-	await page.getByTestId('source-delete-dialog-confirm').click();
+	await page.getByTestId('mailbox-delete-dialog-confirm').click();
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 });
 

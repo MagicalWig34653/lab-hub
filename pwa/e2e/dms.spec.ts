@@ -213,7 +213,7 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 	await expectNoSeriousA11y(page);
 	await sourceRow.getByTestId('source-edit').click();
 	await page.getByTestId('source-delete').click();
-	await page.getByTestId('source-delete-dialog-confirm').click();
+	await page.getByTestId('mailbox-delete-dialog-confirm').click();
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 
 	// 11. WP-F5b: API token -> upload with curl -> document appears -> revoked token is refused.

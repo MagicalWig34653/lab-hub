@@ -1,4 +1,5 @@
 import Foundation
+import HubCore
 
 // Card 96C2AA27: envelope and structure of a mail without loading it (RFC 3501 7.4.2), and the flags a folder setting asks for.
 
@@ -169,6 +170,6 @@ enum MailDate {
         }
         let date = parse(header, ["EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm:ss zzz"])
             ?? parse(received, ["d-MMM-yyyy HH:mm:ss Z"])
-        return date.map { ISO8601DateFormatter().string(from: $0) }
+        return date.map { HubCore.iso($0) }
     }
 }
