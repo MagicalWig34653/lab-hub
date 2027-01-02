@@ -2523,7 +2523,7 @@ paths:
       operationId: getDmsDocumentExtraction
       summary: Dokumentart und Fakten eines Dokuments (WP-D7, Berechtigung dms.document.read); ohne Extraktion 404
       description: |
-        Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
+        Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
         facts mit Typ, Wert (Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd, IBAN/USt-ID kompakt), Konfidenz, Begruendung und Fundstelle (offset, length, excerpt).
         Nur fuer kind=invoice liefert invoice das typisierte Faktenprofil (Grundlage der Eingangsrechnung-Vorschlaege, WP X1). Nichts wird angewendet, Vorschlaege stehen unter suggestions.
       security: [{ bearer: [] }, { cookie: [] }]
@@ -3889,7 +3889,10 @@ paths:
       summary: Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
       description: |
         kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-        max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+        max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+        {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+        Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+        Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
         (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
         kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
         Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -3911,6 +3914,53 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sources/mail-folders:
+    post:
+      operationId: listDmsMailFolders
+      summary: Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+      description: |
+        Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+        Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, username]
+              properties:
+                source: { type: string, format: uuid }
+                host: { type: string, maxLength: 253 }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 993 }
+                username: { type: string, maxLength: 256 }
+                password: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: Ordner oder Fehlercode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      required: [name]
+                      properties:
+                        name: { type: string, description: "Name in Klarschrift, Posteingang = INBOX" }
+                        delimiter: { type: string, description: "Trennzeichen der Ebenen, fehlt ohne Ebenen" }
+                  colors: { type: boolean }
+                  error: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/sources/{source}:
     get:
@@ -3947,6 +3997,7 @@ paths:
                 config: { type: object, additionalProperties: true }
                 password: { type: string, minLength: 1, maxLength: 512 }
                 enabled: { type: boolean }
+                include_existing_mails: { type: boolean, description: "nur zusammen mit config; siehe createDmsSource" }
       responses:
         "200":
           description: Quelle
@@ -5665,6 +5716,50 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/duplicate:
+    post:
+      operationId: duplicateInvoiceLayout
+      summary: "Layout fuer eine Belegart kopieren (Berechtigung invoice.master.manage)"
+      description: "Legt ein neues Layout an, das Original bleibt. Bei einem importierten Layout wird der Titel passend gesetzt; Texte und Spalten, die zur Belegart nicht passen, werden ausgeblendet und in adjustments genannt (Lieferschein ohne Preise, Angebot ohne Zahlungsaufforderung). Die Kopie wird nicht zugeordnet. Das Standardlayout gilt ohnehin fuer jede Belegart und laesst sich nicht kopieren (404)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_kind]
+              additionalProperties: false
+              properties:
+                document_kind: { $ref: "#/components/schemas/InvoiceDocumentKind" }
+                name: { type: string, minLength: 1, maxLength: 100, description: "Ohne Angabe: Name des Originals mit der Belegart" }
+      responses:
+        "201":
+          description: Kopie
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/InvoiceLayout" }
+                  - type: object
+                    required: [adjustments]
+                    properties:
+                      adjustments:
+                        type: array
+                        items:
+                          type: object
+                          required: [element, action, text]
+                          properties:
+                            element: { type: string }
+                            action: { type: string, enum: [retitled, hidden, removed] }
+                            text: { type: string, description: "Neuer Titel bzw. Text, der nicht mehr gedruckt wird" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/{id}/preview:
     post:
       operationId: requestInvoiceLayoutPreview
@@ -5750,7 +5845,7 @@ paths:
     put:
       operationId: replaceInvoiceLayoutAssignments
       summary: "Zuordnung ersetzen (Berechtigung invoice.master.manage)"
-      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte Layouts gelten nur fuer document_kind invoice (422 invoice_only)."
+      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte und kopierte Layouts gelten nur fuer ihre eigene Belegart (422 kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -5769,14 +5864,15 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
-  /api/v1/tenants/{tenant}/invoice/layout-assignments/invoice:
+  /api/v1/tenants/{tenant}/invoice/layout-assignments/{kind}:
     put:
       operationId: setDefaultInvoiceLayout
-      summary: "Layout fuer neue Rechnungen waehlen (Berechtigung invoice.master.manage)"
-      description: "layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found."
+      summary: "Layout fuer neue Belege einer Belegart waehlen (Berechtigung invoice.master.manage)"
+      description: "layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found; ein importiertes oder kopiertes Layout gilt nur fuer seine Belegart (422 kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { name: kind, in: path, required: true, schema: { $ref: "#/components/schemas/InvoiceDocumentKind" } }
       requestBody:
         required: true
         content:
@@ -5801,7 +5897,7 @@ paths:
     post:
       operationId: requestInvoiceDocumentPreview
       summary: "Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)"
-      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes Layout nur bei Rechnungen (422 layout_id invoice_only)."
+      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes oder kopiertes Layout nur bei seiner Belegart (422 layout_id kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -7487,7 +7583,7 @@ components:
     # --- WP-D7 ---
     DmsDocumentKind:
       type: string
-      enum: [invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other]
+      enum: [invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other]
     DmsFact:
       type: object
       required: [type, value, confidence, reason]
@@ -8336,6 +8432,7 @@ components:
         config: { type: object, additionalProperties: true }
         password: { type: string, minLength: 1, maxLength: 512, description: "nur kind mail, Pflicht; wird nie zurueckgegeben" }
         enabled: { type: boolean, default: true }
+        include_existing_mails: { type: boolean, description: "nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben" }
     InvoiceSettings:
       type: object
       required: [configured, rev, currency, payment_term_days, require_einvoice, foreign_order_warn_days]
@@ -8781,9 +8878,19 @@ components:
     InvoiceImportedLayoutParams:
       type: object
       description: "Importiertes Layout (Schema 2): was man wissen und aendern kann. Die Anordnung selbst liefert der Export."
-      required: [schema, logo_place, logo_sha256, fonts, warnings]
+      required: [schema, logo_place, logo_sha256, fonts, warnings, document_kind, hidden]
       properties:
         schema: { type: integer, enum: [2] }
+        document_kind: { $ref: "#/components/schemas/InvoiceDocumentKind" }
+        hidden:
+          type: array
+          description: "Ausgeblendete Texte des Layouts"
+          items:
+            type: object
+            required: [element, text]
+            properties:
+              element: { type: string }
+              text: { type: string }
         logo_place: { type: boolean, description: "Das Layout hat einen Platz fuer ein Logo" }
         logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
         fonts:
@@ -8805,6 +8912,9 @@ components:
             properties:
               code: { type: string, enum: [unknown_placeholder, unsupported_element, picture_not_supported, missing_number, missing_date, missing_recipient, missing_total, missing_positions] }
               detail: { type: [string, "null"] }
+    InvoiceDocumentKind:
+      type: string
+      enum: [quote, order_confirmation, delivery_note, invoice, credit_note]
     InvoiceLayoutFont:
       type: object
       required: [sha256, label, size]

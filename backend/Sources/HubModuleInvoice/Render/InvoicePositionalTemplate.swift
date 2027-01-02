@@ -169,7 +169,20 @@ enum InvoicePositionalTemplate {
       }
       for (i, p) in finished.enumerate() {
         page(width: p.sheet.width * 1pt, height: p.sheet.height * 1pt, margin: 0pt, {
-          for e in p.fixed { draw(if e.kind == "text" { fit(e) } else { e }, 0, 0) }
+          for e in p.fixed {
+            if e.at("trailing", default: none) != none {
+              // Title and number share the space of both frames; the title shrinks if they do not fit, the number follows it.
+              let (head, n) = (e, fit(e.trailing.first()))
+              let (gap, end) = (head.size * 0.28, n.x + n.w)
+              head.w = end - head.x - measure(styled(n, n.text)).width.pt() - gap
+              head.shrink = true
+              head = fit(head)
+              n.x = head.x + measure(styled(head, head.text)).width.pt() + gap
+              n.w = end - n.x
+              draw(head, 0, 0)
+              draw(n, 0, 0)
+            } else { draw(if e.kind == "text" { fit(e) } else { e }, 0, 0) }
+          }
           for (items, y) in p.rows { for e in items { draw(e, p.sheet.table.x, y) } }
           if d.preview { place(top + center, dy: 14pt, text(font: "Inter", size: 10pt, weight: "bold", fill: rgb("#B00020"))[ENTWURF – Vorschau, kein gültiger Beleg]) }
         })

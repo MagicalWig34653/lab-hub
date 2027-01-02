@@ -1846,7 +1846,7 @@ export interface paths {
         };
         /**
          * Dokumentart und Fakten eines Dokuments (WP-D7, Berechtigung dms.document.read); ohne Extraktion 404
-         * @description Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
+         * @description Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
          *     facts mit Typ, Wert (Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd, IBAN/USt-ID kompakt), Konfidenz, Begruendung und Fundstelle (offset, length, excerpt).
          *     Nur fuer kind=invoice liefert invoice das typisierte Faktenprofil (Grundlage der Eingangsrechnung-Vorschlaege, WP X1). Nichts wird angewendet, Vorschlaege stehen unter suggestions.
          */
@@ -2708,12 +2708,36 @@ export interface paths {
         /**
          * Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
          * @description kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-         *     max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+         *     max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+         *     {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+         *     Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+         *     Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
          *     (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
          *     kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
          *     Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
          */
         post: operations["createDmsSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/sources/mail-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+         * @description Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+         *     Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+         */
+        post: operations["listDmsMailFolders"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3851,6 +3875,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Layout fuer eine Belegart kopieren (Berechtigung invoice.master.manage)
+         * @description Legt ein neues Layout an, das Original bleibt. Bei einem importierten Layout wird der Titel passend gesetzt; Texte und Spalten, die zur Belegart nicht passen, werden ausgeblendet und in adjustments genannt (Lieferschein ohne Preise, Angebot ohne Zahlungsaufforderung). Die Kopie wird nicht zugeordnet. Das Standardlayout gilt ohnehin fuer jede Belegart und laesst sich nicht kopieren (404).
+         */
+        post: operations["duplicateInvoiceLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/layouts/{id}/preview": {
         parameters: {
             query?: never;
@@ -3919,7 +3963,7 @@ export interface paths {
         get: operations["listInvoiceLayoutAssignments"];
         /**
          * Zuordnung ersetzen (Berechtigung invoice.master.manage)
-         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte Layouts gelten nur fuer document_kind invoice (422 invoice_only).
+         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte und kopierte Layouts gelten nur fuer ihre eigene Belegart (422 kind_mismatch).
          */
         put: operations["replaceInvoiceLayoutAssignments"];
         post?: never;
@@ -3929,7 +3973,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/tenants/{tenant}/invoice/layout-assignments/invoice": {
+    "/api/v1/tenants/{tenant}/invoice/layout-assignments/{kind}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3938,8 +3982,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Layout fuer neue Rechnungen waehlen (Berechtigung invoice.master.manage)
-         * @description layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found.
+         * Layout fuer neue Belege einer Belegart waehlen (Berechtigung invoice.master.manage)
+         * @description layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found; ein importiertes oder kopiertes Layout gilt nur fuer seine Belegart (422 kind_mismatch).
          */
         put: operations["setDefaultInvoiceLayout"];
         post?: never;
@@ -3960,7 +4004,7 @@ export interface paths {
         put?: never;
         /**
          * Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)
-         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes Layout nur bei Rechnungen (422 layout_id invoice_only).
+         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes oder kopiertes Layout nur bei seiner Belegart (422 layout_id kind_mismatch).
          */
         post: operations["requestInvoiceDocumentPreview"];
         delete?: never;
@@ -5257,7 +5301,7 @@ export interface components {
             new_last_7_days: number;
         };
         /** @enum {string} */
-        DmsDocumentKind: "invoice" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
+        DmsDocumentKind: "invoice" | "credit_note" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
         DmsFact: {
             /** @enum {string} */
             type: "invoice_number" | "reference" | "date" | "due_date" | "deadline" | "amount" | "amount_gross" | "amount_net" | "amount_tax" | "iban" | "vat_id" | "seller" | "title" | "counterparty" | "contract_number" | "period_start" | "period_end" | "term" | "notice_period" | "auto_renewal" | "recurring_amount" | "payment_interval" | "policy_number" | "premium" | "notice_type" | "tax_number" | "tax_id" | "objection_deadline" | "settlement_amount" | "balance_opening" | "balance_closing" | "amount_tax_7" | "amount_tax_19" | "payment_method" | "insurer" | "authority";
@@ -6239,6 +6283,8 @@ export interface components {
             password?: string;
             /** @default true */
             enabled: boolean;
+            /** @description nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben */
+            include_existing_mails?: boolean;
         };
         InvoiceSettings: {
             /** @description false, solange nichts gespeichert wurde (Standardwerte) */
@@ -6800,6 +6846,12 @@ export interface components {
         InvoiceImportedLayoutParams: {
             /** @enum {integer} */
             schema: 2;
+            document_kind: components["schemas"]["InvoiceDocumentKind"];
+            /** @description Ausgeblendete Texte des Layouts */
+            hidden: {
+                element: string;
+                text: string;
+            }[];
             /** @description Das Layout hat einen Platz fuer ein Logo */
             logo_place: boolean;
             logo_sha256: string | null;
@@ -6820,6 +6872,8 @@ export interface components {
                 detail: string | null;
             }[];
         };
+        /** @enum {string} */
+        InvoiceDocumentKind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
         InvoiceLayoutFont: {
             sha256: string;
             label: string;
@@ -13332,6 +13386,55 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listDmsMailFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    source?: string;
+                    host: string;
+                    /** @default 993 */
+                    port?: number;
+                    username: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner oder Fehlercode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        folders?: {
+                            /** @description Name in Klarschrift, Posteingang = INBOX */
+                            name: string;
+                            /** @description Trennzeichen der Ebenen, fehlt ohne Ebenen */
+                            delimiter?: string;
+                        }[];
+                        colors?: boolean;
+                        error?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getDmsSource: {
         parameters: {
             query?: never;
@@ -13407,6 +13510,8 @@ export interface operations {
                     };
                     password?: string;
                     enabled?: boolean;
+                    /** @description nur zusammen mit config; siehe createDmsSource */
+                    include_existing_mails?: boolean;
                 };
             };
         };
@@ -15860,6 +15965,50 @@ export interface operations {
             409: components["responses"]["Problem"];
         };
     };
+    duplicateInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    document_kind: components["schemas"]["InvoiceDocumentKind"];
+                    /** @description Ohne Angabe: Name des Originals mit der Belegart */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kopie */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"] & {
+                        adjustments: {
+                            element: string;
+                            /** @enum {string} */
+                            action: "retitled" | "hidden" | "removed";
+                            /** @description Neuer Titel bzw. Text, der nicht mehr gedruckt wird */
+                            text: string;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     requestInvoiceLayoutPreview: {
         parameters: {
             query?: never;
@@ -16014,6 +16163,7 @@ export interface operations {
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
+                kind: components["schemas"]["InvoiceDocumentKind"];
             };
             cookie?: never;
         };

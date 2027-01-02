@@ -118,6 +118,7 @@ Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1
   - Ohne aktives `dms` bleibt die Anmeldung liegen. Wird es später eingeschaltet, legt derselbe Schritt alles Liegengebliebene ab, auch Belege von vor dem Update (Migration `invoice_057`). `UNIQUE (tenant_id, record_type, record_id)` schließt Dubletten aus. Liegt dasselbe PDF schon von Hand hochgeladen vor, wird dieses Dokument verknüpft.
   - Der Schritt läuft im Leerlauf des Workers mit `dms.ocr`. Solange der Worker andere Aufträge abarbeitet, wartet die Ablage. Ein Fehlschlag wird mit wachsendem Abstand (höchstens ein Tag) wiederholt.
   - Die Oberfläche zeigt an der Rechnung „In docs ansehen“, im Dokument „In Rechnungen ansehen“. MCP: `invoice_get_document.filed_document_id`, `dms_get_document.filed_record`.
+  - Die Anmeldung nennt auch die Art des Belegs (`document_filings.kind`). „docs“ zeigt eine Gutschrift deshalb als „Gutschrift“ (Marke, Spalte „Art“, Filter, API-Wert `credit_note`); der Dokumenttyp bleibt bei beiden „Ausgangsrechnung“.
   - Der Steuerberater-Export (`InvoiceAdvisorExport`) nimmt Verknüpfungen der Art `attachment` mit und enthält damit auch die abgelegten Ausgangsrechnungen.
 - Eingangsrechnung: DMS-Dokument mit Feldern aus Text/E-Rechnung → Vorschlag „Ausgabe anlegen“ (`suggestion kind=link`) → nach Bestätigung Entwurf in `invoice_expenses` + Link `evidence`.
 - Zahlung: Beleg (Quittung/Kontoauszugsseite) → `payment_proof`.
@@ -382,10 +383,12 @@ Eine Datei `.taxlayout` (Umschlag `format: "lab.layout"`, `formatVersion: 1`, JS
 | `DELETE layouts/{id}` | `invoice.master.manage` | verschwindet aus Liste und Zuordnungen; fertige Rechnungen behalten ihre Version |
 | `GET layouts/{id}/export` | `invoice.master.read` | dieselbe Datei mit eingesetztem Logo, ohne Schriften |
 | `POST layouts/{id}/preview` | `invoice.master.read` | Rechnung mit eigenem Briefkopf und sonst erfundenen Daten, Abruf über `GET previews/{id}` |
-| `PUT layout-assignments/invoice` | `invoice.master.manage` | Layout für neue Rechnungen, `null` = Standardlayout; das Layout einer Serie geht vor |
+| `POST layouts/{id}/duplicate` | `invoice.master.manage` | Kopie für eine Belegart (`document_kind`), Titel passend, Unpassendes ausgeblendet und in `adjustments` genannt |
+| `PUT layout-assignments/{kind}` | `invoice.master.manage` | Layout für neue Belege der Belegart, `null` = Standardlayout; das Layout einer Serie geht vor |
 | `GET/POST layouts/fonts`, `DELETE layouts/fonts/{sha256}` | `.read` / `.manage` | eigene Schriften des Mandanten |
 
-- **Nur Rechnungen:** Das Wort „RECHNUNG“ gehört zum Bild der Datei. Für andere Belegarten gilt weiter das Standardlayout (422 `invoice_only`).
+- **Belegart:** Ein importiertes Layout gehört zu genau einer Belegart (`params.document_kind`, aus `options.documentKind` oder dem Titel der Datei, sonst Rechnung) und lässt sich nur dieser zuordnen (422 `kind_mismatch`). Layouts nur aus Parametern und das Standardlayout gelten für jede Belegart.
+- **Kopieren:** `duplicate` setzt den Titel der Zielart und blendet aus, was nicht passt (Zahlungsaufforderung, Zahlungsziel; beim Lieferschein alle Preise). Beim Drucken gilt zusätzlich die Belegart: Ein Lieferschein bekommt nie Preise oder Summen, auch wenn ein Text wieder eingeblendet wird. In Kopien für andere Belegarten folgt die Belegnummer dem Titel (feste Stelle nur bei Rechnungen), lange Titel werden verkleinert. Dieselben Funktionen gibt es über MCP (`invoice_duplicate_layout`, `invoice_set_default_layout` mit `document_kind`).
 - **Schriften:** Die Datei nennt Schriften nur beim Namen. Im Worker-Image liegen freie Ersatzschriften (Briefkopf und Fußzeile Nunito Sans, leichte Schnitte im Text Roboto, Helvetica-Namen Liberation Sans; alle OFL oder Apache 2.0). Je Mandant lässt sich eine eigene Datei (`.ttf`, `.otf`, höchstens 5 MB) hochladen; verbietet sie das Einbetten (Kennzeichen in der Datei), wird sie abgelehnt. Die Lizenz selbst kann der Hub nicht prüfen, die Seite weist darauf hin.
 - **Ausgabe:** wie jede Rechnung PDF/A-3b mit eingebetteter E-Rechnung (Abschnitt 18), Folgeseiten nach der Vorlage der Datei, Summen auf der letzten Seite.
 - **Absenderdaten:** neu sind `sender_addition` (Zusatz zum Namen), `mobile` und `fax`.

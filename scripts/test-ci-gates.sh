@@ -295,6 +295,18 @@ for want in 'amd64 swarm' 'amd64 cluster' 'amd64 pinned' 'amd64 defaults' 'amd64
   if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
 done
 
+# ---- Card C60FB99A: the PWA is built once per run, all images ship the same files ----
+mkdir -p "$W/pwa-a/_app" "$W/pwa-b/_app" "$W/pwa-empty"
+echo page | tee "$W/pwa-a/index.html" > "$W/pwa-b/index.html"
+echo one | tee "$W/pwa-a/_app/app.A.js" > "$W/pwa-b/_app/app.A.js"
+if scripts/check-pwa-files.sh "$W/pwa-a" "$W/pwa-b" >/dev/null 2>&1; then ok "C60FB99A same PWA files pass"; else fail "C60FB99A same PWA files rejected"; fi
+mv "$W/pwa-b/_app/app.A.js" "$W/pwa-b/_app/app.B.js"
+if scripts/check-pwa-files.sh "$W/pwa-a" "$W/pwa-b" >/dev/null 2>&1; then fail "C60FB99A other file name passes"; else ok "C60FB99A other file name is red"; fi
+if scripts/check-pwa-files.sh "$W/pwa-empty" "$W/pwa-empty" >/dev/null 2>&1; then fail "C60FB99A missing PWA passes"; else ok "C60FB99A missing PWA is red"; fi
+backend_builds=$(grep -cE '^ +file: Dockerfile$' .github/workflows/docker.yml)
+given=$(grep -cF 'build-contexts: pwa-files=${{ runner.temp }}/pwa-files' .github/workflows/docker.yml || true)
+if [ "$backend_builds" -ge 3 ] && [ "$given" = "$((backend_builds - 1))" ]; then ok "C60FB99A every backend image takes the PWA files built once"; else fail "C60FB99A a backend image builds its own PWA ($given of $((backend_builds - 1)))"; fi
+
 # ---- Card A126305D: an E2E that CI no longer runs must not go unnoticed ----
 # Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.
 # Comments, path filters and docs are no call. Every gated spec and every scripts/e2e-*.sh is executed or listed below.
@@ -380,6 +392,7 @@ dms-ocr-failure.yml run:.*e2e-backup\.sh pwa/e2e/backup.spec.ts
 dms-ocr-failure.yml run:.*e2e-dms-ocr-failure\.sh pwa/e2e/dms-ocr-failure.spec.ts
 dms-ocr-failure.yml run:.*e2e-dms-views-bulk\.sh scripts/e2e-dms-views-bulk.sh
 dms-ocr-failure.yml run:.*e2e-dms-mail\.sh pwa/e2e/dms-mail.spec.ts
+dms-ocr-failure.yml run:.*e2e-dms-mail-rules\.sh pwa/e2e/dms-mail-rules.spec.ts
 bridge.yml E2E_PWA=1.*e2e-scan-bridge-sane\.sh pwa/e2e/scan.spec.ts
 docker.yml scripts\/e2e-invoice-stack\.sh.* scripts/e2e-invoice-stack.sh
 EOF
