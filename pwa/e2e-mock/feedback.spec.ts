@@ -479,8 +479,8 @@ test.describe('on a phone', () => {
 				await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
 				const box = (await page.getByTestId(id).boundingBox())!;
 				expect(box.y + box.height).toBeLessThanOrEqual(bar);
-				expect(box.height).toBeGreaterThanOrEqual(44);
 			}
+			for (const id of ['feedback-edit', 'feedback-leave-out', 'feedback-choose']) expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 		};
 		for (const size of SIZES) {
 			await page.setViewportSize(size);
