@@ -177,17 +177,22 @@ struct InvoiceRenderLayout: Sendable {
 
     var logoFileName: String? {
         guard logo != nil, let logoType else { return nil }
-        return logoType == "image/jpeg" ? "logo.jpg" : "logo.png"
+        return "logo." + InvoiceLogo.fileExtension(logoType)
     }
 }
 
-/// Prüfung hochgeladener Logos: nur PNG und JPEG, Bytes passend zum angegebenen Typ, Größe und Pixelmaße begrenzt. Das Bild wird hier nicht dekodiert;
+/// Prüfung hochgeladener Logos. Vector files (SVG, PDF) have a check of their own (`InvoiceVectorLogo`). Hier PNG und JPEG: Bytes passend zum angegebenen Typ, Größe und Pixelmaße begrenzt. Das Bild wird hier nicht dekodiert;
 /// das tut Typst im Worker in einem eigenen Prozess mit Speicher- und Zeitlimit (die Maßgrenze begrenzt den Speicher beim Dekodieren).
 enum InvoiceLogo {
     /// A letterhead logo comes in print resolution (the first real one has 1772 × 998 pixels).
     static let maxBytes = 4 * 1024 * 1024
     static let maxPixels = 6000
-    static let types = ["image/png", "image/jpeg"]
+    static let pixelTypes = ["image/png", "image/jpeg"], vectorTypes = ["image/svg+xml", "application/pdf"]
+    static let types = pixelTypes + vectorTypes
+
+    /// Files as they are printed: a PDF is printed from its SVG.
+    static func fileExtension(_ contentType: String) -> String { ["image/jpeg": "jpg", "image/svg+xml": "svg"][contentType] ?? "png" }
+
     /// Width on the standard layout; the template also limits the height, so a tall logo gets narrower.
     static let standardWidthMM = 60
 
@@ -196,6 +201,9 @@ enum InvoiceLogo {
     static func detect(_ d: [UInt8]) -> String? {
         if d.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return "image/png" }
         if d.starts(with: [0xFF, 0xD8, 0xFF]) { return "image/jpeg" }
+        if d.starts(with: Array("%PDF-".utf8)) { return "application/pdf" }
+        // Text that begins with a tag; whether it is an SVG shows when it is read
+        if d.first(where: { ![0xEF, 0xBB, 0xBF, 0x20, 0x09, 0x0A, 0x0D].contains($0) }) == 0x3C { return "image/svg+xml" }
         return nil
     }
 
@@ -204,7 +212,7 @@ enum InvoiceLogo {
         let d = [UInt8](data)
         guard !d.isEmpty else { throw InvoiceError.invalid("logo", "invalid") }
         guard detect(d) == contentType else { throw InvoiceError.invalid("logo", "type_mismatch") }
-        guard let (w, h) = contentType == "image/png" ? png(d) : try jpeg(d) else { throw InvoiceError.invalid("logo", "invalid") }
+        guard pixelTypes.contains(contentType), let (w, h) = contentType == "image/png" ? png(d) : try jpeg(d) else { throw InvoiceError.invalid("logo", "invalid") }
         guard (1...maxPixels).contains(w), (1...maxPixels).contains(h) else { throw InvoiceError.invalid("logo", "dimensions") }
         return Info(contentType: contentType, width: w, height: h)
     }

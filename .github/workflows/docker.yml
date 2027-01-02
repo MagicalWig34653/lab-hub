@@ -219,6 +219,18 @@ jobs:
             ${{ runner.temp }}/invoice-shots/echt-rechnung-standard-logo*
           if-no-files-found: error
           retention-days: 3
+      - name: Bilder der Vektorlogos hochladen
+        if: success() && github.event_name == 'pull_request' && matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-vector-logos
+          path: |
+            ${{ runner.temp }}/invoice-shots/echt-vektor-*
+            ${{ runner.temp }}/invoice-shots/echt-rechnung-vektor-*
+            ${{ runner.temp }}/invoice-shots/echt-standard-text-abgelehnt*
+          if-no-files-found: error
+          retention-days: 3
       - name: Bilder der Belegliste hochladen
         if: success() && github.event_name == 'pull_request' && matrix.pair == 'linux-amd64' && matrix.suite == 'rest'
         continue-on-error: true

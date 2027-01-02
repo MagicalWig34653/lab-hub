@@ -31,7 +31,10 @@ describe('layout page', () => {
 
 	it('checks a picture before it is sent', () => {
 		expect(logoProblem({ type: 'image/png', size: 10 })).toBeNull();
-		expect(logoProblem({ type: 'image/svg+xml', size: 10 })).toBe('invoice.layouts.problem.logoType');
+		for (const type of ['image/svg+xml', 'application/pdf', 'image/jpeg']) expect(logoProblem({ type, size: 10 })).toBeNull();
+		expect(logoProblem({ type: '', name: 'Logo.SVG', size: 10 })).toBeNull();
+		for (const file of [{ type: 'image/webp', name: 'logo.png' }, { type: '', name: 'logo' }]) expect(logoProblem({ ...file, size: 10 })).toBe('invoice.layouts.problem.logoType');
+		expect(logoProblem({ type: 'image/svg+xml', size: 2 * 1024 * 1024 + 1 })).toBe('invoice.layouts.problem.logoSize');
 		expect(logoProblem({ type: 'image/jpeg', size: 4 * 1024 * 1024 + 1 })).toBe('invoice.layouts.problem.logoSize');
 	});
 
@@ -40,7 +43,7 @@ describe('layout page', () => {
 		const cases: [string, string[]][] = [
 			['file', ['not_a_layout', 'newer_version', 'damaged', 'no_table', 'too_complex', 'too_many_pictures', 'picture_too_large', 'picture_damaged']],
 			['font', ['invalid', 'web_font', 'font_collection', 'embedding_forbidden', 'too_many']],
-			['logo', ['type_mismatch', 'invalid', 'dimensions', 'cmyk']]
+			['logo', ['type_mismatch', 'invalid', 'dimensions', 'cmyk', 'text', 'picture', 'effects', 'unsupported', 'script', 'external', 'entities', 'size', 'too_complex', 'pages', 'encrypted', 'attachment', 'form']]
 		];
 		for (const [field, codes] of cases) {
 			for (const code of codes) {

@@ -54,7 +54,7 @@ enum InvoiceLayoutMCP {
             tool("invoice_update_layout", "Change an invoice layout",
                  "Renames a layout, puts in or removes the logo, or chooses fonts. Finished invoices keep the look they had. For the built-in layout (layout_id \"standard\") only the logo can be changed, fonts only for imported layouts.",
                  required: ["layout_id"], properties: [layoutOrStandard, #""name":{"type":"string","maxLength":100}"#,
-                    #""logo_base64":{"type":"string","description":"PNG or JPEG in RGB (not CMYK), at most 4 MB and 6000 x 6000 pixels."},"logo_content_type":{"type":"string","enum":["image/png","image/jpeg"]},"remove_logo":{"type":"boolean"}"#,
+                    #""logo_base64":{"type":"string","description":"SVG or PDF with one page is best: it stays sharp at every size. Text in it must be converted to paths; no scripts, links, pictures or filters inside. PNG or JPEG in RGB (not CMYK) work too, at most 6000 x 6000 pixels. At most 4 MB (SVG 2 MB)."},"logo_content_type":{"type":"string","enum":["image/svg+xml","application/pdf","image/png","image/jpeg"]},"remove_logo":{"type":"boolean"}"#,
                     #""fonts":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["area","name"],"properties":{"area":{"type":"string","enum":["letterhead","document"]},"name":{"type":"string","description":"Font name from params.fonts."},"sha256":{"type":"string","description":"An uploaded font; leave out for the free substitute."}}}}"#],
                  ["layout_id", "name", "logo_base64", "logo_content_type", "remove_logo", "fonts"]) { c, a in
                 let standard = try a.string("layout_id", max: 36) == "standard"

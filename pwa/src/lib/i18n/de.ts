@@ -616,6 +616,7 @@ export const de = {
 	'error.document_not_draft': 'Eine Vorschau gibt es nur für Entwürfe; finalisierte Belege haben ihr PDF.',
 	'error.document_not_final': 'Dafür muss der Beleg finalisiert sein.',
 	'error.render_pending': 'Das PDF wird gerade erzeugt. Bitte in einigen Sekunden erneut versuchen.',
+	'error.logo_check_unavailable': 'Das Logo konnte gerade nicht geprüft werden. Versuch es in ein paar Minuten noch einmal.',
 	'error.render_failed': 'Das PDF konnte nicht erzeugt werden. Die Erzeugung lässt sich erneut anstoßen.',
 	'error.render_not_started': 'Für diesen Beleg wurde noch kein PDF angefordert. Die Erzeugung lässt sich anstoßen.',
 	'error.render_file_missing': 'Die Datei des PDF fehlt im Speicher. Bitte den Administrator informieren.',

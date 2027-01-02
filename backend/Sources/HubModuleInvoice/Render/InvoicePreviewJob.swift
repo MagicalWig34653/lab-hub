@@ -20,8 +20,12 @@ enum InvoicePreviewJob {
 
     struct Payload: Codable, Sendable { let tenant_id: UUID; let preview_id: UUID }
 
-    static func handler(renderer: any InvoiceRendering, reportTools: InvoiceRenderTools? = nil, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
+    static func handler(renderer: any InvoiceRendering, reportTools: InvoiceRenderTools? = nil, tracer: (any InvoiceLogoTracing)? = nil, storeFactory: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) -> JobHandler {
         return { job, s in
+            try await s.raw("DELETE FROM invoice_logo_checks WHERE expires_at < now()").run()
+            if let tracer, let check = try? JSONDecoder().decode(InvoiceVectorLogoJob.Payload.self, from: Data(job.payload.utf8)) {
+                return try await InvoiceVectorLogoJob.run(check, tracer: tracer, on: s)
+            }
             guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(job.payload.utf8)) else { throw PermanentJobError(code: "payload_invalid") }
             // Aufräumen ohne eigenen Zeitplan: längst abgelaufene Vorschauen aller Mandanten
             try await s.raw("DELETE FROM invoice_previews WHERE expires_at < now() - interval '1 hour'").run()

@@ -7,6 +7,13 @@ export type FontUse = InvoiceImportedLayoutParams['fonts'][number];
 export const LAYOUT_FILE = '.taxlayout';
 export const MAX_LAYOUT_BYTES = 20_000_000;
 export const MAX_LOGO_BYTES = 4 * 1024 * 1024;
+export const MAX_SVG_BYTES = 2 * 1024 * 1024;
+const LOGO_TYPES: Record<string, string> = { svg: 'image/svg+xml', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+export const LOGO_ACCEPT = '.svg,.pdf,.png,.jpg,.jpeg,image/svg+xml,application/pdf,image/png,image/jpeg';
+
+/** What kind of logo a file is; some systems do not know SVG, then the ending tells. */
+export const logoType = (file: { type: string; name?: string }): string | undefined =>
+	Object.values(LOGO_TYPES).find((t) => t === file.type) ?? (file.type ? undefined : LOGO_TYPES[file.name?.split('.').pop()?.toLowerCase() ?? '']);
 
 /** Parameters of an imported layout; `null` for a layout that was not made from a file (no logo place, no fonts, no export). */
 export const importedParams = (l: InvoiceLayout): InvoiceImportedLayoutParams | null => (l.params.schema === 2 ? (l.params as InvoiceImportedLayoutParams) : null);
@@ -36,9 +43,10 @@ export function layoutChanges(l: InvoiceLayout, form: LayoutForm): InvoiceLayout
 }
 
 /** Text key of what is wrong with a chosen picture, before it is sent. */
-export function logoProblem(file: { type: string; size: number }): string | null {
-	if (!['image/png', 'image/jpeg'].includes(file.type)) return 'invoice.layouts.problem.logoType';
-	return file.size > MAX_LOGO_BYTES ? 'invoice.layouts.problem.logoSize' : null;
+export function logoProblem(file: { type: string; size: number; name?: string }): string | null {
+	const type = logoType(file);
+	if (!type) return 'invoice.layouts.problem.logoType';
+	return file.size > (type === 'image/svg+xml' ? MAX_SVG_BYTES : MAX_LOGO_BYTES) ? 'invoice.layouts.problem.logoSize' : null;
 }
 
 /** A refusal in plain words: what is wrong with the file and what helps. */

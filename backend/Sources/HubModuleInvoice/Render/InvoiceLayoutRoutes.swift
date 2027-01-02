@@ -33,11 +33,11 @@ enum InvoiceLayouts {
             var out = InvoiceRenderLayout(key: key, version: number, params: nil)
             // An uploaded font may be gone (deleted for licence reasons): the free substitute steps in. A picture never is.
             for asset in try await s.raw("""
-                SELECT sha256, content_type FROM invoice_layout_assets WHERE tenant_id = \(bind: tenant) AND sha256 = ANY(\(bind: Array(positional.pictureHashes))::text[])
-                UNION ALL SELECT sha256, content_type FROM invoice_layout_fonts WHERE tenant_id = \(bind: tenant) AND sha256 = ANY(\(bind: Array(Set(positional.fonts.map(\.sha256))))::text[])
+                SELECT sha256, content_type, print_svg FROM invoice_layout_assets WHERE tenant_id = \(bind: tenant) AND sha256 = ANY(\(bind: Array(positional.pictureHashes))::text[])
+                UNION ALL SELECT sha256, content_type, NULL FROM invoice_layout_fonts WHERE tenant_id = \(bind: tenant) AND sha256 = ANY(\(bind: Array(Set(positional.fonts.map(\.sha256))))::text[])
                 """).all() {
                 let sha = try asset.decode(column: "sha256", as: String.self)
-                out.assets[sha] = .init(contentType: try asset.decode(column: "content_type", as: String.self), data: try await bytes(sha, tenant: tenant, store: store))
+                out.assets[sha] = try await printable(asset, sha, tenant: tenant, store: store)
             }
             guard positional.pictureHashes.allSatisfy({ out.assets[$0] != nil }) else { throw PermanentJobError(code: "layout_logo_missing") }
             out.positional = positional
@@ -46,11 +46,20 @@ enum InvoiceLayouts {
         let params: InvoiceLayoutParams
         do { params = try InvoiceLayoutParams.fromStored(stored) } catch { throw PermanentJobError(code: "layout_invalid") }
         guard let logo = params.logo else { return InvoiceRenderLayout(key: key, version: number, params: params) }
-        guard let asset = try await s.raw("SELECT content_type FROM invoice_layout_assets WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: logo.sha256)").first()
+        guard let asset = try await s.raw("SELECT content_type, print_svg FROM invoice_layout_assets WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: logo.sha256)").first()
         else { throw PermanentJobError(code: "layout_logo_missing") }
-        var out = InvoiceRenderLayout(key: key, version: number, params: params, logo: try await bytes(logo.sha256, tenant: tenant, store: store), logoType: try asset.decode(column: "content_type", as: String.self))
+        let picture = try await printable(asset, logo.sha256, tenant: tenant, store: store)
+        var out = InvoiceRenderLayout(key: key, version: number, params: params, logo: picture.data, logoType: picture.contentType)
         out.logoBeside = try row.decode(column: "is_standard", as: Bool.self)
         return out
+    }
+
+    /// What is printed and shown: the checked SVG of a vector logo (`content_type`, `print_svg`), otherwise the stored bytes.
+    static func printable(_ row: any SQLRow, _ sha256: String, tenant: UUID, store: any ObjectStore) async throws -> InvoiceRenderLayout.Asset {
+        let type = try row.decode(column: "content_type", as: String.self)
+        guard InvoiceLogo.vectorTypes.contains(type) else { return .init(contentType: type, data: try await bytes(sha256, tenant: tenant, store: store)) }
+        guard let svg = try row.decode(column: "print_svg", as: String?.self) else { throw PermanentJobError(code: "layout_logo_missing") }
+        return .init(contentType: "image/svg+xml", data: Data(svg.utf8))
     }
 
     static func bytes(_ sha256: String, tenant: UUID, store: any ObjectStore) async throws -> Data {
@@ -255,13 +264,29 @@ enum InvoiceLayouts {
 
     // MARK: Logo
 
-    /// Rohe Bildbytes mit `Content-Type: image/png|image/jpeg`. Geprüft (Format, Größe, Maße) wird vor dem Speichern: Abgelehntes erreicht nie den Objektspeicher.
+    /// Rohe Bildbytes mit `Content-Type: image/png|image/jpeg|image/svg+xml|application/pdf`. Geprüft (Format, Größe, Maße) wird vor dem Speichern: Abgelehntes erreicht nie den Objektspeicher.
     static func uploadLogo(_ req: Request, store: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) async throws -> Response {
         let type = req.headers.contentType.map { "\($0.type)/\($0.subType)".lowercased() }
         guard let type, InvoiceLogo.types.contains(type) else { throw HubError(.unsupportedMediaType, "unsupported_media_type") }
         let data = req.body.data.map { Data(buffer: $0) } ?? Data()
         guard data.count <= InvoiceLogo.maxBytes else { throw HubError(.payloadTooLarge, "payload_too_large") }
         return invoiceJSONResponse(try await InvoiceLayoutService(store: store).uploadPicture(data, contentType: type, try caller(req)), status: .created)
+    }
+
+    /// `GET layouts/logos/{sha256}`: the logo as it is printed, for an `<img>`. An SVG comes without rights of its own, should someone open it directly.
+    static func logo(_ req: Request, store: @escaping @Sendable (any SQLDatabase) throws -> any ObjectStore) async throws -> Response {
+        let tenant = try req.requireTenant().tenantID, s = try sql(req.db)
+        guard let sha = req.parameters.get("sha256"), sha.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+              let row = try await s.raw("SELECT content_type, print_svg FROM invoice_layout_assets WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: sha)").first() else { throw InvoiceError.notFound }
+        let picture: InvoiceRenderLayout.Asset
+        do { picture = try await printable(row, sha, tenant: tenant, store: try store(s)) } catch is PermanentJobError { throw InvoiceError.notFound }
+        var headers = HTTPHeaders()
+        headers.replaceOrAdd(name: .contentType, value: picture.contentType)
+        headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
+        headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename=\"logo.\(InvoiceLogo.fileExtension(picture.contentType))\"")
+        headers.replaceOrAdd(name: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        return Response(status: .ok, headers: headers, body: .init(data: picture.data))
     }
 
     // MARK: Imported layouts (adapters over `InvoiceLayoutService`)

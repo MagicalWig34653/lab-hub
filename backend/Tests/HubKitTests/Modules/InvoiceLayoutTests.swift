@@ -109,7 +109,7 @@ class InvoiceLayoutTestBase: InvoiceRenderTestBase {
     func makeWorkers(_ app: Application, _ renderer: any InvoiceRendering) -> JobWorker {
         JobWorker(db: app.db(.psql) as! any SQLDatabase, kinds: [InvoiceRenderJob.kind, InvoicePreviewJob.kind],
                   handlers: [InvoiceRenderJob.kind: InvoiceRenderJob.handler(renderer: renderer, storeFactory: Self.store),
-                             InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, storeFactory: Self.store)],
+                             InvoicePreviewJob.kind: InvoicePreviewJob.handler(renderer: renderer, tracer: InvoiceLogoTools(tools: RenderFixtures.tools), storeFactory: Self.store)],
                   leaseSeconds: 30, pollInterval: .milliseconds(50), retryBackoffSeconds: 0, logger: Logger(label: "test.layout"))
     }
 
@@ -393,7 +393,7 @@ final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
         var truncated = TestImages.png(); truncated.removeLast(12)
         var badCRC = TestImages.png(); badCRC[29] ^= 0xFF
         let rejected: [(String, Data, String?, HTTPStatus, String?)] = [
-            ("SVG", svg, "image/svg+xml", .unsupportedMediaType, nil),
+            ("SVG with a script", svg, "image/svg+xml", .unprocessableEntity, "script"),
             ("GIF", gif, "image/gif", .unsupportedMediaType, nil),
             ("ohne Typ", TestImages.png(), nil, .unsupportedMediaType, nil),
             ("GIF als PNG", gif, "image/png", .unprocessableEntity, "type_mismatch"),
