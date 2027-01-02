@@ -69,7 +69,7 @@ class DMSRulesTestBase: DMSOCRTestBase {
     }
 
     /// Lässt einen oder zwei Worker alle offenen OCR-Aufträge abarbeiten.
-    func drain(_ engine: ScriptedOCREngine, workers: Int = 1) async throws {
+    func drain(_ engine: any OCRExtracting, workers: Int = 1) async throws {
         let list = (0..<workers).map { makeWorker(engine, on: $0 % 2 == 0 ? app1 : app2) }
         let tasks = list.map { w in Task { await w.run() } }
         try await waitFor("alle Eingänge verarbeitet") { try await count("dms_ingest_items", where: "state NOT IN ('done', 'failed_permanent')") == 0 }
