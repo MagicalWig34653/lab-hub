@@ -5713,7 +5713,7 @@ export interface components {
             sha256?: string | null;
             /** @description SHA-256 der manifest.json im ZIP */
             manifest_sha256?: string | null;
-            /** @description integrity_failed, export_too_large, export_failed */
+            /** @description integrity_failed, export_too_large, export_failed, store_unavailable, storage_quota_exceeded */
             error_code?: string | null;
             /**
              * Format: date-time

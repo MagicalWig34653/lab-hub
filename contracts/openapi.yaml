@@ -7901,7 +7901,7 @@ components:
         size_bytes: { type: [integer, "null"], format: int64 }
         sha256: { type: [string, "null"], description: "SHA-256 des ZIP" }
         manifest_sha256: { type: [string, "null"], description: "SHA-256 der manifest.json im ZIP" }
-        error_code: { type: [string, "null"], description: "integrity_failed, export_too_large, export_failed" }
+        error_code: { type: [string, "null"], description: "integrity_failed, export_too_large, export_failed, store_unavailable, storage_quota_exceeded" }
         expired_at: { type: [string, "null"], format: date-time, description: "Zeitpunkt, an dem die ZIP-Datei entfernt wurde (Zustand expired)" }
     # --- WP-D3 ---
     DmsRuleCondition:
