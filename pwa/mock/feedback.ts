@@ -20,6 +20,8 @@ export function createMockFeedback() {
 		connected: false,
 		ended: false,
 		unreachable: false,
+		/** Todolino released no project at all */
+		empty: false,
 		project: null as string | null,
 		address: undefined as string | undefined,
 		trouble: null as { on: 'message' | 'picture' | 'preview' | 'status'; code: string; status?: number } | null,
@@ -32,7 +34,7 @@ export function createMockFeedback() {
 		connected: state.connected,
 		address: state.address,
 		project: PROJECTS.find((p) => p.id === state.project),
-		projects: state.connected && !state.ended && !state.unreachable ? PROJECTS : [],
+		projects: state.connected && !state.ended && !state.unreachable && !state.empty ? PROJECTS : [],
 		ended: state.ended,
 		unreachable: state.unreachable
 	});

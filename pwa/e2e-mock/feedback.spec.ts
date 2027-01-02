@@ -288,9 +288,23 @@ test('a picture that did not arrive is sent again without a second card', async 
 	await open(page);
 	await page.getByTestId('feedback-message').fill('Mit Bild');
 	await page.getByTestId('feedback-send').click();
-	await expect(page.getByTestId('feedback-picture-missing')).toBeVisible();
-	await expect(page.getByTestId('error-banner')).toContainText('Das Bild ist nicht angekommen');
+	const missing = page.getByTestId('feedback-picture-missing');
+	await expect(missing).toContainText('Dein Text ist angekommen, das Bild noch nicht.');
+	// said once; the reference stands there as with every error of the server
+	await expect(page.getByTestId('error-banner')).toHaveCount(0);
+	await expect(missing).toBeFocused();
+	const reference = page.getByTestId('feedback-reference');
+	await expect(reference).toHaveText(/^\(Referenz: [0-9a-f-]{36}\)$/);
+	const first = await reference.textContent();
+	await page.getByTestId('feedback-send').click();
+	await expect(reference).not.toHaveText(first!);
+	await expect(missing).toBeFocused();
 	await expectFitsAndAccessible(page);
+	// another reason is still named
+	await mock(page, { trouble: { on: 'picture', code: 'payload_too_large', status: 413 } });
+	await page.getByTestId('feedback-send').click();
+	await expect(page.getByTestId('error-banner')).toBeVisible();
+	await expect(reference).toHaveCount(0);
 	await mock(page, { trouble: null });
 	await page.getByTestId('feedback-send').click();
 	await expect(page.getByTestId('feedback-sent')).toBeVisible();
@@ -385,15 +399,91 @@ test('the operator sees an expired and an unreachable Todolino', async ({ page, 
 	await expect(page.getByTestId('error-banner')).toContainText('Das Verbinden hat nicht geklappt');
 });
 
+const PHONE = { width: 390, height: 844 };
+
+test('on a phone the button takes nothing away from the company name', async ({ page, context }) => {
+	await bootstrap(page, context, { connected: false });
+	for (const width of [390, 360]) {
+		await page.setViewportSize({ width, height: 844 });
+		await mock(page, { connected: false, project: null });
+		await page.reload();
+		await expect(page.getByTestId('tenant-switch')).toBeVisible();
+		await expect(page.getByTestId('feedback-open')).toHaveCount(0);
+		const before = (await page.getByTestId('tenant-switch').boundingBox())!.width;
+		await mock(page, ON);
+		await page.reload();
+		const button = page.getByRole('button', { name: 'Rückmeldung geben', exact: true });
+		await expect(button).toBeVisible();
+		expect((await page.getByTestId('tenant-switch').boundingBox())!.width).toBeCloseTo(before, 0);
+		const box = (await button.boundingBox())!;
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+	}
+});
+
+test('sending is in view without scrolling and covers nothing that has the focus', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const send = page.getByTestId('feedback-send');
+	for (const size of [{ width: 1280, height: 800 }, { width: 820, height: 1180 }, PHONE, { width: 320, height: 640 }]) {
+		await page.setViewportSize(size);
+		await open(page);
+		await expect(page.getByTestId('feedback-along')).toBeVisible();
+		await expect(send).toBeInViewport({ ratio: 1 });
+		await page.getByTestId('feedback-choose').focus();
+		await page.keyboard.press('Tab');
+		const device = page.getByTestId('feedback-device');
+		await expect(device).toBeFocused();
+		const top = (await page.getByTestId('feedback-footer').boundingBox())!.y;
+		const box = (await device.boundingBox())!;
+		expect(box.y + box.height).toBeLessThanOrEqual(top);
+		// at the very end the last sentence stands above the bar
+		await page.getByTestId('feedback').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+		const last = (await page.getByTestId('feedback-where').boundingBox())!;
+		expect(last.y + last.height).toBeLessThanOrEqual((await page.getByTestId('feedback-footer').boundingBox())!.y);
+		await page.getByTestId('feedback-cancel').click();
+	}
+});
+
+test('the keyboard hint shows only where there is a keyboard', async ({ page, context, browser, baseURL }) => {
+	const hint = (on: Page) => on.locator('#image-markup-help');
+	await bootstrap(page, context);
+	await open(page);
+	await page.getByTestId('feedback-edit').click();
+	await expect(hint(page)).toBeVisible();
+	await page.setViewportSize(PHONE);
+	await expect(hint(page)).toBeHidden();
+	const touch = await browser.newContext({ baseURL, locale: 'de-DE', hasTouch: true, isMobile: true, viewport: { width: 820, height: 1180 }, storageState: await context.storageState() });
+	const tablet = await touch.newPage();
+	await tablet.goto('/dashboard');
+	await open(tablet);
+	await tablet.getByTestId('feedback-edit').click();
+	await expect(tablet.getByTestId('markup-surface')).toBeVisible();
+	await expect(hint(tablet)).toBeHidden();
+	await touch.close();
+});
+
+test('the operator sees that the project is missing', async ({ page, context }) => {
+	await bootstrap(page, context, { ...ON, project: null });
+	await page.goto('/settings/feedback');
+	const state = page.getByTestId('feedback-state');
+	await expect(state).toHaveAttribute('data-state', 'choose');
+	await expect(page.getByTestId('feedback-project')).toBeVisible();
+	await mock(page, { empty: true });
+	await page.reload();
+	await expect(state).toHaveAttribute('data-state', 'none');
+	await expect(page.getByTestId('feedback-project')).toHaveCount(0);
+	await expect(page.getByTestId('feedback-disconnect')).toBeVisible();
+});
+
 // Pictures of the real screens for the card; FEEDBACK_SHOTS names the directory.
 for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet', { width: 820, height: 1180 }], ['phone', { width: 390, height: 844 }]] as const) {
-	for (const scheme of ['light', 'dark'] as const) {
+	for (const scheme of ['light', 'dark'] as const) test.describe(`${name} ${scheme}`, () => {
+		test.use({ viewport: size, colorScheme: scheme, hasTouch: name !== 'desktop', isMobile: name !== 'desktop' });
+		const shooter = (page: Page) => async (state: string) => {
+			await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+			if (process.env.FEEDBACK_SHOTS) await page.screenshot({ path: `${process.env.FEEDBACK_SHOTS}/${state}-${name}-${scheme}.png` });
+		};
 		test(`fits ${name} ${scheme}: button, panel, marking, operator page`, async ({ page, context }) => {
-			const shot = async (state: string) => {
-				await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
-				if (process.env.FEEDBACK_SHOTS) await page.screenshot({ path: `${process.env.FEEDBACK_SHOTS}/${state}-${name}-${scheme}.png` });
-			};
-			await page.setViewportSize(size);
+			const shot = shooter(page);
 			await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
 			await bootstrap(page, context);
 			await page.goto('/settings/appearance');
@@ -404,7 +494,7 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet'
 			await expect(page.getByTestId('feedback-along')).toBeVisible();
 			await expectFitsAndAccessible(page);
 			await shot('2-panel');
-			await page.getByTestId('feedback-send').scrollIntoViewIfNeeded();
+			await page.getByTestId('feedback').evaluate((el) => el.scrollTo(0, el.scrollHeight));
 			await shot('2b-panel-end');
 			await page.getByTestId('feedback-edit').scrollIntoViewIfNeeded();
 			await page.getByTestId('feedback-edit').click();
@@ -432,15 +522,47 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet'
 			await page.goto('/settings/feedback');
 			await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'off');
 			await shot('5-operator-off');
-			await mock(page, { ...ON, ended: true });
-			await page.reload();
-			await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'ended');
-			await shot('5-operator-ended');
-			await mock(page, { ended: false });
+			await mock(page, ON);
 			await page.goto('/settings/feedback');
 			await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', 'on');
 			await expectFitsAndAccessible(page);
 			await shot('5-operator');
 		});
-	}
+
+		test(`fits ${name} ${scheme}: cutting, no picture of the page, operator page in trouble`, async ({ page, context }) => {
+			const shot = shooter(page);
+			await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+			await bootstrap(page, context);
+			await page.goto('/settings/appearance');
+			await open(page);
+			await page.getByTestId('feedback-edit').click();
+			await page.getByTestId('markup-crop').click();
+			await drag(page, page.getByTestId('markup-surface'), [0.2, 0.15], [0.85, 0.6]);
+			await expect(page.getByTestId('markup-cut')).toBeVisible();
+			await expect(page.getByTestId('markup-corner-se')).toBeVisible();
+			await expectFitsAndAccessible(page);
+			await shot('3b-cutting');
+			await page.evaluate(() => {
+				HTMLCanvasElement.prototype.toBlob = () => {
+					throw new Error('blocked');
+				};
+			});
+			await page.getByTestId('feedback-cancel').click();
+			await page.getByTestId('feedback-leave').getByRole('button', { name: 'Verwerfen' }).click();
+			await page.getByTestId('feedback-cancel').click();
+			await page.getByTestId('feedback-open').click();
+			await expect(page.getByTestId('feedback-problem')).toBeVisible();
+			await expect(page.getByTestId('feedback-along')).toBeVisible();
+			await expectFitsAndAccessible(page);
+			await shot('2c-no-capture');
+			await page.getByTestId('feedback-cancel').click();
+			for (const [state, change] of [['choose', { project: null }], ['none', { project: null, empty: true }], ['ended', { ...ON, empty: false, ended: true }], ['unreachable', { ended: false, unreachable: true }]] as const) {
+				await mock(page, change);
+				await page.goto('/settings/feedback');
+				await expect(page.getByTestId('feedback-state')).toHaveAttribute('data-state', state);
+				await expectFitsAndAccessible(page);
+				await shot(`5-operator-${state}`);
+			}
+		});
+	});
 }
