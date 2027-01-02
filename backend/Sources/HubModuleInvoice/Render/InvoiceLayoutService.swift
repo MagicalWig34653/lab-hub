@@ -149,7 +149,7 @@ struct InvoiceLayoutService: Sendable {
         return try await invoiceTransaction(c.db) { s in
             for (picture, object) in pictures.sorted(by: { $0.1.key.sha256 < $1.1.key.sha256 }) { try await register(picture, object, c, on: s) }
             try await s.raw("SELECT pg_advisory_xact_lock(hashtextextended(\(bind: "invoice-layout-names:" + c.tenant.uuidString), 0))").run()
-            let name = try await freeName(imported.name, c, on: s)
+            let name = try await freeName(wanted, c, on: s)
             guard let row = try await s.raw("INSERT INTO invoice_layouts (tenant_id, name) VALUES (\(bind: c.tenant), \(bind: name)) RETURNING id").first() else { throw InvoiceError.notFound }
             let id = try row.decode(column: "id", as: UUID.self)
             try await s.raw("""
