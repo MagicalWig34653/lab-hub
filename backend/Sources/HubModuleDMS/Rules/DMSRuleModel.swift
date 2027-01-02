@@ -83,11 +83,13 @@ struct RuleActions: Codable, Sendable, Equatable {
         self.correspondent_id = correspondent_id; self.document_type_id = document_type_id; self.tag_ids = tag_ids
         self.storage_path_id = storage_path_id; self.folder_id = folder_id; self.doc_date = doc_date; self.title_template = title_template
     }
+    private enum AliasKeys: String, CodingKey { case kind_id }
     init(from decoder: any Decoder) throws {
-        try rejectUnknownKeys(decoder, allowed: ["correspondent_id", "document_type_id", "tag_ids", "storage_path_id", "folder_id", "doc_date", "title_template"])
+        try rejectUnknownKeys(decoder, allowed: ["correspondent_id", "document_type_id", "kind_id", "tag_ids", "storage_path_id", "folder_id", "doc_date", "title_template"])
         let c = try decoder.container(keyedBy: CodingKeys.self)
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)
-        document_type_id = try c.decodeIfPresent(UUID.self, forKey: .document_type_id)
+        let alias = try decoder.container(keyedBy: AliasKeys.self)
+        document_type_id = try DMSKinds.merged(try alias.decodeIfPresent(UUID.self, forKey: .kind_id), try c.decodeIfPresent(UUID.self, forKey: .document_type_id))
         tag_ids = try c.decodeIfPresent([UUID].self, forKey: .tag_ids)
         storage_path_id = try c.decodeIfPresent(UUID.self, forKey: .storage_path_id)
         folder_id = try c.decodeIfPresent(UUID.self, forKey: .folder_id)

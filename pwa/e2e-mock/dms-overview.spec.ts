@@ -339,3 +339,39 @@ test('mobile viewport: no horizontal page scroll, the sidebar is a drawer', asyn
 	await expect(page.getByTestId('dms-nav-inbox')).toBeHidden();
 	await noOverflow();
 });
+
+test('one field "Art": own kinds beside built-in ones, and the conflicts of the update are shown (card C7552498)', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seed(request, { title: 'Mietvertrag Epsilon', type_name: 'Vertrag', kind_conflict: 'invoice', extraction: { kind: 'invoice' } });
+	await seed(request, { title: 'Bescheid Zeta', type_name: 'Nebenkosten', extraction: { kind: 'letter' } });
+	await page.goto('/dms');
+
+	const notice = page.getByTestId('dms-kind-conflicts');
+	await expect(notice).toContainText('Bei 1 Dokument');
+	await notice.getByTestId('dms-kind-conflicts-show').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await expect(page.getByTestId('dms-row-kind-conflict')).toHaveText('Erkannt: Rechnung');
+	await expect(page.getByTestId('dms-row').getByTestId('kind-badge')).toHaveText('Vertrag');
+	await expectNoSeriousA11y(page);
+	await notice.getByTestId('dms-kind-conflicts-show').click();
+
+	// one filter: the own kind is listed with the built-in ones
+	await page.getByTestId('dms-filter-kind').selectOption({ label: 'Nebenkosten' });
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await expect(page.getByTestId('dms-filter-type')).toHaveCount(0);
+
+	// one field in the detail; a built-in kind without a row gets it on first choice
+	await page.getByTestId('dms-row').getByRole('link', { name: 'Bescheid Zeta' }).click();
+	const kind = page.getByTestId('dms-edit-type');
+	await expect(kind.locator('option:checked')).toHaveText('Nebenkosten');
+	await kind.selectOption({ label: 'Mahnung' });
+	await expect(kind.locator('option:checked')).toHaveText('Mahnung');
+	await expectNoSeriousA11y(page);
+
+	await page.goto('/dms');
+	await notice.getByTestId('dms-kind-conflicts-done').click();
+	await expect(notice).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByTestId('dms-row')).toHaveCount(2);
+	await expect(notice).toHaveCount(0);
+});

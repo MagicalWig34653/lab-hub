@@ -14,6 +14,8 @@ struct DMSSearchHit: Content, Sendable {
     let title: String
     let doc_date: String?
     let document_type_id: UUID?
+    /// Card C7552498: the new name of `document_type_id`.
+    let kind_id: UUID?
     let storage_path_id: UUID?
     let folder_id: UUID?
     let correspondent_id: UUID?
@@ -114,7 +116,7 @@ enum DMSSearch {
             guard let id = UUID(uuidString: s) else { throw DMSError.invalid(name) }
             return id
         }
-        p.typeID = try uuid("document_type_id")
+        p.typeID = try DMSKinds.merged(try uuid("kind_id"), try uuid("document_type_id"))
         p.storagePathID = try uuid("storage_path_id")
         p.correspondentID = try uuid("correspondent_id")
         if let s: String = req.query["tag_id"] {
@@ -239,7 +241,7 @@ enum DMSSearch {
                 scoreText[id] = try r.decode(column: "score_text", as: String.self)
                 return DMSSearchHit(
                     id: id, title: try r.decode(column: "title", as: String.self), doc_date: try r.decode(column: "doc_date", as: String?.self),
-                    document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
+                    document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), kind_id: try r.decode(column: "document_type_id", as: UUID?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
                     folder_id: try r.decode(column: "folder_id", as: UUID?.self), correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
                     status: try r.decode(column: "status", as: String.self), created_at: iso(try r.decode(column: "created_at", as: Date.self)),
                     rev: Int(try r.decode(column: "rev", as: Int32.self)), score: try r.decode(column: "score", as: Double.self), snippet: try r.decode(column: "snippet", as: String?.self),

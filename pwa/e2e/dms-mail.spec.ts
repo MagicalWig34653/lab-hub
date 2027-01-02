@@ -145,14 +145,14 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	// 4. without a document type the default period runs: the trash says what it depends on, and the way out works in the pages alone
 	await trash(PRIVATE_MAIL, PRIVATE_FILE);
 	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) {
-		await expect(trashed(title).getByTestId('trash-purge-state')).toContainText('noch nicht abgelaufen. Sie richtet sich nach dem Dokumenttyp.');
+		await expect(trashed(title).getByTestId('trash-purge-state')).toContainText('noch nicht abgelaufen. Sie richtet sich nach der Art.');
 		await expect(trashed(title).getByTestId('trash-purge')).toBeDisabled();
 	}
 	const typeHint = page.getByTestId('trash-type-hint');
-	await expect(typeHint).toContainText('Stelle das Dokument wieder her, wähle den passenden Dokumenttyp');
+	await expect(typeHint).toContainText('Stelle das Dokument wieder her, wähle die passende Art');
 	await shots(page, 'trash-period', typeHint);
 	await page.getByTestId('language-switch').selectOption('en');
-	await expect(typeHint).toContainText('Restore the document, choose the right document type');
+	await expect(typeHint).toContainText('Restore the document, choose the right kind');
 	await shots(page, 'trash-period-en', typeHint);
 	await page.getByTestId('language-switch').selectOption('de');
 	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) {
