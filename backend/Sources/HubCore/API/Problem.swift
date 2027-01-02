@@ -136,6 +136,12 @@ public enum ProblemCatalog {
         "recovery_session_restricted": "Diese Aktion ist in einer Notfall-Sitzung nicht erlaubt.",
         "invalid_grant": "Der Anmeldecode ist ungültig, abgelaufen oder bereits verwendet. Bitte die Anmeldung in der App neu starten.",
         "api_token_unbound": "Dieses API-Token ist keinem Mandanten zugeordnet. Bitte ein neues Token erstellen.",
+        "feedback_unavailable": "Rückmeldungen kommen gerade nicht an. Bitte später noch einmal versuchen.",
+        "feedback_ended": "Rückmeldungen kommen nicht an: Wer den Hub betreibt, muss die Verbindung zu Todolino erneuern.",
+        "feedback_unclear": "Todolino hat nicht geantwortet. Vielleicht ist die Rückmeldung trotzdem angekommen: Beim erneuten Senden kann sie doppelt dort liegen.",
+        "feedback_image_failed": "Die Rückmeldung ist angekommen, das Bild nicht. Das Bild lässt sich noch einmal senden.",
+        "todolino_unreachable": "Todolino antwortet gerade nicht. Bitte gleich noch einmal versuchen.",
+        "todolino_refused": "Das Verbinden hat nicht geklappt. Bitte noch einmal beginnen und in Todolino den Zugriff erlauben.",
         "too_many_requests": "Zu viele Anfragen. Bitte später erneut versuchen.",
         "service_unavailable":"Der Dienst ist vorübergehend nicht verfügbar.",
         "internal_error": "Interner Fehler. Bitte später erneut versuchen."

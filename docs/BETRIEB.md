@@ -29,6 +29,8 @@ damit weiter (Expand/Contract, ADR 0003).
 - Alte Installationen: `deploy/swarm/stack.env` bzw. `deploy/.env` werden **noch eine Version lang** gelesen; die Skripte
   nennen dann den Befehl `mv <alte Datei> .env`.
 
+Rückmeldungen der Nutzer als Karten in Todolino: `docs/ANLEITUNG-RUECKMELDUNGEN.md` (braucht `SECRET_KEY`; `WEBHOOK_ALLOW_INTERNAL_TARGETS` gilt auch für die Adresse von Todolino).
+
 ## Images
 
 `ghcr.io/magicalwig34653/lab-hub` (Worker: Endung `-worker`), für amd64 und arm64. Jeder Stand auf `main`: `:sha-<kurz>`

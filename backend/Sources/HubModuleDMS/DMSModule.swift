@@ -76,6 +76,11 @@ public struct DMSModule: HubModule {
     }
 
     public var navigation: [NavigationItem] { [NavigationItem(key: "dms", labelKey: "nav.dms", path: "/dms", permission: "dms.document.read")] }
+    public var pageNames: [String: String] {
+        ["/dms": "Dokumente", "/dms/*": "Dokument", "/dms/inbox": "Eingang", "/dms/scan": "Scannen", "/dms/review": "Prüfen", "/dms/duplicates": "Duplikate",
+         "/dms/trash": "Papierkorb", "/dms/rules": "Regeln", "/dms/masters": "Stammdaten der Dokumente", "/dms/sources": "Quellen", "/dms/tokens": "API-Tokens",
+         "/dms/scanner": "Netzwerkscanner und Teilen", "/dms/integrity": "Integrität", "/dms/exports": "Export", "/dms/imports": "Import"]
+    }
 
     func makeStore(_ req: Request) throws -> any ObjectStore {
         try objectStore.get().makeStore(db: try sql(req.db))

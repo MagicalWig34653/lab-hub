@@ -5,7 +5,7 @@
 
 	let { children } = $props();
 
-	const PAGES = ['profile', 'appearance', 'security', 'sessions', 'devices', 'modules', 'documents', 'companies', 'members', 'users', 'backup'];
+	const PAGES = ['profile', 'appearance', 'security', 'sessions', 'devices', 'modules', 'documents', 'companies', 'members', 'users', 'backup', 'feedback'];
 	const current = $derived(PAGES.find((name) => page.url.pathname.startsWith(`/settings/${name}`)));
 </script>
 

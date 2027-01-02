@@ -217,6 +217,22 @@ export const meApi = {
 
 export type InstalledModule = JsonOf<Ops['listModules']['responses'][200]>['items'][number];
 
+/** Feedback to the operator (card E0C68776). The picture goes separately, so it can be sent again without a second card. */
+export type FeedbackPreview = Schemas['FeedbackPreview'];
+export type FeedbackStatus = Schemas['FeedbackStatus'];
+export type FeedbackScreen = { page: string; width: number; height: number; theme: 'light' | 'dark' };
+export const feedbackApi = {
+	preview: (at: FeedbackScreen) =>
+		request<FeedbackPreview>('GET', `/feedback?${new URLSearchParams({ page: at.page, width: String(at.width), height: String(at.height), theme: at.theme })}`),
+	send: (body: FeedbackScreen & { message: string; device: boolean }) => request<{ receipt: string }>('POST', '/feedback', body),
+	picture: (receipt: string, file: Blob) => request<void>('PUT', '/feedback/image', file, { 'Content-Type': 'image/png', 'X-Feedback-Receipt': receipt }),
+	status: () => request<FeedbackStatus>('GET', '/system/feedback'),
+	connect: (address: string) => request<{ url: string }>('POST', '/system/feedback/connect', { address }),
+	finish: (code: string, state: string) => request<FeedbackStatus>('POST', '/system/feedback/finish', { code, state }),
+	choose: (id: string) => request<FeedbackStatus>('PUT', '/system/feedback/project', { id }),
+	disconnect: () => request<void>('DELETE', '/system/feedback')
+};
+
 /** State of the scheduled backup (card 2EB68EE8); operator only. */
 export type BackupStatus = paths['/api/v1/system/backup']['get']['responses'][200]['content']['application/json'];
 export type BackupSettings = components['schemas']['BackupSettings'];

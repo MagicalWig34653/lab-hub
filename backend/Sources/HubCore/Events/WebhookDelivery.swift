@@ -129,25 +129,8 @@ public enum WebhookDelivery {
 
     private struct DeliveryError: Error { let code: String }
 
-    /// One POST. The connection goes to an address that was just checked (no second DNS lookup), redirects are not followed.
     private static func send(_ request: HTTPClientRequest, to url: String, policy: NetworkTargetPolicy, resolver: NetworkTarget.Resolver) async throws -> Int {
-        let target = try WebhookTarget.validate(url, policy: policy)
-        let addresses = try await WebhookTarget.addresses(target, policy: policy, resolver: resolver)
-        var configuration = HTTPClient.Configuration(redirectConfiguration: .disallow)
-        configuration.timeout = .init(connect: .seconds(10), read: .seconds(10))
-        if NetworkTarget.parseLiteral(target.host) == nil, let first = addresses.first { configuration.dnsOverride = [target.host: first.text] }
-        let client = HTTPClient(eventLoopGroupProvider: .singleton, configuration: configuration)
-        var request = request
-        request.url = target.url
-        do {
-            let response = try await client.execute(request, timeout: .seconds(10))
-            _ = try? await response.body.collect(upTo: 64 * 1024)
-            try await client.shutdown()
-            return Int(response.status.code)
-        } catch {
-            try? await client.shutdown()
-            throw error
-        }
+        try await OutboundHTTP.send(request, to: try WebhookTarget.validate(url, policy: policy), policy: policy, resolver: resolver, maxAnswer: nil).status
     }
 
     /// Writes the outcome and, for a retry, the next job in one statement.

@@ -11,7 +11,7 @@ const scopes = [
 	'invoice.documents.read', 'invoice.documents.write', 'invoice.documents.finalize',
 	'invoice.payments.read', 'invoice.payments.write',
 	'tenant.webhook.read', 'tenant.webhook.manage',
-	'user.read', 'user.manage', 'tenant.member.read', 'tenant.member.invite', 'account.invitation.answer'
+	'user.read', 'user.manage', 'tenant.member.read', 'tenant.member.invite', 'account.invitation.answer', 'account.feedback.send'
 ];
 
 describe('access of AI clients', () => {

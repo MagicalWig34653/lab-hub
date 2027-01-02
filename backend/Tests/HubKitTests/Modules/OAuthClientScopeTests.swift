@@ -65,7 +65,7 @@ final class OAuthClientScopeTests: OAuthTestBase {
         let w = try await world()
         let a = w.tenantA.lowercased(), b = try await invoiceCompany(w.alice)
         let all = try await offers(w.alice).offers
-        eq(Set(all.filter { $0.tenants.contains(a) && !$0.name.hasPrefix("tenant.") }.map(\.name)), ["account.invitation.answer", "dms.read", "dms.suggest"])
+        eq(Set(all.filter { $0.tenants.contains(a) && !$0.name.hasPrefix("tenant.") }.map(\.name)), ["account.feedback.send", "account.invitation.answer", "dms.read", "dms.suggest"])
         eq(all.filter { $0.name.hasPrefix("invoice.") }.map(\.tenants), all.filter { $0.name.hasPrefix("invoice.") }.map { _ in [b] })
         XCTAssertTrue(all.contains { $0.name == "invoice.customers.read" })
         eq(all.filter(\.instance).flatMap(\.tenants), [])

@@ -11,12 +11,14 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import XIcon from '@lucide/svelte/icons/x';
 	import UserRound from '@lucide/svelte/icons/user-round';
+	import FeedbackButton from '#lib/components/app/FeedbackButton.svelte';
 	import BackupWarning from '#lib/components/app/BackupWarning.svelte';
 	import LanguageSwitch from '#lib/components/app/LanguageSwitch.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import { t, tx } from '#lib/i18n/index.svelte';
 	import { coreSettings, coreStart } from '#lib/core-nav';
+	import { feedback } from '#lib/feedback.svelte';
 	import { registry } from '#lib/modules/registry';
 	import { activeGroupId, activeItem, buildSidebar, nextFocusIndex, openGroupIds, toggleChoice, type SidebarItem } from '#lib/modules/sidebar';
 	import { session } from '#lib/session.svelte';
@@ -51,6 +53,7 @@
 	});
 
 	async function logout() {
+		feedback.forget();
 		await session.logout();
 		theme.detach();
 		workspace.reset();
@@ -312,6 +315,7 @@
 				<!-- on the phone the language is chosen in the profile (card 703A0C3B) -->
 				<div class="max-md:hidden"><LanguageSwitch compact /></div>
 				{#if !session.isRecovery}
+					{#if userId}<FeedbackButton user={userId} />{/if}
 					<Button
 						variant="ghost"
 						size="icon"
