@@ -109,8 +109,15 @@ func inTransaction<T: Sendable>(_ db: any Database, _ body: @escaping @Sendable 
 
 /// Rate-Limit in der Datenbank (instanzübergreifend, Zeit aus DB-`now()`). Ein Advisory-Lock je Schlüssel macht die Prüfung exakt.
 struct RateLimiter: Sendable {
+    /// No limit may look back further: older events are removed by `TableRetention`.
+    static let longestWindowSeconds = 3600
     let max: Int
     let windowSeconds: Int
+
+    init(max: Int, windowSeconds: Int) {
+        precondition(windowSeconds <= Self.longestWindowSeconds, "rate limit window too long")
+        self.max = max; self.windowSeconds = windowSeconds
+    }
 
     /// `true`, wenn der Schlüssel sein Limit schon erreicht hat (ohne zu zählen).
     func isLimited(_ key: String, on db: any Database) async throws -> Bool {

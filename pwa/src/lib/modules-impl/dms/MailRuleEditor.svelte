@@ -100,7 +100,9 @@
 						{#each conditionTypes as type (type)}<option value={type}>{tx(conditionLabel[type])}</option>{/each}
 					</select>
 					<div class="max-sm:col-span-2 max-sm:row-start-2">
-						{#if condition.type === 'folder'}
+						{#if loading && (condition.type === 'folder' || condition.type === 'flag')}
+							<div class="bg-muted h-11 animate-pulse rounded-lg" aria-hidden="true" data-testid="rule-value-skeleton"></div>
+						{:else if condition.type === 'folder'}
 							<select class={selectClass} aria-label={name} aria-invalid={invalid && !condition.value} bind:value={condition.value} data-testid="rule-value">
 								{#if !condition.value}<option value="">{tx('dms.sources.folder.choose')}</option>{/if}
 								{#each folderOptions(condition.value) as option (option.value)}<option value={option.value}>{option.text}</option>{/each}
@@ -122,6 +124,13 @@
 					>
 				</li>
 			{/each}
+			{#if loading && rule.conditions.length === 0}
+				<li class="grid grid-cols-[minmax(0,1fr)_2.75rem] gap-2 sm:grid-cols-[9.5rem_minmax(0,1fr)_2.75rem]" aria-hidden="true" data-testid="rule-skeleton">
+					<div class="bg-muted h-11 animate-pulse rounded-lg"></div>
+					<div class="bg-muted h-11 animate-pulse rounded-lg max-sm:col-span-2 max-sm:row-start-2"></div>
+					<div class="bg-muted size-11 animate-pulse rounded-lg max-sm:col-start-2 max-sm:row-start-1"></div>
+				</li>
+			{/if}
 		</ul>
 		{#if rule.conditions.length < 20}
 			<Button type="button" variant="outline" class="mt-3 min-h-11" onclick={() => rule.conditions.push({ type: 'sender', value: '' })} data-testid="rule-add">{tx('dms.sources.rule.add')}</Button>
