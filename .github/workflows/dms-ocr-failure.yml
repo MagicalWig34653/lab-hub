@@ -133,6 +133,21 @@ jobs:
           name: review-pictures-stall
           path: ${{ runner.temp }}/shots-stall/*.png
           retention-days: 3
+      - name: E2E page "All documents", also with 5,000 documents (card 62A39513)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-list
+        run: E2E_LIST=1 E2E_SPEC=e2e/dms-list.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the document list pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-list
+          path: ${{ runner.temp }}/shots-list/*.png
+          retention-days: 3
       - name: E2E start page
         if: success() || failure()
         timeout-minutes: 10
