@@ -256,7 +256,6 @@ test('HIG-16 singular counts, and no keyboard hint or cut-off search hint on a p
 	expect((await page.request.post('/api/__mock/dms/seed', { data })).status()).toBe(204);
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/dms');
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Übersicht');
 	await expect.soft(page.getByRole('main')).not.toContainText('1 Dokumente');
 	const cut = await page.getByRole('searchbox').evaluate((input: HTMLInputElement) => {
 		const ctx = document.createElement('canvas').getContext('2d')!;

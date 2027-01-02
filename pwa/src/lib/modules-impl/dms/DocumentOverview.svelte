@@ -431,7 +431,7 @@
 
 <svelte:window onkeydown={onWindowKey} onbeforeunload={(e) => bulkRunning && e.preventDefault()} />
 
-<PageHeader title={tx('dms.nav.overview')} lead={tx('dms.overview.lead')} />
+<PageHeader title={tx('dms.title')} lead={tx('dms.overview.lead')} />
 
 {#if workspace.can('dms.document.create')}
 	<UploadPanel tenant={tenantId} onSettled={refreshAfterUpload} />

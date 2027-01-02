@@ -31,8 +31,7 @@ test('AK-ST6-1 AK-ST6-2 title, brand and module headings in German and English',
 
 	const heading = page.getByRole('heading', { level: 1 });
 	const group = page.getByTestId('nav-group-dms.documents');
-	// one name per view: the list is "Übersicht" in the menu and in its heading, the module stays "docs"
-	await expect(heading).toHaveText('Übersicht');
+	await expect(heading).toHaveText('docs');
 	await expect(group).toHaveText('docs');
 	await expect(page).toHaveTitle('docs · LAB hub');
 	if (shots) {
@@ -42,7 +41,7 @@ test('AK-ST6-1 AK-ST6-2 title, brand and module headings in German and English',
 	}
 
 	await page.getByTestId('language-switch').first().selectOption('en');
-	await expect(heading).toHaveText('Overview');
+	await expect(heading).toHaveText('docs');
 	await expect(group).toHaveText('docs');
 	await expect(page).toHaveTitle('docs · LAB hub');
 });
