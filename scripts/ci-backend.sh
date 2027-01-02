@@ -7,6 +7,7 @@
 # WP-R6b: Die Render-Tests schreiben ihre PDFs nach /build/render-out; danach prüft veraPDF sie (PDF/A-3b, scripts/verapdf-check.sh).
 # WP-R5 (F-26): Die E-Rechnungs-Tests schreiben ihre XML nach /build/einvoice-out; danach prüft sie der KoSIT-Validator (scripts/einvoice-validate.sh).
 # LH_CI_TEST_FILTER begrenzt den Lauf (z. B. "InvoiceRender|InvoiceEInvoice|PostgresTests" im arm64-Job); ohne Angabe läuft die ganze Suite.
+# LH_EINVOICE_SAMPLES: directory for the official example invoices (default: temporary directory).
 # LH_CI_TEST_SKIP: `swift test --skip` for the later CI shards; the render tests are all in the first shard, so no PDF/XML check here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,13 +42,17 @@ if [ -z "${LH_TEST_SFTP_HOST:-}" ]; then
   started="$started sftp"
 fi
 
+# Card 72A50AE1: official example invoices for the intake tests (downloaded, pinned by checksum).
+samples="${LH_EINVOICE_SAMPLES:-${TMPDIR:-/tmp}/labhub-einvoice-samples}"
+scripts/fetch-einvoice-samples.sh "$samples"
+
 status=0
 # ${docker_args[@]+...}: leeres Array unter `set -u` auch mit Bash 3.2
 docker run --rm --network host ${docker_args[@]+"${docker_args[@]}"} \
   -e TEST_DB_HOST -e TEST_DB_PORT -e TEST_DB_NAME -e TEST_DB_USER -e TEST_DB_PASSWORD \
   -e LH_TEST_S3_ENDPOINT -e LH_TEST_S3_REGION -e LH_TEST_S3_BUCKET -e LH_TEST_S3_ACCESS_KEY -e LH_TEST_S3_SECRET_KEY \
   -e LH_TEST_SFTP_HOST -e LH_TEST_SFTP_PORT -e LH_TEST_SFTP_USER -e LH_TEST_SFTP_PASSWORD -e LH_TEST_SFTP_KEY_BASE64 -e LH_TEST_SFTP_PATH \
-  -e LH_RENDER_OUT=/build/render-out -e LH_EINVOICE_OUT=/build/einvoice-out \
+  -e LH_RENDER_OUT=/build/render-out -e LH_EINVOICE_OUT=/build/einvoice-out -e LH_EINVOICE_SAMPLES=/samples -v "$samples:/samples:ro" \
   -v "$PWD:/repo:ro" -v "$VOLUME:/build" \
   "$IMAGE" sh -c 'rm -rf /build/src /build/render-out /build/einvoice-out && mkdir -p /build/src && cp -R /repo/backend /repo/contracts /repo/scripts /repo/Dockerfile /repo/Dockerfile.worker /build/src/ && cd /build/src/backend \
     && swift test --force-resolved-versions --explicit-target-dependency-import-check=error --scratch-path /build/scratch --cache-path /build/cache ${1:+--filter "$1"} ${2:+--skip "$2"} 2>&1' sh "$FILTER" "$SKIP" | tee "$LOG" || status=$?

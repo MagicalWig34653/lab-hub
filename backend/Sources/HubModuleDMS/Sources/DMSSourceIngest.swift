@@ -90,13 +90,18 @@ enum DMSSourceIngest {
         let limits = try await limits.resolved(tenant: source.tenant, on: try sql(db))
         guard Int64(bytes.count) <= limits.maxUploadBytes else { return .tooLarge }
         guard let kind = forced ?? DMSFileKind.sniff(Array(bytes.prefix(DMSFileKind.sniffLength))) else { return .unsupportedType }
+        var einvoice: EInvoice?
+        if kind == .xml {
+            guard let file = try? EInvoiceReader.read(bytes) else { return .unsupportedType }   // XML that is no (harmless) invoice
+            einvoice = file.invoice
+        }
         return try await ingest(stream: stream(bytes), kind: kind, filename: filename, title: title, itemKey: itemKey, sender: sender, header: header, originRef: originRef, source: source,
-                                ingestSource: ingestSource, limits: limits, config: config, requestID: requestID, mail: mail, afterCreate: afterCreate, db: db)
+                                ingestSource: ingestSource, limits: limits, config: config, requestID: requestID, mail: mail, einvoice: einvoice, afterCreate: afterCreate, db: db)
     }
 
     static func ingest(stream: ByteStream, kind: DMSFileKind, filename: String?, title: String, itemKey: (_ contentSHA256: String) -> String, sender: String?, header: MailHeader? = nil, originRef: String,
                        source: DMSSourceRow, ingestSource: DMSIngest.Source, limits: DMSSourceLimits, config: ObjectStoreConfig, requestID: String,
-                       mail: MailText? = nil, afterCreate: AfterCreate? = nil,
+                       mail: MailText? = nil, einvoice: EInvoice? = nil, afterCreate: AfterCreate? = nil,
                        db: any Database) async throws -> SourceIngestOutcome {
         let s = try sql(db)
         let limits = try await limits.resolved(tenant: source.tenant, on: s)
@@ -121,7 +126,7 @@ enum DMSSourceIngest {
                     tenant: tenant, actor: actor, requestID: requestID,
                     doc: .init(title: title, docDate: nil, typeID: nil, originalName: filename, archive: false, kind: kind, stored: stored, backend: store.kind,
                                quotaBytes: limits.quotaBytes, verifyBlob: { t in try await config.makeStore(db: t).exists(stored.key) },
-                               ocrPriority: (limits.ocrEnabled && mail == nil) ? DMSOCR.priorityBulk : nil, ingestSource: ingestSource, originRef: originRef.prefixScalars(500), sender: sender, mailSubject: header?.subject, mailDate: header?.date), on: tx)
+                               ocrPriority: (limits.ocrEnabled && mail == nil) ? DMSOCR.priorityBulk : nil, ingestSource: ingestSource, originRef: originRef.prefixScalars(500), sender: sender, mailSubject: header?.subject, mailDate: header?.date, einvoice: einvoice), on: tx)
                 try await t.raw("UPDATE dms_source_items SET document_id = \(bind: doc.id) WHERE source_id = \(bind: sourceID) AND item_key = \(bind: key)").run()
                 if let mail, let item = doc.ingest_item_id {
                     if let html {
@@ -131,13 +136,7 @@ enum DMSSourceIngest {
                             VALUES (\(bind: tenant), \(bind: doc.id), 'derivative', \(bind: fileID), 'text/html', \(bind: html.stored.size), \(bind: html.stored.key.sha256), \(bind: html.name))
                             """).run()
                     }
-                    try await DMSIngest.advance(item, tenant: tenant, to: .ocrQueued, on: t)
-                    if !mail.text.isEmpty { try await DMSTexts.add(document: doc.id, tenant: tenant, engine: "mail", lang: OCRToolEngine.detectLanguage(mail.text), text: mail.text, on: tx) }
-                    try await DMSIngest.advance(item, tenant: tenant, to: .ocrDone, on: t)
-                    try await DMSTextStep.complete(item: item, document: doc.id, tenant: tenant, text: mail.text, requestID: requestID, on: tx)
-                    for next in [DMSIngest.State.classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: next, on: t) }
-                    try await AuditLog.record(AuditEvent(action: "dms.ingest.text_done", actor: nil, tenant: tenant, subjectType: "dms.ingest_item", subjectID: item.uuidString,
-                                                         meta: ["engine": .safe("mail"), "characters": .number(Int64(mail.text.count)), "html": .number(html == nil ? 0 : 1)], requestID: requestID), on: t)
+                    try await DMSTextStep.ingest(item: item, document: doc.id, tenant: tenant, engine: "mail", text: mail.text, auditMeta: ["html": .number(html == nil ? 0 : 1)], requestID: requestID, on: tx)
                 }
                 if let afterCreate { try await afterCreate(doc.id, tx) }
                 return doc.id

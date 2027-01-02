@@ -26,12 +26,15 @@ export function formatDate(value: string | null | undefined, locale: Locale): st
 	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-/** An amount (decimal string) with its currency in the UI locale. The string is formatted exactly (no float round trip). */
-export function formatMoney(amount: string | null | undefined, currency: string | null | undefined, locale: Locale): string {
+/**
+ * An amount (decimal string) with its currency in the UI locale. The string is formatted exactly (no float round trip).
+ * `digits`: most decimals to show, for unit prices below a cent.
+ */
+export function formatMoney(amount: string | null | undefined, currency: string | null | undefined, locale: Locale, digits?: number): string {
 	if (!amount) return '';
 	if (!currency) return amount;
 	try {
-		return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount as `${number}`);
+		return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: digits }).format(amount as `${number}`);
 	} catch {
 		return `${amount} ${currency}`;
 	}

@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import UploadIcon from '@lucide/svelte/icons/upload';
-	import { dmsApi, type DmsDocument } from '#lib/api/client';
+	import { ApiError, dmsApi, type DmsDocument } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { formatBytes } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
+	import { recognizedKey } from './einvoice';
 	import { UploadQueue } from './upload.svelte';
 
 	let { tenant, onSettled }: { tenant: string; onSettled?: (doc: DmsDocument) => void } = $props();
@@ -74,7 +75,7 @@
 			type="file"
 			multiple
 			hidden
-			accept="application/pdf,image/png,image/jpeg,image/tiff,image/webp"
+			accept="application/pdf,image/png,image/jpeg,image/tiff,image/webp,application/xml,text/xml,.xml"
 			onchange={pick}
 			data-testid="dms-file-input"
 		/>
@@ -99,6 +100,8 @@
 						<p role="alert" class="text-destructive mt-1" data-testid="dms-upload-error" data-failure={item.failure}>
 							{#if item.failure === 'unsupported' || item.failure === 'too_large' || item.failure === 'quota'}
 								{tx(failureText[item.failure])}
+							{:else if item.failure === 'not_invoice' && item.error instanceof ApiError}
+								{tx('dms.einvoice.recognized', { kind: tx(recognizedKey(item.error)) })}
 							{:else}
 								{errorMessage(item.error)}
 							{/if}

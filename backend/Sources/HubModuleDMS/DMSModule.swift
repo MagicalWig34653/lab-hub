@@ -203,7 +203,25 @@ public struct DMSModule: HubModule {
             return try dmsJSON(try await DMSCorrections.detail(f, tenant: tenant, on: try sql(req.db)))
         }
         routes.on(.POST, "documents", ":document", "extraction", "run", permission: "dms.document.update") { req in
-            try dmsJSON(try await DMSExtraction.rerun(document: try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db))
+            let id = try dmsDocumentID(req), tenant = try req.requireTenant().tenantID
+            let einvoice = try await DMSEInvoice.load(id, tenant: tenant, store: try module.makeStore(req), on: try sql(req.db))?.file.invoice
+            return try dmsJSON(try await DMSExtraction.rerun(document: id, tenant: tenant, actor: try req.requireAuth().user.id, requestID: req.requestId, einvoice: einvoice, on: req.db))
+        }
+
+        // Card 72A50AE1: content of an electronic invoice and the files embedded in it. The files are part of the original, so they need the right to download it.
+        routes.on(.GET, "documents", ":document", "e-invoice", permission: "dms.document.read") { req in
+            try dmsJSON(try await DMSEInvoice.out(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, store: try module.makeStore(req), on: try sql(req.db)))
+        }
+        routes.on(.GET, "documents", ":document", "e-invoice", "attachments", ":index", permission: "dms.document.read") { req in
+            try req.require("dms.document.download_original")
+            let disposition: String = req.query["disposition"] ?? "attachment"
+            guard ["attachment", "inline"].contains(disposition) else { throw DMSError.invalid("disposition") }
+            guard let index = req.parameters.get("index", as: Int.self) else { throw DMSError.notFound }
+            let id = try dmsDocumentID(req), tenant = try req.requireTenant().tenantID, s = try sql(req.db)
+            let response = try await DMSEInvoice.attachment(index, document: id, tenant: tenant, inline: disposition == "inline", store: try module.makeStore(req), on: s)
+            try await AuditLog.record(AuditEvent(action: "dms.document.downloaded", actor: try req.requireAuth().user.id, tenant: tenant, subjectType: "dms.document", subjectID: id.uuidString,
+                                                 meta: ["role": .token("einvoice_attachment")], requestID: req.requestId), on: s)
+            return response
         }
 
         // Verarbeitungsstatus (WP-O2): Fortschritt der Ingest-Kette für die PWA

@@ -21,6 +21,8 @@ struct OCRExtraction: Sendable {
     let pages: Int?
     let usedOCR: Bool
     let pdfa: Bool
+    /// Card 72A50AE1: invoice embedded in the PDF (ZUGFeRD/Factur-X).
+    var einvoice: DMSEInvoice.Embedded = .none
 }
 
 protocol OCRExtracting: Sendable {
@@ -67,8 +69,8 @@ struct OCRToolEngine: OCRExtracting {
         guard (try? FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)) != nil
         else { return "Arbeitsverzeichnis nicht beschreibbar: \(workDir.path)" }
         try? FileManager.default.removeItem(at: probe)
-        for (tool, args) in [("pdftotext", ["-v"]), ("pdfinfo", ["-v"]), ("ocrmypdf", ["--version"]), ("tesseract", ["--version"]), ("gs", ["--version"])] {
-            guard let r = try? await ToolProcess.run(tool, args, workDir: workDir, timeout: 30), r.exitCode == 0 || tool == "pdftotext" || tool == "pdfinfo" else {
+        for (tool, args) in [("pdftotext", ["-v"]), ("pdfinfo", ["-v"]), ("pdfdetach", ["-v"]), ("ocrmypdf", ["--version"]), ("tesseract", ["--version"]), ("gs", ["--version"])] {
+            guard let r = try? await ToolProcess.run(tool, args, workDir: workDir, timeout: 30), r.exitCode == 0 || tool == "pdftotext" || tool == "pdfinfo" || tool == "pdfdetach" else {
                 return "Werkzeug fehlt oder startet nicht: \(tool)"
             }
         }
@@ -80,14 +82,18 @@ struct OCRToolEngine: OCRExtracting {
 
     func extract(input: URL, mime: String, workDir: URL) async throws -> OCRExtraction {
         let env = Self.environment(for: workDir)
+        var einvoice = DMSEInvoice.Embedded.none
         if mime == "application/pdf" {
             let pages = try await pageCount(input, workDir: workDir, env: env)
             if let pages, pages > config.maxPages { throw OCRFailure(code: "too_many_pages", permanent: true) }
+            einvoice = try await DMSEInvoice.embedded(in: input, workDir: workDir, timeout: TimeInterval(config.toolTimeoutSeconds), memoryBytes: memoryBytes, environment: env)
             if let layer = try await textLayer(of: input, workDir: workDir, env: env, expectedPages: pages) {
-                return OCRExtraction(text: normalize(layer), lang: Self.detectLanguage(layer), engine: "pdftotext", archive: nil, pages: pages, usedOCR: false, pdfa: false)
+                return OCRExtraction(text: normalize(layer), lang: Self.detectLanguage(layer), engine: "pdftotext", archive: nil, pages: pages, usedOCR: false, pdfa: false, einvoice: einvoice)
             }
         }
-        return try await runOCR(input: input, mime: mime, workDir: workDir, env: env)
+        var result = try await runOCR(input: input, mime: mime, workDir: workDir, env: env)
+        result.einvoice = einvoice
+        return result
     }
 
     static func environment(for workDir: URL) -> [String: String] {

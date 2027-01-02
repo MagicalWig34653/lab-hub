@@ -7,7 +7,7 @@ import HubCore
 // Neue Dokumentarten brauchen nur einen weiteren `DocumentDetector`; Schema, API und Speicher bleiben unverändert (`kind` und `facts` sind generisch).
 
 enum DocumentKind: String, Sendable, CaseIterable, Codable {
-    /// `creditNote` only comes from own finished records, the text recognition does not tell it apart from an invoice.
+    /// `creditNote` only comes from own finished records and from e-invoices, the text recognition does not tell it apart from an invoice.
     case invoice, creditNote = "credit_note", receipt, contract, letter, bankStatement = "bank_statement", insurance, taxNotice = "tax_notice", reminder, other
 }
 

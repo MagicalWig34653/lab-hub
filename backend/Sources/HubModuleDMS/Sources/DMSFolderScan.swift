@@ -241,7 +241,7 @@ enum DMSFolderScan {
                 if try await moveAway(url, "failed") { try await forget(name, source, s) } else { problem = "file_not_movable"; handled -= 1 }
                 continue
             }
-            let stream = ByteStream(unfolding: {
+            var stream = ByteStream(unfolding: {
                 let chunk: Data?
                 do { chunk = try await io.run(id, "read") { try box.value.read(upToCount: objectStoreChunkSize) }
                 } catch let e as ScanError { throw e
@@ -253,9 +253,20 @@ enum DMSFolderScan {
             let cleaned = DMSSourceIngest.cleanName(name)
             let outcome: SourceIngestOutcome
             do {
+                var einvoice: EInvoice?
+                if kind == .xml {
+                    // XML is read completely first: whatever is no (harmless) invoice goes to `failed/` like any other file the hub does not take.
+                    let data = m.size <= Int64(EInvoiceReader.maxBytes) ? try await DMSEInvoice.collect(stream) : Data()
+                    guard let file = try? EInvoiceReader.read(data) else {
+                        io.discard(id) { try? box.value.close() }
+                        try await io.run(id, "move") { try move(url, into: dir, "failed") }; stats["failed", default: 0] += 1; try await forget(name, source, s); continue
+                    }
+                    einvoice = file.invoice
+                    stream = DMSSourceIngest.stream(data)
+                }
                 outcome = try await DMSSourceIngest.ingest(stream: stream, kind: kind, filename: cleaned, title: DMSSourceIngest.title(fromFilename: cleaned, fallback: "Dokument"),
                                                            itemKey: { DMSSourceIngest.itemKey("folder", $0) }, sender: nil, originRef: "folder:\(name)", source: source,
-                                                           ingestSource: .folder, limits: limits, config: objectStore, requestID: requestID, db: db)
+                                                           ingestSource: .folder, limits: limits, config: objectStore, requestID: requestID, einvoice: einvoice, db: db)
             } catch is FileReadError {
                 io.discard(id) { try? box.value.close() }
                 stats["failed", default: 0] += 1; problem = "file_not_readable"; handled -= 1

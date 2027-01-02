@@ -1773,7 +1773,8 @@ paths:
         Query: filename, title, doc_date (yyyy-MM-dd), document_type_id, archive (true vergibt die ASN sofort). Idempotency-Key ist Pflicht;
         gleicher Key + gleicher Inhalt/Parameter liefert die gespeicherte Antwort, anderer Inhalt 422 idempotency_key_reused.
         Ein bereits vorhandenes Original im Mandanten wird nicht abgelehnt, sondern als duplicates gemeldet.
-        Zu gross 413 payload_too_large, unbekannter Typ 415 unsupported_media_type.
+        Zu gross 413 payload_too_large, unbekannter Typ 415 unsupported_media_type. XML wird nur als Rechnung angenommen (XRechnung UBL/CII): anderes XML 415 xml_unsupported (errors: field recognized, code was
+        erkannt wurde), DTD, Entities oder zu tiefe Verschachtelung 422 xml_unsafe, ueber 30 MB 413 xml_too_large, beschaedigt 422 xml_invalid.
         Speicherquota je Mandant (Summe aller Dateien des Mandanten, Dedup zaehlt einmal; Betreiber-Einstellung DMS_TENANT_QUOTA_BYTES, Standard 1 TiB): ueberschreitet der Upload sie, 413 storage_quota_exceeded.
         Schlaegt ein Upload nach dem Speichern fehl (Validierung, Key-Konflikt, Quota), wird der Blob verworfen, sofern ihn kein Dokument referenziert. Trifft ein Upload gleichzeitig auf einen
         gerade verworfenen Blob gleicher Bytes, antwortet er 409 upload_interrupted; der Client wiederholt mit demselben Idempotency-Key.
@@ -2525,6 +2526,50 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/{document}/e-invoice:
+    get:
+      operationId: getDmsDocumentEInvoice
+      summary: Inhalt einer E-Rechnung lesbar (Berechtigung dms.document.read); 404, wenn das Dokument keine ist
+      description: |
+        XRechnung (UBL oder CII) als XML oder in ein PDF eingebettet (ZUGFeRD/Factur-X). Die Werte stehen so in der Datei, nichts wird berechnet oder berichtigt. Das Original bleibt unveraendert
+        und wird ueber /file geladen. embedded=true: Die Daten stammen aus einem PDF; differences nennt Angaben, bei denen das sichtbare PDF etwas anderes sagt (pdf fehlt: dort nicht gefunden).
+        compared=false: Das PDF hat noch keinen Text zum Vergleichen. Die Anhaenge stehen hier nur mit Name und Groesse.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsDocument" }
+      responses:
+        "200":
+          description: E-Rechnung
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsEInvoice" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/{document}/e-invoice/attachments/{index}:
+    get:
+      operationId: getDmsDocumentEInvoiceAttachment
+      summary: Anhang aus einer E-Rechnung (Berechtigungen dms.document.read und dms.document.download_original)
+      description: |
+        index aus invoice.attachments. Der Inhaltstyp folgt den Bytes, nicht der Angabe in der Rechnung; disposition=inline gilt nur fuer PDF und Bilder, alles andere wird immer heruntergeladen.
+        Gleiche Header wie /file. Der Abruf wird im Audit protokolliert.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsDocument" }
+        - { name: index, in: path, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: disposition, in: query, schema: { type: string, enum: [attachment, inline], default: attachment } }
+      responses:
+        "200":
+          description: Dateiinhalt
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/documents/{document}/extraction:
     get:
       operationId: getDmsDocumentExtraction
@@ -7307,6 +7352,10 @@ components:
             - too_many_requests
             - unauthorized
             - unsupported_media_type
+            - xml_unsupported
+            - xml_unsafe
+            - xml_too_large
+            - xml_invalid
             - upload_interrupted
             - validation_failed
             - xml_unavailable
@@ -7537,6 +7586,142 @@ components:
         seller_name: { type: [string, "null"] }
         seller_iban: { type: [string, "null"] }
         seller_vat_id: { type: [string, "null"] }
+    DmsEInvoice:
+      type: object
+      required: [document_id, embedded, compared, differences, invoice]
+      properties:
+        document_id: { type: string, format: uuid }
+        embedded: { type: boolean }
+        compared: { type: boolean }
+        differences:
+          type: array
+          items:
+            type: object
+            required: [field, invoice]
+            properties:
+              field: { type: string, enum: [invoice_number, date, due_date, amount_gross, amount, iban] }
+              invoice: { type: string }
+              pdf: { type: string }
+        invoice: { $ref: "#/components/schemas/DmsEInvoiceContent" }
+    DmsEInvoiceContent:
+      type: object
+      description: Inhalt nach EN 16931. Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd; fehlende Angaben fehlen auch hier.
+      required: [syntax, profile, notes, seller, buyer, references, payments, payment_terms, allowances, taxes, lines, attachments]
+      properties:
+        syntax: { type: string, enum: [ubl, cii] }
+        profile: { type: string }
+        specification: { type: string }
+        number: { type: string }
+        type_code: { type: string }
+        issue_date: { type: string }
+        due_date: { type: string }
+        currency: { type: string }
+        buyer_reference: { type: string }
+        delivery_date: { type: string }
+        period_start: { type: string }
+        period_end: { type: string }
+        payee: { type: string }
+        payment_reference: { type: string }
+        lines_total: { type: string }
+        allowance_total: { type: string }
+        charge_total: { type: string }
+        net: { type: string }
+        tax: { type: string }
+        gross: { type: string }
+        prepaid: { type: string }
+        rounding: { type: string }
+        payable: { type: string }
+        notes: { type: array, items: { type: string } }
+        payment_terms: { type: array, items: { type: string } }
+        seller: { $ref: "#/components/schemas/DmsEInvoiceParty" }
+        buyer: { $ref: "#/components/schemas/DmsEInvoiceParty" }
+        references:
+          type: array
+          items: { type: object, required: [kind, id], properties: { kind: { type: string }, id: { type: string } } }
+        payments:
+          type: array
+          items:
+            type: object
+            properties:
+              means_code: { type: string }
+              means_text: { type: string }
+              iban: { type: string }
+              bic: { type: string }
+              account_name: { type: string }
+              debited_iban: { type: string }
+              mandate: { type: string }
+        allowances: { type: array, items: { $ref: "#/components/schemas/DmsEInvoiceAllowance" } }
+        taxes:
+          type: array
+          items:
+            type: object
+            properties:
+              category: { type: string }
+              percent: { type: string }
+              basis: { type: string }
+              amount: { type: string }
+              exemption: { type: string }
+        lines:
+          type: array
+          items:
+            type: object
+            required: [allowances, level]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              description: { type: string }
+              note: { type: string }
+              item_number: { type: string }
+              quantity: { type: string }
+              unit: { type: string }
+              unit_price: { type: string }
+              price_quantity: { type: string }
+              tax_category: { type: string }
+              tax_percent: { type: string }
+              net: { type: string }
+              period_start: { type: string }
+              period_end: { type: string }
+              allowances: { type: array, items: { $ref: "#/components/schemas/DmsEInvoiceAllowance" } }
+              level: { type: integer, minimum: 0, description: "Unterposition ab 1" }
+        attachments:
+          type: array
+          items:
+            type: object
+            required: [index]
+            properties:
+              index: { type: integer, minimum: 0 }
+              id: { type: string }
+              description: { type: string }
+              filename: { type: string }
+              mime: { type: string }
+              url: { type: string }
+              size_bytes: { type: integer, minimum: 0, description: "fehlt, wenn die Rechnung nur eine Adresse nennt" }
+    DmsEInvoiceParty:
+      type: object
+      required: [street]
+      properties:
+        street: { type: array, items: { type: string } }
+        name: { type: string }
+        trading_name: { type: string }
+        postal_code: { type: string }
+        city: { type: string }
+        region: { type: string }
+        country: { type: string }
+        vat_id: { type: string }
+        tax_number: { type: string }
+        registration: { type: string }
+        customer_number: { type: string }
+        contact_name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+    DmsEInvoiceAllowance:
+      type: object
+      required: [charge]
+      properties:
+        charge: { type: boolean, description: "true Zuschlag, false Nachlass" }
+        reason: { type: string }
+        percent: { type: string }
+        amount: { type: string }
     DmsExtraction:
       type: object
       required: [kind, kind_score, kind_certain, extractor_version, updated_at]

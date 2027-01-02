@@ -11,6 +11,7 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import DocumentSuggestions from './DocumentSuggestions.svelte';
+	import EInvoiceView from './EInvoiceView.svelte';
 	import FactsPanel from './FactsPanel.svelte';
 	import KindBadge from './KindBadge.svelte';
 	import LinksPanel from './LinksPanel.svelte';
@@ -78,6 +79,9 @@
 	const filedFor = $derived(doc?.filed_record?.type === 'invoice.document' ? doc.filed_record.id : null);
 	const canOpenInvoice = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
 	const original = $derived(doc?.files?.find((f) => f.role === 'original'));
+	/** Invoice data: an XML file is the invoice itself and is shown in place of the preview; in a PDF it stands next to the page. */
+	const einvoice = $derived((doc?.files ?? []).some((f) => f.mime === 'application/xml'));
+	const einvoiceOnly = $derived(original?.mime === 'application/xml');
 
 	type FieldDef = { id: string; name: string; code: string; dataType: string; options: string[] };
 	const fieldDefs = $derived<FieldDef[]>(
@@ -139,6 +143,7 @@
 	}
 
 	async function loadPreview(d: DmsDocument) {
+		if ((d.files ?? []).some((f) => f.role === 'original' && f.mime === 'application/xml')) return;
 		// A mail is kept as .eml (no preview); its protected HTML part is shown in a sandboxed frame straight from the file route,
 		// whose answer carries CSP `default-src 'none'; sandbox` and nosniff. Never inserted as markup into this page.
 		const isMail = (d.files ?? []).some((f) => f.role === 'original' && f.mime === 'message/rfc822');
@@ -360,7 +365,10 @@
 	{/if}
 
 	<div class="grid gap-6 lg:grid-cols-2">
-		<section aria-labelledby="dms-preview-title">
+		<section aria-labelledby={einvoiceOnly ? 'dms-einvoice-title' : 'dms-preview-title'}>
+			{#if einvoiceOnly}
+				<EInvoiceView tenant={tenantId} {documentId} canDownload={canOriginal} />
+			{:else}
 			<h2 id="dms-preview-title" class="mb-2 panel-title">{tx('dms.preview.title')}</h2>
 			<div class="bg-muted/40 flex min-h-64 items-center justify-center rounded-md border" data-testid="dms-preview">
 				{#if previewUrl && previewKind === 'image'}
@@ -387,6 +395,10 @@
 					<p class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-none">{tx('dms.preview.none')}</p>
 				{/if}
 			</div>
+			{/if}
+			{#if einvoice && !einvoiceOnly}
+				<div class="mt-4"><EInvoiceView tenant={tenantId} {documentId} canDownload={canOriginal} /></div>
+			{/if}
 			{#if filedFor && canOpenInvoice}
 				<Button href={`/invoice/${filedFor}`} variant="outline" class="mt-3" data-testid="dms-filed-record">{tx('dms.filed.open')}</Button>
 			{/if}
