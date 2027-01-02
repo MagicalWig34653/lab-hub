@@ -1,3 +1,4 @@
+<!-- Totals of a document: net, tax per rate, gross. -->
 <script lang="ts">
 	import { formatDecimal, formatMoney } from '#lib/format';
 	import { i18n, tx } from '#lib/i18n/index.svelte';

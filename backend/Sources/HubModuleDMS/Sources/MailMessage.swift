@@ -5,6 +5,18 @@ import HubCore
 // Bewusst klein: Multipart (rekursiv, begrenzt), base64/quoted-printable, Kopfzeilen mit Encoded-Words, Dateinamen (auch RFC 2231). Kein HTML-Rendering.
 // Die Eingabe ist unvertrauenswürdig: Tiefe, Teileanzahl und Gesamtgröße sind begrenzt, es wird nichts ausgeführt oder nachgeladen.
 
+extension String {
+    /// Postgres `char_length` counts code points, `prefix` and `count` count graphemes: cut and check by code points.
+    func prefixScalars(_ max: Int) -> String { String(String.UnicodeScalarView(unicodeScalars.prefix(max))) }
+
+    /// Without control characters (Postgres rejects NUL, so a mail carrying one could never be stored). Format characters such as the emoji joiner stay.
+    func removingControls(keepingLineBreaks: Bool = false) -> String {
+        String(String.UnicodeScalarView(unicodeScalars.filter {
+            $0.properties.generalCategory != .control || (keepingLineBreaks && ($0 == "\n" || $0 == "\r" || $0 == "\t"))
+        }))
+    }
+}
+
 struct MailAttachment: Sendable, Equatable {
     var filename: String?
     var contentType: String
@@ -24,6 +36,10 @@ struct ParsedMail: Sendable {
     var htmlText: String?
     var attachments: [MailAttachment]
 
+    /// The database rejects a text over 3,000,000 characters and a search vector over 1 MB, which hyphenated words reach
+    /// with less than half that much text. The stored .eml stays complete.
+    static let maxIndexTextBytes = 200_000
+
     /// Text für Suchindex und Extraktion: Kopfzeilen (Betreff, Von, Datum) und der aussagekräftigere Mailtext (der längere aus Klartext- und HTML-Teil).
     var indexText: String {
         let plain = (textBodyIsPlain ? textBody : nil)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -33,7 +49,9 @@ struct ParsedMail: Sendable {
         if let subject, !subject.isEmpty { head += "Betreff: \(subject)\n" }
         if let from, !from.isEmpty { head += "Von: \(from)\n" }
         if let date, !date.isEmpty { head += "Datum: \(date)\n" }
-        return head + (head.isEmpty ? "" : "\n") + body
+        var bytes = 0
+        let text = head + (head.isEmpty ? "" : "\n") + body
+        return String(String.UnicodeScalarView(text.unicodeScalars.prefix { bytes += UTF8.width($0); return bytes <= Self.maxIndexTextBytes }))
     }
     fileprivate var textBodyIsPlain = false
 }
@@ -51,16 +69,19 @@ enum MailParser {
     static func parse(_ raw: Data) -> ParsedMail {
         let (headers, body) = split(raw)
         var mail = ParsedMail(messageID: nil, from: nil, subject: nil, date: nil, textBody: nil, htmlBody: nil, htmlText: nil, attachments: [])
-        mail.messageID = headers.first("message-id").map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : String($0.prefix(998)) }
+        mail.messageID = headers.first("message-id").map { $0.removingControls().trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0.prefixScalars(998) }
         mail.from = headers.first("from").flatMap(address)
-        mail.subject = headers.first("subject").map { decodeWords($0) }.map { String($0.prefix(300)) }
-        mail.date = headers.first("date").map { String($0.prefix(100)) }
+        mail.subject = headers.first("subject").map { decodeWords($0).removingControls().prefixScalars(300) }
+        mail.date = headers.first("date").map { $0.removingControls().prefixScalars(100) }
         var parts = 0
         walk(headers: headers, body: body, depth: 0, parts: &parts, mail: &mail)
         if let html = mail.htmlBody {
             mail.htmlText = HTMLText.extract(html)
             if mail.textBody == nil { mail.textBody = mail.htmlText }
         }
+        // After decoding, so that controls hidden in base64, quoted-printable or HTML entities are caught as well.
+        mail.textBody = mail.textBody?.removingControls(keepingLineBreaks: true)
+        mail.htmlText = mail.htmlText?.removingControls(keepingLineBreaks: true)
         return mail
     }
 
@@ -201,11 +222,11 @@ enum MailParser {
 
     /// Adresse aus `Name <a@b>` oder `a@b`; kleingeschrieben, höchstens 320 Zeichen. Ohne `@` nil.
     static func address(_ field: String) -> String? {
-        let decoded = decodeWords(field)
+        let decoded = decodeWords(field).removingControls()
         var candidate = decoded
         if let lt = decoded.lastIndex(of: "<"), let gt = decoded[lt...].firstIndex(of: ">") { candidate = String(decoded[decoded.index(after: lt)..<gt]) }
         candidate = candidate.trimmingCharacters(in: CharacterSet(charactersIn: " \t\"'<>")).lowercased()
-        guard candidate.contains("@"), candidate.count <= 320, !candidate.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        guard candidate.contains("@"), candidate.unicodeScalars.count <= 320, !candidate.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return candidate
     }
 
@@ -272,21 +293,9 @@ enum MailParser {
         default: return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
         }
     }
-
-    /// Grobes Entfernen von Tags (nur als Rückfall, wenn es keinen Text-Teil gibt).
-    static func stripHTML(_ html: String) -> String {
-        var s = html
-        for tag in ["style", "script"] {
-            while let a = s.range(of: "<\(tag)", options: .caseInsensitive), let b = s.range(of: "</\(tag)>", options: .caseInsensitive, range: a.upperBound..<s.endIndex) { s.removeSubrange(a.lowerBound..<b.upperBound) }
-        }
-        s = s.replacingOccurrences(of: "<br", with: "\n<br", options: .caseInsensitive).replacingOccurrences(of: "</p>", with: "\n\n", options: .caseInsensitive)
-        var out = "", inTag = false
-        for ch in s { if ch == "<" { inTag = true } else if ch == ">" { inTag = false } else if !inTag { out.append(ch) } }
-        return out.replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
-    }
 }
 
-/// Minimaler PDF-Schreiber für den Mailtext (Helvetica, WinAnsi/Latin-1, A4). Zeichen außerhalb von Latin-1 werden zu `?`.
+/// Minimaler PDF-Schreiber für den Mailtext (Helvetica, WinAnsi, A4). Zeichen außerhalb von WinAnsi werden zu `?`.
 enum MailBodyPDF {
     static let linesPerPage = 58, columns = 92, maxLines = 2000
 
@@ -294,7 +303,8 @@ enum MailBodyPDF {
         var lines: [String] = []
         for (label, value) in [("Von", from), ("Datum", date), ("Betreff", subject)] { if let value, !value.isEmpty { lines += wrap("\(label): \(value)") } }
         lines.append("")
-        for raw in body.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) { lines += wrap(String(raw)) }
+        let fitting = String(body.unicodeScalars.prefix(maxLines * (columns + 2)))   // more never fits into the PDF, and wrapping it first costs gigabytes
+        for raw in fitting.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) { lines += wrap(String(raw)) }
         if lines.count > maxLines { lines = Array(lines.prefix(maxLines)) }
         let pages = stride(from: 0, to: max(lines.count, 1), by: linesPerPage).map { Array(lines[$0..<min($0 + linesPerPage, lines.count)]) }
 
@@ -339,6 +349,8 @@ enum MailBodyPDF {
             if v == 0x28 || v == 0x29 || v == 0x5C { out.append(0x5C); out.append(UInt8(v)) }
             else if v >= 32, v < 127 { out.append(UInt8(v)) }
             else if v >= 160, v <= 255 { out.append(Data(String(format: "\\%03o", v).utf8)) }
+            // WinAnsi puts €, dashes, typographic quotes etc. into 0x80–0x9F, which Latin-1 does not have.
+            else if v > 255, let byte = String(scalar).data(using: .windowsCP1252), byte.count == 1 { out.append(byte) }
             else { out.append(0x3F) }
         }
         return out

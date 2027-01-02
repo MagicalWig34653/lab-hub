@@ -94,9 +94,32 @@ Serverseitig als Berichtsdienst `GET …/reports/euer?year=`, `…/reports/vat?p
 - Rückwechsel ist eine gesonderte geprüfte Migration. Die Hub-Anmeldung für Apps folgt in AB1, die Erstübertragung in R4b, der laufende Abgleich in R4c und Layouts in R6e.
 - Akzeptanz und Stand je Teilpaket stehen in der [Roadmap](ROADMAP.md) und im [Handoff](handoff/WP-R4.md).
 
+### 8.1 Kunden und Artikel aus einer Datei (Karte 2197CF55)
+
+Für Kunden und Artikel gibt es einen einfachen Weg ohne Abgleich: `POST /api/v1/tenants/{tenant}/invoice/takeover`, in der Oberfläche „Kunden → Aus Totals übernehmen“, für Agenten `invoice_take_over_master_data`. Belege, Zahlungen und Nummern gehören nicht dazu; sie bleiben im alten Programm.
+
+- **Datei:** JSON, `format: "lab-hub-master-data"`, `version: 1`, dazu `customers` und `items` (Schema `InvoiceTakeover` im Vertrag), höchstens 8 MB und 10.000 Einträge. Agenten und eigene Programme schicken sie direkt.
+- **Totals:** Die Seite nimmt die im Finder komprimierte Totals-Datenbank (`.totalsdb`, `.totalsdb3`) und macht daraus im Browser dieselbe Anfrage (`totals.ts`, `sqlite.ts`, `zip.ts` in `pwa/src/lib/modules-impl/invoice/`). An den Server gehen nur Kunden, Lieferanten und Artikel; Belege und der Rest der Datenbank verlassen das Gerät nicht. Angaben ohne eigenes Feld (Kundennummer, Telefon, Bankverbindung ohne gültige IBAN …) stehen in der Notiz.
+- **Wiederholbar:** Jeder Eintrag trägt eine feste `origin_ref`. Sie steht je Mandant in `invoice_takeover_origins`. Ein zweiter Lauf legt nur Neues an; was hier geändert wurde, bleibt. Ein hier gelöschter Kunde oder Artikel kommt nicht wieder (Karte 3FC0EF22).
+- **Vorhandene Einträge:** Gibt es genau einen Kontakt mit demselben Namen (und ohne abweichende PLZ) bzw. einen Artikel mit gleicher Nummer und gleichem Namen, wird er weiterbenutzt; nur fehlende Angaben kommen dazu. Ist nur die Artikelnummer vergeben, kommt der Artikel ohne Nummer.
+- **Vorschau:** `dry_run` (Vorgabe `true`) ist derselbe Lauf, am Ende zurückgerollt; ihre Zahlen sind deshalb die echten. Artikel ohne Steuersatz kommen nur mit `default_tax_rate`.
+- **Rechte:** `invoice.master.manage`, `contact.contact.create`, `contact.contact.update`. Zwei gleichzeitige Läufe eines Mandanten warten aufeinander.
+
+### 8.2 Artikelseite (Karte 3FC0EF22)
+
+- **Seite „Artikel“** (`/invoice/items`): Liste nach Name mit Suche über Name und Nummer, anlegen, ändern, löschen. Lesen mit `invoice.master.read`, schreiben mit `invoice.master.manage`; ohne Schreibrecht nur Ansicht. „Beim Schreiben eines Belegs anbieten“ ist das Feld `active`. Lagerangaben zeigt die Seite noch nicht und ändert sie nicht.
+- **„Artikel einfügen“** im Beleg: Name und Beschreibung, Einheit, Steuersatz und Preis werden als Position **kopiert**, Menge 1. Das Fenster bleibt für den nächsten Artikel offen („Fertig“ schließt es); „n× im Beleg“ zählt Positionen mit demselben Text. Ein fehlender Artikel lässt sich dort anlegen und direkt einfügen. Die Position merkt sich den Artikel (`item_id`): spätere Änderungen wirken nicht auf Belege, aber solange eine gespeicherte Position auf den Artikel verweist, bleibt er erhalten. Der Preis folgt dem Beleg (netto oder brutto); die Datenbank rechnet `net_unit_price` und `gross_unit_price` auf 4 Stellen. Ein Bruttopreis kann bei großen Mengen im Nettobeleg um Cent abweichen.
+- **Löschen:** Steht der Artikel in einem gespeicherten Beleg (auch Entwurf), antwortet der Server mit 409; die Seite bietet dann „Nicht mehr anbieten“ an. Positionen ohne `item_id` (von Hand geschrieben, Altbestand) halten keinen Artikel fest.
+- **Agenten:** `invoice_list_items`, `invoice_get_item` (Scope `invoice.items.read`), `invoice_create_item`, `invoice_update_item`, `invoice_delete_item` (Scope `invoice.items.write`), mit denselben Rechten und Prüfungen wie die Seite.
+
 ## 9. Verknüpfung mit dem DMS
 
-- Ausgangsrechnung finalisiert → Event `invoice.document.finalized` → DMS legt PDF (+XML) als Dokument Typ „Ausgangsrechnung“ ab (wenn `dms` aktiv; `enhances`), setzt `retention_until`, verknüpft per `links(kind=attachment, source=rule)`.
+- **Umgesetzt (Karte 87B0610A):** Ist das PDF einer Rechnung oder Gutschrift fertig, meldet ein Trigger auf `invoice_render_states` den Beleg in derselben Transaktion in der Kerntabelle `document_filings` an (Titel, Nummer, Datum, Kunde, Betrag, Datei). Das DMS legt ihn als Dokument vom Typ „Ausgangsrechnung“ ab (`DMSRecordFiling`) und verknüpft per `links(invoice.document → dms.document, kind=attachment, source=rule)`. Die E-Rechnung steckt im PDF; die Datei (`files`) ist dieselbe, nichts wird doppelt gespeichert.
+  - Ohne aktives `dms` bleibt die Anmeldung liegen. Wird es später eingeschaltet, legt derselbe Schritt alles Liegengebliebene ab, auch Belege von vor dem Update (Migration `invoice_057`). `UNIQUE (tenant_id, record_type, record_id)` schließt Dubletten aus. Liegt dasselbe PDF schon von Hand hochgeladen vor, wird dieses Dokument verknüpft.
+  - Der Schritt läuft im Leerlauf des Workers mit `dms.ocr`. Solange der Worker andere Aufträge abarbeitet, wartet die Ablage. Ein Fehlschlag wird mit wachsendem Abstand (höchstens ein Tag) wiederholt.
+  - Die Oberfläche zeigt an der Rechnung „In docs ansehen“, im Dokument „In Rechnungen ansehen“. MCP: `invoice_get_document.filed_document_id`, `dms_get_document.filed_record`.
+  - Die Anmeldung nennt auch die Art des Belegs (`document_filings.kind`). „docs“ zeigt eine Gutschrift deshalb als „Gutschrift“ (Marke, Spalte „Art“, Filter, API-Wert `credit_note`); der Dokumenttyp bleibt bei beiden „Ausgangsrechnung“.
+  - Der Steuerberater-Export (`InvoiceAdvisorExport`) nimmt Verknüpfungen der Art `attachment` mit und enthält damit auch die abgelegten Ausgangsrechnungen.
 - Eingangsrechnung: DMS-Dokument mit Feldern aus Text/E-Rechnung → Vorschlag „Ausgabe anlegen“ (`suggestion kind=link`) → nach Bestätigung Entwurf in `invoice_expenses` + Link `evidence`.
 - Zahlung: Beleg (Quittung/Kontoauszugsseite) → `payment_proof`.
 - Alle Verknüpfungen mit Quelle, umkehrbar, auditiert; finale Belege behalten Verweis auf Dokument-ID **und** Hash, damit ein nachträgliches Löschen im DMS blockiert wird (MODUL-DMS Abschnitt 8).
@@ -134,13 +157,13 @@ Umgesetzt als HubModule `invoice` (`backend/Sources/HubModuleInvoice/`), Migrati
 
 | Bereich | Route | Tabelle | Besonderheiten |
 | --- | --- | --- | --- |
-| Absender/Einstellungen | `settings` (GET, PUT) | `invoice_settings` (eine Zeile je Mandant) | PUT ersetzt, `rev` zählt; IBAN mit Prüfziffer, Land ISO-2, Währung ISO-4217, Zahlungsziel, Kürzel für `{ABBR}` |
+| Absender/Einstellungen | `settings` (GET, PUT, PATCH) | `invoice_settings` (eine Zeile je Mandant) | PUT ersetzt, PATCH ändert nur die genannten Felder (Seite „Absenderdaten“, MCP; der erste Eintrag braucht `sender_name`), `rev` zählt; IBAN mit Prüfziffer, Land ISO-2, Währung ISO-4217, Zahlungsziel, Kürzel für `{ABBR}` |
 | Steuerzeiträume | `tax-periods` | `invoice_tax_periods` | `standard` (Regelbesteuerung) oder `small_business`; Zeiträume überlappen nie (API 409 `tax_period_overlap`, Trigger als Rückfall, Sperre je Mandant) |
 | Belegtypen | `document-types` | `invoice_document_types` | feste Arten `quote`, `order_confirmation`, `delivery_note`, `invoice`, `credit_note`; Standardserie optional |
 | Nummernserien | `series` | `invoice_series` | Format-Syntax `{YYYY} {YY} {MM} {N:n} {ABBR} {CLIENT} {PROJECT}`, Gültigkeitsbereich folgt aus dem Format; Zähler liegt im Kern |
 | Artikel | `items` | `invoice_items` | `numeric(18,4)`/`numeric(7,4)`, Beträge nur als Dezimal-Strings |
 
-Zählerschlüssel (Grundlage für WP-R2): `CounterKey(space: "invoice", name: <serie-uuid>[-<jjjj>[-<mm>]])`, je nach Gültigkeitsbereich fortlaufend, je Jahr oder je Monat. Eine Serie gilt als benutzt, sobald ein Zähler-Eintrag existiert (auch durch `start_number`); dann sind Format und Löschen gesperrt (409 `series_in_use`). `start_number` beim Anlegen hebt den Zähler des laufenden Zeitraums (UTC, Datenbankuhr) über `ensureAtLeast` an (Audit `counter.raised`). Nummernformat und Zählerschlüssel sind gegen die Testvektoren `number-format.json` geprüft (F-27: Neuimplementierung).
+Zählerschlüssel (Grundlage für WP-R2): `CounterKey(space: "invoice", name: <serie-uuid>[-<jjjj>[-<mm>]])`, je nach Gültigkeitsbereich fortlaufend, je Jahr oder je Monat. Eine Serie gilt als benutzt, sobald ein Zähler-Eintrag existiert (auch durch `start_number`); dann sind Format und Löschen gesperrt (409 `series_in_use`). `start_number` beim Anlegen hebt den Zähler des laufenden Zeitraums (UTC, Datenbankuhr) über `ensureAtLeast` an (Audit `counter.raised`). Nummernformat und Zählerschlüssel sind gegen die Testvektoren `number-format.json` geprüft (F-27: Neuimplementierung). Seit Karte 87A186A3 (Migration `invoice_054_series_start`) speichert die Serie `start_number`: Jeder Zeitraum ohne Zähler beginnt damit; einen laufenden Zeitraum hebt sie nie an.
 
 Berechtigungen: `invoice.master.read` (accountant, member, tax_advisor, Owner) und `invoice.master.manage` (accountant, Owner); `customer_viewer` hat keinen Zugriff auf Stammdaten (Annahme, da hier keine feinere Matrix steht). Anlegen akzeptiert optional `Idempotency-Key`. Annahmen und offene Punkte: `docs/handoff/WP-R1.md`.
 
@@ -151,15 +174,17 @@ Migration `invoice_028_documents` (Expand-only, Revert vorhanden), Code in `back
 | Route | Berechtigung | Verhalten |
 | --- | --- | --- |
 | `GET documents` | `invoice.document.read` | Liste (Filter `status`, `kind`, `contact_id`), ohne Positionen |
-| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key` |
+| `POST documents` | `invoice.document.create` | Entwurf ohne Nummer; Summen rechnet der Server; optional `Idempotency-Key` (die Oberfläche sendet ihn immer, damit eine verlorene Antwort keinen zweiten Entwurf ergibt); eine Rechnung beginnt ohne `header_text`/`footer_text` mit den Texten der Einstellungen, `null` lässt sie leer |
 | `GET documents/{id}` | `invoice.document.read` | Beleg mit `lines`, `charges`, `tax_totals` |
 | `PATCH documents/{id}` | `invoice.document.update` | Kopf teilweise, `lines`/`charges` ersetzen komplett; nur Entwurf (sonst 409 `document_final_immutable`) |
 | `DELETE documents/{id}` | `invoice.document.update` | nur Entwurf |
-| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten |
+| `POST documents/{id}/finalize` | `invoice.document.finalize` | siehe unten; eine Rechnung braucht `delivery_date` (sonst 422 `required`), bei `delivery_period` = `month` zählt nur der Monat; optional `If-Match` mit der zuletzt gelesenen `rev`: weicht sie ab, 412 `precondition_failed`, der Beleg bleibt ein Entwurf ohne Nummer. Die Oberfläche sendet sie immer und zeigt dann die neue Fassung mit Hinweis; MCP nimmt sie als `rev` |
+
+**Zeilenarten (Karte 694E14F5):** `item` (Position mit Menge, Einheit, Preis, Steuersatz; die erste Zeile einer mehrzeiligen Beschreibung wird fett gedruckt), `text` (Text ohne Betrag), `heading` (Zwischenüberschrift über den folgenden Positionen, ohne Nummer, bleibt beim Seitenumbruch bei der nächsten Position). In die E-Rechnung gehen nur `item`-Zeilen, die Einheit als Code nach UN/ECE Rec. 20.
 
 **Rechenkern** (`InvoiceCalculator`, F-27: Neuimplementierung gegen `backend/Tests/Fixtures/invoice-vectors/`): Rundung nur je Steuersatz auf Belegebene, Netto- und Brutto-Modus, Positions- und Belegrabatt (Prozent oder fester Betrag), Zusatzkosten ohne Rabatt, Rundungsmodi `halfAwayFromZero`/`halfEven`/`towardZero`, Zweitmenge. Alle 14 + 16 Vektoren grün (die 15 Zahlenformat- und 5 Saldo-Vektoren betreffen WP-R3/R6). Beträge nur als Dezimal-Strings, nie Gleitkomma; Summen auf 2 Stellen. Der Client sendet keine Summen (422 `unknown_field`), sie entstehen bei jedem Speichern aus den gespeicherten Zeilen.
 
-**Finalisieren** (eine Transaktion, mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel): Beleg sperren (`FOR UPDATE`) → Vorbedingungen (Kontakt, mindestens eine Positionszeile, aktive Serie aus Beleg oder Standardserie des Belegtyps, Absender-Einstellungen vorhanden; sonst 422) → Nummer über `CounterService.next(on:)` mit dem Schlüssel aus `InvoiceNumbering.counterKey` (Zeitraum nach **Belegdatum**, nicht nach Finalisierungszeitpunkt) → Format der Serie → Steuerregime aus dem Steuerzeitraum zum Belegdatum (sonst `standard`) → Absender (Einstellungen) und Empfänger (Kontakt, erste Adresse) als `jsonb` einfrieren → SHA-256 über Inhalt, Nummer, Zählerwert, Serie, Regime, Absender, Empfänger → Status `final`. Jeder Fehler rollt den Zähler mit zurück (keine Nummernlücke); eine bereits belegte Nummer (Altbestand) = 409 `number_conflict`; zweites Finalisieren = 409 `document_final_immutable`.
+**Finalisieren** (eine Transaktion, mit `Idempotency-Key` zusätzlich atomar mit dem Schlüssel): Beleg sperren (`FOR UPDATE`), Status und Revision (`If-Match`) prüfen → Vorbedingungen (Kontakt, mindestens eine Positionszeile, aktive Serie aus Beleg oder Standardserie des Belegtyps, Absender-Einstellungen vorhanden; sonst 422) → Nummer über `CounterService.next(on:)` mit dem Schlüssel aus `InvoiceNumbering.counterKey` (Zeitraum nach **Belegdatum**, nicht nach Finalisierungszeitpunkt) → Format der Serie → Steuerregime aus dem Steuerzeitraum zum Belegdatum (sonst `standard`) → Absender (Einstellungen) und Empfänger (Kontakt, erste Adresse) als `jsonb` einfrieren → SHA-256 über Inhalt, Nummer, Zählerwert, Serie, Regime, Absender, Empfänger → Status `final`. Jeder Fehler rollt den Zähler mit zurück (keine Nummernlücke); eine bereits belegte Nummer (Altbestand) = 409 `number_conflict`; zweites Finalisieren = 409 `document_final_immutable`.
 
 **Unveränderlichkeit in der Datenbank:** Trigger `invoice_documents_guard` (UPDATE/DELETE eines nicht-Entwurfs scheitern, Kontakt muss zum Mandanten gehören) und `invoice_children_guard` (Positionen, Zusatzkosten, Steuersummen eines nicht-Entwurfs: INSERT/UPDATE/DELETE scheitern); CHECKs: Entwurf ⇔ keine Nummer/kein Finalisierungszeitpunkt, final braucht Serie, Hash, Absender, Empfänger; Teilindex `(tenant_id, series_id, number) WHERE number IS NOT NULL` hält Nummern eindeutig. Korrektur eines finalen Belegs erfolgt später per Gutschrift (WP-R3), nie durch Ändern.
 
@@ -176,9 +201,11 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 | `POST payments/{id}/allocations` | `invoice.payment.write` | einziger Weg zur Zuordnung: `document_id`, `amount`, optional `skonto_amount`, `overpayment`, Pflicht `confirmed: true` |
 | `DELETE payments/{id}/allocations/{allocation}` | `invoice.payment.write` | Rücknahme, Historie bleibt |
 | `POST payments/{id}/void` | `invoice.payment.write` | Storno mit Grund, nur ohne aktive Zuordnung |
-| `GET documents/{id}/balance` | `invoice.payment.read` | `paid`, `skonto`, `credited`, `open_balance`, `total_balance`, Status |
+| `POST documents/{id}/payments` | `invoice.payment.write` | Karte 87A186A3: Zahlung an der Rechnung in einem Schritt (Betrag, Datum, Art), Antwort ist der Saldo. An einer finalen Gutschrift ist es die Rückzahlung an den Kunden (Karte 4FFFA48B, `direction = out`), höchstens das Guthaben (`amount exceeds_refundable`) |
+| `DELETE documents/{id}/payments/{payment}` | `invoice.payment.write` | nimmt Zahlung oder Rückzahlung zurück: Zuordnung aufgehoben, Zahlung storniert, wenn sie nur diesen Beleg deckte |
+| `GET documents/{id}/balance` | `invoice.payment.read` | `paid`, `skonto`, `credited`, `refunded`, `refunds`, `open_balance`, `total_balance`, Status; auch für eine finale Gutschrift |
 | `POST documents/{id}/convert` | `invoice.document.create` | Entwurf der Zielart aus finalem Beleg, Verknüpfung `conversion` |
-| `POST documents/{id}/credit-note` | `invoice.document.create` | Gutschrift-Entwurf mit negierten Mengen, Verknüpfung `credit_note` |
+| `POST documents/{id}/credit-note` | `invoice.document.create` | Gutschrift-Entwurf mit negierten Mengen, Verknüpfung `credit_note`; PDF, Vorschau und E-Rechnung nennen Nummer und Datum der Rechnung; wurde der Kontakt der Rechnung inzwischen zusammengeführt, mit dem Zielkontakt |
 | `GET/POST documents/{id}/links`, `DELETE …/links/{link}` | `invoice.document.read` / `.update` | von Hand nur `reference`; Systemverknüpfungen nicht entfernbar |
 
 **Zuordnung nie still:** Beleg, Betrag und Skonto kommen ausschließlich aus der bestätigten Anfrage; `confirmed_by`/`confirmed_at` und Audit werden gespeichert.
@@ -190,6 +217,12 @@ Migration `invoice_029_payments` (Expand-only, Revert vorhanden), Code `InvoiceP
 **Invarianten in der Datenbank:** Zuordnungen ≤ Zahlbetrag; über Rechnung abzüglich Gutschriften nur mit Kennzeichen `overpayment`; nur finale Rechnungen gleicher Währung und gleichen Mandanten; Zahlungen und Zuordnungen nie ändern oder löschen (nur Storno/Rücknahme); Systemverknüpfungen zu finalen Belegen nie ändern oder löschen. Parallele Zuordnungen serialisieren über Zeilensperren (Zahlung, dann Beleg). Annahmen und offene Punkte: `docs/handoff/WP-R3.md`.
 
 **Offene Posten (Karte 3388EE4C, 19.12.2026):** `GET invoice/open-items/summary` zählt finale Rechnungen mit Restbetrag (offen, überfällig, bald fällig = 7 Tage), `GET invoice/open-items?filter=open|overdue|due_soon` listet sie; beide mit `invoice.payment.read`, gleicher Saldo wie oben. Die PWA kann noch kein Fälligkeitsdatum erfassen (es kommt aus Import, App oder API).
+
+**Zahlungsstand in Listen (Karte FF6C6457, 30.12.2026).** `GET invoice/documents` und `GET invoice/open-items` liefern für finale Rechnungen mit `invoice.payment.read` den `payment_state` aus derselben Saldoabfrage. Ein positiver Restbetrag nach Ablauf des Fälligkeitsdatums gilt auch nach einer Teilzahlung als überfällig. Die PWA zeigt daneben „Offen“, „Teilweise bezahlt“, „Bezahlt“, „Überzahlt“ und bei vollständigem Ausgleich durch Gutschriften „Gutgeschrieben“ an. `GET invoice/documents/{id}/balance` (auch `invoice_get_balance` über MCP) liefert denselben Stand im Feld `payment_state`, damit die geöffnete Rechnung dasselbe Wort zeigt wie die Liste; `payment_status` behält seine vier Werte für bestehende Clients. Bei einem Ladefehler meldet die Belegliste „Die Belege konnten nicht geladen werden.“, bei Serverfehlern mit Referenz. Der Leerzustand setzt eine erfolgreiche Abfrage voraus.
+
+**Begrenzte Listen (Karte 32A6A6AE).** Die HTTP-Listen für Belege, offene Posten, Belegverknüpfungen, Fremdaufträge und Rechnungsstammdaten enthalten bis zu 1000 passende Einträge und `has_more`. Genau 1000 Treffer ergeben `false`. Bei `true` erklärt die PWA in der Belegliste und unter den offenen Posten, dass es weitere Einträge gibt. `invoice_list_documents` und `invoice_list_open_invoices` melden im MCP ebenfalls `has_more`, bezogen auf das aufgerufene Limit (1 bis 200, Standard 50).
+
+**Entwurf löschen, Gutschrift, Rückzahlung (Karte 4FFFA48B, 01.01.2027).** Ohne Migration, mit den vorhandenen Wegen: `DELETE documents/{id}` löscht jeden Entwurf (`invoice.document.update`, `If-Match` mit der gelesenen `rev`), fertige Belege bleiben (409 `document_final_immutable`). Die Seite fragt vor dem Löschen und vor einer Gutschrift nach und nennt den Beleg; Abbrechen legt nichts an. Die Rückzahlung steht an der finalen Gutschrift und nutzt dieselben Routen wie die Zahlung. Der Saldo einer Gutschrift hat dieselbe Form wie der einer Rechnung: `total_balance` ist das Guthaben, das noch zurückgezahlt werden kann (negativ), nämlich der Rest der Gutschrift, höchstens aber das Guthaben an ihrer Rechnung. Was nie bezahlt wurde, wird also nicht zurückgezahlt. Mehrere Gutschriften einer Rechnung teilen sich das Guthaben (Sperre: Gutschrift, dann Rechnung). `refunds` nennt die Rückzahlungen, an der Rechnung die aller ihrer Gutschriften. `payment_state` ist `credited`, wenn alles Gezahlte zurückgeflossen ist. `POST payments` mit `direction = out` und Zuordnung bleibt für Clients, dort begrenzt allein die Gutschrift. MCP: `invoice_delete_draft`, `invoice_convert_document` verlangt für `credit_note` `confirmed: true`, `invoice_record_payment`, `invoice_take_back_payment` und `invoice_get_balance` nehmen auch eine Gutschrift. Tests: `InvoiceWriteTests`, `pwa/e2e-mock/invoice-refund.spec.ts`, `pwa/e2e/invoice-refund.spec.ts`.
 
 ## 16. R6c – PDF-Erzeugung als Job, Speicherung, Download (WP-R6c, 27.11.2026)
 
@@ -212,7 +245,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 | --- | --- | --- |
 | `GET/POST layouts`, `GET layouts/{id}` | `invoice.master.read` / `.manage` | Layout mit neuester Version; Anlegen = Version 1 |
 | `POST layouts/{id}/versions`, `GET layouts/{id}/versions/{n}` | `.manage` / `.read` | neue, unveränderliche Version (fortlaufend); ältere bleiben abrufbar |
-| `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, ≤ 2000×2000 px, ≤ 512 KiB (413) |
+| `POST layouts/logos` | `invoice.master.manage` | rohes PNG/JPEG (415 sonst), Bytes passend zum Typ, gültige Struktur, kein CMYK (`cmyk`, seit 01.01.2027), ≤ 6000×6000 px, ≤ 4 MB (413; bis 29.12.2026 2000 px und 512 KiB) |
 | `GET/PUT layout-assignments` | `.read` / `.manage` | Zuordnung je Belegart und/oder Serie, beide leer = Vorgabe |
 | `POST documents/{id}/calculate` | `invoice.document.update` | WP-F6b: Summen eines Entwurfs mit noch nicht gespeicherten Positionen (`lines`), gerechnet wie beim Speichern; schreibt nichts; 409 `document_final_immutable` |
 | `POST documents/{id}/preview` | `invoice.document.update` | Vorschau eines Entwurfs (optional `layout_id`), 202; 409 `document_not_draft`, 429 bei 20 gültigen Vorschauen |
@@ -220,7 +253,7 @@ Migration `invoice_031_layouts` (Expand-only, Revert vorhanden), Code `Render/In
 
 **Parameter (Schema 1, FRONTEND.md Abschnitt 13 Stufe 1):** `base` = Standardlayout `standard` (Briefkopf rechts), `compact` (8 pt, schmale Ränder, Briefkopf links in einer Zeile, Zeilen abwechselnd hinterlegt) oder `classic` (Briefkopf mittig mit Linie in Akzentfarbe, Tabelle mit Gitter; seit WP-R6, alle mit Tabellenkopf und Kopfzeile auf Folgeseiten und „Seite x von y“), `font` aus `Inter`, `Libertinus Serif`, `New Computer Modern` (Schriften im Worker-Image), `colors.accent`/`colors.text` (`#RRGGBB`), `logo` (`sha256` eines Logos des Mandanten, `width_mm` 10–80, `align`), `texts.header`/`texts.footer` (je ≤ 2000 Zeichen, Platzhalter `{{number}}`, `{{issue_date}}`, `{{due_date}}`, `{{sender}}`, `{{recipient}}`). Unbekannte Felder werden abgelehnt; gespeichert wird die kanonische Form.
 
-**Zuordnung beim Finalisieren:** Belegart und Serie > nur Serie > nur Belegart > Vorgabe > Standardlayout; die dann neueste Version wird in `invoice_documents.layout_version_id` eingefroren (Trigger: finaler Beleg unveränderlich). Der Render-Job rendert mit dieser Version und schreibt Layout-Id und Versionsnummer in die Zustandszeile. Neue Versionen wirken nur für künftig finalisierte Belege; ein fertiges PDF bleibt (R6c).
+**Zuordnung beim Finalisieren:** Belegart und Serie > nur Serie > nur Belegart > Vorgabe > Standardlayout (mit dem Logo des Mandanten, Abschnitt 23); die dann neueste Version wird in `invoice_documents.layout_version_id` eingefroren (Trigger: finaler Beleg unveränderlich). Der Render-Job rendert mit dieser Version und schreibt Layout-Id und Versionsnummer in die Zustandszeile. Neue Versionen wirken nur für künftig finalisierte Belege; ein fertiges PDF bleibt (R6c).
 
 **Vorschau:** Job `invoice.preview` (Priorität 6, vor `invoice.render`), Ergebnis 15 Minuten in `invoice_previews` (Datenbank, kein Objektspeicher, keine `files`-Zeile), Hinweis „ENTWURF – Vorschau, kein gültiger Beleg“ auf jeder Seite, Nummer `ENTWURF`, kein Zählerverbrauch (ADR 0008 Nachtrag R6d).
 
@@ -235,6 +268,8 @@ Migrationen `invoice_033_einvoice` und `invoice_034_einvoice_policy` (beide Expa
 **Ablauf:** Der Render-Job `invoice.render` erzeugt aus denselben eingefrorenen Belegdaten wie das PDF beide Profile: EN 16931 (`urn:cen.eu:en16931:2017`, als `factur-x.xml` ins PDF eingebettet, XMP-Schritt aus ADR 0008) und XRechnung 3.0 (eigenständige Datei). Beide Dateien liegen inhaltsadressiert im Objektspeicher und in `files`; `invoice_einvoices` hält je Beleg und Profil entweder Datei und Prüfsumme oder die Gründe. Alles entsteht in der Transaktion der Zustandszeile des PDF.
 
 **Nur beim ersten Rendern (F-37):** Ein fertiges PDF wird nie neu erzeugt, also auch keine E-Rechnung nachgereicht. Belege, die vor R5 gerendert wurden, antworten mit `document rendered_without_einvoice`; Belege, denen beim Finalisieren Angaben fehlen, bleiben ohne E-Rechnung. Vor der ersten produktiven Rechnung müssen alle Worker auf dem Stand R5 sein (ein älterer Worker rendert PDF ohne XML).
+
+**Warnung beim Abschließen (Karte EE2A0E7B):** Die Weboberfläche und `invoice_finalize_document` fragen nach, wenn eine Rechnung derzeit nur als PDF ausgegeben werden kann. Derselbe Generator wie im Render-Job prüft die eingebettete E-Rechnung (EN 16931) auf den eingefrorenen Daten. `allow_without_einvoice=false` liefert in diesem Fall 409 `finalization_confirmation_required` mit Gründen in `errors`. Die Rechnung bleibt ein Entwurf, ohne Nummer oder Render-Auftrag. Im Dialog kann man abbrechen, eine fehlende USt-IdNr. in den Absenderdaten eintragen oder bewusst trotzdem abschließen. MCP nennt dieselben Feldgründe und nimmt `allow_without_einvoice: true` nach Bestätigung an. Für bestehende HTTP-Clients ist der Standard `true`, für MCP `false`. Zusätzliche Angaben für eine XRechnung werden in der Weboberfläche bei eingetragener Käuferreferenz abgefragt.
 
 **Finalisieren ablehnen (F-40 d, entschieden 29.11.2026):** Die Einstellung `require_einvoice` (Teil von `settings`, Standard `false`, je Mandant) lässt das Finalisieren einer Rechnung oder Gutschrift mit 409 `xml_unavailable` (Gründe in `errors`, Vereinigung beider Profile) scheitern, wenn keine E-Rechnung entstehen kann. Die Prüfung läuft im Finalisieren selbst auf den soeben eingefrorenen Daten (derselbe Generator wie im Render-Job); die Transaktion rollt zurück, es bleibt ein Entwurf ohne verbrauchte Nummer und ohne Job. Angebote und andere Belegarten bleiben frei. Wer ohne PDF-Neuerzeugung (F-37) keine Beleg ohne XML will, schaltet sie vor dem ersten produktiven Beleg ein. Die USt-IdNr. des Absenders wird vorausgesetzt (`sender.vat_id required`); ob das fachlich genügt, bestätigt die Steuerberatung (offen).
 
@@ -336,3 +371,44 @@ Nutzerentscheidung F-44 (04.12.2026): in dieser Reihenfolge (1) Rückzahlungen u
 - **USt:** unverändert. Die Vorsteuer eines Anlageguts zählt wie bei jeder Ausgabe nach Rechnungsdatum.
 - Der EÜR-Bericht lädt Anlagegüter auch aus früheren Jahren (Rechnungsdatum bis Ende Zeitraum).
 - Vektoren `euer-depreciation-2026`, `euer-depreciation-2028`. Tests AK-R7b-8 (Rechenkern: Rechenweg, Summe über die Nutzungsdauer, Posten im Zeitraum), AK-R7b-9 (HTTP gegen Postgres: Anlegen, Prüfungen, Folgejahr, PATCH, Audit), AK-R7b-10 (Datenbankgrenze, Migration Revert/Reapply).
+
+## 22. Eigenes Rechnungslayout aus einer Layoutdatei (Karte AD085754, 29.12.2026)
+
+Eine Datei `.taxlayout` (Umschlag `format: "lab.layout"`, `formatVersion: 1`, JSON, höchstens 20 MB) beschreibt eine Rechnung mit festen Positionen: Seiten, Textrahmen, Linien, Bilder, Tabelle mit Zeilenvorlagen. Der Hub speichert sie als Layoutversion mit `schema: 2`; Bilder liegen im Objektspeicher und stehen im Layout nur als Prüfsumme. Migration `invoice_052_positional_layouts` (Expand-only, Revert vorhanden). Code `Render/InvoicePositional*`, `Render/InvoiceLayoutFont`, `Render/InvoiceLayoutService`, `MCP/InvoiceLayoutMCPTools`. Basis `/api/v1/tenants/{tenant}/invoice/`:
+
+| Route | Berechtigung | Verhalten |
+| --- | --- | --- |
+| `POST layouts/import` | `invoice.master.manage` | legt immer ein neues Layout an; ein vergebener Name bekommt „(2)“; 422 `file: …` nennt den Grund, `params.warnings` nennt, was die Datei nicht mitbringt oder was nicht gedruckt wird |
+| `PATCH layouts/{id}` | `invoice.master.manage` | Name; Logo (`logo_sha256`, `null` leert den Platz) und Schriften ergeben eine neue Version |
+| `DELETE layouts/{id}` | `invoice.master.manage` | verschwindet aus Liste und Zuordnungen; fertige Rechnungen behalten ihre Version |
+| `GET layouts/{id}/export` | `invoice.master.read` | dieselbe Datei mit eingesetztem Logo, ohne Schriften |
+| `POST layouts/{id}/preview` | `invoice.master.read` | Rechnung mit eigenem Briefkopf und sonst erfundenen Daten, Abruf über `GET previews/{id}` |
+| `POST layouts/{id}/duplicate` | `invoice.master.manage` | Kopie für eine Belegart (`document_kind`), Titel passend, Unpassendes ausgeblendet und in `adjustments` genannt |
+| `PUT layout-assignments/{kind}` | `invoice.master.manage` | Layout für neue Belege der Belegart, `null` = Standardlayout; das Layout einer Serie geht vor |
+| `GET/POST layouts/fonts`, `DELETE layouts/fonts/{sha256}` | `.read` / `.manage` | eigene Schriften des Mandanten |
+
+- **Belegart:** Ein importiertes Layout gehört zu genau einer Belegart (`params.document_kind`, aus `options.documentKind` oder dem Titel der Datei, sonst Rechnung) und lässt sich nur dieser zuordnen (422 `kind_mismatch`). Layouts nur aus Parametern und das Standardlayout gelten für jede Belegart.
+- **Kopieren:** `duplicate` setzt den Titel der Zielart und blendet aus, was nicht passt (Zahlungsaufforderung, Zahlungsziel; beim Lieferschein alle Preise). Beim Drucken gilt zusätzlich die Belegart: Ein Lieferschein bekommt nie Preise oder Summen, auch wenn ein Text wieder eingeblendet wird. In Kopien für andere Belegarten folgt die Belegnummer dem Titel (feste Stelle nur bei Rechnungen), lange Titel werden verkleinert. Dieselben Funktionen gibt es über MCP (`invoice_duplicate_layout`, `invoice_set_default_layout` mit `document_kind`).
+- **Schriften:** Die Datei nennt Schriften nur beim Namen. Im Worker-Image liegen freie Ersatzschriften (Briefkopf und Fußzeile Nunito Sans, leichte Schnitte im Text Roboto, Helvetica-Namen Liberation Sans; alle OFL oder Apache 2.0). Je Mandant lässt sich eine eigene Datei (`.ttf`, `.otf`, höchstens 5 MB) hochladen; verbietet sie das Einbetten (Kennzeichen in der Datei), wird sie abgelehnt. Die Lizenz selbst kann der Hub nicht prüfen, die Seite weist darauf hin.
+- **Ausgabe:** wie jede Rechnung PDF/A-3b mit eingebetteter E-Rechnung (Abschnitt 18), Folgeseiten nach der Vorlage der Datei, Summen auf der letzten Seite.
+- **Absenderdaten:** neu sind `sender_addition` (Zusatz zum Namen), `mobile` und `fax`.
+- **Grenzen:** Farbraum „Generic RGB“ der Datei wird nach sRGB umgerechnet. Elemente mit Unterelementen, Hintergrundbilder und unbekannte Platzhalter werden nicht gedruckt und stehen als Hinweis am Layout.
+
+Tests: `InvoiceRenderPositionalTests` (Maße, Umbruch), `InvoiceImportedLayoutTests` (HTTP, Rechte, Mandantentrennung), `InvoiceLayoutMCPTests`, `InvoiceEInvoiceImportedLayoutE2ETests` (echter Worker, PDF/A-3 mit E-Rechnung), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).
+
+## 23. Logo im Standardlayout (Karte 1EC875E5, 01.01.2027)
+
+Ein eigenes Logo braucht keine Layoutdatei. Migration `invoice_058_standard_logo` (Expand-only, Revert vorhanden): `invoice_layouts.is_standard` kennzeichnet je Mandant höchstens eine Zeile, die die Versionen seines Standardlayouts hält. Sie steht in keiner Liste, und die Routen `layouts/{id}` ändern sie nicht.
+
+| Route | Berechtigung | Verhalten |
+| --- | --- | --- |
+| `GET layouts/standard` | `invoice.master.read` | `logo_sha256`, `version` (0 = nie geändert), `is_default`; auch als `standard` in `GET layouts` |
+| `PATCH layouts/standard` | `invoice.master.manage` | `logo_sha256` aus `POST layouts/logos`, `null` entfernt das Logo; neue Version |
+| `POST layouts/standard/preview` | `invoice.master.read` | Vorschau mit erfundenen Daten, Abruf über `GET previews/{id}` |
+
+- **Geltung:** ab dem nächsten abgeschlossenen Beleg jeder Art ohne zugeordnetes Layout. Fertige PDF ändern sich nicht.
+- **Druck:** links neben dem Briefkopf, höchstens 60 mm breit und 25 mm hoch. Ohne Logo entstehen dieselben Bytes wie vorher.
+- **MCP:** `invoice_update_layout` und `invoice_preview_layout` nehmen `layout_id: "standard"`; `invoice_list_layouts` liefert `standard`.
+- **Grenze:** Geprüft werden Aufbau, Prüfsummen (PNG), Farbraum und Maße, das Bild wird beim Hochladen nicht dekodiert. Ein absichtlich fehlerhaft gebautes Bild fällt erst in der Vorschau auf.
+
+Tests: `InvoiceStandardLogoTests` (HTTP, Rechte, Mandantentrennung, zwei Instanzen, MCP, Migration), `InvoiceEInvoiceStandardLogoE2ETests` (echter Worker; hoch, quer, durchsichtig; für veraPDF und KoSIT), `pwa/e2e-mock/invoice-layouts.spec.ts`, `pwa/e2e/invoice-layouts.spec.ts` (echtes Image).

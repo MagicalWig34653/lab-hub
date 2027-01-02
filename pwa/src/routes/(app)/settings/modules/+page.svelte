@@ -7,7 +7,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import { errorMessage, t } from '#lib/i18n/index.svelte';
-	import { moduleLabel } from '#lib/modules/label';
+	import { moduleAbout, moduleLabel } from '#lib/modules/label';
 	import { registry } from '#lib/modules/registry';
 	import { session } from '#lib/session.svelte';
 	import { workspace } from '#lib/workspace.svelte';
@@ -90,8 +90,9 @@
 			<ul class="divide-y" data-testid="module-list">
 				{#each items as item (item.key)}
 					<li class="flex flex-wrap items-center justify-between gap-2 py-3" data-module={item.key} data-enabled={item.enabled}>
-						<div>
+						<div class="min-w-0 flex-1 basis-60">
 							<div class="font-medium">{label(item.key)}</div>
+							{#if moduleAbout(item.key)}<p class="text-sm">{moduleAbout(item.key)}</p>{/if}
 							<div class="text-muted-foreground text-xs">
 								{#if !item.installed}
 									{t('modules.notInstalled')}
@@ -102,7 +103,7 @@
 								{:else}
 									{t('modules.stateOff')}
 								{/if}
-								{#if item.requires.length > 0}· {t('modules.requires', { modules: item.requires.join(', ') })}{/if}
+								{#if item.requires.length > 0}· {t('modules.requires', { modules: item.requires.map(label).join(', ') })}{/if}
 								{#if !hasManifest(item.key)}· {t('modules.apiOnly')}{/if}
 							</div>
 						</div>
@@ -139,8 +140,9 @@
 			<ul class="divide-y">
 				{#each installation as item (item.key)}
 					<li class="flex flex-wrap items-center justify-between gap-2 py-3" data-installation={item.key}>
-						<div>
+						<div class="min-w-0 flex-1 basis-60">
 							<div class="font-medium">{label(item.key)}</div>
+							{#if moduleAbout(item.key)}<p class="text-sm">{moduleAbout(item.key)}</p>{/if}
 							<div class="text-muted-foreground text-xs">{item.installed ? t('installation.on') : t('installation.off')}</div>
 						</div>
 						<Button

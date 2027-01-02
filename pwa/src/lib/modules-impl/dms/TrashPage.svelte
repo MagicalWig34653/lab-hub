@@ -17,6 +17,7 @@
 
 	const canPurge = $derived(workspace.can(P.documentPurge));
 	const canRetention = $derived(workspace.can(P.documentRetention));
+	const canTypes = $derived(workspace.can(P.masterManage));
 
 	const blockerText = {
 		document_not_trashed: 'dms.trash.blocker.document_not_trashed',
@@ -35,6 +36,9 @@
 	let nextCursor = $state<string | null>(null);
 	let retention = $state<Record<string, DmsRetention>>({});
 	let log = $state<DmsDeletionLogEntry[]>([]);
+	/** The running period comes from the document type or the default, so another type can change it (a manual extension cannot be shortened). */
+	const periodByType = (r?: DmsRetention) => !!r && r.retention_source !== 'manual' && r.blockers.includes('retention_not_expired');
+	const showTypeHint = $derived(docs.some((d) => periodByType(retention[d.id])));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let loadError = $state<string | null>(null);
@@ -82,9 +86,12 @@
 		}
 	}
 
-	async function loadLog() {
+	let logCursor = $state<string | null>(null);
+	async function loadLog(more = false) {
 		try {
-			log = (await dmsAdminApi.deletionLog(tenantId)).items;
+			const page = await dmsAdminApi.deletionLog(tenantId, more ? logCursor : null);
+			log = more ? [...log, ...page.items] : page.items;
+			logCursor = page.next_cursor ?? null;
 			logError = null;
 		} catch (e) {
 			logError = errorMessage(e);
@@ -102,6 +109,7 @@
 			await dmsApi.restore(tenantId, doc.id);
 			docs = docs.filter((d) => d.id !== doc.id);
 			notice = tx('dms.trash.restored', { title: doc.title });
+			void loadRetention(docs); // a restored mail or attachment blocks its other part again
 		} catch (e) {
 			error = errorMessage(e);
 		} finally {
@@ -114,6 +122,7 @@
 		error = null;
 		try {
 			retention[doc.id] = await dmsAdminApi.setRetention(tenantId, doc.id, body);
+			void loadRetention(docs.filter((d) => d.id !== doc.id)); // a hold on a mail or attachment also blocks its other part
 		} catch (e) {
 			error = errorMessage(e);
 		} finally {
@@ -170,6 +179,12 @@
 {:else if docs.length === 0 && !error}
 	<p class="panel text-muted-foreground text-center text-sm" data-testid="trash-empty">{tx('dms.list.trashEmpty')}</p>
 {:else}
+	{#if showTypeHint}
+		<p class="mb-3 text-sm" data-testid="trash-type-hint">
+			{tx('dms.trash.typeHint')}
+			{#if canTypes}<a class="underline underline-offset-2" href="/dms/masters" data-testid="trash-type-link">{tx('dms.trash.typeHintLink')}</a>{/if}
+		</p>
+	{/if}
 	<ul class="space-y-3" data-testid="trash-list">
 		{#each docs as doc (doc.id)}
 			{@const r = retention[doc.id]}
@@ -206,7 +221,13 @@
 								{tx('dms.trash.canPurge')}
 							{:else}
 								<ul class="list-disc pl-4">
-									{#each r.blockers as b (b)}<li>{tx(blockerText[b])}</li>{/each}
+									{#each r.blockers as b (b)}
+										<li>
+											{tx(blockerText[b])}
+											{#if b === 'retention_not_expired' && periodByType(r)}{tx('dms.trash.retentionByType')}{/if}
+											{#if b === 'document_linked' && doc.source === 'mail'}{tx('dms.trash.mailParts')}{/if}
+										</li>
+									{/each}
 								</ul>
 							{/if}
 						</dd>
@@ -236,41 +257,44 @@
 {#if !canPurge}<p class="text-muted-foreground mt-3 text-xs" data-testid="trash-owner-only">{tx('dms.trash.ownerOnly')}</p>{/if}
 
 {#if !logError || log.length > 0}
-	<h2 class="mt-8 mb-2 panel-title">{tx('dms.trash.logTitle')}</h2>
-	<p class="text-muted-foreground mb-2 text-xs">{tx('dms.trash.logIntro')}</p>
-	{#if log.length === 0}
-		<p class="panel text-muted-foreground text-center text-sm" data-testid="deletion-log-empty">{tx('dms.trash.logEmpty')}</p>
-	{:else}
-		<div class="panel overflow-x-auto">
-			<table class="table-cards w-full text-left text-sm" data-testid="deletion-log">
-				<caption class="sr-only">{tx('dms.trash.logTitle')}</caption>
-				<thead>
-					<tr class="text-muted-foreground border-b">
-						<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.purgedAt')}</th>
-						<th scope="col" class="py-1 pr-3">{tx('dms.field.asn')}</th>
-						<th scope="col" class="py-1 pr-3">{tx('dms.field.date')}</th>
-						<th scope="col" class="py-1 pr-3">{tx('dms.trash.retentionUntil')}</th>
-						<th scope="col" class="py-1 pr-3">{tx('dms.field.sha')}</th>
-						<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.size')}</th>
-						<th scope="col" class="py-1">{tx('dms.trash.log.files')}</th>
+<h2 class="mt-8 mb-2 panel-title">{tx('dms.trash.logTitle')}</h2>
+<p class="text-muted-foreground mb-2 text-xs">{tx('dms.trash.logIntro')}</p>
+{#if log.length === 0}
+	<p class="panel text-muted-foreground text-center text-sm" data-testid="deletion-log-empty">{tx('dms.trash.logEmpty')}</p>
+{:else}
+	<div class="panel overflow-x-auto">
+		<table class="table-cards w-full text-left text-sm" data-testid="deletion-log">
+			<caption class="sr-only">{tx('dms.trash.logTitle')}</caption>
+			<thead>
+				<tr class="text-muted-foreground border-b">
+					<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.purgedAt')}</th>
+					<th scope="col" class="py-1 pr-3">{tx('dms.field.asn')}</th>
+					<th scope="col" class="py-1 pr-3">{tx('dms.field.date')}</th>
+					<th scope="col" class="py-1 pr-3">{tx('dms.trash.retentionUntil')}</th>
+					<th scope="col" class="py-1 pr-3">{tx('dms.field.sha')}</th>
+					<th scope="col" class="py-1 pr-3">{tx('dms.trash.log.size')}</th>
+					<th scope="col" class="py-1">{tx('dms.trash.log.files')}</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each log as e (e.id)}
+					<tr class="border-b" data-testid="deletion-log-row">
+						<td data-label={tx('dms.trash.log.purgedAt')} class="py-1 pr-3">{formatDateTime(e.purged_at, i18n.locale)}</td>
+						<td data-label={tx('dms.field.asn')} class="py-1 pr-3">{e.asn ?? '–'}</td>
+						<td data-label={tx('dms.field.date')} class="py-1 pr-3">{formatDate(e.doc_date, i18n.locale) || '–'}</td>
+						<td data-label={tx('dms.trash.retentionUntil')} class="py-1 pr-3">{formatDate(e.retention_until, i18n.locale) || '–'}</td>
+						<td data-label={tx('dms.field.sha')} class="py-1 pr-3 font-mono text-xs" title={e.original_sha256}>{shortHash(e.original_sha256)}</td>
+						<td data-label={tx('dms.trash.log.size')} class="py-1 pr-3">{formatBytes(e.original_size, i18n.locale)}</td>
+						<td data-label={tx('dms.trash.log.files')} class="py-1">{e.file_count}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each log as e (e.id)}
-						<tr class="border-b" data-testid="deletion-log-row">
-							<td data-label={tx('dms.trash.log.purgedAt')} class="py-1 pr-3">{formatDateTime(e.purged_at, i18n.locale)}</td>
-							<td data-label={tx('dms.field.asn')} class="py-1 pr-3">{e.asn ?? '–'}</td>
-							<td data-label={tx('dms.field.date')} class="py-1 pr-3">{formatDate(e.doc_date, i18n.locale) || '–'}</td>
-							<td data-label={tx('dms.trash.retentionUntil')} class="py-1 pr-3">{formatDate(e.retention_until, i18n.locale) || '–'}</td>
-							<td data-label={tx('dms.field.sha')} class="py-1 pr-3 font-mono text-xs" title={e.original_sha256}>{shortHash(e.original_sha256)}</td>
-							<td data-label={tx('dms.trash.log.size')} class="py-1 pr-3">{formatBytes(e.original_size, i18n.locale)}</td>
-							<td data-label={tx('dms.trash.log.files')} class="py-1">{e.file_count}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	{#if logCursor}
+		<p class="mt-3 text-center"><Button type="button" variant="outline" onclick={() => loadLog(true)} data-testid="deletion-log-more">{tx('dms.list.more')}</Button></p>
 	{/if}
+{/if}
 {/if}
 
 <ConfirmDialog
@@ -278,7 +302,8 @@
 	title={tx('dms.trash.purgeTitle')}
 	confirmLabel={tx('dms.trash.purgeConfirm')}
 	destructive
-	busy={purgeBusy || !purgeAck}
+	busy={purgeBusy}
+	disabled={!purgeAck}
 	error={purgeError}
 	testid="purge-dialog"
 	onconfirm={confirmPurge}

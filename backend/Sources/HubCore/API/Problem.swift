@@ -19,10 +19,21 @@ public extension HubError {
     }
 }
 
+package extension Request {
+    /// The revision last read (`rev`) from `If-Match`, with or without quotes; `nil` without the header, then nothing is checked.
+    func ifMatchRevision() throws -> Int? {
+        guard let raw = headers.first(name: .ifMatch) else { return nil }
+        guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw HubError.invalid("If-Match") }
+        return rev
+    }
+}
+
 public struct FieldError: Content, Equatable {
     public let field: String
     public let code: String
-    public init(field: String, code: String) { self.field = field; self.code = code }
+    /// The limit that was exceeded (`too_many`, `too_long`), so that the message can name it.
+    public let max: Int?
+    public init(field: String, code: String, max: Int? = nil) { self.field = field; self.code = code; self.max = max }
 }
 
 /// RFC 9457 Problem Details plus `code`, `request_id`, `errors`. Schema: `contracts/openapi.yaml` (`Problem`).
@@ -78,10 +89,12 @@ public enum ProblemCatalog {
         "number_conflict": "Die Belegnummer ist in der Serie bereits vergeben. Der Vorgang wurde zurückgenommen, es wurde keine Nummer verbraucht.",
         "document_not_final": "Dafür muss der Beleg finalisiert sein.",
         "document_not_draft": "Eine Vorschau gibt es nur für Entwürfe; finalisierte Belege haben ihr PDF.",
+        "layout_not_exportable": "Dieses Layout besteht nur aus Einstellungen und hat keine Layoutdatei.",
         "render_pending": "Das PDF wird gerade erzeugt. Bitte in einigen Sekunden erneut versuchen.",
         "render_failed": "Das PDF konnte nicht erzeugt werden. Die Erzeugung lässt sich erneut anstoßen.",
         "render_not_started": "Für diesen Beleg wurde noch kein PDF angefordert. Die Erzeugung lässt sich anstoßen.",
         "xml_unavailable": "Für diesen Beleg gibt es keine E-Rechnung. Die Gründe stehen in den Fehlerangaben.",
+        "finalization_confirmation_required": "Bitte bestätige das Abschließen. Die Gründe stehen in den Fehlerangaben.",
         "render_file_missing": "Die Datei des PDF fehlt im Speicher. Bitte den Administrator informieren.",
         "document_link_locked": "Verknüpfungen aus Umwandlung und Gutschrift können nicht entfernt werden.",
         "payment_voided": "Die Zahlung ist storniert.",
@@ -89,6 +102,9 @@ public enum ProblemCatalog {
         "tax_period_overlap": "Der Steuerzeitraum überschneidet sich mit einem vorhandenen Zeitraum.",
         "document_trashed": "Das Dokument liegt im Papierkorb.",
         "view_name_taken": "Eine Ansicht mit diesem Namen gibt es schon.",
+        "folder_name_taken": "An dieser Stelle gibt es schon einen Ordner mit diesem Namen.",
+        "folder_count_changed": "Inzwischen betrifft das eine andere Anzahl. Bitte die Zahl neu laden und noch einmal bestätigen.",
+        "folder_run_undone": "Dieses Ablegen wurde schon rückgängig gemacht.",
         "document_not_trashed": "Das Dokument muss zuerst in den Papierkorb verschoben werden.",
         "retention_not_expired": "Die Aufbewahrungsfrist ist noch nicht abgelaufen.",
         "legal_hold": "Das Dokument hat eine Löschsperre.",
@@ -109,6 +125,12 @@ public enum ProblemCatalog {
         "order_not_final": "Dafür muss die Auftragsbestätigung finalisiert sein.",
         "contact_merged": "Der Kontakt wurde bereits mit einem anderen zusammengeführt.",
         "last_owner": "Der letzte Owner eines Mandanten kann nicht herabgestuft oder entfernt werden.",
+        "last_operator": "Mindestens ein Betreiber muss bleiben.",
+        "own_account": "Das eigene Konto lässt sich hier nicht sperren, löschen oder herabstufen.",
+        "user_last_owner": "Diese Person ist der einzige Inhaber einer Firma. Zuerst muss dort jemand anderes Inhaber werden.",
+        "account_pending": "Diese Person hat ihre Anmeldung noch nicht eingerichtet.",
+        "account_disabled": "Dieses Konto ist gesperrt. Zuerst muss es entsperrt werden.",
+        "already_member": "Dieses Konto gehört schon zur Firma.",
         "last_passkey": "Der letzte Passkey kann nicht entfernt werden.",
         "csrf_invalid": "Das CSRF-Token fehlt oder ist ungültig.",
         "recovery_session_restricted": "Diese Aktion ist in einer Notfall-Sitzung nicht erlaubt.",

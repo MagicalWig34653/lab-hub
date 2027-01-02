@@ -81,11 +81,11 @@ final class PaperlessMappingTests: XCTestCase {
         XCTAssertEqual(code("https://"), "invalid_url")
         XCTAssertEqual(code("not a url"), "invalid_url")
         for h in ["https://localhost", "https://127.0.0.1", "https://169.254.169.254/latest", "https://[::1]", "https://0.0.0.0", "https://metadata.google.internal", "https://x.localhost"] {
-            XCTAssertEqual(code(h), "host_not_allowed", h)
+            XCTAssertEqual(code(h), "target_not_allowed", h)
         }
-        // WP-H10: private Netze sind standardmaessig gesperrt; Heimnetz-Hosts nur mit ausdruecklicher Betreiber-Erlaubnis (DMS_ALLOW_INTERNAL_TARGETS)
-        XCTAssertEqual(code("https://192.168.1.20:8000"), "host_not_allowed")
-        var home = PaperlessEndpoint.Policy(); home.allowInternalTargets = true
+        // The bare policy blocks private networks; the operator default (LocalTargetDefaultTests) allows them.
+        XCTAssertEqual(code("https://192.168.1.20:8000"), "local_network_blocked")
+        var home = PaperlessEndpoint.Policy(); home.operatorTargets.scope = .everything
         XCTAssertNil(code("https://192.168.1.20:8000", home))
         var list = PaperlessEndpoint.Policy(); list.allowlist = ["paperless.example.org", "other.example.org:8443"]
         XCTAssertNil(code("https://paperless.example.org", list))
@@ -255,6 +255,32 @@ final class DMSImportExportTests: DMSImportTestBase {
         try await aEq(try await auditCount("dms.import.completed", tenant: w.tenantA), 1)
     }
 
+    /// AK-FO-5 (card 02AB965A): the import offers the same mapping; without the option everything lands in the inbox.
+    func testAKFO5_importFilesByTheMapping() async throws {
+        let w = try await world(), t = w.alice.token
+        try install(tenant: w.tenantA); try install(tenant: w.tenantA, as: "zweit")
+        let type = (try await call(app1, .POST, base(w.tenantA) + "/types", json: ["name": "Rechnung"], token: t)).json["id"] as? String ?? ""
+        let folder = (try await call(app1, .POST, base(w.tenantA) + "/folders", json: ["name": "Rechnungen"], token: t)).json["id"] as? String ?? ""
+        let put = try await call(app1, .PUT, base(w.tenantA) + "/folder-mapping", json: ["items": [["source_kind": "document_type", "source_id": type, "folder_id": folder]]], token: t)
+        XCTAssertEqual(put.status, .ok, "\(put.json)")
+        func run(_ mode: String, _ options: [String: Any]) async throws -> [String: Int] {
+            let r = try await startRun(w, mode: mode, options: options)
+            XCTAssertEqual(r.status, .accepted, "\(r.json)")
+            let id = r.json["id"] as? String ?? ""
+            try await finish(id)
+            return counts(try await call(app1, .GET, imports(w.tenantA) + "/\(id)/report", token: t).json)
+        }
+        let trial = try await run("dry_run", ["folders": true])
+        let real = try await run("import", ["folders": true])
+        let bills = try await count("dms_documents", where: "document_type_id = '\(type)'")
+        XCTAssertGreaterThan(bills, 0)
+        XCTAssertEqual(trial["documents_would_file"], Int(bills)); XCTAssertEqual(real["documents_filed"], Int(bills))
+        try await aEq(try await count("dms_documents", where: "folder_id = '\(folder)' AND document_type_id = '\(type)'"), bills)
+        try await aEq(try await count("dms_documents", where: "folder_id IS NOT NULL"), bills)
+        let bad = try await startRun(w, mode: "import", options: ["folders": "yes"])
+        XCTAssertEqual(bad.status, .unprocessableEntity)
+    }
+
     /// AK-D9: Fixture-Import vollstaendig (Zaehlungen, Hashes identisch, Beziehungen), ASN-Zaehler >= Maximum mit Audit; Wiederholung erzeugt keine Duplikate.
     func testAKD9_fullImportCountsHashesRelationsAndIdempotentRepeat() async throws {
         let w = try await world()
@@ -318,7 +344,7 @@ final class DMSImportExportTests: DMSImportTestBase {
         XCTAssertEqual((d101["fields"] as? [String: Any])?["referenz"] as? String, "SR-2023-01")
         XCTAssertEqual((d102["fields"] as? [String: Any])?["faellig_am"] as? String, "2023-03-15")
         XCTAssertNil(d104["storage_path_id"] as? String, "nicht uebersetzbarer Pfad wird nicht gesetzt (im Bericht)")
-        XCTAssertNil(d109["asn"] as? Int); XCTAssertEqual(d109["status"] as? String, "needs_review")
+        XCTAssertNil(d109["asn"] as? Int); XCTAssertEqual(d109["status"] as? String, "archived", "no open suggestion, no archive number (card E48E431C)")
         XCTAssertEqual((d101["files"] as? [[String: Any]])?.count, 1)
         let notes = try await call(app1, .GET, base(w.tenantA) + "/documents/\(try await scalar("SELECT document_id::text AS v FROM dms_ingest_items WHERE origin_ref = 'paperless:103'", as: String.self))/notes", token: w.alice.token)
         XCTAssertEqual(items(notes).count, 2)
@@ -650,7 +676,7 @@ final class DMSImportExportTests: DMSImportTestBase {
             return (r.json["errors"] as? [[String: Any]])?.first { $0["field"] as? String == "source.base_url" }?["code"] as? String
         }
         let plain = try await code(strict, "http://paperless.example.org"); XCTAssertEqual(plain, "scheme_not_allowed")
-        let loop = try await code(strict, "https://127.0.0.1"); XCTAssertEqual(loop, "host_not_allowed")
+        let loop = try await code(strict, "https://127.0.0.1"); XCTAssertEqual(loop, "target_not_allowed")
         let other = try await code(strict, "https://other.example.org"); XCTAssertEqual(other, "host_not_allowed")
         let good = try await code(strict, "https://paperless.example.org"); XCTAssertNil(good)
         let noKey = try await Application.make(.testing)

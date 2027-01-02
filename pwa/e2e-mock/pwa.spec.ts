@@ -154,6 +154,7 @@ test('AK-F3 an open old page announces the new version; it reloads only on reque
 		await page.waitForFunction(() => !(window as { marker?: boolean }).marker);
 	});
 	await controlled(page);
-	await expect(page.getByRole('button', { name: 'Mit Passkey anmelden' })).toBeVisible();
+	// nobody has an account yet, so the sign-in page has led to the setup page
+	await expect(page.getByRole('heading', { name: 'Ersteinrichtung' })).toBeVisible();
 	await expect(notice).toHaveCount(0);
 });

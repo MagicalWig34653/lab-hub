@@ -60,7 +60,8 @@ Ausnahme mit Absicht: `PWA_ENABLED=false` liefert 404.
 | `DMS_MAIL_CA_PATH` | C, S | bleibt in .env | Pfad im Container. |
 | `DMS_MAIL_HOST_ALLOWLIST` | C, S | bleibt in .env | Grenze des Betreibers gegen Mandanten. |
 | `DMS_MAIL_PORT_ALLOWLIST` | C, S | bleibt in .env | Grenze des Betreibers gegen Mandanten. |
-| `DMS_ALLOW_INTERNAL_TARGETS` | C, S | bleibt in .env | SSRF-Schutz, nur Betreiber. |
+| `DMS_ALLOW_INTERNAL_TARGETS` | C, S | bleibt in .env | Leer = eigenes Netz erlaubt, `false` = gesperrt. Nur Betreiber. |
+| `WEBHOOK_ALLOW_INTERNAL_TARGETS` | C, S | bleibt in .env | Leer = eigenes Netz erlaubt, `false` = gesperrt. Nur Betreiber. |
 | `DMS_FOLDER_SOURCE` | C, S | bleibt in .env | Einbindung ins Dateisystem. |
 | `DMS_IMPORT_SOURCE` | C, S | bleibt in .env | Einbindung ins Dateisystem. |
 | `DMS_IMPORT_HOST_ALLOWLIST` | C, S | bleibt in .env | Grenze des Betreibers. |

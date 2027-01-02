@@ -7,14 +7,20 @@
 	import { formatDateTime } from '#lib/format';
 	import { errorMessage, i18n, t } from '#lib/i18n/index.svelte';
 
-	// AI clients the person connected via OAuth (MCP); revoking one ends all of its tokens at once. Shown on the token page,
-	// and on the backup page when the document module (which owns the token page) is off. Part of the core: the grants also cover the backup.
+	// AI clients the person connected via OAuth (MCP); revoking one ends all of its tokens at once.
+	// The token and backup pages can host the list. Apps and Devices provides it when neither page is accessible.
 	const mcpUrl = `${window.location.origin}/mcp`;
 	let grants = $state<OAuthGrant[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let revokingGrant = $state<OAuthGrant | null>(null);
 	let grantBusy = $state(false);
+	let editing = $state<OAuthGrant | null>(null);
+	/** Rights that stay ticked in the dialog; it can only take rights away. */
+	let kept = $state<Record<string, boolean>>({});
+	let editError = $state<string | null>(null);
+	const withdrawn = $derived(editing?.scopes.filter((s) => !kept[s]) ?? []);
+	const endsConnection = $derived(editing !== null && withdrawn.length === editing.scopes.length);
 
 	async function load() {
 		try {
@@ -36,6 +42,27 @@
 			...(instance.length ? [t('access.reach.instance', { access: titles(instance) })] : []),
 			...(tenant.length ? [t('access.reach.tenant', { tenant: grant.tenant_name, access: titles(tenant) })] : [])
 		];
+	}
+
+	function edit(grant: OAuthGrant) {
+		kept = Object.fromEntries(grant.scopes.map((s) => [s, true]));
+		editError = null;
+		editing = grant;
+	}
+
+	async function confirmEdit() {
+		if (!editing) return;
+		grantBusy = true;
+		editError = null;
+		try {
+			await oauthApi.withdrawScopes(editing.id, withdrawn);
+			editing = null;
+			await load();
+		} catch (e) {
+			editError = errorMessage(e);
+		} finally {
+			grantBusy = false;
+		}
 	}
 
 	async function confirmRevokeGrant() {
@@ -64,9 +91,9 @@
 	<ErrorBanner message={error} />
 	{#if loading}
 		<div class="bg-muted h-12 animate-pulse rounded-xl motion-reduce:animate-none" aria-hidden="true"></div>
-	{:else if grants.length === 0}
+	{:else if grants.length === 0 && !error}
 		<p class="panel text-muted-foreground text-center text-sm" data-testid="grants-empty">{t('clients.empty')}</p>
-	{:else}
+	{:else if grants.length > 0}
 		<ul class="panel divide-y">
 			{#each grants as grant (grant.id)}
 				<li class="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="grant-row">
@@ -75,7 +102,10 @@
 						{#each reaches(grant) as line (line)}<span class="text-muted-foreground block text-xs">{line}</span>{/each}
 						<span class="text-muted-foreground block text-xs">{t('access.lastUsed', { last: grant.last_used_at ? formatDateTime(grant.last_used_at, i18n.locale) : t('clients.neverUsed') })}</span>
 					</span>
-					<Button type="button" size="sm" variant="outline" aria-label={t('clients.revokeNamed', { name: grant.client_name })} onclick={() => (revokingGrant = grant)} data-testid="grant-revoke">{t('clients.revoke')}</Button>
+					<span class="flex flex-wrap gap-2">
+						<Button type="button" size="sm" variant="outline" aria-label={t('clients.editNamed', { name: grant.client_name })} onclick={() => edit(grant)} data-testid="grant-edit">{t('clients.edit')}</Button>
+						<Button type="button" size="sm" variant="outline" aria-label={t('clients.revokeNamed', { name: grant.client_name })} onclick={() => (revokingGrant = grant)} data-testid="grant-revoke">{t('clients.revoke')}</Button>
+					</span>
 				</li>
 			{/each}
 		</ul>
@@ -93,4 +123,30 @@
 	oncancel={() => (revokingGrant = null)}
 >
 	<p class="text-sm">{t('clients.revokeText', { name: revokingGrant?.client_name ?? '' })}</p>
+</ConfirmDialog>
+
+<ConfirmDialog
+	open={editing !== null}
+	title={t('clients.editTitle', { name: editing?.client_name ?? '' })}
+	confirmLabel={t(endsConnection ? 'clients.revoke' : 'clients.withdraw')}
+	destructive={endsConnection}
+	busy={grantBusy}
+	disabled={withdrawn.length === 0}
+	error={editError}
+	testid="grant-edit-dialog"
+	onconfirm={confirmEdit}
+	oncancel={() => (editing = null)}
+>
+	<p>{t('clients.editText')}</p>
+	<ul class="space-y-1">
+		{#each editing?.scopes ?? [] as scope (scope)}
+			<li>
+				<label class="flex min-h-11 items-center gap-2 sm:min-h-8">
+					<input type="checkbox" bind:checked={kept[scope]} disabled={grantBusy} data-testid={`grant-scope-${scope}`} />
+					<span>{accessTitle(scope, t)}</span>
+				</label>
+			</li>
+		{/each}
+	</ul>
+	{#if endsConnection}<p role="status" data-testid="grant-edit-last">{t('clients.editLast')}</p>{/if}
 </ConfirmDialog>

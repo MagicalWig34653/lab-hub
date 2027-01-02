@@ -1,6 +1,7 @@
 import { expect, test } from '../e2e/systemprotokolle';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_INVITE_TOKEN, MOCK_RECOVERY_CODE, MOCK_SETUP_TOKEN } from '../mock/api';
+import { alreadySetUp } from './already-set-up';
 
 // AK-F1-2 against the mock backend: invitation -> passkey (virtual authenticator) -> dashboard.
 
@@ -19,7 +20,7 @@ test('AK-F1-2 invitation -> passkey -> dashboard, then logout and passkey login'
 
 	await expect(page).toHaveURL(/\/dashboard$/);
 	await expect(page.getByTestId('dashboard-heading')).toContainText('Ada Test');
-	await expect(page.getByTestId('tenant-name')).toContainText('Hauptmandant');
+	await expect(page.getByTestId('tenant-name')).toContainText('Meine Firma');
 	expect(await authenticator.credentialCount()).toBe(1);
 
 	// Reload keeps the session (cookie), so the guard lets us through.
@@ -36,16 +37,16 @@ test('AK-F1-2 invitation -> passkey -> dashboard, then logout and passkey login'
 
 test('an invitation works once; the second use shows the translated error code', async ({ page, context }) => {
 	await addVirtualAuthenticator(context, page);
-	for (const handle of ['first', 'second']) {
-		await page.goto(`/invite/${MOCK_INVITE_TOKEN}`);
-		await page.getByLabel('Kennung').fill(handle);
-		await page.getByLabel('Anzeigename').fill(handle);
-		await page.getByRole('button', { name: 'Passkey anlegen' }).click();
-		if (handle === 'first') {
-			await expect(page).toHaveURL(/\/dashboard$/);
-			await page.getByTestId('logout').click();
-		}
-	}
+	await page.goto(`/invite/${MOCK_INVITE_TOKEN}`);
+	await page.getByLabel('Kennung').fill('first');
+	await page.getByLabel('Anzeigename').fill('first');
+	await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await page.getByTestId('logout').click();
+	await expect(page).toHaveURL(/\/login$/);
+	// Nobody types a handle for a link that no longer works.
+	await page.goto(`/invite/${MOCK_INVITE_TOKEN}`);
+	await expect(page.getByLabel('Kennung')).toHaveCount(0);
 	await expect(page.getByTestId('form-error')).toContainText('Die Einladung ist ungültig, abgelaufen oder wurde bereits verwendet.');
 });
 
@@ -108,17 +109,25 @@ test('recovery code gives an emergency session that is upgraded by a new passkey
 
 	await page.getByTestId('recovery-add-passkey').click();
 	await expect(page.getByTestId('recovery-banner')).toBeHidden();
-	await expect(page.getByRole('banner')).toContainText('Hauptmandant');
+	await expect(page.getByRole('banner')).toContainText('Meine Firma');
 });
 
 test('language switch changes the UI text', async ({ page }) => {
+	await alreadySetUp(page);
 	await page.goto('/login');
 	await page.getByTestId('language-switch').selectOption('en');
 	await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 	await expect(page.getByTestId('login-passkey')).toHaveText('Sign in with passkey');
 });
 
+test('a fresh installation leads from the start address to the setup page', async ({ page }) => {
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/setup$/);
+	await expect(page.getByRole('heading', { name: 'Ersteinrichtung' })).toBeVisible();
+});
+
 test('start address without a path shows the sign-in page', async ({ page }) => {
+	await alreadySetUp(page);
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
 	await expect(page.getByTestId('login-passkey')).toBeVisible();

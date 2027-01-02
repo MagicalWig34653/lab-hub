@@ -3,6 +3,24 @@
 lab-hub spricht die allgemeine S3-API (Signatur v4, Path-Style: `https://server/bucket/schlüssel`). Der S3-Server läuft
 **außerhalb** des Stacks; lab-hub bringt keinen mit. Welcher Server im Cluster läuft, ist noch offen.
 
+## Kurz: das stellst du ein
+
+1. Am S3-Server (zum Beispiel Garage oder MinIO) einen **Bucket** anlegen, etwa `labhub`.
+2. Dort einen **Zugangsschlüssel** nur für diesen Bucket anlegen. Du bekommst zwei Werte: Zugriffsschlüssel und geheimer Schlüssel.
+3. In lab-hub diese Werte eintragen (wie, steht unter [Einstellen](#einstellen)):
+
+   | Einstellung | Wert |
+   |---|---|
+   | `OBJECT_STORE` | `s3` |
+   | `S3_ENDPOINT` | Adresse des S3-Servers, z. B. `https://s3.example.org` (ohne Bucket am Ende) |
+   | `S3_BUCKET` | Name des Buckets |
+   | `S3_REGION` | Region des Servers. Garage: meist `garage`, sonst `us-east-1` (Vorgabe) |
+   | `S3_ACCESS_KEY` | Zugriffsschlüssel, verdeckt eingeben |
+   | `S3_SECRET_KEY` | geheimer Schlüssel, verdeckt eingeben |
+
+4. Ausrollen. Das Skript prüft die Verbindung selbst und nennt den Fehler, falls etwas nicht passt.
+5. In lab-hub ein Dokument hochladen und wieder öffnen. Fertig.
+
 ## Was sich ändert
 
 - Neue Dateien gehen in den Bucket. **Ältere bleiben, wo sie sind** (PostgreSQL oder Volume) und bleiben lesbar. Es wird nichts verschoben.
@@ -28,10 +46,12 @@ Schlüssel (die Schlüssel werden beim Tippen nicht angezeigt).
 
 **Swarm, neu einrichten:** `deploy/swarm/setup.sh`
 
+In den Befehlen unten steht `S3_REGION=garage`. Hat dein S3-Server eine andere Region, trag diese ein (Vorgabe ohne Angabe: `us-east-1`).
+
 **Swarm, bestehende Installation umstellen:**
 
 ```
-deploy/swarm/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub
+deploy/swarm/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub --set S3_REGION=garage
 deploy/swarm/settings.sh --secret S3_ACCESS_KEY     # Wert verdeckt eingeben
 deploy/swarm/settings.sh --secret S3_SECRET_KEY
 deploy/swarm/update.sh --force
@@ -46,7 +66,7 @@ Docker-Secret (`…_v2`), `.env` nennt dann dessen Namen, das alte wird nach dem
 `deploy/settings.sh` (fragt alles ab), danach `deploy/settings.sh --apply`. Ohne Fragen:
 
 ```
-deploy/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub \
+deploy/settings.sh --set OBJECT_STORE=s3 --set S3_ENDPOINT=https://s3.example.org --set S3_BUCKET=labhub --set S3_REGION=garage \
   --secret S3_ACCESS_KEY --secret S3_SECRET_KEY --apply < schluessel.txt   # je Zeile ein Wert, Datei danach löschen
 ```
 
@@ -69,6 +89,7 @@ unter `.check/`). Klappt das nicht, enden sie mit Fehler und nennen die Ursache,
 |---|---|
 | Der S3-Server antwortet nicht | `S3_ENDPOINT`, Netz, läuft der Server? |
 | Zugriff verweigert | beide Schlüssel, `S3_REGION`, Rechte des Schlüssels auf den Bucket |
+| Die Region passt nicht | `S3_REGION` (Garage: meist `garage`) |
 | Den Bucket gibt es nicht | `S3_BUCKET`, Bucket anlegen |
 | Die Uhren weichen ab | Zeit (NTP) auf beiden Rechnern |
 

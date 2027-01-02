@@ -2,6 +2,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { chooseCustomer } from '../e2e/choose-customer';
 
 // Card 5E53F1F6: findings of the HIG review.
 
@@ -55,17 +56,16 @@ test('HIG-2 the tick after saving sits on the corner of the button, clear of its
 	expect(tick.right).toBeLessThan(0);
 });
 
-test('HIG-3 on a phone the header shows long page names in full', async ({ page, context }) => {
+test('HIG-3 on a phone the header shows the company in full next to the menu button', async ({ page, context }) => {
 	await bootstrap(page, context);
-	await page.setViewportSize({ width: 390, height: 844 });
+	await page.setViewportSize({ width: 360, height: 780 });
 	for (const path of ['/dms/scanner', '/invoice/masters', '/settings/security']) {
 		await page.goto(path);
-		const title = page.getByTestId('header-title');
-		await expect(title).toBeVisible();
-		expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1), path).toBe(true);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const company = page.getByTestId('tenant-switch').or(page.getByTestId('tenant-name'));
+		await expect(company).toBeVisible();
+		expect(await company.evaluate((el) => el.scrollWidth <= el.clientWidth), path).toBe(true);
 		expect((await page.locator('header').boundingBox())!.height, path).toBeLessThanOrEqual(64);
-		// the tenant choice keeps its width, the title gives way
-		expect((await page.getByTestId('tenant-switch').boundingBox())!.width, path).toBeGreaterThanOrEqual(147);
 	}
 });
 
@@ -134,7 +134,7 @@ test('HIG-10 the list of documents on a phone shows state, a localized amount an
 	await bootstrap(page, context);
 	await page.goto('/invoice');
 	await page.getByTestId('invoice-new-order_confirmation').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5');
 	await page.getByTestId('invoice-line-price').fill('1000');

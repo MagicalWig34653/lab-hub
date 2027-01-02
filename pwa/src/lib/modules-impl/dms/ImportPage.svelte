@@ -12,6 +12,8 @@
 	import { emptyImportDraft, errorKeyFor, importErrorKeys, isOpen, percentDone, stateKeys, takeImportInput } from './import';
 	import ImportReport from './ImportReport.svelte';
 	import { P } from './permissions';
+	import ServerPath from './ServerPath.svelte';
+	import { serverPath } from './sources';
 
 	let { tenant }: { tenant: string } = $props();
 	// svelte-ignore state_referenced_locally
@@ -168,6 +170,7 @@
 				<label class="mb-1 block" for="import-path">{tx('dms.import.path')}</label>
 				<Input id="import-path" autocapitalize="none" autocomplete="off" spellcheck={false} bind:value={draft.path} aria-describedby="import-path-hint" data-testid="import-path" />
 				<p id="import-path-hint" class="text-muted-foreground mt-1 text-xs">{tx('dms.import.pathHint')}</p>
+				<ServerPath label={tx('dms.serverPath.import')} path={serverPath(tenantId, draft.path)} />
 			</div>
 		{/if}
 
@@ -246,7 +249,7 @@
 						{/if}
 					</div>
 				{:else if run.state === 'failed'}
-					<p class="text-destructive mt-2 text-sm" data-testid="import-run-error">{tx(importErrorKeys[run.error_code ?? ''] ?? 'dms.import.error.import_failed')}</p>
+					<p class="text-destructive mt-2 text-sm" data-testid="import-run-error">{tx(importErrorKeys[run.error_code ?? ''] ?? 'dms.import.error.import_failed', { path: serverPath(tenantId, run.config.path ?? '') ?? '' })}</p>
 				{/if}
 			</li>
 		{/each}

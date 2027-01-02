@@ -63,6 +63,13 @@ struct MailSourceConfig: Codable, Sendable, Equatable {
     var max_per_run: Int
     /// WP-D7: `relevant` (Standard: die Mail wird als Original (.eml) abgelegt, wenn der Mailtext als Dokumentart erkannt wird), `always`, `never`.
     var keep_mail: String?
+    /// Card 2769FC47: which mails give their text as a PDF. Without a rule `include_body` decides: true = every mail, false = none.
+    var body_rule: MailBodyRule?
+}
+
+extension MailSourceConfig {
+    /// Everything that decides which mails a rule can reach. A change starts the rule anew.
+    var ruleScope: [String?] { [host, username, mailbox, processed_mailbox, sender_contains, subject_contains, body_rule.map { "\($0)" }] }
 }
 
 struct FolderSourceConfig: Codable, Sendable, Equatable {
@@ -75,11 +82,23 @@ enum DMSSourceKind: String, Sendable { case mail, folder
     var jobKind: String { self == .mail ? DMSMailPoll.kind : DMSFolderScan.kind }
 }
 
+/// A value in the configuration of a source: plain, or the rule for the mail text.
+enum DMSSourceConfigValue: Codable, Sendable, Equatable {
+    case plain(DMSFieldValue), rule(MailBodyRule)
+
+    init(from decoder: any Decoder) throws {
+        if let value = try? DMSFieldValue(from: decoder) { self = .plain(value) } else { self = .rule(try MailBodyRule(from: decoder)) }
+    }
+    func encode(to encoder: any Encoder) throws {
+        switch self { case .plain(let v): try v.encode(to: encoder); case .rule(let r): try r.encode(to: encoder) }
+    }
+}
+
 struct DMSSourceOut: Content, Sendable {
     let id: UUID
     let kind: String
     let name: String
-    let config: [String: DMSFieldValue]
+    let config: [String: DMSSourceConfigValue]
     let has_secret: Bool
     let enabled: Bool
     let runs: Int64
@@ -101,6 +120,9 @@ struct DMSSourceRow: Sendable {
     let secretEnc: String?
     let enabled: Bool
     let createdBy: UUID
+    /// See `MailRuleProgress`.
+    var ruleEpoch = 0
+    var ruleBaseline = true
 
     func decode<T: Decodable>(_ type: T.Type) throws -> T { try JSONDecoder().decode(T.self, from: Data(configJSON.utf8)) }
 }
@@ -136,19 +158,22 @@ enum DMSSources {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         switch kind {
         case .mail:
-            for k in raw.keys where !["host", "port", "username", "mailbox", "processed_mailbox", "interval_seconds", "include_body", "sender_contains", "subject_contains", "max_per_run", "keep_mail"].contains(k) {
+            for k in raw.keys where !["host", "port", "username", "mailbox", "processed_mailbox", "interval_seconds", "include_body", "sender_contains", "subject_contains", "max_per_run", "keep_mail", "body_rule"].contains(k) {
                 throw DMSError.invalid("config.\(k)", "unknown")
             }
             let host = try str(raw["host"], "config.host", max: 253)!.lowercased()
-            guard host.range(of: "^[a-z0-9]([a-z0-9.:-]*[a-z0-9])?$", options: .regularExpression) != nil, hostAllowed(host, env: env) else { throw DMSError.invalid("config.host") }
+            guard host.range(of: "^[a-z0-9]([a-z0-9.:-]*[a-z0-9])?$", options: .regularExpression) != nil else { throw DMSError.invalid("config.host") }
+            guard hostAllowed(host, env: env) else { throw DMSError.invalid("config.host", "host_not_allowed") }
             // WP-H10 (Befund 2): nur DNS-Namen. Bei IP-Literalen entfällt die Hostprüfung des Zertifikats (kein SNI, kein Namensabgleich); Zertifikate mit IP-SAN sind bei IMAP-Anbietern unüblich,
             // und der Connect läuft ohnehin über eine vorab geprüfte IP mit dem DNS-Namen als TLS-Servernamen (Befund 3). Entscheidung: ablehnen statt SAN-IP prüfen.
             guard NetworkTarget.parseLiteral(host) == nil else { throw DMSError.invalid("config.host", "ip_literal_not_allowed") }
-            // WP-H10 (Befund 3): interne Namen sind ohne `DMS_ALLOW_INTERNAL_TARGETS=true` gesperrt (die maßgebliche Prüfung folgt per Auflösung vor jedem Connect).
-            guard NetworkTargetPolicy.fromEnvironment(env).allowInternal || !NetworkTarget.isInternalName(host) else { throw DMSError.invalid("config.host", "target_not_allowed") }
+            // WP-H10 (Befund 3): names blocked by `DMS_ALLOW_INTERNAL_TARGETS` fail when saved (die maßgebliche Prüfung folgt per Auflösung vor jedem Connect).
+            if let refusal = NetworkTargetPolicy.fromEnvironment(env).refusal(host: host) { throw DMSError.invalid("config.host", refusal.code) }
             if let flag = raw["include_body"], !(flag is Bool) { throw DMSError.invalid("config.include_body") }
             let port = try int(raw["port"], "config.port", range: 1...65535, default: 993)
             guard IMAPOptions.allowedPorts(env).contains(port) else { throw DMSError.invalid("config.port", "port_not_allowed") }   // WP-H10: nur 993 oder `DMS_MAIL_PORT_ALLOWLIST`
+            let rule = try MailBodyRule.validate(raw["body_rule"])
+            guard rule == nil || raw["include_body"] as? Bool != true else { throw DMSError.invalid("config.body_rule", "include_body_conflict") }
             let config = MailSourceConfig(
                 host: host, port: port,
                 username: try str(raw["username"], "config.username", max: 256)!,
@@ -159,7 +184,7 @@ enum DMSSources {
                 sender_contains: try ascii(try str(raw["sender_contains"], "config.sender_contains", max: 100, required: false), "config.sender_contains"),
                 subject_contains: try ascii(try str(raw["subject_contains"], "config.subject_contains", max: 100, required: false), "config.subject_contains"),
                 max_per_run: try int(raw["max_per_run"], "config.max_per_run", range: 1...200, default: 50),
-                keep_mail: try keepMail(raw["keep_mail"]))
+                keep_mail: try keepMail(raw["keep_mail"]), body_rule: rule)
             return try encoder.encode(config)
         case .folder:
             for k in raw.keys where !["path", "interval_seconds", "stable_seconds"].contains(k) { throw DMSError.invalid("config.\(k)", "unknown") }
@@ -180,7 +205,7 @@ enum DMSSources {
     }
 
     static func out(_ r: any SQLRow) throws -> DMSSourceOut {
-        let config = (try? JSONDecoder().decode([String: DMSFieldValue].self, from: Data(try r.decode(column: "config", as: String.self).utf8))) ?? [:]
+        let config = (try? JSONDecoder().decode([String: DMSSourceConfigValue].self, from: Data(try r.decode(column: "config", as: String.self).utf8))) ?? [:]
         let stats = try r.decode(column: "last_stats", as: String?.self).flatMap { try? JSONDecoder().decode([String: Int].self, from: Data($0.utf8)) }
         return DMSSourceOut(id: try r.decode(column: "id", as: UUID.self), kind: try r.decode(column: "kind", as: String.self), name: try r.decode(column: "name", as: String.self),
                             config: config, has_secret: try r.decode(column: "has_secret", as: Bool.self), enabled: try r.decode(column: "enabled", as: Bool.self),
@@ -200,10 +225,18 @@ enum DMSSources {
     }
 
     static func row(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> DMSSourceRow? {
-        guard let r = try await s.raw("SELECT id, kind, name, config::text AS config, secret_enc, enabled, created_by FROM dms_sources WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first(),
+        guard let r = try await s.raw("SELECT id, kind, name, config::text AS config, secret_enc, enabled, created_by, mail_rule_epoch, mail_rule_baseline FROM dms_sources WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").first(),
               let kind = DMSSourceKind(rawValue: try r.decode(column: "kind", as: String.self)) else { return nil }
         return DMSSourceRow(id: id, tenant: tenant, kind: kind, name: try r.decode(column: "name", as: String.self), configJSON: try r.decode(column: "config", as: String.self),
-                            secretEnc: try r.decode(column: "secret_enc", as: String?.self), enabled: try r.decode(column: "enabled", as: Bool.self), createdBy: try r.decode(column: "created_by", as: UUID.self))
+                            secretEnc: try r.decode(column: "secret_enc", as: String?.self), enabled: try r.decode(column: "enabled", as: Bool.self), createdBy: try r.decode(column: "created_by", as: UUID.self),
+                            ruleEpoch: try r.decode(column: "mail_rule_epoch", as: Int.self), ruleBaseline: try r.decode(column: "mail_rule_baseline", as: Bool.self))
+    }
+
+    /// Mails that match the rule already: a choice for this one save, never stored as a setting.
+    private static func includeExisting(_ body: [String: Any], kind: DMSSourceKind) throws -> Bool {
+        guard let raw = body["include_existing_mails"] else { return false }
+        guard kind == .mail, let value = raw as? Bool, !value || body["config"] != nil else { throw DMSError.invalid("include_existing_mails") }
+        return value
     }
 
     private static func name(_ v: Any?) throws -> String {
@@ -219,11 +252,12 @@ enum DMSSources {
     }
 
     static func create(_ body: [String: Any], tenant: UUID, actor: UUID, requestID: String, box: SecretBox?, on db: any Database) async throws -> DMSSourceOut {
-        for k in body.keys where !["kind", "name", "config", "password", "enabled"].contains(k) { throw DMSError.invalid(k, "unknown") }
+        for k in body.keys where !["kind", "name", "config", "password", "enabled", "include_existing_mails"].contains(k) { throw DMSError.invalid(k, "unknown") }
         guard let kindRaw = body["kind"] as? String, let kind = DMSSourceKind(rawValue: kindRaw) else { throw DMSError.invalid("kind") }
         let name = try name(body["name"])
         guard let rawConfig = body["config"] as? [String: Any] else { throw DMSError.invalid("config", "required") }
         let config = try validate(kind: kind, config: rawConfig)
+        let includeExisting = try includeExisting(body, kind: kind)
         let enabled: Bool
         if let e = body["enabled"] { guard let b = e as? Bool else { throw DMSError.invalid("enabled") }; enabled = b } else { enabled = true }
         let password: String?
@@ -236,12 +270,13 @@ enum DMSSources {
         do {
             return try await dmsTransaction(db) { _, s in
                 let count = try await s.raw("SELECT count(*)::bigint AS n FROM dms_sources WHERE tenant_id = \(bind: tenant)").first()?.decode(column: "n", as: Int64.self) ?? 0
-                guard count < Int64(maxPerTenant) else { throw HubError(.conflict, "conflict", detail: "source_limit") }
+                guard count < Int64(maxPerTenant) else { throw HubError(.conflict, "conflict", detail: "source_limit", errors: [FieldError(field: "sources", code: "source_limit", max: maxPerTenant)]) }
                 let secret = try password.map { try box!.seal($0, tenant: tenant, source: id) }
                 try await s.raw("""
                     INSERT INTO dms_sources (id, tenant_id, kind, name, config, secret_enc, enabled, created_by)
                     VALUES (\(bind: id), \(bind: tenant), \(bind: kind.rawValue), \(bind: name), \(bind: String(decoding: config, as: UTF8.self))::text::jsonb, \(bind: secret), \(bind: enabled), \(bind: actor))
                     """).run()
+                if includeExisting { try await MailRuleProgress.restart(id, tenant: tenant, includeExisting: true, on: s) }
                 try await AuditLog.record(AuditEvent(action: "dms.source.created", actor: actor, tenant: tenant, subjectType: "dms.source", subjectID: id.uuidString,
                                                      meta: ["kind": .safe(kind.rawValue), "enabled": .number(enabled ? 1 : 0)], requestID: requestID), on: s)
                 if enabled { try await schedule(source: id, tenant: tenant, delaySeconds: 0, expedite: true, on: s) }
@@ -252,13 +287,14 @@ enum DMSSources {
     }
 
     static func update(_ id: UUID, body: [String: Any], tenant: UUID, actor: UUID, requestID: String, box: SecretBox?, on db: any Database) async throws -> DMSSourceOut {
-        for k in body.keys where !["name", "config", "password", "enabled"].contains(k) { throw DMSError.invalid(k, "unknown") }
+        for k in body.keys where !["name", "config", "password", "enabled", "include_existing_mails"].contains(k) { throw DMSError.invalid(k, "unknown") }
         nonisolated(unsafe) let body = body   // nur lesend, innerhalb einer Anfrage
         do {
             return try await dmsTransaction(db) { _, s in
-                guard let current = try await s.raw("SELECT kind, enabled FROM dms_sources WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first(),
+                guard let current = try await s.raw("SELECT kind, enabled, config::text AS config FROM dms_sources WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first(),
                       let kind = DMSSourceKind(rawValue: try current.decode(column: "kind", as: String.self)) else { throw DMSError.notFound }
                 let wasEnabled = try current.decode(column: "enabled", as: Bool.self)
+                let includeExisting = try includeExisting(body, kind: kind)
                 var changed: [String] = []
                 if body["name"] != nil {
                     try await s.raw("UPDATE dms_sources SET name = \(bind: try name(body["name"])) WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run(); changed.append("name")
@@ -267,6 +303,10 @@ enum DMSSources {
                     guard let dict = raw as? [String: Any] else { throw DMSError.invalid("config") }
                     let config = try validate(kind: kind, config: dict)
                     try await s.raw("UPDATE dms_sources SET config = \(bind: String(decoding: config, as: UTF8.self))::text::jsonb WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)").run(); changed.append("config")
+                    if kind == .mail {
+                        let old = try JSONDecoder().decode(MailSourceConfig.self, from: Data(try current.decode(column: "config", as: String.self).utf8)), new = try JSONDecoder().decode(MailSourceConfig.self, from: config)
+                        if includeExisting || old.ruleScope != new.ruleScope { try await MailRuleProgress.restart(id, tenant: tenant, includeExisting: includeExisting, on: s) }
+                    }
                 }
                 if let p = body["password"] {
                     guard kind == .mail else { throw DMSError.invalid("password", "not_applicable") }
@@ -327,6 +367,39 @@ enum DMSSources {
             try await AuditLog.record(AuditEvent(action: "dms.source.run_requested", actor: actor, tenant: tenant, subjectType: "dms.source", subjectID: id.uuidString, requestID: requestID), on: s)
             guard let out = try await load(id, tenant: tenant, on: s) else { throw DMSError.notFound }
             return out
+        }
+    }
+
+    // MARK: Abgerissene Ketten
+
+    /// Card DA824314: a run whose worker died on every attempt leaves its job `failed_permanent` and the source without a next one. Worker sweep:
+    /// every enabled source of an active module without an open job gets one again, and shows `run_aborted` if its job failed for good.
+    /// Safe with several workers: `schedule` repeats the check under the row lock of the source, only the one that queues the job writes the error.
+    static func requeueStalled(kind: DMSSourceKind, on s: any SQLDatabase) async throws {
+        let stalled = try await s.raw("""
+            SELECT d.tenant_id, d.id, (d.config->>'interval_seconds')::int AS interval_seconds,
+                   EXISTS (SELECT 1 FROM jobs j WHERE j.id = d.scheduled_job_id AND j.state = 'failed_permanent') AS aborted
+            FROM dms_sources d
+            WHERE d.kind = \(bind: kind.rawValue) AND d.enabled
+              AND EXISTS (SELECT 1 FROM tenant_modules t WHERE t.tenant_id = d.tenant_id AND t.module_key = 'dms' AND t.enabled)
+              AND NOT EXISTS (SELECT 1 FROM installation_modules WHERE module_key = 'dms' AND NOT enabled)
+              AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = d.scheduled_job_id AND j.state IN ('queued', 'running'))
+            """).all()
+        if stalled.isEmpty { return }
+        guard let database = s as? any Database else { throw ConfigError(description: "database_unavailable") }
+        for row in stalled {
+            let tenant = try row.decode(column: "tenant_id", as: UUID.self), id = try row.decode(column: "id", as: UUID.self)
+            let aborted = try row.decode(column: "aborted", as: Bool.self)
+            // after an aborted run wait longer (like after a failed one), so a source that kills the worker does not do so in a tight loop
+            let delay = aborted ? min(3600, try row.decode(column: "interval_seconds", as: Int.self) * 4) : 0
+            try await dmsTransaction(database) { _, t in
+                guard try await schedule(source: id, tenant: tenant, delaySeconds: delay, expedite: false, on: t) != nil, aborted else { return }
+                try await t.raw("""
+                    UPDATE dms_sources SET last_run_at = now(), last_status = 'error', last_error = 'run_aborted' WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
+                    """).run()
+                try await AuditLog.record(AuditEvent(action: "dms.source.run", tenant: tenant, subjectType: "dms.source", subjectID: id.uuidString,
+                                                     meta: ["ok": .number(0), "error": .safe("run_aborted")]), on: t)
+            }
         }
     }
 

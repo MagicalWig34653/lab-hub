@@ -5,7 +5,8 @@ import Foundation
 // Zugriff: öffentliche Routen sind rate-limitiert (DB); alle anderen verlangen eine Sitzung (Default-Deny für Notfall-Sitzungen).
 
 private struct BootstrapOptionsBody: Content { let setup_token: String; let handle: String; let display_name: String; let tenant_name: String? }
-private struct RegisterOptionsBody: Content { let invite_token: String; let handle: String; let display_name: String }
+private struct RegisterOptionsBody: Content { let invite_token: String; let handle: String?; let display_name: String? }
+private struct LookupBody: Content { let invite_token: String }
 private struct RecoveryLoginBody: Content { let handle: String; let code: String }
 
 private struct VerifyBody {
@@ -38,7 +39,8 @@ private func optionsResponse(_ o: AuthService.Options) throws -> Response {
 private func sessionResponse(_ c: AuthContext, req: Request, issued: Bool, status: HTTPStatus = .ok) async throws -> Response {
     let settings = try req.application.authService().settings
     var body: [String: Any] = [
-        "user": ["id": c.user.id.uuidString, "handle": c.user.handle, "display_name": c.user.displayName, "is_operator": c.user.isOperator],
+        "user": ["id": c.user.id.uuidString, "handle": c.user.handle, "display_name": c.user.displayName, "is_operator": c.user.isOperator,
+                 "may_create_company": c.user.mayCreateCompany],
         "kind": c.kind.rawValue, "expires_at": iso(c.expiresAt), "csrf_token": AuthSecrets.csrf(c.token),
         "memberships": try await TenancyService.memberships(of: c.user.id, on: req.db).map {
             ["tenant_id": $0.tenantID.uuidString, "name": $0.name, "role": $0.role.rawValue] }]
@@ -59,6 +61,12 @@ private func clearedSessionCookie(_ response: Response, _ req: Request) throws {
 package func registerAuthRoutes(_ app: Application) {
     let api = app.grouped("api", "v1").grouped(SessionMiddleware())
 
+    // Public: does the installation still need its first account? The sign-in page then leads to the setup page.
+    // Nothing new to the outside: `bootstrap/options` answers 404 as soon as there is an account.
+    api.get("auth", "setup") { req async throws -> Response in
+        try jsonResponse(["needed": try await req.application.authService().needsFirstUser(on: req.db)])
+    }
+
     // Öffentlich, rate-limitiert
     let open = api.grouped("auth").grouped(AuthRateLimitMiddleware())
     open.post("bootstrap", "options") { req async throws -> Response in
@@ -72,7 +80,10 @@ package func registerAuthRoutes(_ app: Application) {
     }
     open.post("register", "options") { req async throws -> Response in
         let b = try req.content.decode(RegisterOptionsBody.self)
-        return try optionsResponse(try await req.application.authService().beginRegistration(inviteToken: b.invite_token, handle: b.handle, displayName: b.display_name, on: req.db))
+        return try optionsResponse(try await req.application.authService().beginRegistration(inviteToken: b.invite_token, handle: b.handle ?? "", displayName: b.display_name ?? "", on: req.db))
+    }
+    open.post("invitations", "lookup") { req async throws -> AuthService.InvitationPreview in
+        try await req.application.authService().previewInvitation(try req.content.decode(LookupBody.self).invite_token, on: req.db)
     }
     open.post("register", "verify") { req async throws -> Response in
         let v = try parseVerify(req)

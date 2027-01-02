@@ -9,9 +9,12 @@ import Crypto
 
 struct MCPSearchItem: Encodable {
     let id: UUID, title: String, doc_date: String?, status: String, created_at: String, score: Double, snippet: String?
-    let document_type_id: UUID?, correspondent_id: UUID?, storage_path_id: UUID?, open_suggestions: Int
+    let document_type_id: UUID?, correspondent_id: UUID?, storage_path_id: UUID?, folder_id: UUID?, open_suggestions: Int
 }
 struct MCPSearchResult: Encodable { let items: [MCPSearchItem]; let next_cursor: String? }
+struct MCPFolderItem: Encodable { let id: UUID, name: String, parent_id: UUID?, path: String, documents: Int, documents_total: Int }
+struct MCPAutoFolderItem: Encodable { let id: UUID, name: String, filter: [String: String], group_by: String? }
+struct MCPFolderResult: Encodable { let folders: [MCPFolderItem], inbox: Int, automatic_folders: [MCPAutoFolderItem] }
 struct MCPTextResult: Encodable {
     let document_id: UUID, text: String, offset: Int, total_chars: Int, truncated: Bool, engine: String?, lang: String?, quality: Double?
 }
@@ -33,16 +36,19 @@ enum DMSMCP {
                 {"type":"object","additionalProperties":false,"properties":{
                 "query":{"type":"string","maxLength":200,"description":"Search words; \\"phrase\\", -exclude and or are supported."},
                 "document_type_id":{"type":"string","format":"uuid"},"correspondent_id":{"type":"string","format":"uuid"},"storage_path_id":{"type":"string","format":"uuid"},
+                "folder_id":{"type":"string","maxLength":36,"description":"A folder id from dms_list_folders, or \\"inbox\\" for documents without a folder."},
+                "subfolders":{"type":"boolean","default":false,"description":"Include the folders below folder_id."},
                 "tag_ids":{"type":"array","items":{"type":"string","format":"uuid"},"maxItems":10,"description":"Documents carrying all of these tags."},
                 "date_from":{"type":"string","description":"Document date, YYYY-MM-DD."},"date_to":{"type":"string","description":"Document date, YYYY-MM-DD."},
                 "limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string","description":"next_cursor of the previous page."}}}
                 """) { ctx, a in
-            try a.only(["query", "document_type_id", "correspondent_id", "storage_path_id", "tag_ids", "date_from", "date_to", "limit", "cursor"])
+            try a.only(["query", "document_type_id", "correspondent_id", "storage_path_id", "folder_id", "subfolders", "tag_ids", "date_from", "date_to", "limit", "cursor"])
             let q = (try a.string("query", max: DMSSearch.maxQueryLength, min: 0) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
             var p = DMSSearch.Params(tenant: ctx.tenant, q: q, page: try page(a))
             p.typeID = try a.uuid("document_type_id")
             p.correspondentID = try a.uuid("correspondent_id")
             p.storagePathID = try a.uuid("storage_path_id")
+            p.ext.folder = try DMSFolderFilter.parse(try a.string("folder_id", max: 36), subfolders: try a.bool("subfolders").map { $0 ? "true" : "false" })
             p.tagIDs = try a.uuidList("tag_ids") ?? []
             if let d = try a.string("date_from", max: 10) { p.dateFrom = try DMSError.date(d, "date_from") }
             if let d = try a.string("date_to", max: 10) { p.dateTo = try DMSError.date(d, "date_to") }
@@ -51,12 +57,12 @@ enum DMSMCP {
             let items = result.items.map {
                 MCPSearchItem(id: $0.id, title: $0.title, doc_date: $0.doc_date, status: $0.status, created_at: $0.created_at, score: $0.score,
                               snippet: $0.snippet?.replacingOccurrences(of: DMSSearch.startMark, with: "«").replacingOccurrences(of: DMSSearch.endMark, with: "»"),
-                              document_type_id: $0.document_type_id, correspondent_id: $0.correspondent_id, storage_path_id: $0.storage_path_id, open_suggestions: $0.open_suggestions)
+                              document_type_id: $0.document_type_id, correspondent_id: $0.correspondent_id, storage_path_id: $0.storage_path_id, folder_id: $0.folder_id, open_suggestions: $0.open_suggestions)
             }
             return try mcpResult(MCPSearchResult(items: items, next_cursor: result.next_cursor))
         },
         MCPTool(name: "dms_get_document", title: "Get document metadata",
-                description: "Metadata of one document: title, dates, type, tags, custom fields, files, extracted values. The OCR text is separate (dms_get_document_text).",
+                description: "Metadata of one document: title, dates, type, tags, custom fields, files, extracted values, origin (Paperless number, mail sender and subject, file name, person, date). The OCR text is separate (dms_get_document_text).",
                 scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id"],"properties":{"document_id":{"type":"string","format":"uuid"}}}
                 """) { ctx, a in
@@ -87,10 +93,22 @@ enum DMSMCP {
                                                engine: try row.decode(column: "engine", as: String.self), lang: try row.decode(column: "lang", as: String.self),
                                                quality: try row.decode(column: "quality", as: Double?.self)))
         },
+        MCPTool(name: "dms_list_folders", title: "List folders",
+                description: "The folders of the company as a tree (path like \"Arzt / Zahnarzt\") with the number of documents, the number in the inbox (no folder yet) and your user's automatic folders (saved filters that fill themselves). A document lies in at most one folder. To propose one use dms_suggest with kind folder.",
+                scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{}}
+                """) { ctx, a in
+            try a.only([])
+            let s = try sql(ctx.db), tree = try await DMSFolders.tree(tenant: ctx.tenant, on: s)
+            return try mcpResult(MCPFolderResult(
+                folders: tree.ordered.map { MCPFolderItem(id: $0.id, name: $0.name, parent_id: $0.parent, path: tree.path($0.id), documents: $0.documents, documents_total: tree.totals[$0.id] ?? 0) },
+                inbox: try await DMSFolders.inboxCount(tenant: ctx.tenant, on: s),
+                automatic_folders: try await DMSAutoFolders.list(tenant: ctx.tenant, user: ctx.user, on: s).map { MCPAutoFolderItem(id: $0.id, name: $0.name, filter: $0.filter, group_by: $0.group_by) }))
+        },
         MCPTool(name: "dms_list_inbox", title: "List the clarification queue",
-                description: "The clarification queue (Klärstapel): open proposals for documents (tag, correspondent, type, date, title, path, amount, note) with reason, confidence and source (rule, contact_match, extraction, ai).",
+                description: "The clarification queue (Klärstapel): open proposals for documents (tag, correspondent, type, date, title, folder, path, amount, note) with reason, confidence and source (rule, contact_match, extraction, ai).",
                 scope: readScope, permission: "dms.suggestion.read", readOnly: true, inputSchema: """
-                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path","amount","note"]},
+                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["correspondent","type","tag","date","title","folder","path","amount","note"]},
                 "document_id":{"type":"string","format":"uuid"},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string"}}}
                 """) { ctx, a in
             try a.only(["kind", "document_id", "limit", "cursor"])
@@ -104,11 +122,11 @@ enum DMSMCP {
         },
         MCPTool(name: "dms_suggest", title: "Propose a change for a document",
                 description: "Adds a proposal to the clarification queue (source \"ai\"). It changes nothing until a person confirms it in LAB hub. "
-                    + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, path {storage_path_id}, date {doc_date: YYYY-MM-DD}, title {title}, amount {field: code of a decimal custom field, amount: \"123.45\"}, note {body: text up to 2000 characters}. "
+                    + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, folder {folder_id, from dms_list_folders}, date {doc_date: YYYY-MM-DD}, title {title}, amount {field: code of a decimal custom field, amount: \"123.45\"}, note {body: text up to 2000 characters}. "
                     + "Use ids from the hub; proposing the same value twice returns the existing proposal.",
-                scope: suggestScope, permission: "dms.document.update", readOnly: false, inputSchema: """
+                scope: suggestScope, permission: "dms.document.update", readOnly: false, proposesOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","kind","value","reason"],"properties":{
-                "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","path","amount","note"]},
+                "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","folder","amount","note"]},
                 "value":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":2},
                 "reason":{"type":"string","minLength":1,"maxLength":400,"description":"Why, in one or two sentences; shown to the person who decides."},
                 "confidence":{"type":"number","minimum":0,"maximum":1,"default":0.5}}}
@@ -163,14 +181,15 @@ extension DMSSuggestions {
     /// Derselbe Vorschlag (Dokument, Art, Wert) besteht nur einmal; ein erneuter Aufruf liefert den vorhandenen, auch wenn er schon entschieden ist.
     static func createAI(document: UUID, kind: String, value: [String: String], reason: String, confidence: Double, tenant: UUID, actor: UUID, requestID: String,
                          on db: any Database) async throws -> DMSSuggestionOut {
-        guard kinds.contains(kind) else { throw DMSError.invalid("kind") }
-        let keys = ["correspondent": "contact_id", "type": "document_type_id", "path": "storage_path_id", "tag": "tag_id", "date": "doc_date", "title": "title", "note": "body"]
+        // People see folders only; storage paths stay import data (card 02AB965A).
+        guard kinds.contains(kind), kind != "path" else { throw DMSError.invalid("kind") }
+        let keys = ["correspondent": "contact_id", "type": "document_type_id", "folder": "folder_id", "tag": "tag_id", "date": "doc_date", "title": "title", "note": "body"]
         let twoKeys = kind == "amount"
         guard twoKeys ? (value.count == 2 && value["field"] != nil && value["amount"] != nil) : (keys[kind].map { value.count == 1 && value[$0] != nil } ?? false) else { throw DMSError.invalid("value") }
         let key = twoKeys ? "amount" : (keys[kind] ?? "body"), raw = value[key] ?? ""
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...400).contains(reason.count) else { throw DMSError.invalid("reason") }
-        let tables = ["type": "dms_document_types", "path": "dms_storage_paths", "tag": "dms_tags"]
+        let tables = ["type": "dms_document_types", "folder": "dms_folders", "tag": "dms_tags"]
         return try await dmsTransaction(db) { tx, s in
             var stored = value
             switch kind {
@@ -203,6 +222,7 @@ extension DMSSuggestions {
             let id: UUID
             if let inserted {
                 id = try inserted.decode(column: "id", as: UUID.self)
+                try await DMSImportStatus.settle(document, tenant: tenant, on: s)
                 try await AuditLog.record(AuditEvent(action: "dms.suggestion.created", actor: actor, tenant: tenant, subjectType: "dms.suggestion", subjectID: id.uuidString,
                                                      meta: ["kind": .safe(kind), "source": .safe("ai")], requestID: requestID), on: s)
             } else {

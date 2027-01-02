@@ -1,5 +1,6 @@
+import type { DmsSource } from '#lib/api/client';
 import { describe, expect, it } from 'vitest';
-import { createInput, emptyFolder, emptyMail, fieldErrorKey, folderConfig, mailConfig, sourceErrorKey, validateFolder, validateMail } from './sources';
+import { createInput, emptyFolder, emptyMail, fieldErrorKey, folderConfig, mailConfig, mailFromSource, sourceErrorKey, validateFolder, validateMail } from './sources';
 
 describe('WP-F5b source drafts', () => {
 	it('a valid mail draft converts to the contract config without empty optional fields', () => {
@@ -12,8 +13,15 @@ describe('WP-F5b source drafts', () => {
 			mailbox: 'INBOX',
 			interval_seconds: 120,
 			include_body: false,
+			keep_mail: 'relevant',
 			max_per_run: 50
 		});
+	});
+
+	it('card 8346CF56: editing keeps the stored choice for the whole mail; without one it is the backend default', () => {
+		const source = (config: Record<string, unknown>) => ({ kind: 'mail', config }) as unknown as DmsSource;
+		for (const keep_mail of ['never', 'relevant', 'always']) expect(mailConfig(mailFromSource(source({ keep_mail })))).toMatchObject({ keep_mail });
+		expect(mailConfig(mailFromSource(source({})))).toMatchObject({ keep_mail: 'relevant' });
 	});
 
 	it('the password is required on create only and is sent only on create', () => {
@@ -47,12 +55,19 @@ describe('WP-F5b source drafts', () => {
 	it('maps error codes to texts and unknown ones to a generic text', () => {
 		expect(sourceErrorKey('imap_tls_failed')).toBe('dms.sources.error.imap_tls_failed');
 		expect(sourceErrorKey('something_new')).toBe('dms.sources.error.unknown');
+		expect(sourceErrorKey('folder_timeout')).toBe('dms.sources.error.folder_timeout');
+		expect(sourceErrorKey('run_aborted')).toBe('dms.sources.error.run_aborted');
 		expect(fieldErrorKey('password', 'secret_key_missing')).toBe('dms.sources.error.secret_key_missing');
 		expect(fieldErrorKey('config.host', 'invalid')).toBe('dms.sources.fieldError.host');
 		expect(fieldErrorKey('config.host', 'ip_literal_not_allowed')).toBe('dms.sources.fieldError.hostIp');
-		expect(fieldErrorKey('config.host', 'target_not_allowed')).toBe('dms.sources.fieldError.hostInternal');
+		expect(fieldErrorKey('config.host', 'target_not_allowed')).toBe('dms.sources.error.target_not_allowed');
+		expect(fieldErrorKey('config.host', 'host_not_allowed')).toBe('dms.sources.error.host_not_allowed');
 		expect(fieldErrorKey('config.port', 'port_not_allowed')).toBe('dms.sources.fieldError.portNotAllowed');
 		expect(sourceErrorKey('target_not_allowed')).toBe('dms.sources.error.target_not_allowed');
+		expect(sourceErrorKey('local_network_blocked')).toBe('dms.sources.error.local_network_blocked');
+		expect(fieldErrorKey('config.host', 'local_network_blocked')).toBe('dms.sources.error.local_network_blocked');
+		expect(sourceErrorKey('host_not_allowed')).toBe('dms.sources.error.host_not_allowed');
+		expect(sourceErrorKey('port_not_allowed')).toBe('dms.sources.fieldError.portNotAllowed');
 		expect(sourceErrorKey('imap_response_too_large')).toBe('dms.sources.error.imap_response_too_large');
 	});
 });

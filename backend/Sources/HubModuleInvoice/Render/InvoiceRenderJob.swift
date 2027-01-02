@@ -56,7 +56,7 @@ struct InvoiceToolRenderer: InvoiceRendering {
     }
 
     func render(_ documentJSON: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment?) async throws -> Data {
-        try await InvoiceRenderer(tools: tools).render(documentJSON, attachment: attachment, layout: layout.params == nil ? nil : layout)
+        try await InvoiceRenderer(tools: tools).render(documentJSON, attachment: attachment, layout: layout.params == nil && layout.positional == nil ? nil : layout)
     }
 
     /// Vorabprüfung beim Start des Workers: Typst, qpdf und die gepinnten Schriften müssen vorhanden sein, sonst liefe jeder Auftrag in die Quarantäne.
@@ -116,7 +116,7 @@ enum InvoiceRenderJob {
         if try await stateExists(document, tenant: tenant, on: s) { return }
 
         let json: String
-        do { json = try await InvoiceDocuments.fetch(document, tenant: tenant, on: s) }
+        do { json = try await InvoiceDocuments.fetchForPrint(document, tenant: tenant, on: s) }
         catch let e as HubError where e.status == .notFound { throw PermanentJobError(code: "document_missing") }
         guard let frozen = try? JSONDecoder().decode(Frozen.self, from: Data(json.utf8)), frozen.status == "final", let inputHash = frozen.content_hash
         else { throw PermanentJobError(code: "document_not_final") }

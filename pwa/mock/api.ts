@@ -30,6 +30,12 @@ function saveBackupSettings(old: BackupSettings, body: Record<string, unknown>):
 }
 
 export const MOCK_SETUP_TOKEN = 'mock-setup-token';
+/** Consent request of a client that names no scope: it is offered everything the companies can grant (any other id asks for documents only). */
+export const MOCK_OPEN_REQUEST = '7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5';
+const DOCUMENT_SCOPES = ['dms.read', 'dms.suggest'];
+const OPEN_SCOPES = [
+	...DOCUMENT_SCOPES, 'invoice.customers.read', 'invoice.customers.write', 'invoice.documents.finalize', 'invoice.documents.read', 'invoice.items.read', 'invoice.items.write'
+];
 export const MOCK_INVITE_TOKEN = 'mock-invite-token';
 export const MOCK_RECOVERY_CODE = 'AAAA-BBBB-CCCC';
 
@@ -50,6 +56,11 @@ interface MockUser {
 	passkeys: MockPasskey[];
 	recoveryCodes: Set<string>;
 	accent?: string | null;
+	/** Card 093FA4B6. An empty handle means: added by the operator, not signed in yet. */
+	may_create_company: boolean;
+	disabled: boolean;
+	lastSeen?: string;
+	events: { action: string; at: string }[];
 }
 
 interface MockSession {
@@ -71,6 +82,14 @@ interface MockInvitation {
 	tenantId: string | null;
 	role: string;
 	used: boolean;
+	id?: string;
+	/** Link to one account (first sign-in or a further passkey). */
+	userId?: string;
+	handle?: string;
+	invited?: string;
+	invitedBy?: string;
+	createdAt?: string;
+	declined?: boolean;
 }
 
 /** Module catalogue of the mock installation (the real one is `GET /api/v1/modules`). Navigation mirrors DMSModule. */
@@ -95,12 +114,15 @@ const DMS_READ = [
 	'contact.link.read'
 ];
 const INVOICE_WRITE = ['invoice.master.read', 'invoice.document.read', 'invoice.payment.read', 'invoice.document.create', 'invoice.document.update'];
+const CONTACT_WRITE = ['contact.contact.create', 'contact.contact.update'];
 const OWNER_PERMISSIONS = [
 	...DMS_READ,
 	...INVOICE_WRITE,
 	'invoice.document.finalize',
+	'invoice.payment.write',
 	'invoice.master.manage',
-	'contact.contact.read',
+	...CONTACT_WRITE,
+	'contact.contact.delete',
 	'dms.document.trash',
 	'dms.document.purge',
 	'dms.document.retention',
@@ -121,9 +143,13 @@ const OWNER_PERMISSIONS = [
 	'tenant.member.invite',
 	'tenant.member.manage',
 	'tenant.module.read',
-	'tenant.module.manage'
+	'tenant.module.manage',
+	'tenant.webhook.read',
+	'tenant.webhook.manage'
 ];
-const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE];
+const MEMBER_PERMISSIONS = ['tenant.tenant.read', 'tenant.member.read', 'tenant.module.read', ...DMS_READ, ...INVOICE_WRITE, ...CONTACT_WRITE];
+const ACCOUNTANT_PERMISSIONS = [...MEMBER_PERMISSIONS, 'contact.contact.delete', 'invoice.master.manage', 'invoice.document.finalize', 'invoice.payment.write', 'dms.settings.read'];
+const TAX_ADVISOR_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'contact.contact.read', 'invoice.master.read', 'invoice.document.read', 'invoice.payment.read'];
 /** Reader without download right: sees metadata, cannot fetch the original (AK: original download only with permission). */
 const VIEWER_PERMISSIONS = ['tenant.tenant.read', 'tenant.module.read', 'dms.document.read'];
 
@@ -136,9 +162,11 @@ class ProblemError extends Error {
 	readonly status: number;
 	readonly code: string;
 	readonly title: string;
+	readonly errors?: { field: string; code: string }[];
 
-	constructor(status: number, code: string, title: string) {
+	constructor(status: number, code: string, title: string, errors?: { field: string; code: string }[]) {
 		super(code);
+		this.errors = errors;
 		this.status = status;
 		this.code = code;
 		this.title = title;
@@ -157,6 +185,8 @@ export function createMockApi(): MockApi {
 	let sessions = new Map<string, MockSession>();
 	let challenges = new Map<string, { purpose: string; handle?: string; displayName?: string; inviteToken?: string }>();
 	let tenants: MockTenant[] = [];
+	/** Name typed into the setup form; the default is what the tests without a name expect. */
+	let firstTenantName = '';
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
 	const docSettings = createSettingsMock((tenantId) => dms.usedBytes(tenantId));
@@ -180,6 +210,7 @@ export function createMockApi(): MockApi {
 		sessions = new Map();
 		challenges = new Map();
 		tenants = [];
+		firstTenantName = '';
 		dms.reset();
 		docSettings.reset();
 		invoice.reset();
@@ -187,12 +218,15 @@ export function createMockApi(): MockApi {
 	}
 	reset();
 
+	/** Like the real backend (Swift encodes UUIDs in upper case); folders on the server use the lower case form. */
+	const tenantId = () => randomUUID().toUpperCase();
+
 	/** Two synthetic tenants exist as soon as the first user does: the main tenant and a second one for tenant switching. */
 	function ensureTenants(): [MockTenant, MockTenant] {
 		if (tenants.length === 0) {
 			tenants = [
-				{ id: randomUUID(), name: 'Hauptmandant', modules: new Set(), roles: new Map() },
-				{ id: randomUUID(), name: 'Zweitmandant', modules: new Set(), roles: new Map() }
+				{ id: tenantId(), name: firstTenantName || 'Meine Firma', modules: new Set(), roles: new Map() },
+				{ id: tenantId(), name: firstTenantName ? 'Praxis Linde' : 'Zweite Firma', modules: new Set(), roles: new Map() }
 			];
 		}
 		return [tenants[0], tenants[1]];
@@ -216,7 +250,7 @@ export function createMockApi(): MockApi {
 	let mastersDenied = false;
 
 	function permissionsOf(role: string): string[] {
-		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : role === 'accountant' ? [...MEMBER_PERMISSIONS, 'dms.settings.read'] : MEMBER_PERMISSIONS;
+		const all = role === 'owner' ? OWNER_PERMISSIONS : role === 'customer_viewer' ? VIEWER_PERMISSIONS : role === 'accountant' ? ACCOUNTANT_PERMISSIONS : role === 'tax_advisor' ? TAX_ADVISOR_PERMISSIONS : MEMBER_PERMISSIONS;
 		return all.filter((p) => !(importsDenied && p.startsWith('dms.import.')) && !(mastersDenied && p.startsWith('invoice.master.')));
 	}
 
@@ -249,7 +283,8 @@ export function createMockApi(): MockApi {
 			title: error.title,
 			status: error.status,
 			code: error.code,
-			request_id: randomUUID()
+			request_id: randomUUID(),
+			...(error.errors ? { errors: error.errors } : {})
 		});
 	}
 
@@ -270,7 +305,7 @@ export function createMockApi(): MockApi {
 
 	function sessionResponse(user: MockUser, session: MockSession, token: string) {
 		return {
-			user: { id: user.id, handle: user.handle, display_name: user.display_name, is_operator: user.is_operator },
+			user: { id: user.id, handle: user.handle, display_name: user.display_name, is_operator: user.is_operator, may_create_company: user.may_create_company },
 			memberships: membershipsOf(user),
 			kind: session.kind,
 			expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(),
@@ -280,6 +315,7 @@ export function createMockApi(): MockApi {
 	}
 
 	function startSession(res: ServerResponse, status: number, user: MockUser, kind: 'normal' | 'recovery') {
+		user.lastSeen = new Date().toISOString();
 		const token = randomUUID();
 		const session: MockSession = { id: randomUUID(), userId: user.id, kind, csrf: randomUUID(), createdAt: new Date().toISOString() };
 		sessions.set(token, session);
@@ -350,6 +386,9 @@ export function createMockApi(): MockApi {
 			display_name: displayName,
 			is_operator: operator,
 			passkeys: [],
+			may_create_company: true,
+			disabled: false,
+			events: [],
 			// One preset code lets the recovery-login flow be tested; the real backend issues none until the user generates them.
 			recoveryCodes: new Set([MOCK_RECOVERY_CODE])
 		};
@@ -371,15 +410,17 @@ export function createMockApi(): MockApi {
 		const method = req.method ?? 'GET';
 		const write = method !== 'GET' && method !== 'HEAD';
 		const raw = write ? await readRaw(req) : Buffer.alloc(0);
-		const isBinary = (req.headers['content-type'] ?? '').startsWith('application/octet-stream');
+		const isBinary = (req.headers['content-type'] ?? '').match(/^(application\/octet-stream|image\/)/) !== null;
 		const body = write && !isBinary ? parseBody(raw) : {};
 		const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
 
 		if (method === 'GET' && path === '/api/version') return send(res, 200, { server: 'mock', api: '1', schema: null });
 
+		if (method === 'GET' && path === '/api/v1/auth/setup') return send(res, 200, { needed: users.length === 0 });
 		if (method === 'POST' && path === '/api/v1/auth/bootstrap/options') {
 			if (users.length > 0) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
 			if (body.setup_token !== MOCK_SETUP_TOKEN) throw new ProblemError(403, 'setup_token_invalid', 'Setup-Token ungueltig');
+			firstTenantName = typeof body.tenant_name === 'string' ? body.tenant_name.trim() : '';
 			return send(res, 200, passkeyOptions('bootstrap', String(body.handle), String(body.display_name)));
 		}
 		if (method === 'POST' && path === '/api/v1/auth/bootstrap/verify') {
@@ -392,11 +433,21 @@ export function createMockApi(): MockApi {
 			addPasskey(user, credentialId, 'Passkey');
 			return startSession(res, 201, user, 'normal');
 		}
+		if (method === 'POST' && path === '/api/v1/auth/invitations/lookup') {
+			const invitation = invitations.get(String(body.invite_token));
+			if (!invitation || invitation.used) throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig oder abgelaufen');
+			const expires_at = new Date(Date.now() + 72 * 3600_000).toISOString();
+			const account = users.find((u) => u.id === invitation.userId);
+			if (account) return send(res, 200, { kind: account.handle ? 'login' : 'account', display_name: account.display_name, expires_at });
+			return send(res, 200, { kind: 'company', company: tenants.find((t) => t.id === invitation.tenantId)?.name ?? 'Meine Firma', role: invitation.role, expires_at });
+		}
 		if (method === 'POST' && path === '/api/v1/auth/register/options') {
 			const invitation = invitations.get(String(body.invite_token));
 			if (!invitation || invitation.used) {
 				throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig oder abgelaufen');
 			}
+			const known = users.find((u) => u.id === invitation.userId);
+			if (known?.handle) return send(res, 200, passkeyOptions('register', known.handle, known.display_name, String(body.invite_token)));
 			if (users.some((u) => u.handle === body.handle)) throw new ProblemError(409, 'handle_taken', 'Kennung vergeben');
 			return send(res, 200, passkeyOptions('register', String(body.handle), String(body.display_name), String(body.invite_token)));
 		}
@@ -405,6 +456,14 @@ export function createMockApi(): MockApi {
 			const invitation = invitations.get(entry.inviteToken ?? '');
 			if (!invitation || invitation.used) throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig oder abgelaufen');
 			invitation.used = true;
+			const account = users.find((u) => u.id === invitation.userId);
+			if (account) {
+				if (account.handle) account.events.unshift({ action: 'user.login_link_used', at: new Date().toISOString() });
+				account.handle = entry.handle ?? account.handle;
+				account.display_name = entry.displayName ?? account.display_name;
+				addPasskey(account, credentialId, 'Passkey');
+				return startSession(res, 201, account, 'normal');
+			}
 			const user = newUser(entry.handle ?? 'user', entry.displayName ?? 'user', false);
 			const tenant = invitation.tenantId ? tenants.find((t) => t.id === invitation.tenantId)! : ensureTenants()[0];
 			tenant.roles.set(user.id, invitation.role);
@@ -415,7 +474,7 @@ export function createMockApi(): MockApi {
 		if (method === 'POST' && path === '/api/v1/auth/login/verify') {
 			const { credentialId } = takeChallenge(body, 'login');
 			const user = users.find((u) => u.passkeys.some((p) => p.credentialId === credentialId));
-			if (!user) throw new ProblemError(401, 'login_failed', 'Anmeldung fehlgeschlagen');
+			if (!user || user.disabled) throw new ProblemError(401, 'login_failed', 'Anmeldung fehlgeschlagen');
 			return startSession(res, 200, user, 'normal');
 		}
 		if (method === 'POST' && path === '/api/v1/auth/recovery/login') {
@@ -579,22 +638,32 @@ export function createMockApi(): MockApi {
 		if (parts[0] === 'auth' && parts[1] === 'oauth') {
 			const { user } = auth();
 			if (method === 'GET' && parts[2] === 'requests' && parts.length === 4) {
+				const open = parts[3] === MOCK_OPEN_REQUEST;
 				return send(res, 200, {
-					id: parts[3], client_name: 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
-					scopes: [
-						{ name: 'dms.read', selected: true, instance: false },
-						{ name: 'dms.suggest', selected: true, instance: false }
-					]
+					id: parts[3], client_name: open ? 'T3 Code' : 'Claude Code', redirect_host: 'client.example.org', expires_at: new Date(Date.now() + 600_000).toISOString(),
+					scopes: (open ? OPEN_SCOPES : DOCUMENT_SCOPES).map((name) => ({
+						name, selected: /\.(read|suggest)$/.test(name), instance: false,
+						tenants: tenants.filter((t) => t.roles.has(user.id) && moduleState(t, name.split('.')[0]).effective).map((t) => t.id)
+					}))
 				});
 			}
 			if (method === 'POST' && parts[2] === 'requests' && parts[4] === 'decision') {
 				const tenant = tenants.find((t) => t.id === body.tenant_id);
 				if (body.approve !== true) return send(res, 200, { redirect_to: 'https://client.example.org/callback?error=access_denied&state=st-1&iss=http%3A%2F%2Flocalhost' });
 				if (!tenant || !tenant.roles.has(user.id)) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
-				oauthGrants.unshift({ id: randomUUID(), client_name: 'Claude Code', tenant_id: tenant.id, tenant_name: tenant.name, scopes: (body.scopes as string[]) ?? [], created_at: new Date().toISOString(), last_used_at: null });
+				const off = ((body.scopes as string[]) ?? []).filter((name) => !moduleState(tenant, name.split('.')[0]).effective);
+				if (off.length) throw new ProblemError(404, 'module_disabled', 'Modul nicht aktiv', off.map((name) => ({ field: name, code: name.split('.')[0] })));
+				oauthGrants.unshift({ id: randomUUID(), client_name: parts[3] === MOCK_OPEN_REQUEST ? 'T3 Code' : 'Claude Code', tenant_id: tenant.id, tenant_name: tenant.name, scopes: (body.scopes as string[]) ?? [], created_at: new Date().toISOString(), last_used_at: null });
 				return send(res, 200, { redirect_to: 'https://client.example.org/callback?code=synthetic-code&state=st-1&iss=http%3A%2F%2Flocalhost' });
 			}
 			if (method === 'GET' && parts[2] === 'grants') return send(res, 200, { items: oauthGrants });
+			if (method === 'PATCH' && parts[2] === 'grants') {
+				const grant = oauthGrants.find((g) => g.id === parts[3]);
+				if (!grant) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+				grant.scopes = grant.scopes.filter((name) => !(body.withdraw_scopes as string[]).includes(name));
+				if (!grant.scopes.length) oauthGrants = oauthGrants.filter((g) => g !== grant);
+				return send(res, 200, { scopes: grant.scopes });
+			}
 			if (method === 'DELETE' && parts[2] === 'grants') {
 				oauthGrants = oauthGrants.filter((g) => g.id !== parts[3]);
 				return send(res, 204);
@@ -655,16 +724,110 @@ export function createMockApi(): MockApi {
 				method,
 				parts.slice(3),
 				body,
-				tenants.map((t) => ({ id: t.id, name: t.name })),
+				tenants.filter((t) => t.roles.has(user.id)).map((t) => ({ id: t.id, name: t.name })),
 				(status, payload) => send(res, status, payload),
 				(status, code, title) => {
 					throw new ProblemError(status, code, title);
 				}
 			);
 		}
+		// Card 093FA4B6: accounts (operator), invitations of the own account
+		if (parts[0] === 'operator' && parts[1] === 'users') {
+			const { user } = auth();
+			if (!user.is_operator) throw new ProblemError(403, 'forbidden', 'Verboten');
+			const now = () => new Date().toISOString();
+			const info = (u: MockUser) => ({
+				id: u.id, display_name: u.display_name, handle: u.handle || undefined, state: u.disabled ? 'disabled' : u.handle ? 'active' : 'pending', is_operator: u.is_operator,
+				may_create_company: u.may_create_company, company_count: membershipsOf(u).length, last_seen_at: u.lastSeen, signed_in: [...sessions.values()].some((s) => s.userId === u.id), created_at: now(),
+				link_expires_at: [...invitations.values()].some((i) => i.userId === u.id && !i.used) ? new Date(Date.now() + 7 * 86400_000).toISOString() : undefined
+			});
+			const newLink = (u: MockUser) => {
+				for (const i of invitations.values()) if (i.userId === u.id) i.used = true;
+				const token = `mock-invite-${randomUUID()}`;
+				invitations.set(token, { tenantId: null, role: '', used: false, userId: u.id });
+				return { id: u.id, token, link: `/invite/${token}`, expires_at: new Date(Date.now() + 7 * 86400_000).toISOString() };
+			};
+			const endSessions = (u: MockUser) => {
+				for (const [key, s] of sessions) if (s.userId === u.id) sessions.delete(key);
+			};
+			if (parts.length === 2 && method === 'GET') return send(res, 200, { items: [...users].sort((a, b) => a.display_name.localeCompare(b.display_name)).map(info) });
+			if (parts.length === 2 && method === 'POST') {
+				const name = String(body.display_name ?? '').trim();
+				if (!name || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
+				const known = users.find((u) => body.id && u.id === body.id);
+				if (known) {
+					if (known.handle || known.disabled || known.display_name !== name || known.may_create_company !== (body.may_create_company !== false)) throw new ProblemError(409, 'conflict', 'Konflikt');
+					return send(res, 201, newLink(known));
+				}
+				const added = newUser(`pending-${randomUUID()}`, name, false);
+				added.handle = '';
+				if (body.id) added.id = String(body.id);
+				added.may_create_company = body.may_create_company !== false;
+				return send(res, 201, newLink(added));
+			}
+			const target = users.find((u) => u.id === parts[2]);
+			if (!target) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			const guard = (owner: boolean) => {
+				if (target.id === user.id) throw new ProblemError(409, 'own_account', 'Eigenes Konto');
+				const last = owner && tenants.some((t) => t.roles.get(target.id) === 'owner' && ![...t.roles].some(([id, r]) => r === 'owner' && id !== target.id && !users.find((u) => u.id === id)?.disabled));
+				if (last) throw new ProblemError(409, 'user_last_owner', 'Letzter Inhaber');
+			};
+			const note = (action: string) => target.events.unshift({ action: `user.${action}`, at: now() });
+			if (method === 'PATCH') {
+				if (typeof body.display_name === 'string') { target.display_name = body.display_name.trim(); note('renamed'); }
+				if (typeof body.may_create_company === 'boolean') { target.may_create_company = body.may_create_company; note(body.may_create_company ? 'company_allowed' : 'company_denied'); }
+				if (typeof body.is_operator === 'boolean') { guard(false); target.is_operator = body.is_operator; note(body.is_operator ? 'operator_granted' : 'operator_revoked'); }
+				if (typeof body.disabled === 'boolean') {
+					if (body.disabled) { guard(true); endSessions(target); }
+					target.disabled = body.disabled;
+					note(body.disabled ? 'blocked' : 'unblocked');
+				}
+				return send(res, 200, info(target));
+			}
+			guard(method === 'DELETE');
+			endSessions(target);
+			if (parts[3] === 'link') { note('login_link_created'); return send(res, 201, newLink(target)); }
+			if (parts[3] === 'sign-out') { note('signed_out'); return send(res, 204); }
+			if (method === 'DELETE') {
+				for (const t of tenants) t.roles.delete(target.id);
+				users = users.filter((u) => u !== target);
+				return send(res, 204);
+			}
+		}
+		if (method === 'GET' && path === '/api/v1/me/account-events') return send(res, 200, { items: auth().user.events.slice(0, 20) });
+		if (parts[0] === 'me' && parts[1] === 'invitations') {
+			const { user } = auth();
+			const company = (i: MockInvitation) => tenants.find((t) => t.id === i.tenantId)!;
+			const joinCompany = (i: MockInvitation | undefined) => {
+				if (!i || i.used || i.userId) throw new ProblemError(410, 'invitation_invalid', 'Einladung ungueltig');
+				if (company(i).roles.has(user.id)) throw new ProblemError(409, 'already_member', 'Schon Mitglied');
+				i.used = true;
+				company(i).roles.set(user.id, i.role);
+				return send(res, 200, { tenant_id: company(i).id, name: company(i).name, role: i.role });
+			};
+			const mine = [...invitations.values()].filter((i) => i.invited === user.id && !i.used && !i.declined);
+			if (method === 'GET') return send(res, 200, { items: mine.map((i) => ({ id: i.id, company: company(i).name, role: i.role, invited_by: i.invitedBy, expires_at: new Date(Date.now() + 72 * 3600_000).toISOString() })) });
+			if (parts[2] === 'join') return joinCompany(invitations.get(String(body.invite_token)));
+			const invitation = mine.find((i) => i.id === parts[2]);
+			if (parts[3] === 'accept') return joinCompany(invitation);
+			if (!invitation) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+			invitation.declined = true;
+			return send(res, 204);
+		}
+
 		if (method === 'GET' && path === '/api/v1/tenants') {
 			const { user } = auth();
 			return send(res, 200, { items: membershipsOf(user).map((m) => ({ id: m.tenant_id, name: m.name, role: m.role })) });
+		}
+
+		if (method === 'POST' && path === '/api/v1/tenants') {
+			const { user } = auth();
+			if (!user.is_operator && (!user.may_create_company || membershipsOf(user).length > 0)) throw new ProblemError(403, 'forbidden', 'Keine Berechtigung');
+			const name = typeof body.name === 'string' ? body.name.trim() : '';
+			if (name.length < 1 || name.length > 80) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
+			const created: MockTenant = { id: tenantId(), name, modules: new Set(), roles: new Map([[user.id, 'owner']]) };
+			tenants.push(created);
+			return send(res, 201, { id: created.id, name, role: 'owner' });
 		}
 
 		if (parts[0] === 'tenants' && parts.length >= 2) {
@@ -691,7 +854,7 @@ export function createMockApi(): MockApi {
 				else tenant.modules.delete(parts[3]);
 				return send(res, 200, moduleState(tenant, parts[3]));
 			}
-			if (parts[2] === 'dms' || parts[2] === 'invoice' || (method === 'GET' && (sub === 'contacts' || sub === 'links'))) {
+			if (parts[2] === 'dms' || parts[2] === 'invoice' || parts[2] === 'contacts' || (method === 'GET' && sub === 'links')) {
 				// Contacts and links belong to the core; they are served while the DMS or the invoice module is on.
 				const owner = parts[2] === 'invoice' ? 'invoice' : 'dms';
 				const active = parts[2] === 'dms' || parts[2] === 'invoice' ? tenant.modules.has(owner) : tenant.modules.has('dms') || tenant.modules.has('invoice');
@@ -718,10 +881,8 @@ export function createMockApi(): MockApi {
 					require(user, tenant, 'contact.link.read');
 					return dms.links(ctx);
 				}
-				if (sub === 'contacts') {
-					require(user, tenant, 'contact.contact.read');
-					return dms.contacts(ctx);
-				}
+				if (parts[2] === 'contacts') return dms.contacts(ctx);
+				if (sub === 'invoice/takeover' && method === 'POST') return dms.takeover(ctx);
 				if (parts[2] === 'invoice') {
 					if (invoice.handle(ctx)) return;
 				} else if (docSettings.handleTenant(ctx) || dms.handle(ctx)) return;
@@ -753,14 +914,37 @@ export function createMockApi(): MockApi {
 				tenant.roles.delete(parts[3]);
 				return send(res, 204);
 			}
+			if (method === 'DELETE' && sub === 'membership') {
+				if (role === 'owner' && [...tenant.roles.values()].filter((r) => r === 'owner').length === 1) throw new ProblemError(409, 'last_owner', 'Letzter Inhaber');
+				tenant.roles.delete(user.id);
+				return send(res, 204);
+			}
+			if (method === 'GET' && sub === 'invitations') {
+				require(user, tenant, 'tenant.member.invite');
+				const items = [...invitations.values()].filter((i) => i.tenantId === tenant.id && !i.used).reverse();
+				return send(res, 200, { items: items.map((i) => ({ id: i.id, handle: i.handle, role: i.role, created_at: i.createdAt, expires_at: new Date(Date.now() + 72 * 3600_000).toISOString() })) });
+			}
+			if (method === 'DELETE' && parts[2] === 'invitations') {
+				require(user, tenant, 'tenant.member.invite');
+				const open = [...invitations.values()].find((i) => i.id === parts[3] && !i.used);
+				if (!open) throw new ProblemError(404, 'not_found', 'Nicht gefunden');
+				open.used = true;
+				return send(res, 204);
+			}
 			if (method === 'POST' && sub === 'invitations') {
 				require(user, tenant, 'tenant.member.invite');
 				const inviteRole = typeof body.role === 'string' ? body.role : 'member';
 				if (!ROLES.includes(inviteRole)) throw new ProblemError(422, 'validation_failed', 'Eingabe ungueltig');
 				const token = `mock-invite-${randomUUID()}`;
-				invitations.set(token, { tenantId: tenant.id, role: inviteRole, used: false });
+				const handle = typeof body.handle === 'string' ? body.handle : undefined;
+				const invited = handle ? users.find((u) => u.handle === handle) : undefined;
+				if (invited && tenant.roles.has(invited.id)) throw new ProblemError(409, 'already_member', 'Schon Mitglied');
+				for (const i of invitations.values()) if (handle && i.handle === handle && i.tenantId === tenant.id) i.used = true;
+				const id = randomUUID();
+				invitations.set(token, { tenantId: tenant.id, role: inviteRole, used: false, id, handle, invited: invited?.id, invitedBy: user.display_name, createdAt: new Date().toISOString() });
 				return send(res, 201, {
-					id: randomUUID(),
+					id,
+					handle,
 					token,
 					role: inviteRole,
 					expires_at: new Date(Date.now() + 72 * 3600_000).toISOString(),
@@ -794,6 +978,32 @@ export function createMockApi(): MockApi {
 			if (path === '/api/__mock/invoice/deny-masters' && req.method === 'POST') {
 				// Test helper: take the invoice master data permissions away (page shows the missing permission).
 				mastersDenied = true;
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/invoice/items' && req.method === 'POST') {
+				const { items } = JSON.parse((await readRaw(req)).toString('utf8')) as { items: Record<string, unknown>[] };
+				invoice.seedItems(tenants[0].id, items);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/role' && req.method === 'POST') {
+				// Test helper: everyone in the main tenant gets this role (also the last owner).
+				const { role } = JSON.parse((await readRaw(req)).toString('utf8')) as { role: string };
+				for (const id of tenants[0].roles.keys()) tenants[0].roles.set(id, role);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/contacts' && req.method === 'POST') {
+				// Test helper: `{ contacts: [{ name, … }], clear }` for the main tenant.
+				const { contacts = [], clear = false } = JSON.parse((await readRaw(req)).toString('utf8') || '{}');
+				dms.seedContacts(ensureTenants()[0].id, contacts, clear);
+				send(res, 204);
+				return true;
+			}
+			if (path === '/api/__mock/invoice/sender' && req.method === 'POST') {
+				// Test helper: changes the stored sender data, also what the page does not show.
+				invoice.setSender(JSON.parse((await readRaw(req)).toString('utf8') || '{}'));
 				send(res, 204);
 				return true;
 			}

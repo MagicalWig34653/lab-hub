@@ -19,6 +19,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | K5 | Kontakte und `links` | K2, K4 | M | P K6, K7 | fertig (435ab05, 8dbdb3d; Übergabe `docs/handoff/WP-K5.md`) |
 | | K6 | Zähler-Erweiterung (transaktional, Schlüsselraum) | K0 | S | P K3, K5 | fertig (0c9af59; Übergabe `docs/handoff/WP-K6.md`) |
 | | K7 | Events/Outbox, Webhooks | K3 | M | P K5 | fertig (Branch brain/webhooks-6c642911) |
+| | K12 | Nutzerverwaltung (Karte 093FA4B6): Konten, eigene Firma, Einladung per Kennung, Verlassen; Server und MCP im ersten PR, Oberfläche im zweiten | K1, K2 | L | | fertig ([Handoff](handoff/WP-K12.md)) |
 | 1 DMS M1 | D1 | ObjectStore (FS, DB, S3), `files`, Hash | K0 | M | P K1, K4 | fertig (235378a; S3 17.12., `docs/ANLEITUNG-S3.md`; Übergabe `docs/handoff/WP-D1.md`) |
 | | D2 | DMS-Kern: Dokumente, Upload, Stammdaten, Papierkorb | K3, K5, D1 | L | | fertig (d356350; Übergabe `docs/handoff/WP-D2.md`) |
 | 2 OCR/Suche | O1 | Job-Erweiterung, Ingest-Zustandsautomat, Worker-Befehl | D2 | M | | fertig (96cbed9; Übergabe `docs/handoff/WP-O1.md`) |
@@ -27,7 +28,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | S2 | Globale Suche im Kern | S1, K3 | M | P F2 | offen |
 | 3 PWA | F1 | PWA-Gerüst, Login, Shell | K1, K4 | M | P D2, S1 | fertig (ba87814; Übergabe `docs/handoff/WP-F1.md`) |
 | | F2 | Modul-Navigation, Mandantenwechsel, Einstellungen | F1, K3 | M | P S2 | fertig (538637a; Übergabe `docs/handoff/WP-F2.md`) |
-| | F3 | Service Worker, Offline-Shell, Update | F1 | M | P F2, F4 | offen |
+| | F3 | Service Worker, Offline-Shell, Update | F1 | M | P F2, F4 | umgesetzt 23.12.2026 (siehe Status unter WP-F3) |
 | | F4 | DMS-UI: Upload, Liste, Detail, Suche | F2, D2, S1 | L | P F3 | fertig (b70fab8; Übergabe `docs/handoff/WP-F4.md`) |
 | | F4b | PWA an Backend-Stand (Verarbeitungsstatus, Durchsuchen, Quota/Unterbrechung) und echter E2E mit OCR-Worker | F4, O2, H6 | S | | fertig (1e41b5f), echter E2E nur mit lokalem Backend-Patch grün (Übergabe `docs/handoff/WP-F4b.md`) |
 | 3b DMS vertiefen | D3 | Regeln, Vorschläge, Kontakt-Matching, Duplikate | O2, S1 | L | P F4 | fertig (47824cc, 677793e; Übergabe `docs/handoff/WP-D3.md`) |
@@ -61,7 +62,9 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | | F6a | Schnitt der Rechnungs-UI: Belegliste, „Neues Angebot“ und „Neuer Auftrag“, Formular, Detail mit Finalisieren und Umwandeln | F2, R2b | S | | fertig (Übergabe `docs/handoff/WP-R2b.md`); Rest von F6 offen |
 | | F6m | Stammdaten-UI: Belegtypen und Nummernserien (`/invoice/masters`), Standardsatz für frische Mandanten, Hinweis in Übersicht und Formular, Belegtyp-Auswahl im Formular | F6a, R1 | S | | fertig (E2E Mock und echtes Image im Docker-Workflow; Abnahme-Nachbesserung: Vergabestand, Zustände, Hinweise zu Kunden und Absender) |
 | | F6b | Schnitt der Rechnungs-UI: Belegeditor für Entwürfe mit Live-Summenvorschau (Netto, USt je Satz, Brutto vom Server), PDF ansehen und herunterladen nach dem Finalisieren | F6a, R6 | M | | fertig (Übergabe `docs/handoff/WP-F6b.md`); Zahlungen, E-Rechnung und Berichte bleiben offen |
-| | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6; Berichte nach R7b | L | P R3.. | offen: Zahlungen, E-Rechnung, Berichte, Kontakte und Artikel (fertig: F6a, F6m, F6b) |
+| | F6c | Seiten „Kunden“ (`/invoice/customers`) und „Absenderdaten“ (`/invoice/sender`), Kunde direkt am Beleg anlegen, Rückfrage zu fehlenden Angaben vor dem Abschließen einer Rechnung, dieselben Funktionen über MCP (Karte 0CED3CEF) | F6b | M | | fertig (E2E Mock und echtes Image im Docker-Workflow) |
+| | F6d | Seite „Rechnungslayout“ (`/invoice/layouts`): eigenes Layout aus einer Layoutdatei, Logo, Schriften, Vorschau, Wahl für neue Rechnungen, dieselben Funktionen über MCP (Karte AD085754); Logo direkt im Standardlayout, ohne Layoutdatei (Karte 1EC875E5, `MODUL-RECHNUNG.md` Abschnitt 23); ausgelegt auf ein vorhandenes Layout, allgemeine Layouts folgen in F7 | F6c, R6d | L | | fertig (E2E Mock und echtes Image im Docker-Workflow) |
+| | F6 | Rechnungs-UI (erstellen, bearbeiten, finalisieren, PDF, Zahlungen, Berichte) | F2, R2, R6; Berichte nach R7b | L | P R3.. | offen: Zahlungen, E-Rechnung und Berichte (fertig: F6a, F6m, F6b, F6c, Artikelseite Karte 3FC0EF22) |
 | | F7 | Layout-Verwaltung und Designer in der PWA | F6, R6 | L | | offen |
 | 5 Verknüpfung | X1 | Beleg↔Dokument, Events, Steuerberater-Export | D5, R3 | M | | Ausgabenverknüpfung und Steuerberater-ZIP in R7 Rest; Belegablage und Eingangsrechnungsvorschlag offen |
 | 6 Hardening | H1 | Lizenzen (BoringSSL), SBOM, Abhängigkeitsprüfung | K0 | M | P ab Phase 0 | technisch fertig bis auf Image-Pakete (f8c212c, 4160389, 476b442, 04.12.: Inventar, Test, CI); OS-/Toolchain-Pakete der Images offen; F-03 Rechtsfrage offen |
@@ -88,7 +91,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 |  | ST4 | PWA Darstellung: System/Hell/Dunkel mit Einstellungsseite | – | S | P ST1–ST3 | fertig mit ST7 (488f6f6), Nachtrag 03.12.2026: Mock-E2E unter Produktions-CSP, `theme-color` vor App-Start, Bilder 1280/390 mit Kontrast (Übergabe `docs/handoff/WP-ST4.md`) |
 |  | ST5 | PWA Grundbausteine: Fehlertexte, Versions-/Fähigkeitsprüfung, Betreiber-Modulschalter | ST4 | M | P ST2 | umgesetzt (Übergabe `docs/handoff/WP-ST5.md`) |
 |  | ST6 | PWA-Namen: „LAB hub“, Module „docs“ und „invoice“ (F-01) | – | S | P ST1–ST3 | fertig (171461b; Übergabe `docs/handoff/WP-ST6.md`) |
-|  | ST7 | PWA-Redesign nach Vorbild TimeTrack, Akzentfarbe je Benutzer | ST4 | M |  | umgesetzt (488f6f6, 1275fef), Abnahme durch den Nutzer offen (Übergabe `docs/handoff/WP-ST7.md`) |
+|  | ST7 | PWA-Redesign nach Vorbild TimeTrack, Akzentfarbe je Benutzer | ST4 | M |  | umgesetzt (488f6f6, 1275fef; Übergabe `docs/handoff/WP-ST7.md`). Die Gestaltung ist seit 23.12.2026 durch das Laborglas des Nutzers ersetzt (Karte 703A0C3B), damit entfällt die Abnahme dieses Stands; Akzentfarbe, Hell/Dunkel und Aufbau bleiben |
 |  | ST8 | Release- und Deploy-Kette wie Timetrack: Images amd64/arm64 nach GHCR (`:<sha>`, `:latest`, `-worker`), Release bei `v*`, Branch `deploy`, `settings.sh`, Swarm als Hauptweg | ST1 | M |  | fertig (b633e8d; Swarm- und Compose-Smoke amd64/arm64 in `docker.yml`, Anleitung `docs/DEPLOYMENT.md`) |
 | 8 Scan-Bridge | BR1 | Hub: Scan-Aufträge, Geräte, Bridge-Routen, Scope und Rechte | ST2 | M |  | fertig (fa2707f, 14c16bf; Übergabe `docs/handoff/WP-BR1.md`) |
 |  | BR2 | Bridge-Dienst (SANE, sane-airscan), Container, E2E mit `test`-Gerät | BR1 | L |  | fertig 04.12.2026 (`bridge/`, Image amd64/arm64 nur lokal und CI; Übergabe `docs/handoff/WP-BR2.md`) |
@@ -97,7 +100,7 @@ Ausgangsstand (vorhanden, getestet laut `deploy/README.md`/Tests): `migrate`, `s
 | 9 Ablösung | PA1 | Paperless-Import gegen echte Instanz (lokal, erfundene Daten) und Sicherheitsprüfung | D6 | M | P ST4 | fertig (bac77a2; Übergabe `docs/handoff/WP-PA1.md`; echter E2E gegen paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA2 | PWA: Import anlegen, Trockenlauf, Bericht, Notizen | PA1, F2 | M |  | fertig (Übergabe `docs/handoff/WP-PA2.md`; E2E gegen echtes Backend und lokale paperless-ngx 3.5.1 mit erfundenen Daten) |
 |  | PA3 | Probelauf mit API-Lese-Token gegen die echte Instanz und Inventur der Eingangswege (Nutzer) | PA1, PA2, PA7 (Teil 1) | S |  | offen |
-|  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | in Arbeit (Agent, Branch `k8/miniaturen-pa4`) |
+|  | PA4 | Miniaturen (Worker, Route, Liste) | O2 | M | P PA2 | fertig (PR #41, 06.12.2026) |
 |  | PA5 | Gespeicherte Ansichten, Mehrfachauswahl, Massenbearbeitung | F4c, S1 | L | P PA4 | umgesetzt (PR #42, 07.12.2026) |
 |  | PA6 | Lücken aus dem Probelauf (Dateitypen, signierte PDFs, Import-Abbildung) | PA3 | M–L |  | offen |
 |  | PA7 | Betriebsreife: Zielrechner, Restore, Zeitplan Prüflauf, Aufräumen Exporte | H2, H9 | M |  | fertig 28.11.2026 (PA7-1 bis PA7-3; Übergabe `docs/handoff/WP-PA7.md`) |
@@ -142,6 +145,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-K7 Events/Outbox/Webhooks (M).** Akzeptanz: AK-K7-1…3 (`ARCHITEKTUR.md` 4.9); Webhook-Signatur, Retry/Backoff, SSRF-Schutz getestet; `LISTEN/NOTIFY` als Weckruf. Abh.: K3.
 *Status WP-K7 (24.12.2026): umgesetzt und getestet (`WebhookTests.swift`): Kern-Outbox `events`, `webhook_endpoints`, `event_deliveries` (Migration `029_events_webhooks`), Job `webhook.deliver`, API und Vertrag, keine Oberfläche, keine MCP-Werkzeuge. Ereignisse: `dms.document.classified`, `invoice.document.finalized`. Offen: Zustellung an Module (kommt mit dem ersten Modul, das ein Ereignis abnimmt), Aufräumen alter Ereignisse, PWA-Live-Updates, weitere Ereignisarten; Tabelle `dms_event_outbox` wird nicht mehr beschrieben und später entfernt (Contract-Schritt).*
+
+*Nachtrag B970F69A (29.12.2026): Einstellungen → Verbundene Dienste und die MCP-Werkzeuge setzen AK-K7-4/5 mit denselben Mandantenrechten um. Stand und Tests stehen in [der Übergabe zu WP-K7](handoff/WP-K7.md).*
 
 ## Phase 1 – DMS M1
 
@@ -222,6 +227,8 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 **WP-R2 Belege und Finalisieren (L).** Entwurf CRUD, Positionen, Berechnung (Konformität mit Testvektoren), Zustandsautomat, Finalisieren mit Hub-Zähler; Invarianten per DB (`MODUL-RECHNUNG.md` Abschnitte 2, 4). Akzeptanz: AK-R4 (50 parallele Finalisierungen, zwei Instanzen), Final unveränderlich (SQL-Test), Idempotenz. Abh.: R1, K6.
 *Status WP-R2: umgesetzt (Rechenkern gegen die Testvektoren, Beleg-Entwurf CRUD mit Serversummen, Finalisieren mit Hub-Zähler in einer Transaktion, Unveränderlichkeit per Trigger, AK-R4 mit 50 parallelen Finalisierungen über zwei Instanzen; Details `MODUL-RECHNUNG.md` Abschnitt 14 und `docs/handoff/WP-R2.md`). Nächste Schritte: R3 (Zahlungen, Gutschrift), R5, R6a.*
 
+*Karte 32A6A6AE: Gemeinsame Begrenzung für Belege, offene Posten, Belegverknüpfungen, Fremdaufträge und Stammdaten. Stand und Prüfnachweise in [der Übergabe](handoff/Karte-32A6A6AE.md).*
+
 **WP-R3 Zahlungen, Gutschrift, Umwandlung (M).** Skonto, Zuordnung nie still, Verknüpfungen Beleg↔Beleg. Abh.: R2.
 *Status WP-R3: umgesetzt (Zahlungen mit Skonto, Zuordnung nur nach Bestätigung, Gutschrift, Umwandlung, Verknüpfungen, Salden gegen die Testvektoren, E2E über HTTP gegen Postgres; Details `MODUL-RECHNUNG.md` Abschnitt 15 und `docs/handoff/WP-R3.md`). Skontoregeln sind Annahme (F-32). Nächste Schritte: R4, R5, R6a, danach Bankimport (R3b), R7.*
 
@@ -258,11 +265,15 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-F6 Rechnungs-UI (L).** Kontakte, Artikel, Belegliste/-editor mit Live-Summenvorschau, Finalisieren, PDF-Vorschau/-Download, E-Rechnung, Zahlungen, Berichte (EÜR/USt). Akzeptanz: E2E ohne App: Beleg anlegen → finalisieren → Nummer → PDF → Zahlung → Bericht. Abh.: F2, R2, R6; Berichte nach R7b.
 
+Karte EE2A0E7B: Der Abschließen-Dialog warnt vor einem PDF ohne E-Rechnung. Die Übergabe und die Regressionstests stehen in [WP-F6-E-Rechnungswarnung](handoff/WP-F6-E-RECHNUNGSWARNUNG.md).
+
+Karte FF6C6457: Die Belegliste zeigt den Zahlungsstand abgeschlossener Rechnungen. Die Übergabe und die Prüfungen stehen in [WP-F6-Zahlungsstand](handoff/WP-F6-ZAHLUNGSSTAND.md).
+
 **WP-F7 Layout-Verwaltung und Designer (L).** `FRONTEND.md` Abschnitt 13: Layoutliste, Import, Parameter, Vorschau; grafischer Designer nach Teilung in F7a (Verwaltung) und F7b (Designer) planen. Abh.: F6, R6.
 
 ## Phase 5 – Verknüpfung
 
-**WP-X1 Beleg↔Dokument (M).** `MODUL-RECHNUNG.md` 9, `MODUL-DMS.md` 11: Events `invoice.document.finalized` → DMS-Ablage; Eingangsrechnung-Vorschlag; Löschsperre verknüpfter Dokumente. Die manuelle Ausgabenverknüpfung und das Steuerberater-ZIP sind bereits in WP-R7 Rest enthalten. Akzeptanz: Ende-zu-Ende-Test (E2E Playwright): Rechnung finalisieren → Dokument im DMS verlinkt, Wiederholung erzeugt kein zweites; Eingangsrechnung per Upload → Vorschlag → Ausgabe. Abh.: D5, R3.
+**WP-X1 Beleg↔Dokument (M).** **Teil 1 umgesetzt (01.01.2027, Karte 87B0610A):** Ausgangsrechnungen und Gutschriften liegen automatisch im DMS, mit Nachholen und Löschschutz. Offen: Eingangsrechnung → Vorschlag „Ausgabe“. `MODUL-RECHNUNG.md` 9, `MODUL-DMS.md` 11: Events `invoice.document.finalized` → DMS-Ablage; Eingangsrechnung-Vorschlag; Löschsperre verknüpfter Dokumente. Die manuelle Ausgabenverknüpfung und das Steuerberater-ZIP sind bereits in WP-R7 Rest enthalten. Akzeptanz: Ende-zu-Ende-Test (E2E Playwright): Rechnung finalisieren → Dokument im DMS verlinkt, Wiederholung erzeugt kein zweites; Eingangsrechnung per Upload → Vorschlag → Ausgabe. Abh.: D5, R3.
 
 ## Phase 6 – Hardening
 
@@ -270,7 +281,7 @@ Grundsatz: Hub ohne Swift-App nutzbar (`AGENTS.md`); die Rechnungsphase ist dahe
 
 **WP-H2 Backup/Restore (M).** Skripte `deploy/backup.sh`, `restore.sh`; konsistentes Paar DB + ObjectStore; Restore-Test in frischer Umgebung mit Hash-Prüfung aller Dateien. Akzeptanz: automatischer Restore-Test in Docker, Abweichung = Fehlschlag.
 
-**WP-H3 Datenschutz (M).** Auskunftsexport je Kontakt/Mandant, Löschablauf mit Aufbewahrungsprüfung, Löschung aus Suchindex. Abh.: K5, D5.
+**WP-H3 Datenschutz (M).** Auskunftsexport je Kontakt/Mandant, Löschablauf mit Aufbewahrungsprüfung, Löschung aus Suchindex. Abh.: K5, D5. Stand 31.12.2026: Löschen eines Kontakts entfernt alle Angaben (Karte 4251CA76); Auskunftsexport und Löschablauf je Mandant offen.
 
 **WP-H4 Update-/Swarm-Test (M).** Echter Swarm (nicht auf geteiltem Docker-Host): 2 Backend- + 2 Worker-Repliken, rollierendes Update mit Schemaänderung (Expand/Contract), Rollback, `/ready`-Verhalten, Job-Lease beim Verschieben. Akzeptanz: dokumentierter Lauf in `deploy/README.md`, keine verlorene Anfrage/Job.
 
@@ -327,6 +338,8 @@ Grundlage und Reihenfolge: `docs/PAPERLESS-ABLOESUNG.md`. Private Bestandsdaten 
 **WP-PA5 Ansichten und Massenbearbeitung (L).** Akzeptanz: AK-PA5-1 gespeicherte Ansichten je Nutzer/Mandant; PA5-2 Mehrfachauswahl mit Typ, Tags, Korrespondent, Papierkorb, mit `rev`-Konflikten je Dokument und Audit; PA5-3 E2E.
 
 *Status WP-PA5: umgesetzt. Backend `GET/POST dms/views`, `DELETE dms/views/{id}` (nur eigene Ansichten, Filter = Schlüssel der Übersichts-URL), `POST dms/documents/bulk` (Typ, Korrespondent, Tags hinzufügen/entfernen) und `POST dms/documents/bulk-trash`, je Dokument mit `rev` über den Einzelweg; Suchtreffer tragen `rev`. PWA: Ansichtsleiste über den Filtern, Auswahlkästchen und Bearbeitungsleiste in der Übersicht. Tests: `DMSViewsBulkTests` (AK-PA5-1/2), `views.test.ts`, Mock-E2E `e2e-mock/dms-views-bulk.spec.ts` (CI), echter E2E `e2e/dms-views-bulk.spec.ts` (AK-PA5-3, lokal mit echtem Backend, nicht in der CI). Offen: Teilen von Ansichten (Spalte `shared` aus dem Entwurf entfällt bis zum Bedarf).*
+
+**Karte 02AB965A Ordner (L).** *Status: Datenbank, Server und MCP umgesetzt.* Feste Ordner mit Unterordnern, automatische Ordner aus den gespeicherten Ansichten, Regeln „Absender → Ordner“, Bestand einmalig nach Tag, Typ, Speicherpfad oder Korrespondent ablegen mit Vorschau und Rückgängig, dieselbe Zuordnung beim Import, Ordner im Export (`docs/MODUL-DMS.md` 7.1). Offen: Oberfläche (Karte 62A39513).
 
 **WP-PA6 Lücken aus dem Probelauf (M–L).** Umfang erst nach PA3; je Lücke eigenes Akzeptanzkriterium.
 

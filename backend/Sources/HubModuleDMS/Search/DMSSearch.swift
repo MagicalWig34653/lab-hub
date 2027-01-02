@@ -15,6 +15,7 @@ struct DMSSearchHit: Content, Sendable {
     let doc_date: String?
     let document_type_id: UUID?
     let storage_path_id: UUID?
+    let folder_id: UUID?
     let correspondent_id: UUID?
     let asn: Int64?
     let status: String
@@ -53,8 +54,14 @@ struct DMSSearchPage: Content, Sendable {
     let facets: DMSFacets?
 }
 
+struct DMSSelectionItem: Content, Sendable {
+    let id: UUID
+    let rev: Int
+    let title: String
+}
+
 enum DMSSearch {
-    static let maxQueryLength = 200, maxTags = 10, facetLimit = 20
+    static let maxQueryLength = 200, facetLimit = 20
     /// Schwelle für `word_similarity` (Tippfehler). 0,35 erfasst einen Buchstabendreher in Wörtern ab ca. sieben Zeichen (siehe ADR 0005).
     static let trigramThreshold = "0.35"
     static let startMark = "\u{E000}", endMark = "\u{E001}"
@@ -74,6 +81,10 @@ enum DMSSearch {
         var ext = DMSDocuments.Filter()
         /// `sort` angegeben und nicht `relevance`: Sortierung nach Dokumentwert statt Relevanz.
         var sorted = false
+        /// Card 02AB965A: only the documents in the trash (an automatic folder can show them, the search route cannot).
+        var trashed = false
+        /// Further condition on `d` and `x` (subfolder of an automatic folder).
+        var extra: SQLQueryString?
         var page: HubPageRequest
 
         /// Operatoren der Websuche (Phrase, `-`, `or`) bedeuten exakte Treffer: der Tippfehler-Fallback bleibt dann aus.
@@ -108,7 +119,7 @@ enum DMSSearch {
         p.correspondentID = try uuid("correspondent_id")
         if let s: String = req.query["tag_id"] {
             let parts = s.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count <= maxTags, !parts.isEmpty else { throw DMSError.invalid("tag_id") }
+            guard !parts.isEmpty else { throw DMSError.invalid("tag_id") }
             p.tagIDs = try parts.map { guard let id = UUID(uuidString: $0) else { throw DMSError.invalid("tag_id") }; return id }
         }
         if let s: String = req.query["date_from"] { p.dateFrom = try DMSError.date(s, "date_from") }
@@ -120,6 +131,11 @@ enum DMSSearch {
 
     // MARK: SQL
 
+    /// Threshold of the typo search for the current transaction; needed before every statement with `hitsSQL`.
+    static func prepareFuzzy(on s: any SQLDatabase) async throws {
+        try await s.raw("SELECT set_config('pg_trgm.word_similarity_threshold', \(literal: trigramThreshold), true)").run()
+    }
+
     /// Gemeinsame Treffermenge `(id, score)`: Mandant, Papierkorb, Treffertest und Filter in einem Statement.
     static func hitsSQL(_ p: Params) -> SQLQueryString {
         let q = p.q, plain = p.q
@@ -130,14 +146,14 @@ enum DMSSearch {
             s = """
                 SELECT d.id, extract(epoch FROM d.created_at)::float8 AS score
                 FROM dms_documents d LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
-                WHERE d.tenant_id = \(bind: p.tenant) AND d.trashed_at IS NULL
+                WHERE d.tenant_id = \(bind: p.tenant) AND d.trashed_at \(unsafeRaw: p.trashed ? "IS NOT NULL" : "IS NULL")
                 """
         } else {
             s = """
                 SELECT d.id, (CASE WHEN d.search_tsv @@ \(tsq) THEN 1 + ts_rank_cd('{0.1, 0.2, 0.4, 1.0}', d.search_tsv, \(tsq), 32)
                                    ELSE word_similarity(\(bind: plain)::text, d.trgm_src) END)::float8 AS score
                 FROM dms_documents d LEFT JOIN dms_extractions x ON x.document_id = d.id AND x.tenant_id = d.tenant_id
-                WHERE d.tenant_id = \(bind: p.tenant) AND d.trashed_at IS NULL
+                WHERE d.tenant_id = \(bind: p.tenant) AND d.trashed_at \(unsafeRaw: p.trashed ? "IS NOT NULL" : "IS NULL")
                   AND (d.search_tsv @@ \(tsq) OR (\(bind: p.trigramActive)::boolean AND \(bind: plain)::text <% d.trgm_src))
                 """
         }
@@ -155,6 +171,7 @@ enum DMSSearch {
         if let d = p.dateFrom { s += " AND d.doc_date >= \(bind: d)::text::date" }
         if let d = p.dateTo { s += " AND d.doc_date <= \(bind: d)::text::date" }
         s += " \(DMSDocuments.extractionConditions(p.ext))"
+        if let extra = p.extra { s += extra }
         return s
     }
 
@@ -162,7 +179,7 @@ enum DMSSearch {
 
         try await db.transaction { tx in
             let s = try sql(tx)
-            try await s.raw("SELECT set_config('pg_trgm.word_similarity_threshold', \(literal: trigramThreshold), true)").run()
+            try await prepareFuzzy(on: s)
             let hits = hitsSQL(p)
             let q = p.q
             let tsq: SQLQueryString = "(websearch_to_tsquery('dms_german', \(bind: q)) || websearch_to_tsquery('dms_english', \(bind: q)))"
@@ -203,7 +220,7 @@ enum DMSSearch {
             let rows = try await s.raw("""
                 WITH hits AS (\(hits)),
                 \(pageSQL)
-                SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id,
+                SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id, d.folder_id,
                   (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
                      AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
                   d.asn, d.status, d.created_at, d.rev, d.source,
@@ -223,7 +240,7 @@ enum DMSSearch {
                 return DMSSearchHit(
                     id: id, title: try r.decode(column: "title", as: String.self), doc_date: try r.decode(column: "doc_date", as: String?.self),
                     document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
-                    correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
+                    folder_id: try r.decode(column: "folder_id", as: UUID?.self), correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
                     status: try r.decode(column: "status", as: String.self), created_at: iso(try r.decode(column: "created_at", as: Date.self)),
                     rev: Int(try r.decode(column: "rev", as: Int32.self)), score: try r.decode(column: "score", as: Double.self), snippet: try r.decode(column: "snippet", as: String?.self),
                     source: try r.decode(column: "source", as: String.self), open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self),
@@ -238,6 +255,17 @@ enum DMSSearch {
             var facets: DMSFacets?
             if p.facets { facets = try await facetsSQL(hits: hits, tenant: p.tenant, on: s) }
             return DMSSearchPage(items: page.items, next_cursor: page.next_cursor, total: total, facets: facets)
+        }
+    }
+
+    /// Every match of the search as a target for the bulk edit (id, rev) with its title: "select all" means all matches, not the loaded page.
+    static func selection(_ p: Params, on db: any Database) async throws -> [DMSSelectionItem] {
+        try await db.transaction { tx in
+            let s = try sql(tx)
+            try await prepareFuzzy(on: s)
+            return try await s.raw("WITH hits AS (\(hitsSQL(p))) SELECT d.id, d.rev, d.title FROM hits h JOIN dms_documents d ON d.id = h.id ORDER BY d.created_at DESC, d.id").all().map {
+                DMSSelectionItem(id: try $0.decode(column: "id", as: UUID.self), rev: Int(try $0.decode(column: "rev", as: Int32.self)), title: try $0.decode(column: "title", as: String.self))
+            }
         }
     }
 

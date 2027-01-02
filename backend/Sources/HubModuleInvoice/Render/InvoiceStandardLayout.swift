@@ -4,7 +4,7 @@
 
 enum InvoiceStandardLayout {
     static let key = "standard"
-    static let version = 1
+    static let version = 2
 
     static let template = #"""
     #let d = json("data.json")
@@ -40,7 +40,8 @@ enum InvoiceStandardLayout {
 
     // Logo (Dateiname kommt aus dem Code, nie vom Nutzer); bei `classic` steht es neben dem mittigen Briefkopf
     #let has-logo = L != none and L.at("logo", default: none) != none
-    #if has-logo and not classic {
+    #let beside = has-logo and L.logo.at("beside", default: false)
+    #if has-logo and not classic and not beside {
       align(if L.logo.align == "left" { left } else { right }, image(L.logo.file, width: L.logo.width * 1mm))
       v(3mm)
     }
@@ -62,6 +63,20 @@ enum InvoiceStandardLayout {
       #align(center, text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(" · ")))
       #line(length: 100%, stroke: 0.8pt + if L != none { rgb(L.accent) } else { black })
       #v(4mm)
+    ] else if beside [
+      // Logo of the tenant left of the letterhead, at most 25 mm high: the address keeps its place
+      #grid(
+        columns: (auto, 1fr), column-gutter: 8mm,
+        context {
+          let picture = image(L.logo.file, width: L.logo.width * 1mm)
+          if measure(picture).height > 25mm { image(L.logo.file, height: 25mm) } else { picture }
+        },
+        align(right)[
+          #text(size: 14pt, weight: "bold", ..accent)[#d.senderName] \
+          #text(size: 8pt, fill: luma(80), d.senderLines.map(entry => [#entry]).join(linebreak()))
+        ],
+      )
+      #v(6mm)
     ] else [
       #align(right)[
         #text(size: 14pt, weight: "bold", ..accent)[#d.senderName] \
@@ -111,10 +126,14 @@ enum InvoiceStandardLayout {
       ..d.rows.map(row => {
         if row.kind == "text" {
           (table.cell(colspan: d.columns.len(), align: left)[#row.text],)
+        } else if row.kind == "heading" {
+          // a heading of level two stays with the position below it
+          (table.header(level: 2, repeat: false, table.cell(colspan: d.columns.len(), align: left, inset: (top: 9pt), text(size: 1.1em, weight: "bold", ..accent)[#row.text])),)
         } else {
           row.cells.enumerate().map(((i, value)) => {
-            if d.columns.at(i).key == "description" and row.at("detail", default: none) != none {
-              [#value \ #text(size: 7.5pt, fill: luma(90))[#row.detail]]
+            let (more, detail) = (row.at("more", default: none), row.at("detail", default: none))
+            if d.columns.at(i).key == "description" and (more != none or detail != none) {
+              [#if more != none [#text(weight: "bold")[#value] \ #more] else [#value]#if detail != none [ \ #text(size: 7.5pt, fill: luma(90))[#detail]]]
             } else {
               [#value]
             }

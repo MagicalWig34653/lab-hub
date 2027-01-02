@@ -39,13 +39,13 @@
 	--sidebar: #f7fafa;
 	/* accent per user (WP-ST7): defaults for the LAB orange, overwritten at runtime by theme/theme.svelte.ts */
 	--ui-accent: #f4822f;
-	--ui-accent-foreground: #241003;
 	--ui-accent-ink: #a03f00;
 	--ui-accent-soft: #f4822f24;
 	--ring: var(--ui-accent-ink);
-	--primary: var(--ui-accent);
-	--primary-foreground: var(--ui-accent-foreground);
-	--primary-hover: color-mix(in srgb, var(--ui-accent) 90%, #fff);
+	/* buttons: darker than the accent, white words (card 805C373A) */
+	--primary: #cf4400;
+	--primary-foreground: #ffffff;
+	--primary-hover: #b63c00;
 	--shadow-card: 0 10px 22px -18px #12292d66;
 	--shadow-lift: 0 8px 12px -8px #12292d66;
 	--glass-sidebar: #f7fafab8;
@@ -124,7 +124,6 @@
 	--color-background: var(--background);
 	--color-sidebar: var(--sidebar);
 	--color-ui-accent: var(--ui-accent);
-	--color-ui-accent-foreground: var(--ui-accent-foreground);
 	--color-ui-accent-ink: var(--ui-accent-ink);
 	--color-ui-accent-soft: var(--ui-accent-soft);
 	--radius-sm: calc(var(--radius) * 0.6);
@@ -343,10 +342,10 @@
 	}
 }
 
-/* Phone: a focused field must scroll clear of the tab bar and the sticky totals above it (card 3388EE4C). */
+/* Phone: a focused field must scroll clear of the sticky totals at the bottom. */
 @media (max-width: 767px) {
 	html {
-		scroll-padding-bottom: 8rem;
+		scroll-padding-bottom: 5rem;
 	}
 }
 
@@ -402,7 +401,7 @@ textarea:focus,
 select:focus {
 	--line-size: 100%;
 }
-input:required:user-valid:not([type='checkbox'], [type='radio'], [type='number'], [type='date'], [type='file']) {
+input:required:user-valid:not([aria-invalid='true'], [type='checkbox'], [type='radio'], [type='number'], [type='date'], [type='file']) {
 	--tick-size: 14px;
 	padding-right: 2rem;
 }
@@ -423,7 +422,7 @@ select {
 }
 input:is([type='checkbox'], [type='radio'], [type='range']),
 progress {
-	accent-color: var(--ui-accent);
+	accent-color: var(--ui-accent-ink);
 }
 /* the glass of a running upload or import */
 progress {
@@ -438,11 +437,11 @@ progress::-webkit-progress-bar {
 	background: var(--muted);
 }
 progress::-webkit-progress-value {
-	background: var(--ui-accent);
+	background: var(--ui-accent-ink);
 	transition: width 0.16s linear;
 }
 progress::-moz-progress-bar {
-	background: var(--ui-accent);
+	background: var(--ui-accent-ink);
 }
 progress:indeterminate {
 	background: linear-gradient(90deg, transparent, var(--ui-accent), transparent) 0 0 / 40% 100% no-repeat var(--muted);
@@ -547,7 +546,7 @@ dialog:not([open]) {
 /* a working button: the liquid rises and sways, then a tick, or it drains when the work failed */
 [data-slot='button'][aria-busy='true'],
 [data-slot='button'][data-done='fail'] {
-	--liquid: color-mix(in srgb, #fff 40%, var(--ui-accent));
+	--liquid: var(--primary-hover);
 	background-image: linear-gradient(var(--liquid), var(--liquid));
 	background-repeat: no-repeat;
 	background-position: bottom;
@@ -747,6 +746,10 @@ input[type='checkbox']:not([role='switch']):indeterminate {
 	background-size:
 		0 0,
 		100% 45%;
+}
+/* a long table ticks all its boxes at once: without motion, one animation per row is too much for the tab */
+table.many-rows input[type='checkbox'] {
+	transition: none;
 }
 input[type='checkbox']:disabled {
 	opacity: 0.5;

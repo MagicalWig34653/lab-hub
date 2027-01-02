@@ -4,16 +4,20 @@ import Foundation
 // WP-K5: Ein- und Ausgabeformate der Kontakte. Felder in snake_case wie im Vertrag (contracts/openapi.yaml).
 
 package struct AddressDTO: Content, Sendable, Equatable {
-    var label: String?
-    var street: String?
-    var postal_code: String?
-    var city: String?
-    var country: String?
+    package var label: String?
+    package var street: String?
+    package var postal_code: String?
+    package var city: String?
+    package var country: String?
+    package init(label: String? = nil, street: String? = nil, postal_code: String? = nil, city: String? = nil, country: String? = nil) {
+        self.label = label; self.street = street; self.postal_code = postal_code; self.city = city; self.country = country
+    }
 }
 
 package struct EmailDTO: Content, Sendable, Equatable {
-    var email: String
-    var label: String?
+    package var email: String
+    package var label: String?
+    package init(email: String, label: String? = nil) { self.email = email; self.label = label }
 }
 
 package struct BankAccountDTO: Content, Sendable, Equatable {
@@ -26,18 +30,18 @@ package struct BankAccountDTO: Content, Sendable, Equatable {
 package struct ContactBody: Content, Sendable {
     package var kind: String?
     package var display_name: String?
-    var first_name: String?
-    var last_name: String?
-    var company_name: String?
-    var vat_id: String?
-    var is_customer: Bool?
-    var is_supplier: Bool?
+    package var first_name: String?
+    package var last_name: String?
+    package var company_name: String?
+    package var vat_id: String?
+    package var is_customer: Bool?
+    package var is_supplier: Bool?
     package var is_correspondent: Bool?
     package var note: String?
     package var addresses: [AddressDTO]?
-    var emails: [EmailDTO]?
-    var bank_accounts: [BankAccountDTO]?
-    var aliases: [String]?
+    package var emails: [EmailDTO]?
+    package var bank_accounts: [BankAccountDTO]?
+    package var aliases: [String]?
     package init(kind: String? = nil, display_name: String? = nil, first_name: String? = nil, last_name: String? = nil, company_name: String? = nil, vat_id: String? = nil, is_customer: Bool? = nil, is_supplier: Bool? = nil, is_correspondent: Bool? = nil, note: String? = nil, addresses: [AddressDTO]? = nil, emails: [EmailDTO]? = nil, bank_accounts: [BankAccountDTO]? = nil, aliases: [String]? = nil) {
         self.kind = kind; self.display_name = display_name; self.first_name = first_name; self.last_name = last_name; self.company_name = company_name; self.vat_id = vat_id; self.is_customer = is_customer; self.is_supplier = is_supplier; self.is_correspondent = is_correspondent; self.note = note; self.addresses = addresses; self.emails = emails; self.bank_accounts = bank_accounts; self.aliases = aliases
     }
@@ -45,32 +49,35 @@ package struct ContactBody: Content, Sendable {
 
 package struct DuplicateHint: Content, Sendable, Equatable {
     package let id: UUID
-    let display_name: String
+    package let display_name: String
     /// `vat_id` und/oder `iban`
-    let reasons: [String]
+    package let reasons: [String]
 }
 
 package struct ContactOut: Content, Sendable {
     package let id: UUID
     package let kind: String
-    let display_name: String
-    let first_name: String?
-    let last_name: String?
+    package let display_name: String
+    package let first_name: String?
+    package let last_name: String?
     let company_name: String?
-    let vat_id: String?
-    let is_customer: Bool
-    let is_supplier: Bool
-    let is_correspondent: Bool
-    let note: String?
-    let merged_into: UUID?
+    package let vat_id: String?
+    package let is_customer: Bool
+    package let is_supplier: Bool
+    package let is_correspondent: Bool
+    package let note: String?
+    package let merged_into: UUID?
     let created_at: String
     let updated_at: String
-    var addresses: [AddressDTO]?
-    var emails: [EmailDTO]?
-    var bank_accounts: [BankAccountDTO]?
+    /// Only in the list: city of the first address and the first e-mail address (the detail view has the full lists).
+    package var city: String?
+    package var email: String?
+    package var addresses: [AddressDTO]?
+    package var emails: [EmailDTO]?
+    package var bank_accounts: [BankAccountDTO]?
     var aliases: [String]?
     /// Nur bei Anlegen/Ändern: Hinweis auf mögliche Dubletten (nie ein Fehler, nie stilles Zusammenführen).
-    var duplicates: [DuplicateHint]?
+    package var duplicates: [DuplicateHint]?
 }
 
 package struct LinkOut: Content, Sendable {
@@ -80,7 +87,7 @@ package struct LinkOut: Content, Sendable {
     package let to_type: String
     package let to_id: UUID
     package let kind: String
-    let source: String
+    package let source: String
     let created_by: UUID?
     let created_at: String
     let removed_at: String?
@@ -109,9 +116,7 @@ struct MergeResult: Content, Sendable {
 }
 
 package enum ContactValidation {
-    package static func fail(_ field: String, _ code: String = "invalid") -> HubError {
-        HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: field, code: code)])
-    }
+    package static func fail(_ field: String, _ code: String = "invalid") -> HubError { HubError.invalid(field, code) }
 
     /// Leerer Text zählt als nicht gesetzt.
     package static func text(_ v: String?, _ field: String, max: Int = 200) throws -> String? {

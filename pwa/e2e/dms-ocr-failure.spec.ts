@@ -4,6 +4,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { openSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { addVirtualAuthenticator } from './virtual-authenticator';
+import { textPdf } from './scan-pdf';
 
 // WP-H17 (Codex finding 8): an OCR job that failed for good must leave a VISIBLE and RESTARTABLE error state, and a retry stays consistent.
 // Real backend, real Postgres, real worker process (`App worker --kinds dms.ocr`), no mocks. Run with scripts/e2e-dms-ocr-failure.sh
@@ -49,28 +50,6 @@ async function stopWorker() {
 	});
 }
 test.afterAll(stopWorker);
-
-/** One page with a real text layer (pdftotext path, no OCR tooling needed). */
-function textPdf(lines: string[]): Buffer {
-	const content = lines.map((l, i) => `BT /F1 14 Tf 72 ${760 - i * 24} Td (${l.replace(/[()\\]/g, '')}) Tj ET`).join('\n');
-	const objs = [
-		'<< /Type /Catalog /Pages 2 0 R >>',
-		'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-		'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-		`<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`,
-		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
-	];
-	let out = '%PDF-1.4\n';
-	const offsets: number[] = [];
-	objs.forEach((o, i) => {
-		offsets.push(Buffer.byteLength(out));
-		out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-	});
-	const xref = Buffer.byteLength(out);
-	out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
-	out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-	return Buffer.from(out, 'latin1');
-}
 
 /** Damaged file with a PDF header: pdfinfo refuses it, the handler fails permanently (`input_invalid`). */
 function damagedPdf(): Buffer {

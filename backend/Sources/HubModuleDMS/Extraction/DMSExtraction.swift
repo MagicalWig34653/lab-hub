@@ -84,9 +84,9 @@ struct DocumentFacts: Sendable {
         facts.filter { $0.type == type.rawValue }.sorted { ($0.confidence, -($0.source?.offset ?? 0)) > ($1.confidence, -($1.source?.offset ?? 0)) }.first
     }
 
-    /// Nur für Rechnungen (Art `invoice`); die Zuordnung der Fakten steht hier an einer Stelle.
+    /// Nur für Rechnungen und Gutschriften (Art `invoice`, `credit_note`); die Zuordnung der Fakten steht hier an einer Stelle.
     var invoice: InvoiceProfile? {
-        guard kind == .invoice else { return nil }
+        guard kind == .invoice || kind == .creditNote else { return nil }
         return InvoiceProfile(number: fact(.invoiceNumber)?.value, issue_date: fact(.date)?.value, due_date: fact(.dueDate)?.value, gross: fact(.amountGross)?.value,
                               net: fact(.amountNet)?.value, tax: fact(.amountTax)?.value,
                               currency: fact(.amountGross)?.currency ?? fact(.amountNet)?.currency, seller_name: fact(.seller)?.value, seller_iban: fact(.iban)?.value, seller_vat_id: fact(.vatID)?.value)
@@ -212,7 +212,8 @@ enum DMSExtraction {
         let row = DocRow(title: try d.decode(column: "title", as: String.self), docDate: try d.decode(column: "doc_date", as: String?.self), typeID: try d.decode(column: "document_type_id", as: UUID?.self),
                          filename: try d.decode(column: "filename", as: String?.self), sender: try d.decode(column: "sender", as: String?.self),
                          trashed: try d.decode(column: "trashed_at", as: Date?.self) != nil)
-        let result = DocumentExtractor.extract(ExtractionInput(text: text, subject: subject, sender: row.sender, filename: row.filename))
+        let known = try await DMSRecordFiling.facts(of: document, tenant: tenant, on: s)
+        let result = known ?? DocumentExtractor.extract(ExtractionInput(text: text, subject: subject, sender: row.sender, filename: row.filename))
         let sum = summary(result)
         let textHash = SHA256.hash(data: Data(text.utf8)).hexString
         let scores = result.scores.map { ["kind": $0.kind.rawValue, "score": String($0.score)] }
@@ -231,7 +232,7 @@ enum DMSExtraction {
                                              "extractor_version": String(ExtractionResult.version)],
                                       dedupKey: "\(document.uuidString.lowercased()):v\(ExtractionResult.version):\(textHash.prefix(16)):\(result.kind.rawValue):\(result.kindCertain)", on: s)
         var suggestions = 0
-        if !row.trashed { suggestions = try await suggest(result, row: row, document: document, tenant: tenant, ingestItem: ingestItem, on: s) }
+        if !row.trashed && known == nil { suggestions = try await suggest(result, row: row, document: document, tenant: tenant, ingestItem: ingestItem, on: s) }
         try await AuditLog.record(AuditEvent(action: rerun ? "dms.extraction.rerun" : "dms.extraction.completed", actor: actor, tenant: tenant, subjectType: "dms.document", subjectID: document.uuidString,
                                              meta: ["kind": .safe(result.kind.rawValue), "certain": .number(result.kindCertain ? 1 : 0), "facts": .number(Int64(result.facts.count)),
                                                     "suggestions": .number(Int64(suggestions)), "version": .number(Int64(ExtractionResult.version))], requestID: requestID), on: s)
@@ -266,13 +267,13 @@ enum DMSExtraction {
                           evidence: ev.merging(["offset": String(date.source?.offset ?? -1), "excerpt": date.source?.excerpt ?? ""]) { a, _ in a }))
         }
         let stem = row.filename.map { ($0 as NSString).deletingPathExtension }
-        if row.title == "Dokument" || row.title == stem.map({ String($0.prefix(300)) }) {
+        if row.title == "Dokument" || row.title == stem.map({ $0.prefixScalars(300) }) {
             var title: String?
             var reason = ""
             if r.kind == .invoice, let number = r.first(.invoiceNumber) {
                 title = ["Rechnung", r.first(.seller)?.value, number.value].compactMap { $0 }.joined(separator: " "); reason = "Titel aus Aussteller und Rechnungsnummer"
             } else if let t = r.first(.title) { title = t.value; reason = "Titel aus dem Betreff" }
-            if let title, let clean = try? DMSError.title(String(title.prefix(300))), clean != row.title {
+            if let title, let clean = try? DMSError.title(title.precomposedStringWithCanonicalMapping.prefixScalars(300)), clean != row.title {
                 list.append(C(kind: "title", value: ["title": clean], key: String(clean.prefix(400)), confidence: 0.6, reason: reason, evidence: ev))
             }
         }
@@ -298,6 +299,7 @@ enum DMSExtraction {
             guard let t = try await s.raw("SELECT text FROM dms_document_texts WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: document) ORDER BY version DESC LIMIT 1").first()
             else { throw HubError(.conflict, "conflict", detail: "no_text") }
             _ = try await run(document: document, tenant: tenant, text: try t.decode(column: "text", as: String.self), requestID: requestID, actor: actor, rerun: true, on: tx)
+            try await DMSImportStatus.settle(document, tenant: tenant, on: s)
             guard let f = try await loadFacts(document: document, tenant: tenant, on: s) else { throw DMSError.notFound }
             return out(f, detail: true)
         }
@@ -307,8 +309,11 @@ enum DMSExtraction {
 /// Gemeinsamer Textschritt von OCR-Handler und Mail-Aufnahme: Klassifikation (D3), dann Extraktion (D7). Eine Stelle, damit beide Wege gleich laufen.
 enum DMSTextStep {
     static func complete(item: UUID, document: UUID, tenant: UUID, text: String, requestID: String? = nil, on db: any Database) async throws {
+        // A filed record already carries what rules, contact matching and extraction would look for.
+        if try await DMSRecordFiling.facts(of: document, tenant: tenant, on: try sql(db)) != nil { return }
         try await DMSClassify.run(item: item, document: document, tenant: tenant, text: text, requestID: requestID, on: db)
         try await DMSExtraction.run(document: document, tenant: tenant, text: text, requestID: requestID, ingestItem: item, on: db)
+        try await DMSImportStatus.settle(document, tenant: tenant, on: try sql(db))
     }
 }
 
@@ -350,6 +355,7 @@ enum DMSExtractionQuery {
             guard raw == "true" || raw == "false" else { throw DMSError.invalid("has_open_suggestions") }
             f.hasOpenSuggestions = raw == "true"
         }
+        f.folder = try DMSFolderFilter.parse(req.query["folder_id"], subfolders: req.query["subfolders"])
         if let sort: String = req.query["sort"], !(allowRelevance && sort == "relevance") {
             guard ["created_at", "amount", "extracted_date", "due_date"].contains(sort) else { throw DMSError.invalid("sort") }
             f.sort = sort

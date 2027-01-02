@@ -37,11 +37,20 @@ extension DMSModule {
     }
 
     /// WP-PA1R: verwaiste Importläufe (Job endgültig gescheitert, Handler nie zu Ende gelaufen) schließen und das Token löschen.
+    /// Card DA824314: Quellen ohne offenen Auftrag wieder einplanen.
     /// WP-PA7: Prüflauf periodisch einplanen und abgelaufene Export-ZIPs entfernen (`DMSMaintenance.swift`).
     public func jobSweeps(environment: [String: String]) -> [String: JobSweep] {
         let verifyHours = DMSVerifySchedule.intervalHours(environment), exportDays = DMSExportExpiry.retentionDays(environment)
         let changeDays = DMSChangeFeed.retentionDays(environment)
-        return [DMSImport.kind: { s in try await DMSImport.sweepOrphans(s) },
+        let limits = DMSSourceLimits.base(environment: environment)
+        return [// Card 87B0610A: with the kind that reads the documents afterwards, so every worker that can finish them also files them.
+                DMSOCR.kind: { s in try await DMSRecordFiling.run(limits: limits, on: s) },
+                DMSMailPoll.kind: { s in try await DMSSources.requeueStalled(kind: .mail, on: s) },
+                DMSFolderScan.kind: { s in try await DMSSources.requeueStalled(kind: .folder, on: s) },
+                DMSImport.kind: { s in
+                    try await DMSImport.sweepOrphans(s)
+                    try await DMSImportFollowUp.run(on: s)
+                },
                 DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
                 DMSExport.advisorKind: { s in try await DMSExport.discardFailedAdvisorReports(on: s) },
                 DMSExport.kind: { s in

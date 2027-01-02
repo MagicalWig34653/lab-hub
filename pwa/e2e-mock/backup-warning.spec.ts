@@ -11,6 +11,7 @@ const dir = process.env.SCREENSHOT_DIR;
 const HOUR = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
 const failedVerify = { state: 'failed', failure: 'verify', interval_hours: 24, last_success_at: ago(30), last_failure_at: ago(1) };
+const failedLocalFile = { state: 'failed', failure: 'upload', interval_hours: 24, last_success_at: ago(1), upload: { state: 'failed', failure: 'local_file', at: ago(1) } };
 
 test.beforeEach(async ({ request }) => {
 	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
@@ -77,6 +78,61 @@ test('AK-BS-4 the operator is warned on every page about a failed test restore, 
 	await page.evaluate(() => localStorage.setItem('lh.locale', 'en'));
 	await page.reload();
 	await expect(warning).toContainText('Backup failed');
+});
+
+test('card 244456DD: a local file error names cause, next step and place on every page', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const warning = page.getByTestId('backup-warning');
+	await setBackup(page, failedLocalFile);
+	await page.reload();
+	await expect(warning).toContainText('Eine Datei auf deinem Server ließ sich nicht lesen oder schreiben');
+	await expect(warning).toContainText('in den Protokollen des Servers nachsehen');
+	await expect(warning).toContainText('Einstellungen → Sicherung');
+	await expectNoSeriousA11y(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+	// The status card of the backup page names the cause right below the hint, so the hint does not repeat it.
+	await page.goto('/settings/backup');
+	await expect(warning).toContainText('Am Ziel und an der Anmeldung liegt es nicht');
+	await expect(warning).not.toContainText('Einstellungen → Sicherung');
+
+	await page.evaluate(() => localStorage.setItem('lh.locale', 'en'));
+	await page.goto('/dashboard');
+	await expect(warning).toContainText('A file on your server could not be read or written');
+	await expect(warning).toContainText('in the server logs');
+	await expect(warning).toContainText('Settings → Backup');
+});
+
+test('card 7DBE565C: too little space names free, needed and missing space, low space warns before', async ({ page, context }) => {
+	const GB = 1024 ** 3;
+	await bootstrap(page, context);
+	const warning = page.getByTestId('backup-warning');
+	const low = page.getByTestId('backup-space-low');
+	const space = { state: 'short', place: 'shared', free_bytes: 3.2 * GB, needed_bytes: 9.7 * GB };
+	await setBackup(page, { state: 'failed', failure: 'space', interval_hours: 24, last_success_at: ago(30), last_failure_at: ago(1), space });
+	for (const path of ['/dashboard', '/settings/backup']) {
+		await page.goto(path);
+		await expect(warning).toContainText('Zu wenig Speicherplatz für die Sicherung');
+		await expect(warning).toContainText('auf der Festplatte des Servers: 3,2 GB frei, 9,7 GB nötig, es fehlen 6,5 GB');
+		await expect(warning).toContainText('Letzte gute Sicherung:');
+		await expect(warning).toContainText('läuft die Sicherung von selbst weiter');
+		await expect(low).toHaveCount(0);
+	}
+	await expect(page.getByTestId('backup-status')).not.toContainText('konnte nicht geschrieben werden');
+	await expectNoSeriousA11y(page);
+
+	await setBackup(page, { state: 'ok', interval_hours: 24, last_success_at: ago(1), space: { ...space, state: 'low', place: 'target', free_bytes: 12 * GB, needed_bytes: 15 * GB } });
+	await page.goto('/dashboard');
+	await expect(low).toContainText('Speicherplatz für Sicherungen wird knapp');
+	await expect(low).toContainText('Noch 12 GB frei im Ordner der Sicherungen auf dem Server, empfohlen sind mindestens 15 GB');
+	await expect(warning).toHaveCount(0);
+	await expectNoSeriousA11y(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+	await page.evaluate(() => localStorage.setItem('lh.locale', 'en'));
+	await page.reload();
+	await expect(low).toContainText('12 GB left in the backup folder on the server');
 });
 
 test('AK-BS-5 without operator rights, without a backup service and when the request fails there is no warning', async ({ page, context }) => {

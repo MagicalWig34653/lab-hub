@@ -1,5 +1,5 @@
 import { ApiError, problemFromResponse } from './errors';
-import type { components, paths } from './types';
+import type { components, operations, paths } from './types';
 
 export { ApiError } from './errors';
 
@@ -26,9 +26,12 @@ export type DmsDocumentSource = Schemas['DmsDocumentSource'];
 export type DmsCurrencyTotal = Schemas['DmsCurrencyTotal'];
 export type DmsStats = Schemas['DmsStats'];
 export type DmsSavedView = Schemas['DmsSavedView'];
+export type DmsFolder = Schemas['DmsFolder'];
 export type DmsSavedViewFilter = Schemas['DmsSavedViewFilter'];
 export type DmsBulkResult = Schemas['DmsBulkResult'];
 export type DmsBulkTarget = { id: string; rev: number };
+export type DmsSelectionItem = Schemas['DmsSelectionItem'];
+export type DmsOrigin = Schemas['DmsOrigin'];
 /** Changes of a bulk edit: `null` clears type or correspondent; tags are added or removed (WP-PA5). */
 export interface DmsBulkChanges {
 	document_type_id?: string | null;
@@ -40,12 +43,24 @@ export type DmsOperatorSettings = Schemas['DmsOperatorSettings'];
 export type DmsTenantSettings = Schemas['DmsTenantSettings'];
 export type Link = Schemas['Link'];
 export type Contact = Schemas['Contact'];
+export type InvoiceTakeover = Schemas['InvoiceTakeover'];
+export type InvoiceTakeoverReport = Schemas['InvoiceTakeoverReport'];
+export type ContactInput = Schemas['ContactInput'];
 export type InvoiceDocument = Schemas['InvoiceDocument'];
 export type InvoiceDocumentType = Schemas['InvoiceDocumentType'];
 export type InvoiceDocumentTypeInput = Schemas['InvoiceDocumentTypeInput'];
 export type InvoiceSeries = Schemas['InvoiceSeries'];
 export type InvoiceSeriesInput = Schemas['InvoiceSeriesInput'];
 export type InvoiceSettings = Schemas['InvoiceSettings'];
+export type InvoiceSettingsPatch = Schemas['InvoiceSettingsPatch'];
+export type InvoiceItem = Schemas['InvoiceItem'];
+/** Stock keeping comes later; the server keeps what is stored. */
+export type InvoiceItemInput = Omit<Schemas['InvoiceItemInput'], 'track_stock'>;
+export type InvoiceLayout = Schemas['InvoiceLayout'];
+export type InvoiceStandardLayout = Schemas['InvoiceStandardLayout'];
+export type InvoiceLayoutFont = Schemas['InvoiceLayoutFont'];
+export type InvoiceImportedLayoutParams = Schemas['InvoiceImportedLayoutParams'];
+export type InvoiceLayoutPatch = NonNullable<Ops['updateInvoiceLayout']['requestBody']>['content']['application/json'];
 export type InvoiceForeignOrder = Schemas['InvoiceForeignOrder'];
 export type InvoiceForeignOrderEvent = Schemas['InvoiceForeignOrderEvent'];
 export type InvoiceForeignOrderInput = Schemas['InvoiceForeignOrderInput'];
@@ -87,7 +102,17 @@ export type TenantModules = JsonOf<Ops['listTenantModules']['responses'][200]>;
 export type TenantModuleItem = TenantModules['items'][number];
 export type NavigationEntry = TenantModules['navigation'][number];
 export type TenantModuleState = JsonOf<Ops['setTenantModule']['responses'][200]>;
+export type InvitationPreview = JsonOf<Ops['lookupInvitation']['responses'][200]>;
+export type ManagedUser = Schemas['ManagedUser'];
+export type AccountLink = Schemas['AccountLink'];
+export type AccountEvent = Schemas['AccountEvent'];
+export type MyInvitation = Schemas['MyInvitation'];
+export type CompanyInvitation = Schemas['CompanyInvitation'];
 export type InvitationCreated = JsonOf<Ops['createInvitation']['responses'][201]>;
+export type Webhook = Schemas['Webhook'];
+export type WebhookDelivery = Schemas['WebhookDelivery'];
+type WebhookCreate = JsonOf<Ops['createWebhook']['requestBody']>;
+type WebhookCreated = JsonOf<Ops['createWebhook']['responses'][201]>;
 /** The contract declares `credential` as a free object (generated as Record<string, never>); we send the WebAuthn JSON. */
 type VerifyBody = Omit<Schemas['PasskeyVerifyRequest'], 'credential'> & { credential: { [key: string]: unknown } };
 
@@ -109,7 +134,9 @@ export function setSessionEndedHandler(handler: (() => void) | null): void {
 
 async function request<T>(method: Method, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
 	const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', ...extraHeaders };
-	if (body !== undefined) headers['Content-Type'] = 'application/json';
+	// a file goes as it is; the caller names its type where the server checks it
+	const file = body instanceof Blob;
+	if (body !== undefined) headers['Content-Type'] = file ? (extraHeaders['Content-Type'] ?? 'application/octet-stream') : 'application/json';
 	if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
 	let response: Response;
 	try {
@@ -117,7 +144,7 @@ async function request<T>(method: Method, path: string, body?: unknown, extraHea
 			method,
 			headers,
 			credentials: 'same-origin',
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : file ? body : JSON.stringify(body)
 		});
 	} catch {
 		throw new ApiError(0, 'network_error');
@@ -137,9 +164,12 @@ async function request<T>(method: Method, path: string, body?: unknown, extraHea
 
 /** Auth routes (WP-K1). Payload and response types come from contracts/openapi.yaml via src/lib/api/types.ts. */
 export const authApi = {
+	setup: () => request<{ needed: boolean }>('GET', '/auth/setup'),
 	bootstrapOptions: (body: Schemas['BootstrapOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/bootstrap/options', body),
 	bootstrapVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/bootstrap/verify', body),
+	/** What a one-time link leads to, without using it. */
+	lookupInvitation: (token: string) => request<InvitationPreview>('POST', '/auth/invitations/lookup', { invite_token: token }),
 	registerOptions: (body: Schemas['RegisterOptionsRequest']) =>
 		request<PasskeyOptionsResponse>('POST', '/auth/register/options', body),
 	registerVerify: (body: VerifyBody) => request<SessionResponse>('POST', '/auth/register/verify', body),
@@ -167,6 +197,8 @@ export const oauthApi = {
 	request: (id: string) => request<OAuthConsent>('GET', `/auth/oauth/requests/${id}`),
 	decide: (id: string, body: { approve: boolean; tenant_id?: string; scopes?: string[] }) => request<{ redirect_to: string }>('POST', `/auth/oauth/requests/${id}/decision`, body),
 	grants: () => request<{ items: OAuthGrant[] }>('GET', '/auth/oauth/grants'),
+	/** Only takes rights away; the answer lists what is left (nothing left = the connection has ended). */
+	withdrawScopes: (id: string, scopes: string[]) => request<{ scopes: string[] }>('PATCH', `/auth/oauth/grants/${id}`, { withdraw_scopes: scopes }),
 	revokeGrant: (id: string) => request<void>('DELETE', `/auth/oauth/grants/${id}`)
 };
 
@@ -176,6 +208,8 @@ export const meApi = {
 	revokePasskey: (id: string) => request<void>('DELETE', `/me/passkeys/${id}`),
 	recoveryCodeStatus: () => request<{ remaining: number }>('GET', '/me/recovery-codes'),
 	generateRecoveryCodes: () => request<{ codes: string[] }>('POST', '/me/recovery-codes'),
+	/** What the operator changed on the own account. */
+	accountEvents: () => request<{ items: AccountEvent[] }>('GET', '/me/account-events'),
 	// WP-ST7: accent colour of the own account
 	getPreferences: () => request<Preferences>('GET', '/me/preferences'),
 	updatePreferences: (body: Preferences) => request<Preferences>('PUT', '/me/preferences', body)
@@ -194,6 +228,26 @@ export const systemApi = {
 	runBackup: () => request<void>('POST', '/system/backup/run')
 };
 
+/** Accounts of the installation (card 093FA4B6): operator only. */
+export const usersApi = {
+	list: () => request<{ items: ManagedUser[] }>('GET', '/operator/users'),
+	/** `id`: the same request under the same id adds nobody twice, see `CreateOnce`. */
+	add: (body: { display_name: string; may_create_company: boolean }, id: string) => request<AccountLink>('POST', '/operator/users', { id, ...body }),
+	update: (id: string, body: { display_name?: string; may_create_company?: boolean; disabled?: boolean; is_operator?: boolean }) =>
+		request<ManagedUser>('PATCH', `/operator/users/${id}`, body),
+	link: (id: string) => request<AccountLink>('POST', `/operator/users/${id}/link`),
+	signOut: (id: string) => request<void>('POST', `/operator/users/${id}/sign-out`),
+	remove: (id: string) => request<void>('DELETE', `/operator/users/${id}`)
+};
+
+/** Invitations for the own account. */
+export const invitationsApi = {
+	mine: () => request<{ items: MyInvitation[] }>('GET', '/me/invitations'),
+	join: (token: string) => request<Schemas['TenantJoined']>('POST', '/me/invitations/join', { invite_token: token }),
+	accept: (id: string) => request<Schemas['TenantJoined']>('POST', `/me/invitations/${id}/accept`),
+	decline: (id: string) => request<void>('POST', `/me/invitations/${id}/decline`)
+};
+
 /** Installation-wide module switch (K3); `setInstalled` is allowed for the operator only. */
 export const operatorApi = {
 	modules: () => request<{ items: InstalledModule[] }>('GET', '/modules'),
@@ -210,6 +264,8 @@ export const operatorApi = {
 /** Tenant-scoped routes (WP-K2/K3): the tenant id is always part of the path. */
 export const tenantApi = {
 	list: () => request<{ items: TenantMembership[] }>('GET', '/tenants'),
+	/** The operator at any time, everybody else only without a company; the caller becomes the owner. */
+	create: (name: string) => request<TenantMembership>('POST', '/tenants', { name }),
 	get: (tenant: string) => request<TenantDetail>('GET', `/tenants/${tenant}`),
 	modules: (tenant: string) => request<TenantModules>('GET', `/tenants/${tenant}/modules`),
 	setModule: (tenant: string, module: string, enabled: boolean) =>
@@ -218,12 +274,23 @@ export const tenantApi = {
 	changeRole: (tenant: string, user: string, role: Role) =>
 		request<{ user_id: string; role: Role }>('PATCH', `/tenants/${tenant}/members/${user}`, { role }),
 	removeMember: (tenant: string, user: string) => request<void>('DELETE', `/tenants/${tenant}/members/${user}`),
-	invite: (tenant: string, body: { role?: Role; expires_in_hours?: number }) =>
+	/** Ends the own membership; the last owner stays. */
+	leave: (tenant: string) => request<void>('DELETE', `/tenants/${tenant}/membership`),
+	invitations: (tenant: string) => request<{ items: CompanyInvitation[] }>('GET', `/tenants/${tenant}/invitations`),
+	withdrawInvitation: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invitations/${id}`),
+	invite: (tenant: string, body: { handle?: string; role?: Role; expires_in_hours?: number }) =>
 		request<InvitationCreated>('POST', `/tenants/${tenant}/invitations`, body),
 	/** Document settings of the tenant (card 22D52A15): retention, upload size, text recognition; the quota is read-only. */
 	dmsSettings: (tenant: string) => request<DmsTenantSettings>('GET', `/tenants/${tenant}/dms/settings`),
 	updateDmsSettings: (tenant: string, body: { ocr_enabled?: boolean | null; max_upload_bytes?: number | null; retention_years?: number | null }) =>
 		request<DmsTenantSettings>('PUT', `/tenants/${tenant}/dms/settings`, body)
+};
+
+export const webhookApi = {
+	list: (tenant: string) => request<JsonOf<Ops['listWebhooks']['responses'][200]>>('GET', `/tenants/${tenant}/webhooks`),
+	create: (tenant: string, body: WebhookCreate) => request<WebhookCreated>('POST', `/tenants/${tenant}/webhooks`, body),
+	deliveries: (tenant: string, id: string) => request<JsonOf<Ops['listWebhookDeliveries']['responses'][200]>>('GET', `/tenants/${tenant}/webhooks/${id}/deliveries`),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/webhooks/${id}`)
 };
 
 type Query = Record<string, string | number | boolean | undefined | null>;
@@ -281,6 +348,8 @@ export interface SearchQuery {
 	cursor?: string | null;
 	limit?: number;
 	facets?: boolean;
+	/** Also return `total`, the number of all matches. */
+	count?: boolean;
 	document_type_id?: string;
 	correspondent_id?: string;
 	/** Comma separated tag ids; every tag must match. */
@@ -374,11 +443,16 @@ export const dmsApi = {
 	trash: (tenant: string, id: string, reason: string) =>
 		request<DmsDocument>('POST', `/tenants/${tenant}/dms/documents/${id}/trash`, { reason }),
 	restore: (tenant: string, id: string) => request<DmsDocument>('POST', `/tenants/${tenant}/dms/documents/${id}/restore`),
+	/** Every match of a search as a bulk target (id, rev) with its title; no page, no upper limit ("select all"). */
+	searchSelection: (tenant: string, query: SearchQuery) =>
+		request<{ items: DmsSelectionItem[] }>('GET', withQuery(`/tenants/${tenant}/dms/search/selection`, { ...query })),
 	/** WP-PA5: bulk edit and bulk trash; one result per document (rev conflicts only affect their document). */
 	bulkEdit: (tenant: string, documents: DmsBulkTarget[], changes: DmsBulkChanges) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk`, { documents, ...changes }),
 	bulkTrash: (tenant: string, documents: DmsBulkTarget[], reason: string) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk-trash`, { documents, reason }),
+	/** Folder tree of the company, parents first. */
+	folders: (tenant: string) => request<{ items: DmsFolder[] }>('GET', `/tenants/${tenant}/dms/folders`),
 	/** WP-PA5: saved views of the signed-in user. */
 	views: (tenant: string) => request<{ items: DmsSavedView[] }>('GET', `/tenants/${tenant}/dms/views`),
 	createView: (tenant: string, name: string, filter: DmsSavedViewFilter) =>
@@ -425,7 +499,17 @@ export const dmsAdminApi = {
 	acceptSuggestion: (tenant: string, id: string) => request<DmsSuggestion>('POST', `/tenants/${tenant}/dms/suggestions/${id}/accept`),
 	rejectSuggestion: (tenant: string, id: string) => request<DmsSuggestion>('POST', `/tenants/${tenant}/dms/suggestions/${id}/reject`),
 
-	rules: (tenant: string) => request<Page<DmsRule>>('GET', withQuery(`/tenants/${tenant}/dms/rules`, { limit: 200 })),
+	/** Every rule, page by page: the list must not end at the page limit of the server. */
+	rules: async (tenant: string) => {
+		const items: DmsRule[] = [];
+		let cursor: string | null | undefined;
+		do {
+			const page: Page<DmsRule> = await request<Page<DmsRule>>('GET', withQuery(`/tenants/${tenant}/dms/rules`, { limit: 200, cursor }));
+			items.push(...page.items);
+			cursor = page.next_cursor;
+		} while (cursor);
+		return { items };
+	},
 	createRule: (tenant: string, body: DmsRuleInput) => request<DmsRule>('POST', `/tenants/${tenant}/dms/rules`, body),
 	updateRule: (tenant: string, id: string, body: DmsRuleInput) => request<DmsRule>('PATCH', `/tenants/${tenant}/dms/rules/${id}`, body),
 	deleteRule: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/rules/${id}`),
@@ -442,7 +526,7 @@ export const dmsAdminApi = {
 	setRetention: (tenant: string, document: string, body: { legal_hold?: boolean; retention_until?: string }) =>
 		request<DmsRetention>('PATCH', `/tenants/${tenant}/dms/documents/${document}/retention`, body),
 	purge: (tenant: string, document: string) => request<DmsPurge>('POST', `/tenants/${tenant}/dms/documents/${document}/purge`),
-	deletionLog: (tenant: string) => request<{ items: DmsDeletionLogEntry[] }>('GET', `/tenants/${tenant}/dms/deletion-log`),
+	deletionLog: (tenant: string, cursor?: string | null) => request<Page<DmsDeletionLogEntry>>('GET', withQuery(`/tenants/${tenant}/dms/deletion-log`, { cursor })),
 
 	integrityRuns: (tenant: string) => request<{ items: DmsIntegrityRun[] }>('GET', `/tenants/${tenant}/dms/integrity-runs`),
 	integrityRun: (tenant: string, id: string) => request<DmsIntegrityRun>('GET', `/tenants/${tenant}/dms/integrity-runs/${id}`),
@@ -477,7 +561,14 @@ export interface DmsSourceTest {
 	unseen?: number;
 	error?: string;
 }
-export type DmsSourcePatch = Partial<Pick<DmsSourceInput, 'name' | 'config' | 'password' | 'enabled'>>;
+export type DmsSourcePatch = Partial<Pick<DmsSourceInput, 'name' | 'config' | 'password' | 'enabled' | 'include_existing_mails'>>;
+/** Folders of a mail server, and whether it keeps colours. Without `password` the stored one of `source` is used, for its own connection only. */
+export interface MailFolders {
+	ok: boolean;
+	folders?: { name: string; delimiter?: string | null }[];
+	colors?: boolean;
+	error?: string;
+}
 
 export const dmsSourcesApi = {
 	list: (tenant: string) => request<{ items: DmsSource[] }>('GET', `/tenants/${tenant}/dms/sources`),
@@ -485,6 +576,7 @@ export const dmsSourcesApi = {
 	update: (tenant: string, id: string, body: DmsSourcePatch) => request<DmsSource>('PATCH', `/tenants/${tenant}/dms/sources/${id}`, body),
 	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/sources/${id}`),
 	run: (tenant: string, id: string) => request<DmsSource>('POST', `/tenants/${tenant}/dms/sources/${id}/run`),
+	mailFolders: (tenant: string, body: { source?: string; host: string; port: number; username: string; password?: string }) => request<MailFolders>('POST', `/tenants/${tenant}/dms/sources/mail-folders`, body),
 	test: (tenant: string, id: string) => request<DmsSourceTest>('POST', `/tenants/${tenant}/dms/sources/${id}/test`)
 };
 
@@ -513,11 +605,27 @@ export const linkApi = {
 };
 
 export const contactApi = {
-	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' } = {}) =>
-		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query }))
+	list: (tenant: string, query: { q?: string; limit?: number; cursor?: string | null; role?: 'customer' | 'supplier' | 'non_customer'; sort?: 'created' | 'name' } = {}) =>
+		request<{ items: Contact[]; next_cursor: string | null }>('GET', withQuery(`/tenants/${tenant}/contacts`, { ...query })),
+	/** Every contact by name, page by page: a selection list must not end at the page limit of the server. */
+	all: async (tenant: string, role?: 'supplier') => {
+		const items: Contact[] = [];
+		let cursor: string | null = null;
+		do {
+			const page: { items: Contact[]; next_cursor: string | null } = await contactApi.list(tenant, { role, sort: 'name', limit: 200, cursor });
+			items.push(...page.items);
+			cursor = page.next_cursor;
+		} while (cursor);
+		return items;
+	},
+	get: (tenant: string, id: string) => request<Contact>('GET', `/tenants/${tenant}/contacts/${id}`),
+	/** `key`: the same request under the same key creates nothing twice, see `CreateOnce`. */
+	create: (tenant: string, input: ContactInput, key: string) => request<Contact>('POST', `/tenants/${tenant}/contacts`, input, { 'Idempotency-Key': key }),
+	update: (tenant: string, id: string, input: ContactInput) => request<Contact>('PATCH', `/tenants/${tenant}/contacts/${id}`, input),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/contacts/${id}`)
 };
 
-/** Invoice master data (WP-R1 routes): number series and document types; the settings only for the abbreviation in number examples. */
+/** Invoice master data (WP-R1 routes): number series, document types and the sender data (`settings`). */
 export const invoiceMasterApi = {
 	series: (tenant: string) => request<{ items: InvoiceSeries[] }>('GET', `/tenants/${tenant}/invoice/series`),
 	createSeries: (tenant: string, input: InvoiceSeriesInput) => request<InvoiceSeries>('POST', `/tenants/${tenant}/invoice/series`, input),
@@ -528,7 +636,53 @@ export const invoiceMasterApi = {
 	updateType: (tenant: string, id: string, input: Partial<InvoiceDocumentTypeInput>) =>
 		request<InvoiceDocumentType>('PATCH', `/tenants/${tenant}/invoice/document-types/${id}`, input),
 	deleteType: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/invoice/document-types/${id}`),
-	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`)
+	settings: (tenant: string) => request<InvoiceSettings>('GET', `/tenants/${tenant}/invoice/settings`),
+	/** Changes only the given fields; `null` clears one. */
+	updateSettings: (tenant: string, input: InvoiceSettingsPatch) => request<InvoiceSettings>('PATCH', `/tenants/${tenant}/invoice/settings`, input),
+	/** Customers and articles of another program; `dry_run` only shows what would happen. */
+	takeOver: (tenant: string, input: InvoiceTakeover) => request<InvoiceTakeoverReport>('POST', `/tenants/${tenant}/invoice/takeover`, input)
+};
+
+/** Articles that documents take their lines from (card 3FC0EF22). */
+const itemBase = (tenant: string) => `/tenants/${tenant}/invoice/items`;
+export const invoiceItemApi = {
+	list: (tenant: string, query: { q?: string; active?: boolean } = {}) =>
+		request<{ items: InvoiceItem[]; has_more: boolean }>('GET', withQuery(itemBase(tenant), { ...query })),
+	get: (tenant: string, id: string) => request<InvoiceItem>('GET', `${itemBase(tenant)}/${id}`),
+	create: (tenant: string, input: InvoiceItemInput, key: string) => request<InvoiceItem>('POST', itemBase(tenant), input, { 'Idempotency-Key': key }),
+	update: (tenant: string, id: string, input: Partial<InvoiceItemInput>) => request<InvoiceItem>('PATCH', `${itemBase(tenant)}/${id}`, input),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `${itemBase(tenant)}/${id}`)
+};
+
+/** Invoice layouts: import, logo, fonts, preview with invented data, layout for new invoices. */
+const layoutBase = (tenant: string) => `/tenants/${tenant}/invoice/layouts`;
+export const invoiceLayoutApi = {
+	list: (tenant: string) => request<{ items: InvoiceLayout[]; standard: InvoiceStandardLayout }>('GET', layoutBase(tenant)),
+	standard: (tenant: string) => request<InvoiceStandardLayout>('GET', `${layoutBase(tenant)}/standard`),
+	/** `null` takes the logo out. */
+	setStandardLogo: (tenant: string, sha256: string | null) => request<InvoiceStandardLayout>('PATCH', `${layoutBase(tenant)}/standard`, { logo_sha256: sha256 }),
+	previewStandard: (tenant: string) => request<{ id: string; expires_at: string }>('POST', `${layoutBase(tenant)}/standard/preview`),
+	get: (tenant: string, id: string) => request<InvoiceLayout>('GET', `${layoutBase(tenant)}/${id}`),
+	importFile: (tenant: string, file: Blob) => request<InvoiceLayout>('POST', `${layoutBase(tenant)}/import`, new Blob([file])),
+	update: (tenant: string, id: string, patch: InvoiceLayoutPatch) => request<InvoiceLayout>('PATCH', `${layoutBase(tenant)}/${id}`, patch),
+	remove: (tenant: string, id: string) => request<void>('DELETE', `${layoutBase(tenant)}/${id}`),
+	uploadLogo: (tenant: string, file: Blob) => request<{ sha256: string }>('POST', `${layoutBase(tenant)}/logos`, file, { 'Content-Type': file.type }),
+	fonts: (tenant: string) => request<{ items: InvoiceLayoutFont[] }>('GET', `${layoutBase(tenant)}/fonts`),
+	uploadFont: (tenant: string, file: Blob) => request<InvoiceLayoutFont>('POST', `${layoutBase(tenant)}/fonts`, new Blob([file])),
+	removeFont: (tenant: string, sha256: string) => request<void>('DELETE', `${layoutBase(tenant)}/fonts/${sha256}`),
+	/** `null`: back to the standard layout. */
+	setDefault: (tenant: string, id: string | null) => request<void>('PUT', `/tenants/${tenant}/invoice/layout-assignments/invoice`, { layout_id: id }),
+	exportUrl: (tenant: string, id: string) => `${BASE}${layoutBase(tenant)}/${id}/export`,
+	preview: (tenant: string, id: string) => request<{ id: string; expires_at: string }>('POST', `${layoutBase(tenant)}/${id}/preview`),
+	/** The finished PDF, or `null` while it is being made. */
+	async previewPdf(tenant: string, previewId: string): Promise<Blob | null> {
+		const response = await fetch(invoiceLayoutApi.previewUrl(tenant, previewId), { credentials: 'same-origin' });
+		if (response.ok) return response.blob();
+		const error = await problemFromResponse(response);
+		if (error.code === 'render_pending') return null;
+		throw error;
+	},
+	previewUrl: (tenant: string, previewId: string) => `${BASE}/tenants/${tenant}/invoice/previews/${previewId}`
 };
 
 /** `rev` for If-Match; without it the server does not check. */
@@ -536,7 +690,7 @@ const ifMatch = (rev: number | undefined): Record<string, string> => (rev === un
 
 /** Invoice documents (WP-R2/R3 routes, WP-F6a slice): list, read, create a draft, finalize, convert. Amounts are decimal strings; the server calculates. */
 export interface InvoiceLineInput {
-	kind: 'item' | 'text';
+	kind: 'item' | 'text' | 'heading';
 	description: string;
 	quantity?: string;
 	unit_price?: string;
@@ -549,6 +703,9 @@ export interface InvoiceLineInput {
 }
 
 export type InvoiceCalculation = Schemas['InvoiceCalculation'];
+export type InvoiceBalance = Schemas['InvoiceBalance'];
+export type InvoiceDocumentLink = Schemas['InvoiceDocumentLink'];
+export type InvoiceRecordPaymentInput = Schemas['InvoiceRecordPaymentInput'];
 /** State of the server-rendered PDF of a final document (WP-R6). */
 export type InvoicePdfState = 'ready' | 'pending' | 'failed' | 'not_started';
 
@@ -557,25 +714,38 @@ export interface InvoiceDocumentInput {
 	contact_id: string;
 	issue_date: string;
 	delivery_date?: string | null;
+	delivery_period?: 'day' | 'month';
+	header_text?: string | null;
+	footer_text?: string | null;
 	note?: string | null;
 	lines: InvoiceLineInput[];
 }
 
 export const invoiceApi = {
 	openItemsSummary: (tenant: string) => request<InvoiceOpenItemsSummary>('GET', `/tenants/${tenant}/invoice/open-items/summary`),
-	openItems: (tenant: string, filter: OpenItemFilter) => request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/open-items`, { filter })),
+	openItems: (tenant: string, filter: OpenItemFilter) =>
+		request<operations['listInvoiceOpenItems']['responses'][200]['content']['application/json']>('GET', withQuery(`/tenants/${tenant}/invoice/open-items`, { filter })),
 	types: (tenant: string) => request<{ items: InvoiceDocumentType[] }>('GET', `/tenants/${tenant}/invoice/document-types`),
 	list: (tenant: string, query: { kind?: string; status?: string } = {}) =>
-		request<{ items: InvoiceDocument[] }>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
+		request<operations['listInvoiceDocuments']['responses'][200]['content']['application/json']>('GET', withQuery(`/tenants/${tenant}/invoice/documents`, { ...query })),
 	get: (tenant: string, id: string) => request<InvoiceDocument>('GET', `/tenants/${tenant}/invoice/documents/${id}`),
-	create: (tenant: string, input: InvoiceDocumentInput) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input),
-	finalize: (tenant: string, id: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize`, {}),
+	/** `key`: the same request under the same key creates nothing twice, see `CreateOnce`. */
+	create: (tenant: string, input: InvoiceDocumentInput, key: string) => request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents`, input, { 'Idempotency-Key': key }),
+	/** `rev`: the version on the screen goes into If-Match; if the draft changed since, the server answers 412 and it stays a draft. */
+	finalize: (tenant: string, id: string, rev: number, allowWithoutEInvoice: boolean) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/finalize?allow_without_einvoice=${allowWithoutEInvoice}`, {}, ifMatch(rev)),
 	/** Replaces the given fields of a draft; `rev` goes into If-Match, a concurrent change answers 412. */
 	update: (tenant: string, id: string, patch: Partial<InvoiceDocumentInput>, rev?: number) =>
 		request<InvoiceDocument>('PATCH', `/tenants/${tenant}/invoice/documents/${id}`, patch, ifMatch(rev)),
+	/** Only a draft can be deleted; `rev` goes into If-Match, a concurrent change answers 412. */
+	removeDraft: (tenant: string, id: string, rev?: number) => request<void>('DELETE', `/tenants/${tenant}/invoice/documents/${id}`, undefined, ifMatch(rev)),
 	/** Totals of a draft with unsaved lines, calculated by the server like on save and finalize; writes nothing. */
 	calculate: (tenant: string, id: string, lines: InvoiceLineInput[]) =>
 		request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/${id}/calculate`, { lines }),
+	/** Totals of a document that is not stored yet. */
+	calculateNew: (tenant: string, lines: InvoiceLineInput[]) => request<InvoiceCalculation>('POST', `/tenants/${tenant}/invoice/documents/calculate`, { lines }),
+	/** PDF of a draft as it would look after finalizing; fetched with `invoiceLayoutApi.previewPdf`. */
+	preview: (tenant: string, id: string) => request<{ id: string; expires_at: string }>('POST', `/tenants/${tenant}/invoice/documents/${id}/preview`, {}),
 	pdfUrl: (tenant: string, id: string, disposition: 'inline' | 'attachment') =>
 		`${BASE}/tenants/${tenant}/invoice/documents/${id}/pdf?disposition=${disposition}`,
 	async pdfState(tenant: string, id: string): Promise<InvoicePdfState> {
@@ -591,8 +761,29 @@ export const invoiceApi = {
 		throw error;
 	},
 	render: (tenant: string, id: string) => request<{ status: 'ready' | 'pending' }>('POST', `/tenants/${tenant}/invoice/documents/${id}/render`, {}),
-	convert: (tenant: string, id: string, documentTypeId: string) =>
-		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId })
+	/** The key makes a repeated request (weak network) one draft; the same for a credit note. */
+	convert: (tenant: string, id: string, documentTypeId: string, key: string) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/convert`, { document_type_id: documentTypeId }, { 'Idempotency-Key': key }),
+	creditNote: (tenant: string, id: string, documentTypeId: string, key: string) =>
+		request<InvoiceDocument>('POST', `/tenants/${tenant}/invoice/documents/${id}/credit-note`, { document_type_id: documentTypeId }, { 'Idempotency-Key': key }),
+	links: (tenant: string, id: string) => request<{ items: InvoiceDocumentLink[] }>('GET', `/tenants/${tenant}/invoice/documents/${id}/links`),
+	balance: (tenant: string, id: string) => request<InvoiceBalance>('GET', `/tenants/${tenant}/invoice/documents/${id}/balance`),
+	/** Payment and allocation in one step, on a credit note a refund to the customer; the key makes a repeated request (weak network) one payment. */
+	recordPayment: (tenant: string, id: string, input: InvoiceRecordPaymentInput, key: string) =>
+		request<InvoiceBalance>('POST', `/tenants/${tenant}/invoice/documents/${id}/payments`, input, { 'Idempotency-Key': key }),
+	takeBackPayment: (tenant: string, id: string, payment: string) => request<InvoiceBalance>('DELETE', `/tenants/${tenant}/invoice/documents/${id}/payments/${payment}`),
+	eInvoiceUrl: (tenant: string, id: string, format: 'facturx' | 'xrechnung') => `${BASE}/tenants/${tenant}/invoice/documents/${id}/e-invoice?format=${format}`,
+	/** What the e-invoice of a rendered document lacks (field names of the server), or null when it is there. */
+	async eInvoiceGaps(tenant: string, id: string, format: 'facturx' | 'xrechnung'): Promise<string[] | null> {
+		const response = await fetch(invoiceApi.eInvoiceUrl(tenant, id, format), { credentials: 'same-origin' });
+		if (response.ok) {
+			void response.body?.cancel();
+			return null;
+		}
+		const error = await problemFromResponse(response);
+		if (error.code === 'xml_unavailable') return error.fieldErrors.map((f) => f.field);
+		throw error;
+	}
 };
 
 /** Foreign orders (WP-FA1): kanban data, history, traffic light. `rev` goes into If-Match so that a second, concurrent change gets a 412 instead of overwriting. */

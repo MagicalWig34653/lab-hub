@@ -71,7 +71,7 @@ validate() { # validate NAME WERT -> Fehlertext oder leer
   case "$n" in
     PUBLIC_URL) [[ "$v" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || echo "Form http(s)://name[:port] ohne Pfad" ;;
     WEBAUTHN_RP_ID|DB_HOST) [[ "$v" =~ ^[A-Za-z0-9.-]+$ ]] || echo "Host-Name ohne Schema und Port" ;;
-    *_ENABLED|*_VERIFY|DMS_ALLOW_INTERNAL_TARGETS) [[ "$v" =~ ^(true|false)$ ]] || echo "true oder false" ;;
+    *_ENABLED|*_VERIFY|*_ALLOW_INTERNAL_TARGETS) [[ "$v" =~ ^(true|false)$ ]] || echo "true oder false" ;;
     OBJECT_STORE) [[ "$v" =~ ^(db|fs|s3)$ ]] || echo "db, fs oder s3" ;;
     S3_ENDPOINT) s3_valid_endpoint "$v" || echo "$S3_ENDPOINT_HINT" ;;
     S3_BUCKET) s3_valid_bucket "$v" || echo "$S3_BUCKET_HINT" ;;
@@ -140,7 +140,7 @@ if [ "${#CHANGES[@]}" = 0 ] && [ "${#SECRETS[@]}" = 0 ] && [ "$SHOW" = 0 ] && [ 
   say "LAB hub – Einstellungen ($ENV_FILE)"
   say "Eingabe leer lassen = Wert behalten, '-' = Wert entfernen (Standard gilt)."
   for n in OBJECT_STORE S3_ENDPOINT S3_BUCKET S3_REGION PUBLIC_URL TRUSTED_PROXIES DMS_OCR_ENABLED DMS_MAIL_HOST_ALLOWLIST DMS_MAIL_PORT_ALLOWLIST \
-           DMS_IMPORT_HOST_ALLOWLIST DMS_FOLDER_SOURCE DMS_IMPORT_SOURCE DMS_TENANT_QUOTA_BYTES PWA_HSTS_MAX_AGE; do
+           DMS_IMPORT_HOST_ALLOWLIST DMS_FOLDER_SOURCE DMS_IMPORT_SOURCE DMS_TENANT_QUOTA_BYTES PWA_HSTS_MAX_AGE WEBHOOK_ALLOW_INTERNAL_TARGETS; do
     case " $ALLOWED " in *" $n "*) ;; *) continue ;; esac
     case "$n" in S3_*) [ "$(effective OBJECT_STORE)" = s3 ] || continue ;; esac
     cur="$(get "$n")"

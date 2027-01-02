@@ -1,6 +1,6 @@
-# WP-ST8: Release bei einem Tag v*: erst die vollständige CI (ci.yml), dann ein GitHub-Release mit erzeugten Notizen,
+# WP-ST8: Release bei einem Tag v*: erst die vollständige CI (ci.yml, baut und veröffentlicht auch die Images), dann ein GitHub-Release mit erzeugten Notizen,
 # Quellcode-Archiv (AGPL), API-Vertrag, Drittanbieter-Hinweisen, Deploy-Paket (Inhalt des Branches deploy) und SHA256SUMS.
-# Die Images desselben Tags baut docker.yml. Publizierender Workflow: Ausnahme in scripts/check-workflows.sh. Doku: docs/DEPLOYMENT.md.
+# Publizierender Workflow: Ausnahme in scripts/check-workflows.sh. Doku: docs/DEPLOYMENT.md.
 name: Release
 
 on:
@@ -20,6 +20,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
+      packages: write
 
   release:
     name: GitHub-Release
@@ -27,6 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      packages: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ github.ref_name }}
@@ -40,6 +42,13 @@ jobs:
           git archive --format=tar.gz --prefix="lab-hub-${TAG}/" -o "dist/lab-hub-${TAG}-source.tar.gz" "$TAG"
           cp contracts/openapi.yaml "dist/openapi-${TAG}.yaml"
           cp legal/THIRD-PARTY-NOTICES.md "dist/THIRD-PARTY-NOTICES-${TAG}.md"
+          # Licence texts, package lists and source notice exactly as shipped, taken from the images of this tag
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lab-hub:${TAG#v}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/export-image-licenses.sh "$RUNNER_TEMP/lab-hub-licenses-${TAG}" \
+            "api-amd64=${image}@linux/amd64" "api-arm64=${image}@linux/arm64" \
+            "worker-amd64=${image}-worker@linux/amd64" "worker-arm64=${image}-worker@linux/arm64"
+          tar -C "$RUNNER_TEMP" -czf "dist/lab-hub-licenses-${TAG}.tar.gz" "lab-hub-licenses-${TAG}"
           LH_DEPLOY_SRC="$TAG" scripts/sync-deploy-branch.sh --export "$RUNNER_TEMP/deploy"
           tar -C "$RUNNER_TEMP/deploy" -czf "dist/lab-hub-deploy-${TAG}.tar.gz" --transform "s,^\.,lab-hub-deploy-${TAG}," .
           (cd dist && sha256sum ./* > SHA256SUMS)
@@ -55,11 +64,25 @@ jobs:
           \`ghcr.io/${owner}/lab-hub:${TAG#v}\` und \`ghcr.io/${owner}/lab-hub:${TAG#v}-worker\`.
           Betrieb: \`lab-hub-deploy-${TAG}.tar.gz\` (Stack, setup.sh, settings.sh, update.sh, Doku) oder Branch \`deploy\`;
           Update einer Installation: \`deploy/swarm/update.sh --tag ${TAG#v}\` (Compose: \`deploy/update.sh --image ghcr.io/${owner}/lab-hub:${TAG#v}\`).
-          API-Vertrag: \`openapi-${TAG}.yaml\`. Lizenztexte der Abhängigkeiten: \`THIRD-PARTY-NOTICES-${TAG}.md\`.
+          API-Vertrag: \`openapi-${TAG}.yaml\`. Lizenztexte aller ausgelieferten Pakete, Paketlisten und Quellhinweis: \`lab-hub-licenses-${TAG}.tar.gz\`
+          (in den Images unter \`/usr/share/doc/lab-hub/\`); Erläuterungen: \`THIRD-PARTY-NOTICES-${TAG}.md\`.
 
           NOTES
       - name: Release anlegen
         run: |
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" dist/*
+          assets=(dist/*)
+          # A release or draft made by hand for this tag: keep its title, notes and draft state, add the files.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+            body=$(gh release view "$TAG" --json body --jq .body)
+            body=${body//$'\r'/}
+            if ! grep -qxF -- "$(head -n 1 "$RUNNER_TEMP/notes.md")" <<<"$body"; then
+              { [ -z "$body" ] || printf '%s\n\n' "$body"; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/notes-merged.md"
+              gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes-merged.md"
+            fi
+            [ ${#flags[@]} -eq 0 ] || gh release edit "$TAG" "${flags[@]}"
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" "${assets[@]}"
+          fi

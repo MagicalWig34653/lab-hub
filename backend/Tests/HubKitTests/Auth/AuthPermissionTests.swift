@@ -14,7 +14,7 @@ final class AuthPermissionTests: AuthTestCase {
         ("POST", "/api/v1/auth/bootstrap/options", .open), ("POST", "/api/v1/auth/bootstrap/verify", .open),
         ("POST", "/api/v1/auth/register/options", .open), ("POST", "/api/v1/auth/register/verify", .open),
         ("POST", "/api/v1/auth/login/options", .open), ("POST", "/api/v1/auth/login/verify", .open),
-        ("POST", "/api/v1/auth/recovery/login", .open),
+        ("POST", "/api/v1/auth/recovery/login", .open), ("GET", "/api/v1/auth/setup", .open),
         ("GET", "/api/v1/auth/session", .anySession), ("POST", "/api/v1/auth/logout", .anySession), ("POST", "/api/v1/auth/logout-all", .anySession),
         ("POST", "/api/v1/me/passkeys/options", .anySession), ("POST", "/api/v1/me/passkeys/verify", .anySession),
         ("GET", "/api/v1/auth/sessions", .normalSession), ("DELETE", "/api/v1/auth/sessions/{id}", .normalSession),
@@ -26,7 +26,7 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/auth/api-tokens", .normalSession), ("POST", "/api/v1/auth/api-tokens", .normalSession), ("DELETE", "/api/v1/auth/api-tokens/{token}", .normalSession),
         // Karte 7D0C2DE4: Zustimmung und Freigaben der KI-Clients (OAuth; nur Sitzung, Details in OAuthTests)
         ("GET", "/api/v1/auth/oauth/requests/{id}", .normalSession), ("POST", "/api/v1/auth/oauth/requests/{id}/decision", .normalSession),
-        ("GET", "/api/v1/auth/oauth/grants", .normalSession), ("DELETE", "/api/v1/auth/oauth/grants/{id}", .normalSession),
+        ("GET", "/api/v1/auth/oauth/grants", .normalSession), ("PATCH", "/api/v1/auth/oauth/grants/{id}", .normalSession), ("DELETE", "/api/v1/auth/oauth/grants/{id}", .normalSession),
         // WP-AB1: Geräteanmeldung der Modul-Apps (Code und Liste nur Sitzung, Tausch offen, `current` nur Gerätetoken; Details in DeviceLoginTests)
         ("POST", "/api/v1/auth/device-codes", .normalSession), ("GET", "/api/v1/auth/devices", .normalSession),
         ("DELETE", "/api/v1/auth/devices/{device}", .normalSession), ("POST", "/api/v1/auth/device-tokens", .open),
@@ -36,6 +36,14 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/tenants/{tenant}", .tenant), ("GET", "/api/v1/tenants/{tenant}/members", .tenant),
         ("PATCH", "/api/v1/tenants/{tenant}/members/{user}", .tenant), ("DELETE", "/api/v1/tenants/{tenant}/members/{user}", .tenant),
         ("POST", "/api/v1/tenants/{tenant}/invitations", .tenant),
+        // Card 093FA4B6: accounts, own invitations, leaving a company
+        ("POST", "/api/v1/auth/invitations/lookup", .open),
+        ("GET", "/api/v1/operator/users", .operator), ("POST", "/api/v1/operator/users", .operator), ("PATCH", "/api/v1/operator/users/{user}", .operator),
+        ("DELETE", "/api/v1/operator/users/{user}", .operator), ("POST", "/api/v1/operator/users/{user}/link", .operator), ("POST", "/api/v1/operator/users/{user}/sign-out", .operator),
+        ("GET", "/api/v1/me/account-events", .normalSession), ("GET", "/api/v1/me/invitations", .normalSession), ("POST", "/api/v1/me/invitations/join", .normalSession),
+        ("POST", "/api/v1/me/invitations/{invitation}/accept", .normalSession), ("POST", "/api/v1/me/invitations/{invitation}/decline", .normalSession),
+        ("GET", "/api/v1/tenants/{tenant}/invitations", .tenant), ("DELETE", "/api/v1/tenants/{tenant}/invitations/{invitation}", .tenant),
+        ("DELETE", "/api/v1/tenants/{tenant}/membership", .tenant),
         // WP-K3: Modul-Katalog (jede normale Sitzung), Betreiberschalter, Mandantenschalter (Matrix in ModuleTests/TenantTests)
         ("GET", "/api/v1/modules", .normalSession), ("PUT", "/api/v1/modules/{module}", .operator),
         ("GET", "/api/v1/tenants/{tenant}/modules", .tenant), ("PUT", "/api/v1/tenants/{tenant}/modules/{module}", .tenant),
@@ -68,6 +76,7 @@ final class AuthPermissionTests: AuthTestCase {
             .replacingOccurrences(of: "{module}", with: "ping").replacingOccurrences(of: "{token}", with: UUID().uuidString)
             .replacingOccurrences(of: "{contact}", with: UUID().uuidString).replacingOccurrences(of: "{link}", with: UUID().uuidString)
             .replacingOccurrences(of: "{device}", with: UUID().uuidString).replacingOccurrences(of: "{webhook}", with: UUID().uuidString)
+            .replacingOccurrences(of: "{invitation}", with: UUID().uuidString)
     }
 
     private func method(_ m: String) -> HTTPMethod { HTTPMethod(rawValue: m) }

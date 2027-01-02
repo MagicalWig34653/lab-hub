@@ -4,7 +4,7 @@ import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
 // WP-F2 against the mock backend: tenant switch, module switch, recovery codes, settings. The mock owns two synthetic
-// tenants: "Hauptmandant" (owner) and "Zweitmandant" (member).
+// tenants: "Meine Firma" (owner) and "Zweite Firma" (member).
 
 test.beforeEach(async ({ request }) => {
 	expect((await request.post('/api/__mock/reset')).status()).toBe(204);
@@ -89,7 +89,7 @@ test('tenant switch changes role, permissions, modules and remembers the choice'
 	await expect(page.getByTestId('settings-tab-modules')).toBeVisible();
 	await expect(page.getByTestId('settings-tab-members')).toBeVisible();
 
-	await page.getByTestId('tenant-switch').selectOption({ label: 'Zweitmandant' });
+	await page.getByTestId('tenant-switch').selectOption({ label: 'Zweite Firma' });
 	await expect(page.getByTestId('profile-role')).toHaveText('Mitglied');
 	await expect(page.getByTestId('nav-dms')).toHaveCount(0);
 	// Member: no tenant module management; members may be read but not managed. The operator keeps the tab (WP-ST5).
@@ -104,10 +104,10 @@ test('tenant switch changes role, permissions, modules and remembers the choice'
 	// The remembered tenant is used after a reload.
 	await page.reload();
 	await expect(page.getByTestId('tenant-switch')).toHaveValue(
-		await page.getByTestId('tenant-switch').locator('option', { hasText: 'Zweitmandant' }).getAttribute('value') as string
+		await page.getByTestId('tenant-switch').locator('option', { hasText: 'Zweite Firma' }).getAttribute('value') as string
 	);
 
-	await page.getByTestId('tenant-switch').selectOption({ label: 'Hauptmandant' });
+	await page.getByTestId('tenant-switch').selectOption({ label: 'Meine Firma' });
 	await expect(page.getByTestId('nav-dms')).toBeVisible();
 });
 
@@ -184,6 +184,7 @@ test('passkeys: add a second one, remove it; the last one cannot be removed', as
 	expect(await authenticator.credentialCount()).toBe(2);
 
 	await list.getByRole('button', { name: 'Passkey Zweitgerät entfernen' }).click();
+	await page.getByTestId('passkey-remove-dialog-confirm').click();
 	await expect(list.locator('li')).toHaveCount(1);
 });
 

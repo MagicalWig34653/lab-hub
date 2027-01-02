@@ -3,6 +3,7 @@ import { expect, test } from '../e2e/systemprotokolle';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
+import { chooseCustomer } from '../e2e/choose-customer';
 
 // WP-R2b/WP-F6a against the mock backend (mock/invoice.ts): "Neuer Auftrag" next to "Neues Angebot", an order without a quote,
 // finalize, delivery note and invoice from it, order flow. Synthetic data only.
@@ -46,7 +47,7 @@ async function shot(page: Page, name: string) {
 async function newOrder(page: Page, description: string, price: string) {
 	await page.getByTestId('invoice-new-order_confirmation').click();
 	await expect(page.getByTestId('invoice-form')).toHaveAttribute('data-kind', 'order_confirmation');
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill(description);
 	await page.getByTestId('invoice-line-price').fill(price);
@@ -67,7 +68,7 @@ test('AK-R2b-5 both entry points exist side by side; an order is created without
 	await expect(page.getByTestId('invoice-problems')).toContainText('Bitte wähle einen Kunden.');
 	await expect(page.getByTestId('invoice-problems')).toContainText('Bitte gib mindestens eine Position an.');
 	await expectNoSeriousA11y(page);
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 	await page.getByTestId('invoice-line-quantity').fill('2');
@@ -109,7 +110,7 @@ test('AK-R2b-6 the quote path stays: quote, finalize, order from it, own number 
 	await bootstrap(page, context);
 	await page.getByTestId('invoice-new-quote').click();
 	await expect(page.getByTestId('invoice-form-title')).toHaveText('Neues Angebot');
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Beispiel AG' });
+	await chooseCustomer(page, 'Beispiel AG');
 	await page.getByTestId('invoice-line-description').fill('Banner 2 x 1 m');
 	await page.getByTestId('invoice-line-price').fill('80');
 	await page.getByTestId('invoice-save').click();
@@ -134,7 +135,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await bootstrap(page, context);
 		await page.getByTestId('invoice-new-order_confirmation').click();
 		await expect(page.getByTestId('invoice-form')).toBeVisible();
-		await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+		await chooseCustomer(page, 'Muster GmbH');
 		await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 		await page.getByTestId('invoice-line-description').fill('Flyer A5, 500 Stück');
 		await page.getByTestId('invoice-line-quantity').fill('2');

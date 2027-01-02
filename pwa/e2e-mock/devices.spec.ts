@@ -48,7 +48,7 @@ test('AK-AB1 app sign-in: confirm, exchange once, list and revoke', async ({ pag
 	const item = page.getByTestId('device-item');
 	await expect(item).toHaveCount(1);
 	await expect(item).toContainText('iPhone Beispiel');
-	await expect(item).toContainText('App docs · Mandant Hauptmandant');
+	await expect(item).toContainText('App docs · Firma Meine Firma');
 	for (const mode of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: mode });
 		await expectNoSeriousA11y(page);
@@ -84,7 +84,7 @@ test('AK-AB1 app sign-in: the tenant is chosen by the user, cancel and broken li
 
 	// Module not enabled in the second tenant: the hub refuses, the page shows the error and stays.
 	await page.goto(appLoginUrl(pkce().challenge));
-	await page.getByTestId('app-login-tenant').selectOption({ label: 'Zweitmandant' });
+	await page.getByTestId('app-login-tenant').selectOption({ label: 'Zweite Firma' });
 	await page.getByTestId('app-login-allow').click();
 	await expect(page.getByTestId('error-banner')).toContainText('nicht aktiviert');
 	expect(posted).toHaveLength(1);

@@ -1,39 +1,45 @@
 <script lang="ts">
-	import { dmsApi, type DmsBulkResult, type DmsBulkTarget } from '#lib/api/client';
+	import { dmsApi, type DmsBulkResult, type DmsSelectionItem } from '#lib/api/client';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { errorMessage, tx } from '#lib/i18n/index.svelte';
+	import { formatNumber } from '#lib/format';
+	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import type { Masters } from './masters';
-	import { bulkOutcome, bulkPayload, skippedSummary, type BulkChoice } from './views';
+	import { BULK_BLOCK, bulkOutcome, bulkPayload, runInBlocks, skippedSummary, type BulkChoice } from './views';
 
 	/**
 	 * WP-PA5: bulk edit of the selected documents (type, correspondent, add/remove one tag) and bulk trash. Each document is sent with
 	 * its rev; documents changed in the meantime are skipped by the server and stay selected so the user can look at them again.
+	 * A selection of any size works: it is sent in blocks, and the progress is visible (card E48E431C).
 	 */
 	let {
 		tenant,
 		selected,
 		masters,
 		canTrash,
-		titleOf,
 		ondone,
-		onclear
+		onclear,
+		running = $bindable(false)
 	}: {
 		tenant: string;
-		selected: DmsBulkTarget[];
+		selected: DmsSelectionItem[];
 		masters: Masters;
 		canTrash: boolean;
-		/** Title of a document as the list showed it (to name skipped ones). */
-		titleOf: (id: string) => string;
-		/** Called after a request with the IDs that were skipped (they stay selected) and a message for the status line. */
-		ondone: (skipped: string[], message: string) => void;
+		/** Called after a run with the documents that were not changed (they stay selected) and a message for the status line. */
+		ondone: (left: string[], message: string) => void;
 		onclear: () => void;
+		/** A run is under way: the selection must not change until it is over. */
+		running?: boolean;
 	} = $props();
 
 	let choice = $state<BulkChoice>({ type: 'keep', corr: 'keep', addTag: '', removeTag: '' });
 	let busy = $state(false);
+	/** Documents already processed and all documents of the current run. */
+	let progress = $state<{ done: number; total: number } | null>(null);
+	/** The person asked to stop: the block under way is finished, no further one is sent. */
+	let stopping = $state(false);
 	let error = $state<string | null>(null);
 	let trashOpen = $state(false);
 	let reason = $state('');
@@ -48,65 +54,94 @@
 		if (status === 'conflict') return tx('dms.bulk.reason.conflict');
 		if (status === 'not_found') return tx('dms.bulk.reason.not_found');
 		if (status === 'trashed') return tx('dms.bulk.reason.trashed');
+		if (status === 'linked') return tx('dms.bulk.reason.linked');
 		return tx('dms.bulk.reason.invalid');
 	}
 
-	function message(r: DmsBulkResult, kind: 'edit' | 'trash'): string {
+	const n = (value: number) => formatNumber(value, i18n.locale);
+
+	function message(r: DmsBulkResult, kind: 'edit' | 'trash', targets: DmsSelectionItem[], error: unknown, stopped: boolean): string {
 		const o = bulkOutcome(r);
-		if (o.skipped.length === 0) {
-			if (kind === 'trash') return tx(o.updated === 1 ? 'dms.bulk.trashedOne' : 'dms.bulk.trashedMany', { count: o.updated });
-			return tx(o.updated === 1 ? 'dms.bulk.doneOne' : 'dms.bulk.doneMany', { count: o.updated });
+		if (o.skipped.length === 0 && !error && !stopped) {
+			if (kind === 'trash') return tx(o.updated === 1 ? 'dms.bulk.trashedOne' : 'dms.bulk.trashedMany', { count: n(o.updated) });
+			return tx(o.updated === 1 ? 'dms.bulk.doneOne' : 'dms.bulk.doneMany', { count: n(o.updated) });
 		}
-		const names = skippedSummary(o.details, titleOf, reasonOf);
-		const head = tx(kind === 'trash' ? 'dms.bulk.partialTrash' : 'dms.bulk.partialEdit', { updated: o.updated, count: o.total, names });
-		return `${head} ${tx(o.skipped.length === 1 ? 'dms.bulk.keepOne' : 'dms.bulk.keepMany')}`;
+		const parts = [tx(kind === 'trash' ? 'dms.bulk.partialTrash' : 'dms.bulk.partialEdit', { updated: n(o.updated), count: n(targets.length) })];
+		if (error) parts.push(tx('dms.bulk.aborted', { reason: errorMessage(error) }));
+		else if (stopped) parts.push(tx('dms.bulk.stopped'));
+		if (o.skipped.length > 0) {
+			const titles = new Map(targets.map((t) => [t.id, t.title]));
+			const names = skippedSummary(o.details, (id) => titles.get(id) ?? '', reasonOf, (more) => tx('dms.bulk.andMore', { count: n(more) }));
+			parts.push(tx('dms.bulk.skipped', { names }));
+		}
+		parts.push(tx(targets.length - o.updated === 1 ? 'dms.bulk.keepOne' : 'dms.bulk.keepMany', { count: n(targets.length - o.updated) }));
+		return parts.join(' ');
+	}
+
+	/** Runs the whole selection. Returns the error text when nothing at all was changed, otherwise reports through `ondone`. */
+	async function run(kind: 'edit' | 'trash', send: (block: { id: string; rev: number }[]) => Promise<DmsBulkResult>, complete: () => void): Promise<string | null> {
+		const targets = [...selected];
+		busy = running = true;
+		stopping = false;
+		progress = { done: 0, total: targets.length };
+		try {
+			const { result, rest, error } = await runInBlocks(
+				targets,
+				(block) => send(block.map(({ id, rev }) => ({ id, rev }))),
+				(done) => (progress = { done, total: targets.length }),
+				() => stopping
+			);
+			if (error && result.results.length === 0) return errorMessage(error);
+			const left = [...bulkOutcome(result).skipped, ...rest.map((t) => t.id)];
+			// after a partial success the inputs stay as they are, so a new attempt needs no re-entering
+			if (left.length === 0) complete();
+			trashOpen = false;
+			ondone(left, message(result, kind, targets, error, !error && rest.length > 0));
+			return null;
+		} finally {
+			busy = running = false;
+			progress = null;
+		}
 	}
 
 	async function apply() {
-		if (!payload) return;
-		busy = true;
+		const changes = payload;
+		if (!changes) return;
 		error = null;
-		try {
-			const r = await dmsApi.bulkEdit(tenant, selected, payload);
-			const o = bulkOutcome(r);
-			// after a partial success the fields stay as they are, so a new attempt needs no re-entering
-			if (o.skipped.length === 0) choice = { type: 'keep', corr: 'keep', addTag: '', removeTag: '' };
-			ondone(o.skipped, message(r, 'edit'));
-		} catch (e) {
-			error = errorMessage(e);
-		} finally {
-			busy = false;
-		}
+		error = await run('edit', (block) => dmsApi.bulkEdit(tenant, block, changes), () => (choice = { type: 'keep', corr: 'keep', addTag: '', removeTag: '' }));
 	}
 
 	async function trash() {
-		if (!reason.trim()) {
+		const text = reason.trim();
+		if (!text) {
 			trashError = tx('dms.bulk.reasonRequired');
 			reasonInput?.focus();
 			return;
 		}
-		busy = true;
 		trashError = null;
-		try {
-			const r = await dmsApi.bulkTrash(tenant, selected, reason.trim());
-			trashOpen = false;
-			const o = bulkOutcome(r);
-			// after a partial success the reason stays for the new attempt
-			if (o.skipped.length === 0) reason = '';
-			ondone(o.skipped, message(r, 'trash'));
-		} catch (e) {
-			trashError = errorMessage(e);
-		} finally {
-			busy = false;
-		}
+		trashError = await run('trash', (block) => dmsApi.bulkTrash(tenant, block, text), () => (reason = ''));
 	}
 
 	const selectClass = 'border-input bg-background h-9 w-full rounded-lg border px-2 text-sm';
 </script>
 
+{#snippet progressLine()}
+	{#if progress && progress.total > 1}
+		<div class="space-y-1" data-testid="dms-bulk-progress">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<p class="text-sm">{tx('dms.bulk.progress', { done: n(progress.done), count: n(progress.total) })}</p>
+				{#if progress.total > BULK_BLOCK}
+					<Button type="button" variant="outline" size="sm" disabled={stopping} onclick={() => (stopping = true)} data-testid="dms-bulk-stop">{tx(stopping ? 'dms.bulk.stopping' : 'dms.bulk.stop')}</Button>
+				{/if}
+			</div>
+			<progress class="h-2 w-full" value={progress.done} max={progress.total} aria-label={tx('dms.bulk.progressLabel')}></progress>
+		</div>
+	{/if}
+{/snippet}
+
 <section aria-labelledby="dms-bulk-title" class="bg-card space-y-3 rounded-lg border p-3 shadow-sm max-sm:space-y-2" data-testid="dms-bulk">
 	<div class="flex flex-wrap items-center gap-2">
-		<h3 id="dms-bulk-title" class="text-sm font-semibold" data-testid="dms-bulk-count">{#key count}<span class="count-in">{tx('dms.bulk.selected', { count })}</span>{/key}</h3>
+		<h3 id="dms-bulk-title" class="text-sm font-semibold" data-testid="dms-bulk-count">{#key count}<span class="count-in">{tx('dms.bulk.selected', { count: n(count) })}</span>{/key}</h3>
 		<Button
 			type="button"
 			variant="outline"
@@ -119,7 +154,7 @@
 		>
 			{tx(fieldsOpen ? 'dms.bulk.fieldsHide' : 'dms.bulk.fieldsShow')}
 		</Button>
-		<Button type="button" variant="ghost" size="sm" class="ml-auto" onclick={onclear} data-testid="dms-bulk-clear">{tx('dms.bulk.deselect')}</Button>
+		<Button type="button" variant="ghost" size="sm" class="ml-auto" disabled={busy} onclick={onclear} data-testid="dms-bulk-clear">{tx('dms.bulk.deselect')}</Button>
 	</div>
 	<div id="dms-bulk-fields" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 {fieldsOpen ? '' : 'max-sm:hidden'}">
 		<label class="text-xs">
@@ -162,6 +197,7 @@
 		{/if}
 		{#if !payload}<span class="text-muted-foreground text-xs">{tx('dms.bulk.hint')}</span>{/if}
 	</div>
+	{#if !trashOpen}{@render progressLine()}{/if}
 	<ErrorBanner message={error} />
 </section>
 
@@ -176,13 +212,14 @@
 	onconfirm={trash}
 	oncancel={() => (trashOpen = false)}
 >
-	<p class="text-muted-foreground text-sm">{tx('dms.bulk.trashBody', { count })}</p>
+	<p class="text-muted-foreground text-sm">{tx('dms.bulk.trashBody', { count: n(count) })}</p>
 	<label class="mt-3 block text-sm">
 		<span class="mb-1 block">{tx('dms.bulk.trashReason')}</span>
 		<Input
 				bind:ref={reasonInput}
 				bind:value={reason}
 				maxlength={500}
+				disabled={busy}
 				aria-invalid={trashError === tx('dms.bulk.reasonRequired') ? 'true' : undefined}
 				oninput={() => {
 					if (trashError === tx('dms.bulk.reasonRequired')) trashError = null;
@@ -190,4 +227,5 @@
 				data-testid="dms-bulk-trash-reason"
 			/>
 	</label>
+	{#if trashOpen}{@render progressLine()}{/if}
 </ConfirmDialog>

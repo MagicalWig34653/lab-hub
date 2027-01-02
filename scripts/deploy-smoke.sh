@@ -14,6 +14,7 @@
 #   LH_SMOKE_OLD_IMAGE   Image der Bestandsinstallation (takeover; Standard IMAGE)
 #   LH_SMOKE_NEWEST=1    takeover aktualisiert ohne --image, also auf den neuesten Tag der Registry (IMAGE muss dieser sein)
 #   LH_SMOKE_DB_NODE     zweiter Swarm-Knoten (Hostname), auf den move-db.sh die Datenbank umzieht (scripts/e2e-swarm-cluster.sh)
+#   LH_SMOKE_MONITOR     update monitor per replica outside the failed-rollout cases (15s; production 60s)
 #   LH_SMOKE_STEP_TIMEOUT  Zeitlimit in Sekunden je Skriptaufruf (900; braucht `timeout`).
 # Braucht: docker, curl, openssl, git. Bricht ab, wenn es den Stack oder seine Secrets schon gibt, statt etwas zu überschreiben.
 # shellcheck disable=SC2015  # ok/fail geben immer 0 zurück, A && ok || fail ist hier eindeutig
@@ -31,6 +32,7 @@ done
 case "$MODE" in 1|takeover|3) ;; *) echo "--mode 1, takeover oder 3" >&2; exit 64 ;; esac
 PORT="${LH_SMOKE_PORT:-18480}"
 STACK="${LH_SMOKE_STACK:-lhsmoke$$}"
+SHORT_MONITOR="${LH_SMOKE_MONITOR:-15s}"
 OLD_IMAGE="${LH_SMOKE_OLD_IMAGE:-$IMAGE}"
 # Letzter Stand von main mit den alten Skripten (deploy/.env, lh_*-Secrets).
 LEGACY_REF="${LH_SMOKE_LEGACY_REF:-46c389c151e8619e93c833e8c71182acb5e4c404}"
@@ -119,6 +121,20 @@ ctr() {
   else docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_$1" | sed -n 1p; fi
 }
 replicas() { docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}={{.Replicas}}' | sort | tr '\n' ' '; }
+# Card C60FB99A: the page can come from one replica and its scripts from the other. Through the published port the requests
+# are spread over both; then each replica is asked for the files the page names.
+start_files() {
+  local out c file files n=0 bad=0 want
+  if out="$(scripts/check-start-files.sh "$BASE" 10 2>&1)"; then ok "Startdateien über den Port: $out"; else fail "Startdateien über den Port: $out"; fi
+  files="$(curl -fsS --max-time 5 "$BASE/" | grep -oE '_app/immutable/[A-Za-z0-9_./-]+\.(js|css)' | sort -u)" || true
+  for c in $(docker ps -q --filter "label=com.docker.swarm.service.name=${STACK}_backend"); do
+    n=$((n + 1))
+    for file in $files; do docker exec "$c" curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:8080/$file" || bad=$((bad + 1)); done
+  done
+  # with a second active node (cluster suite) only the replicas of this node can be asked directly
+  want="$(docker service ps "${STACK}_backend" --filter desired-state=running --filter "node=$(docker node inspect self --format '{{.ID}}')" -q | wc -l | tr -d ' ')"
+  if [ -n "$files" ] && [ "$n" = "$want" ] && [ "$bad" = 0 ]; then ok "Startdateien auf jeder Replik dieses Knotens ($n)"; else fail "Startdateien: $n von $want Repliken gefragt, $bad Abrufe ohne 200"; fi
+}
 check_stack() { # erwartetes Backend-Image
   local r s
   wait_ready && ok "/ready 200" || fail "/ready"
@@ -126,6 +142,7 @@ check_stack() { # erwartetes Backend-Image
   curl -fsS --max-time 3 "$BASE/" | match -i '<html' && ok "PWA wird ausgeliefert" || fail "PWA"
   for _ in $(seq 1 45); do r="$(replicas)"; [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && break; sleep 2; done
   [[ "$r" == *"${STACK}_backend=2/2"* && "$r" == *"${STACK}_worker=1/1"* ]] && ok "Repliken: $r" || fail "Repliken: $r"
+  start_files
   [ "$(svc_image backend)" = "$1" ] && ok "backend läuft mit $1" || fail "backend läuft mit $(svc_image backend), erwartet $1"
   [ "$(svc_image worker)" = "$1-worker" ] && ok "worker läuft mit $1-worker" || fail "worker läuft mit $(svc_image worker)"
   for s in backend worker; do volume_writable "$s"; done
@@ -155,6 +172,15 @@ copy_image() { # Quelle Ziel : gleiches Programm, anderer Digest
   EXTRA_IMAGES+=("$2")
 }
 export_deploy() { LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$1" >/dev/null; }
+# Card DCDF05FC: every rolling update waits `monitor` per replica, about 2 minutes each with the production 60s. The smoke
+# shortens that window in its own copy of the stack files only; the failed-rollout cases run with the production value.
+update_monitor() { # DURATION
+  local f
+  for f in "$D"/deploy/swarm/stack.yaml "$D"/deploy/swarm/stack.pinned.yaml; do
+    sed -i.bak -E "s/^( *monitor:) .*/\1 $1/" "$f" && rm "$f.bak"
+    grep -q " monitor: $1\$" "$f" || die "no update monitor in $f"
+  done
+}
 
 # Genau der Befehl aus der Anleitung (`deploy/backup.sh`, ohne Angaben), danach Test-Restore dieser Sicherung.
 backup_and_verify() {
@@ -228,6 +254,29 @@ smoke_backup_host_path() { # NODE
   run "update.sh --force: Volume-Ziel läuft wieder" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
 }
 
+# Card 7DBE565C: a target on a disk that is too small, in the running stack. The service refuses and says so in the database, the
+# upgrade is not started and nothing is stopped. Needs root to mount the small disk, so only in the throw-away swarm.
+smoke_backup_no_space() {
+  local dir=/srv/labhub-klein i before
+  say "== Zu wenig Platz am Sicherungsziel"
+  mkdir -p "$dir"; mount -t tmpfs -o size=300m tmpfs "$dir"
+  run "settings.sh --set BACKUP_TARGET=$dir" "$D/deploy/swarm/settings.sh" --set "BACKUP_TARGET=$dir"
+  run "update.sh --force mit zu kleinem Ziel" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  psql_net "update backup_status set requested_at = now()" >/dev/null
+  for ((i = 0; i < 40; i++)); do [ "$(psql_net 'select failure from backup_status')" != space ] || break; sleep 3; done
+  [ "$(psql_net "select failure || ' ' || space_place || ' ' || (space_needed_bytes > space_free_bytes) from backup_status")" = "space target true" ] \
+    && ok "Dienst lehnt ab, Grund für die App steht in der Datenbank" || { fail "backup_status: $(psql_net 'select * from backup_status')"; docker service logs --tail 20 "${STACK}_backup" >&2 || true; }
+  [ -z "$(ls -A "$dir")" ] && ok "nichts angefangen, nichts liegt herum" || fail "im Ziel liegt: $(ls -A "$dir")"
+  before="$(docker service inspect "${STACK}_db" --format '{{.Version.Index}}')"
+  refused "update.sh --pg-major 18 ohne Platz abgelehnt" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --pg-major 18 --yes
+  grep -q 'Zu wenig Platz am Ziel' "$W/last.log" && grep -q 'Nicht begonnen' "$W/last.log" && ! grep -q 'Anwendung anhalten' "$W/last.log" \
+    && ok "Upgrade nennt den fehlenden Platz und hält nichts an" || { fail "Meldung beim Upgrade"; show "$W/last.log"; }
+  [ "$(docker service inspect "${STACK}_db" --format '{{.Version.Index}}')" = "$before" ] && marker_ok "nach der Ablehnung" || fail "Datenbank wurde angefasst"
+  run "settings.sh --unset BACKUP_TARGET" "$D/deploy/swarm/settings.sh" --unset BACKUP_TARGET
+  run "update.sh --force: Ziel mit Platz" "$D/deploy/swarm/update.sh" --tag "${IMAGE##*:}" --force --yes
+  umount "$dir" 2>/dev/null || true
+}
+
 smoke_db_operations() {
   local before limit node
   say "== Aufbewahrung, Ziel und Abstand über settings.sh"
@@ -242,6 +291,8 @@ smoke_db_operations() {
   [ "$limit" = 1073741824 ] && ok "auto: kleiner Bestand bekommt 1G" || fail "auto-Speichergrenze: $limit"
   grep -q 'Bestand [0-9]* MB' "$W/last.log" && ok "Grenze aus der gemessenen Größe" || { fail "Größe nicht gemessen"; show "$W/last.log"; }
   marker_ok "nach den Einstellungen"
+
+  [ -z "${LH_SMOKE_DB_NODE:-}" ] || smoke_backup_no_space
 
   say "== PostgreSQL 17 -> 18 mit update.sh"
   before="$(service_backups | wc -l | tr -d ' ')"
@@ -290,6 +341,7 @@ smoke_swarm() {
   local envf="$D/.env" f image2 broken setup_env=() setup_args
   export_deploy "$D"
   [ -x "$D/deploy/swarm/setup.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
+  update_monitor "$SHORT_MONITOR"
 
   say "== Ersteinrichtung (Stack $STACK, Port $PORT)"
   setup_args=(--non-interactive --tag "${IMAGE##*:}" --save-generated "$W/saved")
@@ -345,6 +397,7 @@ smoke_swarm() {
   [ "$PROBE_ERRS" = 0 ] && ok "Update unterbrechungsfrei" || fail "Update mit $PROBE_ERRS Fehlern"
   check_stack "$image2"
 
+  update_monitor 60s
   say "== Rollback: Image, dessen Server nicht startet (Migration läuft durch)"
   broken="lab-hub-smoke:kaputt$$"
   printf 'FROM %s\nENTRYPOINT ["/bin/sh","-c","[ \\"$1\\" = migrate ] && exec /usr/local/bin/docker-entrypoint.sh \\"$@\\"; echo smoke: Server startet nicht >&2; exit 1","--"]\n' "$IMAGE" \
@@ -360,11 +413,14 @@ smoke_swarm() {
   say "== Rollback: Image, dessen Worker nicht startet (Server läuft)"
   broken="lab-hub-smoke:ohneworker$$"
   copy_image "$image2" "$broken"
-  printf 'FROM %s\nENTRYPOINT ["/bin/false"]\n' "$image2-worker" | docker build -q -t "$broken-worker" - >/dev/null
+  # Break the entrypoint script itself: the stack overrides the image ENTRYPOINT for the worker.
+  printf 'FROM %s\nUSER 0\nRUN printf "#!/bin/sh\\nexit 1\\n" > /usr/local/bin/docker-entrypoint.sh\nUSER labhub\n' "$image2-worker" \
+    | docker build -q -t "$broken-worker" - >/dev/null
   EXTRA_IMAGES+=("$broken-worker")
   refused "update.sh meldet den gescheiterten Worker" ${TO[@]+"${TO[@]}"} "$D/deploy/swarm/update.sh" --image "$broken" --yes
   check_restored "$image2"
 
+  update_monitor "$SHORT_MONITOR"
   say "== Rückweg auf das erste Image von Hand"
   run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
@@ -374,6 +430,35 @@ smoke_swarm() {
   copy_image "$IMAGE" "$image2"; copy_image "$IMAGE-worker" "$image2-worker"
   run "update.sh --image $image2" "$D/deploy/swarm/update.sh" --image "$image2" --yes
   run "update.sh --rollback" "$D/deploy/swarm/update.sh" --rollback --yes
+  check_stack "$IMAGE"
+
+  # Card 6C642911: the previous version does not know the newest job kind. LH_SMOKE_PREVIOUS_IMAGE takes a real older
+  # image (backend and -worker); without it a stand-in worker refuses webhook.deliver the way an old worker does.
+  say "== update.sh --rollback auf eine Vorversion ohne die Job-Art webhook.deliver"
+  local previous="${IMAGE%:*}:vorher$$"
+  if [ -n "${LH_SMOKE_PREVIOUS_IMAGE:-}" ]; then
+    docker pull -q "$LH_SMOKE_PREVIOUS_IMAGE" >/dev/null && docker pull -q "$LH_SMOKE_PREVIOUS_IMAGE-worker" >/dev/null || die "Vorversion nicht ladbar"
+    copy_image "$LH_SMOKE_PREVIOUS_IMAGE" "$previous"; copy_image "$LH_SMOKE_PREVIOUS_IMAGE-worker" "$previous-worker"
+  else
+    copy_image "$IMAGE" "$previous"
+    docker build -q -t "$previous-worker" - >/dev/null <<OLD
+FROM $IMAGE-worker
+USER 0
+RUN mv /usr/local/bin/docker-entrypoint.sh /usr/local/bin/real-entrypoint.sh && printf '%s\\n' '#!/bin/sh' \\
+  'case ",\$3," in *,webhook.deliver,*) case "\$3" in *probe.unknown) x=,probe.unknown ;; *) x= ;; esac' \\
+  'echo "Kein Handler für: webhook.deliver\$x" >&2; exit 1 ;; esac' \\
+  'exec /usr/local/bin/real-entrypoint.sh "\$@"' > /usr/local/bin/docker-entrypoint.sh && chmod 755 /usr/local/bin/docker-entrypoint.sh
+USER labhub
+OLD
+    EXTRA_IMAGES+=("$previous-worker")
+  fi
+  EXTRA_IMAGES+=("$previous")
+  run "update.sh --image Vorversion" "$D/deploy/swarm/update.sh" --image "$previous" --yes
+  run "update.sh --image $image2" "$D/deploy/swarm/update.sh" --image "$image2" --yes
+  run "update.sh --rollback auf die Vorversion" "$D/deploy/swarm/update.sh" --rollback --yes
+  check_stack "$previous"
+  docker service logs "${STACK}_worker" 2>&1 | match 'does not know job kind webhook.deliver' && ok "Worker der Vorversion läuft ohne webhook.deliver" || fail "Worker-Log ohne Hinweis"
+  run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
 
   smoke_db_operations
@@ -398,6 +483,7 @@ smoke_takeover() {
 
   say "== git pull: neue Skripte, deploy/.env bleibt"
   export_deploy "$W/new"; cp -R "$W/new"/. "$D"/
+  update_monitor "$SHORT_MONITOR"
   say "== Sicherung vor der Umstellung"
   backup_and_verify
   if [ "$target" = "$OLD_IMAGE" ] && [ "${LH_SMOKE_NEWEST:-0}" != 1 ]; then

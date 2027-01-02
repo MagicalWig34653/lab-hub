@@ -29,24 +29,32 @@ enum TestImages {
     }
 
     /// RGB-PNG `width`×`height` in einer Farbe. `declared` überschreibt die Maße im Kopf (für die Prüfung zu großer Bilder).
-    static func png(width: Int = 8, height: Int = 4, rgb: (UInt8, UInt8, UInt8) = (31, 78, 121), declared: (Int, Int)? = nil) -> Data {
+    /// `clear`: RGBA with a see-through frame around the coloured middle.
+    static func png(width: Int = 8, height: Int = 4, rgb: (UInt8, UInt8, UInt8) = (31, 78, 121), declared: (Int, Int)? = nil, clear: Bool = false) -> Data {
         var raw: [UInt8] = []
-        for _ in 0..<height { raw.append(0); for _ in 0..<width { raw += [rgb.0, rgb.1, rgb.2] } }
+        for y in 0..<height {
+            raw.append(0)
+            for x in 0..<width {
+                raw += [rgb.0, rgb.1, rgb.2]
+                if clear { raw.append(x < width / 4 || x >= width - width / 4 || y < height / 4 || y >= height - height / 4 ? 0 : 255) }
+            }
+        }
         // zlib: Kopf, ein gespeicherter Block, Adler-32
         var a: UInt32 = 1, b: UInt32 = 0
         for x in raw { a = (a + UInt32(x)) % 65521; b = (b + a) % 65521 }
         let len = UInt16(raw.count)
         let zlib: [UInt8] = [0x78, 0x01, 0x01, UInt8(len & 0xFF), UInt8(len >> 8), UInt8(~len & 0xFF), UInt8(~len >> 8)] + raw + be32((b << 16) | a)
         let (w, h) = declared ?? (width, height)
-        let ihdr = be32(UInt32(w)) + be32(UInt32(h)) + [8, 2, 0, 0, 0]
+        let ihdr = be32(UInt32(w)) + be32(UInt32(h)) + [8, clear ? 6 : 2, 0, 0, 0]
         return Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + chunk("IHDR", ihdr) + chunk("IDAT", zlib) + chunk("IEND", []))
     }
 
-    /// JPEG-Kopf (SOI, SOF0 mit Maßen, EOI): genügt der Formatprüfung, wird aber nicht gerendert.
-    static func jpeg(width: Int = 40, height: Int = 20) -> Data {
-        let sof: [UInt8] = [0xFF, 0xC0, 0x00, 0x11, 0x08, UInt8(height >> 8), UInt8(height & 0xFF), UInt8(width >> 8), UInt8(width & 0xFF), 0x03,
-                            0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]
-        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00] + sof + [0xFF, 0xD9])
+    /// JPEG headers only (SOI, SOF with the size, SOS, EOI): enough for the check of the format, never rendered. `components` 4 is CMYK.
+    static func jpeg(width: Int = 40, height: Int = 20, components: UInt8 = 3, frame: UInt8 = 0xC0, scan: Bool = true) -> Data {
+        let sof: [UInt8] = [0xFF, frame, 0x00, 8 + 3 * components, 0x08, UInt8(height >> 8), UInt8(height & 0xFF), UInt8(width >> 8), UInt8(width & 0xFF), components]
+            + (1...components).flatMap { [$0, 0x11, 0x00] }
+        let sos: [UInt8] = [0xFF, 0xDA, 0x00, 6 + 2 * components, components] + (1...components).flatMap { [$0, 0x00] } + [0x00, 0x3F, 0x00]
+        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00] + sof + (scan ? sos : []) + [0xFF, 0xD9])
     }
 }
 
@@ -117,6 +125,17 @@ class InvoiceLayoutTestBase: InvoiceRenderTestBase {
 // MARK: AK-R6d-1 Roundtrip, AK-R6d-2 Layoutversion bleibt
 
 final class InvoiceLayoutTests: InvoiceLayoutTestBase {
+
+    func testAKR6d_1_layoutTextValidationCompletesWithinBudget() async throws {
+        let s = try await setup()
+        let text = "{{" + String(repeating: " ", count: InvoiceLayoutParams.maxText - 2)
+        let startedAt = ProcessInfo.processInfo.systemUptime
+
+        let response = try await createLayout(s, params: params(header: text))
+
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - startedAt, 5)
+        XCTAssertEqual(response.status, .created, "\(response.json)")
+    }
 
     /// AK-R6d-1: Speichern → Laden (andere Instanz) → Rendern ohne Verlust: alle Parameter kommen unverändert zurück und genau so beim Renderer an,
     /// einschließlich der Logo-Bytes. Neue Version: Nummer steigt, alte Version bleibt abrufbar und unverändert.
@@ -352,7 +371,7 @@ final class InvoiceLayoutTests: InvoiceLayoutTestBase {
 
 final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
 
-    /// AK-R6d-3: Nur PNG und JPEG mit passenden Bytes, höchstens 512 KiB und 2000×2000 Pixel. Abgelehnte Fälle speichern nichts.
+    /// AK-R6d-3: Nur PNG und JPEG mit passenden Bytes, höchstens 4 MiB und 6000×6000 Pixel. Abgelehnte Fälle speichern nichts.
     func testAKR6d_3_logoUploadAcceptsOnlyCheckedFormatsAndSizes() async throws {
         let s = try await setup()
         let png = try await upload(s, TestImages.png(width: 20, height: 10), type: "image/png")
@@ -368,7 +387,7 @@ final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
         let assetsBefore = try await count("invoice_layout_assets"), filesBefore = try await count("files")
 
         var big = TestImages.png().prefix(33)   // Signatur und IHDR
-        big.append(Data(repeating: 0, count: 600 * 1024))
+        big.append(Data(repeating: 0, count: 4 << 20))
         let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".utf8)
         let gif = Data("GIF89a".utf8) + Data(repeating: 0, count: 20)
         var truncated = TestImages.png(); truncated.removeLast(12)
@@ -381,7 +400,10 @@ final class InvoiceLayoutLogoTests: InvoiceLayoutTestBase {
             ("JPEG als PNG", TestImages.jpeg(), "image/png", .unprocessableEntity, "type_mismatch"),
             ("PNG abgeschnitten", truncated, "image/png", .unprocessableEntity, "invalid"),
             ("PNG Prüfsumme", badCRC, "image/png", .unprocessableEntity, "invalid"),
-            ("zu viele Pixel", TestImages.png(declared: (5000, 10)), "image/png", .unprocessableEntity, "dimensions"),
+            ("zu viele Pixel", TestImages.png(declared: (6001, 10)), "image/png", .unprocessableEntity, "dimensions"),
+            ("JPEG in CMYK", TestImages.jpeg(components: 4), "image/jpeg", .unprocessableEntity, "cmyk"),
+            ("JPEG without a picture", TestImages.jpeg(scan: false), "image/jpeg", .unprocessableEntity, "invalid"),
+            ("JPEG of a kind the renderer cannot read", TestImages.jpeg(frame: 0xC3), "image/jpeg", .unprocessableEntity, "invalid"),
             ("leer", Data(), "image/png", .unprocessableEntity, "invalid"),
             ("zu groß", Data(big), "image/png", .payloadTooLarge, nil),
         ]

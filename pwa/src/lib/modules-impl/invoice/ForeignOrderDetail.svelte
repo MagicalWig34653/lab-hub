@@ -4,7 +4,7 @@
 	import { ApiError, foreignOrderApi, type InvoiceForeignOrder, type InvoiceForeignOrderEvent, type InvoiceForeignOrderStatus } from '#lib/api/client';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { formatDate, formatDateTime } from '#lib/format';
+	import { formatDate, formatDateTime, formatMoney } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { LIGHT_CLASS, dueText, moveRule, movableTargets, normalizeCost } from './foreign-orders';
@@ -113,7 +113,7 @@
 		<span class="text-muted-foreground">{tx('invoice.fo.order')}: <a class="underline-offset-2 hover:underline" href={`/invoice/${order.document_id}`}>{order.document_number}</a></span>
 		{#if order.ordered_on}<span class="text-muted-foreground">{tx('invoice.fo.orderedOn')}: {formatDate(order.ordered_on, i18n.locale)}</span>{/if}
 		{#if order.promised_on}<span class="text-muted-foreground">{tx('invoice.fo.promisedOn')}: {formatDate(order.promised_on, i18n.locale)}</span>{/if}
-		{#if order.cost}<span class="text-muted-foreground">{tx('invoice.fo.cost')}: {order.cost} {order.currency}</span>{/if}
+		{#if order.cost}<span class="text-muted-foreground">{tx('invoice.fo.cost')}: {formatMoney(order.cost, order.currency, i18n.locale)}</span>{/if}
 	</div>
 
 	{#if canWrite}

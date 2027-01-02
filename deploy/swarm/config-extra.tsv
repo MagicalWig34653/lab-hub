@@ -33,12 +33,13 @@ BACKUP_KEEP	Sicherung	int	14		1	999		envOnly	0	So viele geprüfte Sicherungen bl
 DMS_OCR_ENABLED	Dokumente	bool	true					envOnly	0	Nur erster Start: wird einmal in die Oberfläche übernommen. Texterkennung im Worker.
 DMS_MAIL_TLS_VERIFY	Dokumente	bool	true					envOnly	0	Zertifikat des Mail-Servers prüfen.
 DMS_MAIL_CA_PATH	Dokumente	text:free?				500		envOnly	0	Eigene CA für den Mail-Abruf (Pfad im Container).
-DMS_MAIL_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Mail-Server (kommagetrennt).
-DMS_MAIL_PORT_ALLOWLIST	Dokumente	text:free?				200		envOnly	0	Erlaubte Mail-Ports (kommagetrennt).
-DMS_ALLOW_INTERNAL_TARGETS	Dokumente	bool	false					envOnly	0	Mail-Abruf und Import auch gegen interne Adressen erlauben.
+DMS_MAIL_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Mail-Server (kommagetrennt). Leer: alle Server erlaubt.
+DMS_MAIL_PORT_ALLOWLIST	Dokumente	text:free?				200		envOnly	0	Erlaubte Mail-Ports zusätzlich zu 993 (kommagetrennt). Leer: nur 993.
+DMS_ALLOW_INTERNAL_TARGETS	Dokumente	bool						envOnly	0	Mail-Abruf und Import von Geräten im eigenen Netz. Leer: erlaubt. false: gesperrt.
+WEBHOOK_ALLOW_INTERNAL_TARGETS	Anwendung	bool						envOnly	0	Webhooks an Geräte im eigenen Netz, auch per http. Leer: erlaubt. false: gesperrt.
 DMS_FOLDER_SOURCE	Dokumente	text:free?	labhub-consume			500		envOnly	0	Konsumordner: Volume-Name oder absoluter Host-Pfad.
 DMS_IMPORT_SOURCE	Dokumente	text:free?	labhub-import			500		envOnly	0	Ordner für den Import: Volume-Name oder absoluter Host-Pfad.
-DMS_IMPORT_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Quellen für den Import über das Netz (kommagetrennt).
+DMS_IMPORT_HOST_ALLOWLIST	Dokumente	text:free?				1000		envOnly	0	Erlaubte Server für den Import über das Netz (kommagetrennt). Leer: alle Server erlaubt.
 DMS_TENANT_QUOTA_BYTES	Dokumente	int			0	999999999999999		envOnly	0	Nur erster Start: wird einmal in die Oberfläche übernommen. Speicher-Grenze je Mandant in Bytes (leer = Standard).
 DMS_MAX_UPLOAD_BYTES	Dokumente	int			0	999999999999999		envOnly	0	Nur erster Start: wird einmal in die Oberfläche übernommen. Größte einzelne Datei in Bytes (leer = Standard).
 DMS_DEFAULT_RETENTION_YEARS	Dokumente	int			0	100		envOnly	0	Nur erster Start: wird einmal in die Oberfläche übernommen. Aufbewahrung in Jahren (leer = Standard).

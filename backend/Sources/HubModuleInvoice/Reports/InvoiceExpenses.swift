@@ -99,7 +99,7 @@ enum InvoiceExpenses {
     static func create(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
+        return try await IdempotencyService.create(req, tenant: tenant) { s in
             var v = try await spec.checked(body, requireAll: true, tenant: tenant, on: s)
             guard let gross = try cents(v["gross_amount"], "gross_amount"), let rate = v["tax_rate"]?.string.flatMap(InvoiceDecimal.parse) else { throw InvoiceError.invalid("gross_amount", "required") }
             let a = try amounts(gross: gross, rate: rate, tax: try cents(v["tax_amount"], "tax_amount"), reverseCharge: v["reverse_charge"] == .bool(true), category: v["category"]?.string)

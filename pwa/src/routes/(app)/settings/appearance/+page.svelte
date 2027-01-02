@@ -10,7 +10,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { errorMessage, t, type MessageKey } from '#lib/i18n/index.svelte';
-	import { ACCENT_PRESETS, accentTokens, normalizeHex } from '#lib/theme/accent';
+	import { ACCENT_PRESETS, contrastRatio, normalizeHex } from '#lib/theme/accent';
 	import { theme, type ThemeMode } from '#lib/theme/theme.svelte';
 
 	const modes = [
@@ -64,7 +64,7 @@
 	}
 
 	/** The check mark on a swatch: white or black, whichever is readable on the preset colour itself. */
-	const swatchMark = (hex: string) => (accentTokens(hex, false)?.foreground ?? '#ffffff');
+	const swatchMark = (hex: string) => (contrastRatio(hex, '#ffffff') >= contrastRatio(hex, '#000000') ? '#ffffff' : '#000000');
 </script>
 
 <svelte:head><title>{t('settings.appearance')} · {t('app.name')}</title></svelte:head>

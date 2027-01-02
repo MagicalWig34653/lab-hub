@@ -12,6 +12,18 @@ struct RuleContext: Sendable {
     var sender: String?
     /// Aktueller Zustand des Dokuments (für „Vorschlag ist schon erfüllt“).
     var current: DocumentState
+    /// Card 02AB965A: who the document is from, for `correspondent_is`.
+    var correspondent: RuleCorrespondent? = nil
+}
+
+/// The correspondent of the document, or the contact its text points to if none is set yet.
+struct RuleCorrespondent: Sendable, Equatable {
+    let id: UUID
+    let name: String
+    /// 1 = set at the document, otherwise the confidence of the contact match.
+    let confidence: Double
+    /// Bank account or VAT id: sure enough to act without asking. A name alone is not.
+    var isCertain: Bool { confidence >= 0.95 }
 }
 
 struct DocumentState: Sendable, Equatable {
@@ -19,13 +31,14 @@ struct DocumentState: Sendable, Equatable {
     var docDate: String?
     var typeID: UUID?
     var pathID: UUID?
+    var folderID: UUID?
     var correspondentID: UUID?
     var tagIDs: Set<UUID> = []
 }
 
 /// Kandidat für einen Vorschlag, noch nicht gespeichert.
 struct SuggestionCandidate: Sendable, Equatable {
-    let kind: String            // correspondent, type, tag, date, title, path
+    let kind: String            // correspondent, type, tag, date, title, path, folder
     let value: [String: String]
     let valueKey: String
     let source: String          // rule, contact_match
@@ -99,15 +112,9 @@ enum DMSRuleEngine {
         for m in re.matches(in: head, range: NSRange(location: 0, length: ns.length)) {
             func group(_ i: Int) -> Int? { m.range(at: i).location == NSNotFound ? nil : Int(ns.substring(with: m.range(at: i))) }
             let (d, mo, y) = m.range(at: 1).location != NSNotFound ? (group(1), group(2), group(3)) : (group(6), group(5), group(4))
-            if let d, let mo, let y, isValid(y, mo, d) { return (String(format: "%04d-%02d-%02d", y, mo, d), m.range.location, m.range.length) }
+            if let d, let mo, let y, ExtractionParsers.isValidDate(y, mo, d) { return (String(format: "%04d-%02d-%02d", y, mo, d), m.range.location, m.range.length) }
         }
         return nil
-    }
-
-    static func isValid(_ y: Int, _ m: Int, _ d: Int) -> Bool {
-        guard (1990...2100).contains(y), (1...12).contains(m), d >= 1 else { return false }
-        let days = [31, (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        return d <= days[m - 1]
     }
 
     // MARK: Bedingungen
@@ -158,6 +165,9 @@ enum DMSRuleEngine {
             }
         case "source_is":
             return context.source == c.value ? .hit(ConditionHit(index: index, type: c.type, matched: context.source, offset: nil, length: nil)) : .miss
+        case "correspondent_is":
+            guard let from = context.correspondent, let wanted = c.value.flatMap(UUID.init(uuidString:)), from.id == wanted else { return .miss }
+            return .hit(ConditionHit(index: index, type: c.type, matched: excerpt(from.name), offset: nil, length: nil))
         default:
             return .miss
         }
@@ -174,7 +184,7 @@ enum DMSRuleEngine {
 
     // MARK: Vorschläge einer Regel
 
-    /// Vorschlagskandidaten einer zutreffenden Regel, in fester Reihenfolge: Korrespondent, Typ, Tags (nach ID), Datum, Titel, Pfad.
+    /// Vorschlagskandidaten einer zutreffenden Regel, in fester Reihenfolge: Korrespondent, Typ, Tags (nach ID), Datum, Titel, Pfad, Ordner.
     /// Was das Dokument schon hat, wird nicht vorgeschlagen.
     static func candidates(for rule: RuleDefinition, hits: [ConditionHit], context: RuleContext) -> [SuggestionCandidate] {
         let first = hits.first(where: { $0.type.hasPrefix("text_") }) ?? hits.first
@@ -182,9 +192,12 @@ enum DMSRuleEngine {
         let reason = "Regel „\(excerpt(rule.name, max: 100))“, Treffer „\(matchText)“"
         var evidence: [String: String] = ["condition": first.map { String($0.index) } ?? "", "type": first?.type ?? ""]
         if let o = first?.offset, let l = first?.length { evidence["offset"] = String(o); evidence["length"] = String(l) }
-        let auto = rule.mode == "auto"
+        // A sender recognised by name only is a guess: the rule then proposes instead of acting.
+        let guessed = hits.contains { $0.type == "correspondent_is" } && context.correspondent?.isCertain == false
+        let auto = rule.mode == "auto" && !guessed
+        let confidence = guessed ? min(rule.confidence, context.correspondent?.confidence ?? 0) : rule.confidence
         func make(_ kind: String, _ value: [String: String], key: String, extra: [String: String] = [:]) -> SuggestionCandidate {
-            SuggestionCandidate(kind: kind, value: value, valueKey: key, source: "rule", ruleID: rule.id, ruleVersion: rule.version, confidence: rule.confidence,
+            SuggestionCandidate(kind: kind, value: value, valueKey: key, source: "rule", ruleID: rule.id, ruleVersion: rule.version, confidence: confidence,
                                 reason: reason, evidence: evidence.merging(extra) { a, _ in a }, automatic: auto)
         }
         let a = rule.actions
@@ -219,6 +232,9 @@ enum DMSRuleEngine {
         if let id = a.storage_path_id, context.current.pathID != id {
             out.append(make("path", ["storage_path_id": id.uuidString.lowercased()], key: id.uuidString.lowercased()))
         }
+        if let id = a.folder_id, context.current.folderID != id {
+            out.append(make("folder", ["folder_id": id.uuidString.lowercased()], key: id.uuidString.lowercased()))
+        }
         return out
     }
 
@@ -230,6 +246,6 @@ enum DMSRuleEngine {
             out = out.replacingOccurrences(of: "{\(token)}", with: value)
         }
         let title = clean(out).precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? nil : String(title.prefix(300))
+        return title.isEmpty ? nil : title.prefixScalars(300)
     }
 }

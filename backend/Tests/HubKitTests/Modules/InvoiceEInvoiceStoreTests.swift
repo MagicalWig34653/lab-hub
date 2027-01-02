@@ -53,6 +53,23 @@ class InvoiceEInvoiceTestBase: InvoiceRenderTestBase {
         Set((r.json["errors"] as? [[String: Any]] ?? []).map { "\($0["field"] ?? "?") \($0["code"] ?? "?")" })
     }
 
+    /// Echter Worker-Prozess mit Typst und qpdf.
+    func startRenderWorker(kinds: [String] = [InvoiceRenderJob.kind]) throws -> Process {
+        guard let bin = WorkerProcessTests.appBinary else { throw XCTSkip("App-Executable nicht gefunden (neben dem Testbundle); Mehrprozess-Test übersprungen") }
+        let p = Process()
+        p.executableURL = bin
+        p.arguments = ["worker", "--kinds", kinds.joined(separator: ","), "--poll-ms", "200"]
+        var env = ProcessInfo.processInfo.environment
+        for (k, v) in HubTestDB.env { env[k] = v }
+        for (test, real) in [("LH_TEST_TYPST", "RENDER_TYPST"), ("LH_TEST_QPDF", "RENDER_QPDF"), ("LH_TEST_FONT_DIR", "RENDER_FONT_DIR"), ("LH_TEST_RENDER_TMP", "RENDER_TMPDIR")] {
+            if let v = env[test] { env[real] = v }
+        }
+        p.environment = env
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        try p.run()
+        return p
+    }
+
     func render(_ renderer: FakeRenderer = FakeRenderer(), jobs: Int64 = 1) async throws {
         try await withWorkers([makeWorker(app1, renderer), makeWorker(app2, renderer)]) { try await jobsDone() == jobs }
     }
@@ -127,9 +144,18 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(created.json["buyer_reference"] as? String, "04011000-12345-03")
         let patch = try await call(app1, .PATCH, s.docs + "/\(credit)", json: ["due_date": "2026-12-09"], token: s.w.alice.token)
         XCTAssertEqual(patch.status, .ok, "\(patch.json)")
+        // the printed credit note names the invoice as well, already in the preview of the draft
+        func names(_ d: InvoiceRenderData) -> Bool { d.meta.contains { $0.label == "Zu Rechnung" && $0.value == "RE-0001 vom 23.11.2026" } }
+        let preview = try await call(app1, .POST, s.docs + "/\(credit)/preview", json: [:], token: s.w.alice.token)
+        XCTAssertEqual(preview.status, .accepted, "\(preview.json)")
+        let input = try await value("SELECT input AS v FROM invoice_previews LIMIT 1", as: String.self)
+        try XCTAssertTrue(names(InvoiceRenderData.prepare(Data(XCTUnwrap(input).utf8), attach: false).data), "preview")
         let done = try await finalize(s, credit)
         XCTAssertEqual(done.status, .ok, "\(done.json)")
-        try await render(jobs: 2)
+        let renderer = FakeRenderer()
+        try await render(renderer, jobs: 2)
+        let printed = try renderer.documents.map { try InvoiceRenderData.prepare($0, attach: false).data }
+        XCTAssertEqual(printed.filter(names).map(\.title), ["Gutschrift"], "\(printed.map(\.meta))")
         let xr = try await eInvoice(s, credit, format: "xrechnung")
         XCTAssertEqual(xr.status, .ok, "\(xr.json)")
         let text = String(decoding: xr.body, as: UTF8.self)
@@ -149,7 +175,7 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(got.status, .ok)
         let r = try await eInvoice(s, plain)
         XCTAssertEqual(r.status, .conflict); XCTAssertEqual(r.problemCode, "xml_unavailable")
-        XCTAssertEqual(issues(r), ["sender.country required", "sender.vat_id required", "recipient.address.country required", "due_date required"])
+        XCTAssertEqual(issues(r), ["sender.country required", "sender.vat_id required", "recipient.address.country required"])
         let xr = try await eInvoice(s, plain, format: "xrechnung")
         XCTAssertTrue(issues(xr).isSuperset(of: ["buyer_reference required", "sender.iban required", "recipient.email required"]), "\(issues(xr))")
         try await aEq(try await count("invoice_einvoices", where: "file_id IS NULL AND xml_sha256 IS NULL"), 2)
@@ -275,6 +301,36 @@ final class InvoiceEInvoiceJobTests: InvoiceEInvoiceTestBase {
         XCTAssertEqual(ok.status, .ok, "\(ok.json)")
     }
 
+    func testEE2A0E7B_ConfirmationRollsBackAndUsesEmbeddedProfile() async throws {
+        let s = try await completeSetup()
+        var sender = Self.settings
+        sender["vat_id"] = nil
+        let settings = base(s.w.tenantA) + "/settings"
+        try await aEq((try await call(app1, .PUT, settings, json: sender, token: s.w.alice.token)).status, .ok)
+        var body = completeBody(s)
+        body["buyer_reference"] = nil
+        let created = try await call(app1, .POST, s.docs, json: body, token: s.w.alice.token)
+        let id = try XCTUnwrap(created.json["id"] as? String)
+        let path = s.docs + "/\(id)/finalize?allow_without_einvoice="
+        let check = try await call(app1, .POST, path + "false", token: s.w.alice.token)
+        XCTAssertEqual(check.status, .conflict)
+        XCTAssertEqual(check.json["code"] as? String, "finalization_confirmation_required")
+        XCTAssertEqual(check.json["errors"] as? [[String: String]], [["field": "sender.vat_id", "code": "required"]])
+        let draft = try await call(app2, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+        XCTAssertEqual(draft.json["status"] as? String, "draft")
+        XCTAssertNil(draft.json["number"] as? String)
+        try await aEq(try await count("jobs", where: "kind = 'invoice.render'"), 0)
+        let accepted = try await call(app2, .POST, path + "true", token: s.w.alice.token)
+        XCTAssertEqual(accepted.json["number"] as? String, "RE-0001")
+
+        let second = try await call(app1, .POST, s.docs, json: body, token: s.w.alice.token)
+        let secondID = try XCTUnwrap(second.json["id"] as? String)
+        try await aEq((try await call(app1, .PUT, settings, json: Self.settings, token: s.w.alice.token)).status, .ok)
+        let complete = try await call(app2, .POST, s.docs + "/\(secondID)/finalize?allow_without_einvoice=false", token: s.w.alice.token)
+        XCTAssertEqual(complete.status, .ok, "\(complete.json)")
+        XCTAssertEqual(complete.json["number"] as? String, "RE-0002", "No buyer reference is needed for an e-invoice in the PDF")
+    }
+
     /// AK-R5-8: Fremder Mandant 404, Rechte wie beim PDF, anonym 401, Modul aus 404.
     func testAKR5_8_tenantIsolationAndPermissions() async throws {
         let s = try await completeSetup()
@@ -387,21 +443,5 @@ final class InvoiceEInvoiceE2ETests: InvoiceEInvoiceTestBase {
                 }
             }
         }
-    }
-
-    private func startRenderWorker() throws -> Process {
-        guard let bin = WorkerProcessTests.appBinary else { throw XCTSkip("App-Executable nicht gefunden (neben dem Testbundle); Mehrprozess-Test übersprungen") }
-        let p = Process()
-        p.executableURL = bin
-        p.arguments = ["worker", "--kinds", InvoiceRenderJob.kind, "--poll-ms", "200"]
-        var env = ProcessInfo.processInfo.environment
-        for (k, v) in HubTestDB.env { env[k] = v }
-        for (test, real) in [("LH_TEST_TYPST", "RENDER_TYPST"), ("LH_TEST_QPDF", "RENDER_QPDF"), ("LH_TEST_FONT_DIR", "RENDER_FONT_DIR"), ("LH_TEST_RENDER_TMP", "RENDER_TMPDIR")] {
-            if let v = env[test] { env[real] = v }
-        }
-        p.environment = env
-        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        try p.run()
-        return p
     }
 }

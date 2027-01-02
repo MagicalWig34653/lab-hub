@@ -92,7 +92,7 @@ paths:
       summary: Autorisierungsanfrage (Code-Ablauf mit PKCE S256); leitet auf die PWA-Seite /oauth-consent
       description: >-
         Parameter: response_type=code, client_id, redirect_uri (genau eine registrierte), code_challenge, code_challenge_method=S256, resource (= <Herkunft>/mcp),
-        optional scope (dms.read, dms.suggest; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung
+        optional scope (verfuegbare Scopes siehe Ressourcendokument; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung
         an den Client (error, state, iss). Die Anfrage gilt 10 Minuten.
       security: []
       parameters:
@@ -179,7 +179,7 @@ paths:
       summary: Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
       description: >-
         Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist
-        (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+        (sonst 404 module_disabled; errors nennt je betroffenem Scope das Modul: field = Scope, code = Modul). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -226,6 +226,38 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/OAuthGrant" } }
         "401": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/oauth/grants/{id}:
+    patch:
+      operationId: narrowOauthGrant
+      summary: Einzelne Rechte eines verbundenen KI-Clients entziehen; wirkt sofort, auch auf ausgestellte Token
+      description: >-
+        Nur mit Sitzung und nur zum Entziehen; weitere Rechte gibt es nur ueber neues Verbinden. Scopes, die der Client nicht hat, werden uebergangen.
+        Bleibt kein Recht uebrig, ist die Freigabe widerrufen (scopes ist dann leer).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [withdraw_scopes]
+              properties:
+                withdraw_scopes: { type: array, minItems: 1, maxItems: 64, items: { type: string } }
+      responses:
+        "200":
+          description: Verbleibende Rechte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopes]
+                properties:
+                  scopes: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: revokeOauthGrant
       summary: Freigabe widerrufen (alle Token des Clients enden sofort); idempotent
@@ -241,8 +273,12 @@ paths:
       operationId: postMcp
       summary: MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
       description: >-
-        Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken
-        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes `dms.read` und `dms.suggest`, an einen Mandanten gebunden.
+        Model Context Protocol für KI-Clients, Adapter auf die Dienste des Kerns und der Module. Zugang mit OAuth-Zugriffstoken
+        (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), an einen Mandanten gebunden.
+        Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.items.read|write`, `invoice.customers.read|write`, `invoice.sender.read|write`,
+        `invoice.documents.read|write|finalize` und `invoice.payments.read|write`.
+        `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht.
+        Das Signaturgeheimnis steht nur im Ergebnis von `webhook_create`.
         Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`,
         `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert;
         ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
@@ -306,6 +342,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VersionInfo"
+  /api/v1/auth/setup:
+    get:
+      operationId: setupState
+      summary: Whether the installation still needs its first account (public)
+      responses:
+        "200":
+          description: State of the first setup
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [needed]
+                properties:
+                  needed: { type: boolean }
   /api/v1/auth/bootstrap/options:
     post:
       operationId: bootstrapOptions
@@ -350,6 +400,39 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/PasskeyOptions" }
         "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/invitations/lookup:
+    post:
+      operationId: lookupInvitation
+      summary: What a one-time link leads to, without using it (public, rate-limited)
+      description: >-
+        company: joins a company, with a new account or (signed in) with the existing one. account: first sign-in of an account the
+        operator added. login: a further passkey for an existing account. Unknown, used, expired and withdrawn links answer 410 alike.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_token]
+              properties:
+                invite_token: { type: string }
+      responses:
+        "200":
+          description: Purpose of the link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, expires_at]
+                properties:
+                  kind: { type: string, enum: [company, account, login] }
+                  company: { type: string }
+                  role: { $ref: "#/components/schemas/Role" }
+                  display_name: { type: string }
+                  expires_at: { type: string, format: date-time }
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
@@ -489,7 +572,11 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createTenant
-      summary: Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner.
+      summary: Mandant anlegen; der Aufrufer wird Owner. Betreiber jederzeit, alle anderen nur ohne eigene Firma.
+      description: >-
+        Wer kein Betreiber ist, braucht may_create_company und darf noch zu keinem Mandanten gehören (sonst 403).
+        Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber
+        seine eigene Mitgliedschaft beenden (DELETE membership) und sieht den Mandanten nicht mehr.
       security: [{ bearer: [] }, { cookie: [] }]
       requestBody:
         required: true
@@ -601,11 +688,57 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/membership:
+    delete:
+      operationId: leaveTenant
+      summary: End the own membership (every role); the last owner stays (409 last_owner)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "204": { description: Left }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invitations/{invitation}:
+    delete:
+      operationId: withdrawInvitation
+      summary: Withdraw an open invitation and its link (permission tenant.member.invite)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Withdrawn }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invitations:
+    get:
+      operationId: listInvitations
+      summary: Open invitations of the company (permission tenant.member.invite)
+      description: Never tells whether an account with the handle exists, or whether it declined.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Open invitations, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CompanyInvitation" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createInvitation
       summary: Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-      description: Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert.
+      description: Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf. Mit handle findet ein vorhandenes Konto die Einladung nach der Anmeldung; die Antwort ist dieselbe, ob es das Konto gibt oder nicht, und enthält immer auch den Link. Eine offene Einladung für dieselbe Kennung wird ersetzt. Je Person höchstens 30 Einladungen je Stunde (429).
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -616,6 +749,7 @@ paths:
             schema:
               type: object
               properties:
+                handle: { type: string, description: Handle of an existing account }
                 role: { $ref: "#/components/schemas/Role" }
                 expires_in_hours: { type: integer, minimum: 1, maximum: 720 }
       responses:
@@ -632,10 +766,13 @@ paths:
                   expires_at: { type: string, format: date-time }
                   role: { $ref: "#/components/schemas/Role" }
                   link: { type: string }
+                  handle: { type: string }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/webhooks:
     get:
       operationId: listWebhooks
@@ -664,8 +801,10 @@ paths:
         Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern
         X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)).
         Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s,
-        1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der
-        Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[]: url invalid, target_not_allowed, secret_key_missing.
+        1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Ziele im Internet nur
+        per https. Geräte im eigenen Netz (private Netze, Tailscale, IPv6-ULA) sind erlaubt, auch per http, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=false.
+        Loopback, Link-Local, reservierte Adressen und http ins Internet nur mit WEBHOOK_ALLOW_INTERNAL_TARGETS=true.
+        Fehlercodes in errors[] für url: invalid, https_required (HTTP-Adresse, die nicht nachweislich im eigenen Netz liegt), target_not_allowed (der Hub selbst oder eine reservierte Adresse), local_network_blocked (Gerät im eigenen Netz, vom Betreiber gesperrt), secret_key_missing.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -682,6 +821,9 @@ paths:
       responses:
         "201":
           description: Angelegt
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/json:
               schema:
@@ -746,7 +888,7 @@ paths:
                 required: [state, requested, running, last_excluded, target, upload]
                 properties:
                   state: { type: string, enum: ["off", "ok", "failed", "overdue"] }
-                  failure: { type: string, enum: [backup, verify, upload], description: "Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel." }
+                  failure: { type: string, enum: [backup, verify, space, upload], description: "Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel." }
                   interval_hours: { type: integer }
                   last_success_at: { type: string, format: date-time }
                   last_failure_at: { type: string, format: date-time }
@@ -762,8 +904,17 @@ paths:
                     required: [state]
                     properties:
                       state: { type: string, enum: ["none", "pending", "running", "done", "failed"] }
-                      failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, error], description: "Nur bei state failed." }
+                      failure: { type: string, enum: [auth, host_key, unreachable, not_found, secret_key, local_file, error], description: "Nur bei state failed." }
                       at: { type: string, format: date-time, description: "Zeit der Kopie (done) oder des Fehlschlags (failed)." }
+                  space:
+                    type: object
+                    description: "Nur wenn der Platz auf dem Server nicht reicht (short: die letzte Sicherung wurde nicht begonnen) oder knapp wird (low). Gemeint ist die Platte, auf der am meisten fehlt."
+                    required: [state, place, free_bytes, needed_bytes]
+                    properties:
+                      state: { type: string, enum: ["short", "low"] }
+                      place: { type: string, enum: ["target", "database", "shared"], description: "Ordner der Sicherungen, Platte der Datenbank oder beides auf einer Platte." }
+                      free_bytes: { type: integer, format: int64 }
+                      needed_bytes: { type: integer, format: int64, description: "Für eine Sicherung nötig, bei low so viel, wie frei sein sollte." }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
   /api/v1/system/backup/settings:
@@ -883,7 +1034,7 @@ paths:
       description: |
         Karte 22D52A15: Texterkennung insgesamt, Obergrenze der Dateigroesse, Standard-Speichergrenze je Mandant und Standard der Aufbewahrung. null = Standard des Programms (siehe defaults).
         env_import nennt die Umgebungsvariablen, die beim ersten Gebrauch einmal uebernommen wurden (leer: nichts war gesetzt); danach gilt nur noch die Datenbank.
-        tenants: je Mandant eigene und wirksame Speichergrenze und der belegte Speicher.
+        tenants: eigene und wirksame Speichergrenze und belegter Speicher, nur fuer Mandanten, in denen der Betreiber Mitglied ist.
       security: [{ bearer: [] }, { cookie: [] }]
       responses:
         "200": { description: Einstellungen, content: { application/json: { schema: { $ref: "#/components/schemas/DmsOperatorSettings" } } } }
@@ -914,7 +1065,7 @@ paths:
     put:
       operationId: updateDmsTenantQuota
       summary: Speichergrenze eines Mandanten festlegen (nur Betreiber)
-      description: quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert.
+      description: quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert. 404, wenn der Betreiber kein Mitglied des Mandanten ist.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1028,6 +1179,218 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users:
+    get:
+      operationId: listUsers
+      summary: Accounts of the installation (operator only); of companies only their number
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Accounts by name, without deleted ones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ManagedUser" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: addUser
+      summary: Add a person without a company (operator only); the one-time link appears only in this answer
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: Chosen by the client. The same request with the same id adds nobody twice; its fresh link ends the first one.
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+                may_create_company: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Account with its link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}:
+    patch:
+      operationId: updateUser
+      summary: Change name, own-company permission, block or operator right (operator only)
+      description: >-
+        disabled true ends all sessions, apps, tokens and AI connections at once. 409 last_operator, own_account, user_last_owner
+        (detail names the companies, but only those the caller belongs to), account_pending, account_disabled.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+                may_create_company: { type: boolean }
+                disabled: { type: boolean }
+                is_operator: { type: boolean }
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedUser" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteUser
+      summary: Delete an account (operator only); name and handle stay on record for documents and logs
+      description: Ends every access and all memberships. 409 like PATCH. The handle is not given out again.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}/link:
+    post:
+      operationId: createUserLink
+      summary: New one-time sign-in link (operator only); ends the sessions and apps of the person and an older link
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/operator/users/{user}/sign-out:
+    post:
+      operationId: signOutUser
+      summary: End all sessions, apps, tokens and AI connections of a person (operator only)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/account-events:
+    get:
+      operationId: listAccountEvents
+      summary: What the operator changed on the own account, newest first (at most five of a kind)
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AccountEvent" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations:
+    get:
+      operationId: listMyInvitations
+      summary: Companies that invite the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      responses:
+        "200":
+          description: Open invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MyInvitation" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/join:
+    post:
+      operationId: joinByInvitationLink
+      summary: Join the company of a one-time link with the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_token]
+              properties:
+                invite_token: { type: string }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantJoined" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/{invitation}/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation for the own account
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantJoined" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+  /api/v1/me/invitations/{invitation}/decline:
+    post:
+      operationId: declineInvitation
+      summary: Decline an invitation; the company is not told
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { name: invitation, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Declined }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/me/recovery-codes:
     get:
       operationId: getRecoveryCodeStatus
@@ -1163,8 +1526,9 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
         - { $ref: "#/components/parameters/Count" }
         - { name: q, in: query, description: "Suche in Name, Aliasen, USt-ID, E-Mail", schema: { type: string } }
-        - { name: role, in: query, schema: { type: string, enum: [customer, supplier, correspondent] } }
+        - { name: role, in: query, description: "non_customer = alle Kontakte ohne Kundenmerkmal", schema: { type: string, enum: [customer, supplier, correspondent, non_customer] } }
         - { name: kind, in: query, schema: { type: string, enum: [person, organization] } }
+        - { name: sort, in: query, description: "created = nach Anlage (Standard), name = nach Anzeigename; ein Cursor gilt nur fuer seine Sortierung", schema: { type: string, enum: [created, name], default: created } }
       responses:
         "200":
           description: Seite von Kontakten
@@ -1185,9 +1549,11 @@ paths:
     post:
       operationId: createContact
       summary: Kontakt anlegen (Berechtigung contact.contact.create); die Antwort nennt moegliche Dubletten (gleiche USt-ID oder IBAN), legt aber immer an
+      description: "Optional Idempotency-Key: Geht die Antwort verloren, liefert dieselbe Anfrage unter demselben Key den schon angelegten Kontakt und legt keinen zweiten an; anderer Inhalt unter demselben Key 422 idempotency_key_reused."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 255 } }
       requestBody:
         required: true
         content:
@@ -1245,7 +1611,7 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: deleteContact
-      summary: Kontakt loeschen (Berechtigung contact.contact.delete); setzt deleted_at, Zeile und links bleiben
+      summary: Kontakt loeschen (Berechtigung contact.contact.delete); entfernt alle Angaben endgueltig, auch die der hierher zusammengefuehrten Kontakte; es bleibt eine leere Zeile ohne Personenbezug
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1420,6 +1786,7 @@ paths:
         - { name: doc_date, in: query, schema: { type: string, format: date } }
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
+        - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
         required: true
         content:
@@ -1443,7 +1810,7 @@ paths:
     get:
       operationId: listDmsChanges
       summary: "Aenderungs-Feed fuer App-Zwischenstaende (dms.document.read, WP-AB2)"
-      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field. Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu."
+      description: "Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field, folder (id, name, parent_id). Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu."
       security: [{ bearer: [] }, { cookie: [] }, { deviceToken: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1558,6 +1925,8 @@ paths:
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
         - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+        - { name: folder_id, in: query, schema: { type: string, maxLength: 36 }, description: "Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner)" }
+        - { name: subfolders, in: query, schema: { type: boolean, default: false }, description: "true = auch die Unterordner von folder_id" }
         - { name: totals, in: query, schema: { type: boolean, default: false }, description: "Summe je Waehrung der gefilterten Menge mitliefern" }
       responses:
         "200":
@@ -1596,7 +1965,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: updateDmsDocument
-      summary: Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
+      summary: Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
       description: Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -1614,6 +1983,7 @@ paths:
                 doc_date: { type: [string, "null"], format: date }
                 document_type_id: { type: [string, "null"], format: uuid }
                 storage_path_id: { type: [string, "null"], format: uuid }
+                folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 correspondent_id: { type: [string, "null"], format: uuid }
                 tag_ids: { type: array, items: { type: string, format: uuid } }
                 fields: { type: object, additionalProperties: true }
@@ -1632,11 +2002,11 @@ paths:
   /api/v1/tenants/{tenant}/dms/documents/bulk:
     post:
       operationId: bulkEditDmsDocuments
-      summary: Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Tags fuer bis zu 200 Dokumente
+      summary: Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Ordner, Tags fuer bis zu 200 Dokumente
       description: >-
         Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder
-        correspondent_id entfernt den Wert; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die
-        ganze Anfrage (Feld changes, document_type_id, correspondent_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
+        correspondent_id entfernt den Wert, bei folder_id legt es in den Eingang; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die
+        ganze Anfrage (Feld changes, document_type_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1651,6 +2021,7 @@ paths:
                 documents: { $ref: "#/components/schemas/DmsBulkTargets" }
                 document_type_id: { type: [string, "null"], format: uuid }
                 correspondent_id: { type: [string, "null"], format: uuid }
+                folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 add_tag_ids: { type: array, items: { type: string, format: uuid } }
                 remove_tag_ids: { type: array, items: { type: string, format: uuid } }
       responses:
@@ -1747,6 +2118,320 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  # --- Karte 02AB965A: Ordner ---
+  /api/v1/tenants/{tenant}/dms/folders:
+    get:
+      operationId: listDmsFolders
+      summary: Ordner des Mandanten als Baum (Berechtigung dms.document.read)
+      description: |
+        Reihenfolge nach Name, Unterordner direkt hinter ihrem Ordner. documents = direkt im Ordner, documents_total = mit Unterordnern, inbox = Dokumente ohne Ordner; der Papierkorb zaehlt nicht.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsFolder
+      summary: Ordner anlegen (Berechtigung dms.folder.manage); Audit dms.folder.created
+      description: |
+        Hoechstens 10 Ebenen (422 parent_id too_deep). Gleicher Name am selben Ort (ohne Gross-/Kleinschreibung): 409 folder_name_taken.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, parent_id: { type: [string, "null"], format: uuid } } }
+      responses:
+        "201": { description: Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folders/{folder}:
+    patch:
+      operationId: updateDmsFolder
+      summary: Ordner umbenennen oder verschieben (Berechtigung dms.folder.manage); Audit dms.folder.updated
+      description: |
+        Nur gesetzte Felder; parent_id null = oberste Ebene. Unter sich selbst: 422 parent_id cycle.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, parent_id: { type: [string, "null"], format: uuid } } }
+      responses:
+        "200": { description: Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDmsFolder
+      summary: Ordner mit Unterordnern loeschen, nie Dokumente (Berechtigung dms.folder.manage); Audit dms.folder.deleted
+      description: |
+        Alle Dokumente daraus liegen danach im Eingang. expected_documents ist die Zahl, die der Mensch gesehen hat (documents_total); stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: expected_documents, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200": { description: Geloeschte Ordner und Dokumente, die in den Eingang kamen, content: { application/json: { schema: { type: object, required: [folders, documents], properties: { folders: { type: integer }, documents: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders:
+    get:
+      operationId: listDmsAutoFolders
+      summary: Eigene automatische Ordner (Berechtigung dms.document.read), nach Name sortiert
+      description: |
+        Ein automatischer Ordner ist ein gespeicherter Filter, der sich selbst fuellt; die Dokumente bleiben in ihrem Ordner. Derselbe Bestand wie dms/views (gespeicherte Ansichten), nur fuer den angemeldeten Nutzer sichtbar.
+        dms/views bleibt fuer die heutige Oberflaeche, bis sie automatische Ordner zeigt.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Automatische Ordner, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DmsAutoFolder" } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsAutoFolder
+      summary: Automatischen Ordner anlegen (Name je Nutzer eindeutig, sonst 409 view_name_taken); Audit dms.view.created
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, filter], additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }, group_by: { oneOf: [{ $ref: "#/components/schemas/DmsFolderGrouping" }, { type: "null" }] } } }
+      responses:
+        "201": { description: Automatischer Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsAutoFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders/{folder}:
+    patch:
+      operationId: updateDmsAutoFolder
+      summary: Eigenen automatischen Ordner aendern; nur gesetzte Felder, group_by null = ohne Unterordner; Audit dms.view.updated
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { name: { type: string, minLength: 1, maxLength: 100 }, filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }, group_by: { oneOf: [{ $ref: "#/components/schemas/DmsFolderGrouping" }, { type: "null" }] } } }
+      responses:
+        "200": { description: Automatischer Ordner, content: { application/json: { schema: { $ref: "#/components/schemas/DmsAutoFolder" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDmsAutoFolder
+      summary: Eigenen automatischen Ordner loeschen (Dokumente bleiben); Audit dms.view.deleted
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders/{folder}/groups:
+    get:
+      operationId: listDmsAutoFolderGroups
+      summary: Unterordner eines automatischen Ordners mit Anzahl
+      description: |
+        key = Jahr (2026), Monat (2026-11), ID des Korrespondenten oder Typs, Dokumentart oder none (kein Wert, steht zuletzt). Jahr und Monat aus dem Dokumentdatum, sonst dem erkannten Datum, neueste zuerst.
+        documents = Anzahl im ganzen Ordner. Ohne group_by ist items leer.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: today, in: query, schema: { type: string, format: date }, description: "Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum" }
+      responses:
+        "200": { description: Unterordner, content: { application/json: { schema: { type: object, required: [documents, items], properties: { documents: { type: integer }, items: { type: array, items: { type: object, required: [key, documents], properties: { key: { type: string }, name: { type: string }, documents: { type: integer } } } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/auto-folders/{folder}/documents:
+    get:
+      operationId: listDmsAutoFolderDocuments
+      summary: Dokumente eines automatischen Ordners oder eines seiner Unterordner (group = key)
+      description: |
+        Seitenform wie GET search. Unbekanntes group: 422.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: today, in: query, schema: { type: string, format: date }, description: "Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum" }
+        - { name: group, in: query, schema: { type: string, maxLength: 40 } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Count" }
+      responses:
+        "200": { description: Trefferseite, content: { application/json: { schema: { $ref: "#/components/schemas/DmsSearchPage" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping:
+    get:
+      operationId: getDmsFolderMapping
+      summary: Zuordnung Tag, Typ, Ablagepfad oder Korrespondent zu Ordner (Berechtigung dms.folder.manage)
+      description: |
+        Die Reihenfolge entscheidet, wenn zu einem Dokument mehrere Zeilen passen: die oberste gewinnt.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Zuordnung, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderMapping" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: saveDmsFolderMapping
+      summary: Zuordnung bestaetigen; ersetzt die bisherige und legt die neuen Ordner des Entwurfs an; Audit dms.folder_mapping.updated
+      description: |
+        Alles oder nichts. Dokumente aendern sich dadurch nicht. Fehler nennen die Stelle (items[2].source_id).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsFolderMappingDraft" }
+      responses:
+        "200": { description: Gespeicherte Zuordnung, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderMapping" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/proposal:
+    get:
+      operationId: proposeDmsFolderMapping
+      summary: Vorschlag fuer Ordner und Zuordnung aus den Dokumenten im Eingang; legt nichts an
+      description: |
+        Ablagepfade werden zu Ordnerpfaden, ein Tag kommt unter einen groesseren, wenn alle seine Dokumente diesen auch tragen, Typen zuletzt. Merkzettel-Tags (Neu, Offen) bleiben aussen vor.
+        Bestaetigte Zeilen und vorhandene Ordner bleiben. Die Antwort laesst sich bearbeitet als Entwurf senden.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Entwurf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderMappingDraft" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/preview:
+    post:
+      operationId: previewDmsFolderMapping
+      summary: Zahlen je Ordner vor dem Ablegen; aendert nichts
+      description: |
+        Mit Entwurf oder mit leerem Objekt fuer die gespeicherte Zuordnung. Gezaehlt wird nur der Eingang: Dokumente in einem Ordner fasst das Ablegen nie an.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsFolderMappingDraft" }
+      responses:
+        "200": { description: Vorschau, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderPreview" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/runs:
+    get:
+      operationId: listDmsFolderRuns
+      summary: Bisheriges Ablegen des Bestands, neuestes zuerst, hoechstens 50 (Berechtigung dms.folder.manage)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200": { description: Laeufe, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DmsFolderRun" } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: applyDmsFolderMapping
+      summary: Dokumente im Eingang nach der gespeicherten Zuordnung ablegen; Audit dms.folder_run.applied
+      description: |
+        expected_documents ist die Zahl aus der Vorschau; stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed. Nichts abzulegen: 422 nothing_to_file.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expected_documents], additionalProperties: false, properties: { expected_documents: { type: integer, minimum: 0 } } }
+      responses:
+        "201": { description: Lauf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderRun" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/remove-tags:
+    post:
+      operationId: removeDmsFolderRunTags
+      summary: Je Dokument das Tag entfernen, das zu seinem Ordner wurde; Audit dms.folder_run.tags_removed
+      description: |
+        Andere Tags bleiben, das Tag selbst auch. Schon rueckgaengig gemacht: 409 folder_run_undone.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: run, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Lauf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderRun" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/undo:
+    post:
+      operationId: undoDmsFolderRun
+      summary: Ablegen rueckgaengig machen; Audit dms.folder_run.undone
+      description: |
+        Dokumente, die noch dort liegen, kommen zurueck in den Eingang, entfernte Tags kommen wieder. Inzwischen verschobene bleiben (kept_documents). Zweites Mal: 409 folder_run_undone.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: run, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Lauf, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFolderRun" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/documents/{document}/archive:
     post:
       operationId: archiveDmsDocument
@@ -1790,7 +2475,7 @@ paths:
   /api/v1/tenants/{tenant}/dms/documents/{document}/trash:
     post:
       operationId: trashDmsDocument
-      summary: In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben
+      summary: In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben. Fuer einen Beleg abgelegt (filed_record) 409 document_linked
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -1838,7 +2523,7 @@ paths:
       operationId: getDmsDocumentExtraction
       summary: Dokumentart und Fakten eines Dokuments (WP-D7, Berechtigung dms.document.read); ohne Extraktion 404
       description: |
-        Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
+        Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
         facts mit Typ, Wert (Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd, IBAN/USt-ID kompakt), Konfidenz, Begruendung und Fundstelle (offset, length, excerpt).
         Nur fuer kind=invoice liefert invoice das typisierte Faktenprofil (Grundlage der Eingangsrechnung-Vorschlaege, WP X1). Nichts wird angewendet, Vorschlaege stehen unter suggestions.
       security: [{ bearer: [] }, { cookie: [] }]
@@ -1969,8 +2654,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2048,8 +2734,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2127,8 +2814,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2206,8 +2894,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2285,8 +2974,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2378,7 +3068,7 @@ paths:
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
-        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen" }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
         - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
         - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
@@ -2393,6 +3083,8 @@ paths:
         - { name: reference, in: query, schema: { type: string, maxLength: 100 } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
         - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+        - { name: folder_id, in: query, schema: { type: string, maxLength: 36 }, description: "Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner)" }
+        - { name: subfolders, in: query, schema: { type: boolean, default: false }, description: "true = auch die Unterordner von folder_id" }
         - { name: sort, in: query, schema: { type: string, enum: [relevance, created_at, amount, extracted_date, due_date], default: relevance } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
       responses:
@@ -2401,6 +3093,53 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DmsSearchPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/search/selection:
+    get:
+      operationId: listDmsSearchSelection
+      summary: Alle Treffer einer Suche als Ziele der Sammelbearbeitung (Berechtigung dms.document.read)
+      description: |
+        Dieselben Filter wie GET search, ohne Seiten und ohne Obergrenze: id, rev und Titel je Treffer, neueste zuerst.
+        Damit meint "Alle auswaehlen" alle Treffer; documents/bulk und documents/bulk-trash nehmen die Ziele in Bloecken zu hoechstens 200.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
+        - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
+        - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
+        - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
+        - { name: date_from, in: query, schema: { type: string, format: date }, description: "doc_date >= (inklusive)" }
+        - { name: date_to, in: query, schema: { type: string, format: date }, description: "doc_date <= (inklusive)" }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
+        - { name: kind_certain, in: query, schema: { type: boolean } }
+        - { name: currency, in: query, schema: { type: string, pattern: "^[A-Z]{3}$" } }
+        - { name: amount_min, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
+        - { name: amount_max, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
+        - { name: extracted_from, in: query, schema: { type: string, format: date } }
+        - { name: extracted_to, in: query, schema: { type: string, format: date } }
+        - { name: due_from, in: query, schema: { type: string, format: date } }
+        - { name: due_to, in: query, schema: { type: string, format: date } }
+        - { name: reference, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: source, in: query, schema: { $ref: "#/components/schemas/DmsDocumentSource" } }
+        - { name: has_open_suggestions, in: query, schema: { type: boolean } }
+        - { name: folder_id, in: query, schema: { type: string, maxLength: 36 }, description: "Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner)" }
+        - { name: subfolders, in: query, schema: { type: boolean, default: false }, description: "true = auch die Unterordner von folder_id" }
+      responses:
+        "200":
+          description: Alle Treffer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DmsSelectionItem" } }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2451,7 +3190,8 @@ paths:
       summary: Endgueltig loeschen (Berechtigung dms.document.purge, nur Owner)
       description: |
         Nur aus dem Papierkorb, nach Ablauf der Aufbewahrungsfrist, ohne Loeschsperre und ohne aktive Verknuepfung (z. B. von einem Beleg). Sonst 409 mit dem ersten Grund als Code
-        (document_not_trashed, legal_hold, retention_not_expired, document_linked). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
+        (document_not_trashed, legal_hold, retention_not_expired, document_linked). Eine Mail und ihre Anhaenge (mail_attachment) sperren sich nur, solange der andere Teil bleibt
+        (nicht im Papierkorb, Loeschsperre oder laufende Frist). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
         (Hash des Originals, Zeitpunkt, Person; kein Titel); die Bytes im Objektspeicher werden nur geloescht, wenn keine Dateizeile des Mandanten mehr darauf zeigt. Audit dms.document.purged.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -2466,10 +3206,12 @@ paths:
   /api/v1/tenants/{tenant}/dms/deletion-log:
     get:
       operationId: listDmsDeletionLog
-      summary: Loeschprotokoll, neueste 100 Eintraege (Berechtigung dms.document.trash)
+      summary: Loeschprotokoll, neueste zuerst, seitenweise (Berechtigung dms.document.trash)
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
       responses:
         "200":
           description: Eintraege
@@ -2480,6 +3222,7 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/DmsDeletionLogEntry" } }
+                  next_cursor: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -2536,7 +3279,7 @@ paths:
       operationId: startDmsExport
       summary: Export starten (Berechtigung dms.export.run)
       description: |
-        Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
+        Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv (letzte Spalte folder = Ordner als Pfad), folders.json (Ordnerbaum, nur wenn es Ordner gibt) und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
         Papierkorb ist nicht enthalten. Jede Datei wird beim Packen gegen den gespeicherten Hash geprueft; Abweichung = Export failed (integrity_failed). Keine Konformitaetsaussage.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
@@ -2626,10 +3369,10 @@ paths:
       operationId: createDmsRule
       summary: Regel anlegen (Berechtigung dms.rule.manage); Modus Standard suggest, Audit dms.rule.created
       description: |
-        Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is.
+        Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is, correspondent_is (Kontakt des Dokuments, sonst der eine beste Kontakt-Treffer im Text).
         Regex hoechstens 200 Zeichen und mit Zeitlimit bei der Auswertung (Standard 250 ms je Dokument, Betrieb DMS_REGEX_TIMEOUT_MS); ein Abbruch zaehlt als "nicht erfuellt".
-        Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
-        Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
+        Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, folder_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
+        Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Erkennt correspondent_is den Absender nur am Namen (nicht an IBAN oder USt-ID), schlaegt auch auto nur vor. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -2928,7 +3671,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -3101,6 +3844,7 @@ paths:
         - { name: doc_date, in: query, schema: { type: string, format: date } }
         - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
+        - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
         required: true
         content:
@@ -3145,7 +3889,10 @@ paths:
       summary: Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
       description: |
         kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-        max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+        max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+        {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+        Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+        Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
         (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
         kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
         Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
@@ -3167,6 +3914,53 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/sources/mail-folders:
+    post:
+      operationId: listDmsMailFolders
+      summary: Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+      description: |
+        Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+        Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, username]
+              properties:
+                source: { type: string, format: uuid }
+                host: { type: string, maxLength: 253 }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 993 }
+                username: { type: string, maxLength: 256 }
+                password: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: Ordner oder Fehlercode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      required: [name]
+                      properties:
+                        name: { type: string, description: "Name in Klarschrift, Posteingang = INBOX" }
+                        delimiter: { type: string, description: "Trennzeichen der Ebenen, fehlt ohne Ebenen" }
+                  colors: { type: boolean }
+                  error: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/sources/{source}:
     get:
@@ -3203,6 +3997,7 @@ paths:
                 config: { type: object, additionalProperties: true }
                 password: { type: string, minLength: 1, maxLength: 512 }
                 enabled: { type: boolean }
+                include_existing_mails: { type: boolean, description: "nur zusammen mit config; siehe createDmsSource" }
       responses:
         "200":
           description: Quelle
@@ -3480,7 +4275,7 @@ paths:
       summary: Import-Lauf anlegen (Berechtigung dms.import.manage)
       description: |
         Reiht den Worker-Job dms.import.paperless ein (202). Quelle export: Verzeichnis eines document_exporter-Exports im Worker unter DMS_IMPORT_ROOT/<mandant>/<pfad> (manifest.json + Dateien);
-        Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST, keine Weiterleitungen).
+        Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST (sonst host_not_allowed), keine Weiterleitungen; Geraete im eigenen Netz erlaubt, ausser DMS_ALLOW_INTERNAL_TARGETS=false (local_network_blocked), Loopback und Link-Local gesperrt (target_not_allowed)).
         Das Token wird sofort verschluesselt (SecretBox) und nie zurueckgegeben. Modus dry_run schreibt nichts ins DMS (nur Bericht); import ist idempotent (Schluessel Quelle + Paperless-ID, Hash) und
         wird durch einen neuen Lauf gegen dieselbe Quelle fortgesetzt. Rechte/Besitzer der Quelle werden nie uebernommen, Matching-Regeln nur als Vorschlaege im Bericht (F-23).
         409 conflict (detail import_already_open), wenn fuer dieselbe Quelle ein Lauf wartet oder laeuft.
@@ -3626,6 +4421,28 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceSettings
+      summary: "Einzelne Absenderdaten und Einstellungen aendern (Berechtigung invoice.master.manage)"
+      description: "Aendert nur die genannten Felder, null leert ein Feld; alles andere bleibt. Beim ersten Speichern ist sender_name Pflicht. Audit invoice.settings.updated; rev zaehlt jede Aenderung."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceSettingsPatch" }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceSettings" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/settings/reporting:
     get:
       operationId: getInvoiceReportingSettings
@@ -3679,8 +4496,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceTaxPeriod" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3777,8 +4595,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocumentType" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3875,8 +4694,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceSeries" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3884,7 +4704,7 @@ paths:
     post:
       operationId: createInvoiceSeries
       summary: "Nummernserien anlegen (Berechtigung invoice.master.manage)"
-      description: "Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number hebt den Kernzaehler des laufenden Zeitraums an (Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused)."
+      description: "Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number ist die erste Nummer jedes neuen Zeitraums (Jahr, Monat); next_number setzt im laufenden Zeitraum fort (Wechsel aus einem anderen Programm, Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -3958,6 +4778,32 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/takeover:
+    post:
+      operationId: takeOverInvoiceMasterData
+      summary: Kunden und Artikel aus einem anderen Programm uebernehmen (Berechtigungen invoice.master.manage, contact.contact.create und contact.contact.update)
+      description: >-
+        Jeder Eintrag traegt eine feste Herkunft origin_ref. Wiederholen legt nichts doppelt an; bereits Uebernommenes bleibt, wie es jetzt im Hub steht.
+        dry_run (Standard true) rechnet denselben Lauf und verwirft ihn. Ein vorhandener Kontakt mit gleichem Namen (und passender Postleitzahl) wird
+        weiterbenutzt und nur um fehlende Angaben ergaenzt, ebenso ein Artikel mit gleicher Nummer und gleichem Namen. Hoechstens 10000 Eintraege und 8 MB.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceTakeover" }
+      responses:
+        "200":
+          description: Ergebnis bzw. Vorschau
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceTakeoverReport" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/items:
     get:
       operationId: listInvoiceItems
@@ -3973,8 +4819,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceItem" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4258,8 +5105,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocument" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4345,6 +5193,34 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/calculate:
+    post:
+      operationId: calculateNewInvoiceDocument
+      summary: "Summenvorschau eines noch nicht gespeicherten Belegs (Berechtigung invoice.document.create)"
+      description: "Rechnet die uebergebenen Positionen wie Speichern (Nettopreise, Waehrung der Einstellungen) und schreibt nichts."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lines]
+              properties:
+                lines: { type: array, maxItems: 500, items: { type: object, description: "wie InvoiceDocumentInput.lines" } }
+      responses:
+        "200":
+          description: Summen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceCalculation" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/calculate:
     post:
       operationId: calculateInvoiceDocument
@@ -4378,11 +5254,13 @@ paths:
     post:
       operationId: finalizeInvoiceDocuments
       summary: "Beleg finalisieren (Berechtigung invoice.document.finalize)"
-      description: "Eine Transaktion: Beleg sperren, Nummer aus dem Hub-Zaehler der Serie (Format der Serie, Zaehlerzeitraum nach Belegdatum), Absender (Einstellungen) und Empfaenger (Kontakt) einfrieren, Inhaltshash, Status final. Jeder Fehler rollt den Zaehler mit zurueck (keine Luecke). Danach unveraenderlich (auch per SQL). Voraussetzungen (422): Kontakt, mindestens eine Position, aktive Serie (Beleg oder Standard des Belegtyps), Absender-Einstellungen, Format ohne fehlende Werte. Ein zweites Finalisieren 409 document_final_immutable; belegte Nummer 409 number_conflict. Optional Idempotency-Key: Wiederholung liefert dieselbe Antwort ohne zweite Nummer. Ist invoice.settings require_einvoice an (F-40 d), lehnt 409 xml_unavailable mit den Gruenden in errors ab, wenn fuer eine Rechnung oder Gutschrift keine E-Rechnung entstehen kann; dann bleibt der Beleg ein Entwurf und es wird keine Nummer verbraucht."
+      description: "Eine Transaktion: Beleg sperren, Nummer aus dem Hub-Zaehler der Serie (Format der Serie, Zaehlerzeitraum nach Belegdatum), Absender (Einstellungen) und Empfaenger (Kontakt) einfrieren, Inhaltshash, Status final. Jeder Fehler rollt den Zaehler mit zurueck (keine Luecke). Danach unveraenderlich (auch per SQL). Voraussetzungen (422): Kontakt, mindestens eine Position, aktive Serie (Beleg oder Standard des Belegtyps), Absender-Einstellungen, Format ohne fehlende Werte. Ein zweites Finalisieren 409 document_final_immutable; belegte Nummer 409 number_conflict. Optional Idempotency-Key: Wiederholung liefert dieselbe Antwort ohne zweite Nummer. Mit allow_without_einvoice=false meldet 409 finalization_confirmation_required vor dem Abschliessen einer Rechnung, wenn das PDF keine eingebettete E-Rechnung enthalten wuerde. errors nennt die Gruende und die Rechnung bleibt ein Entwurf. Ist invoice.settings require_einvoice an (F-40 d), lehnt 409 xml_unavailable mit den Gruenden in errors ab, wenn fuer eine Rechnung oder Gutschrift keine E-Rechnung entstehen kann; dann bleibt der Beleg ein Entwurf und es wird keine Nummer verbraucht."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: If-Match, in: header, required: false, description: "Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412: der Beleg bleibt ein Entwurf und es wird keine Nummer verbraucht", schema: { type: string } }
+        - { name: allow_without_einvoice, in: query, schema: { type: boolean, default: true }, description: "false fragt nach, bevor die Rechnung nur als PDF abgeschlossen wird. Die Einstellung require_einvoice gilt in beiden Faellen." }
       responses:
         "200":
           description: Finalisiert
@@ -4393,6 +5271,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/pdf:
     get:
@@ -4470,7 +5349,7 @@ paths:
     get:
       operationId: listInvoiceLayouts
       summary: "Liste Layouts mit neuester Version (Berechtigung invoice.master.read)"
-      description: "WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern."
+      description: "WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern. standard: das eingebaute Standardlayout mit dem Logo des Mandanten (kein Eintrag in items)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4481,9 +5360,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, standard]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceLayout" } }
+                  standard: { $ref: "#/components/schemas/InvoiceStandardLayout" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -4519,7 +5399,7 @@ paths:
     post:
       operationId: uploadInvoiceLayoutLogo
       summary: "Logo hochladen (Berechtigung invoice.master.manage)"
-      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 2000 x 2000 Pixel (dimensions) und 512 KiB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
+      description: "Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4542,6 +5422,149 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/import:
+    post:
+      operationId: importInvoiceLayout
+      summary: "Layoutdatei importieren (Berechtigung invoice.master.manage)"
+      description: "Datei .taxlayout (hoechstens 20 MB, sonst 413). Legt immer ein neues Layout an; ein vergebener Name bekommt eine Zahl. Bilder der Datei werden gespeichert. 422 errors[file]: not_a_layout, newer_version, damaged, no_table, too_complex, too_many_pictures, picture_too_large, picture_damaged. Was die Datei nicht mitbringt oder was nicht gedruckt wird, steht in params.warnings. Importierte Layouts gelten nur fuer Rechnungen."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/standard:
+    get:
+      operationId: getInvoiceStandardLayout
+      summary: "Standardlayout mit Logo des Mandanten (Berechtigung invoice.master.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Standardlayout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceStandardLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceStandardLayout
+      summary: "Logo des Standardlayouts setzen oder entfernen (Berechtigung invoice.master.manage)"
+      description: "logo_sha256: Bild aus POST layouts/logos, null entfernt das Logo. Gilt ab dem naechsten abgeschlossenen Beleg jeder Art, fuer den kein anderes Layout zugeordnet ist; fertige Belege behalten ihr Aussehen. 422 errors[logo_sha256]: required, invalid, not_found."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [logo_sha256]
+              additionalProperties: false
+              properties:
+                logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+      responses:
+        "200":
+          description: Standardlayout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceStandardLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/standard/preview:
+    post:
+      operationId: requestInvoiceStandardLayoutPreview
+      summary: "Vorschau des Standardlayouts mit erfundenen Daten (Berechtigung invoice.master.read)"
+      description: "Wie POST layouts/{id}/preview, mit dem gespeicherten Logo des Mandanten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "202":
+          description: Eingereiht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/fonts:
+    get:
+      operationId: listInvoiceLayoutFonts
+      summary: "Eigene Schriften des Mandanten (Berechtigung invoice.master.read)"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Schriften
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/InvoiceLayoutFont" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: uploadInvoiceLayoutFont
+      summary: "Schrift hochladen (Berechtigung invoice.master.manage)"
+      description: "Rohe Bytes einer TrueType- oder OpenType-Datei, hoechstens 5 MB (413) und 50 je Mandant. 422 errors[font]: invalid, web_font, font_collection, embedding_forbidden (die Datei verbietet das Einbetten), too_many. Gleiche Bytes ergeben dieselbe Schrift."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayoutFont" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/fonts/{sha256}:
+    delete:
+      operationId: deleteInvoiceLayoutFont
+      summary: "Schrift loeschen (Berechtigung invoice.master.manage)"
+      description: "Loescht auch die Datei. 409 conflict (detail in_use), solange ein Layout oder eine fertige Rechnung ohne PDF sie braucht."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: sha256, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/{id}:
     get:
       operationId: getInvoiceLayout
@@ -4560,6 +5583,140 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateInvoiceLayout
+      summary: "Layout aendern (Berechtigung invoice.master.manage)"
+      description: "Nur genannte Felder. name benennt um; logo_sha256 (Bild aus POST layouts/logos, null leert den Platz) und fonts (sha256 null = Ersatzschrift) gibt es nur bei importierten Layouts und sie ergeben eine neue Version: fertige Rechnungen behalten ihr Aussehen. 422 errors[logo_sha256]: no_place, not_found, not_imported, invalid; errors[fonts]: not_used, not_found, invalid; errors[name]: invalid."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+                fonts:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [area, name, sha256]
+                    additionalProperties: false
+                    properties:
+                      area: { type: string, enum: [letterhead, document] }
+                      name: { type: string }
+                      sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+      responses:
+        "200":
+          description: Layout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayout" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteInvoiceLayout
+      summary: "Layout loeschen (Berechtigung invoice.master.manage)"
+      description: "Das Layout verschwindet aus Listen und Zuordnungen; war es die Vorgabe, gilt wieder das Standardlayout. Fertige Rechnungen behalten ihr Aussehen."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/export:
+    get:
+      operationId: exportInvoiceLayout
+      summary: "Layout als Datei .taxlayout (Berechtigung invoice.master.read)"
+      description: "Nur importierte Layouts, sonst 409 layout_not_exportable. Eigene Schriften sind nicht enthalten."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "200":
+          description: Layoutdatei
+          content:
+            application/json:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/duplicate:
+    post:
+      operationId: duplicateInvoiceLayout
+      summary: "Layout fuer eine Belegart kopieren (Berechtigung invoice.master.manage)"
+      description: "Legt ein neues Layout an, das Original bleibt. Bei einem importierten Layout wird der Titel passend gesetzt; Texte und Spalten, die zur Belegart nicht passen, werden ausgeblendet und in adjustments genannt (Lieferschein ohne Preise, Angebot ohne Zahlungsaufforderung). Die Kopie wird nicht zugeordnet. Das Standardlayout gilt ohnehin fuer jede Belegart und laesst sich nicht kopieren (404)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_kind]
+              additionalProperties: false
+              properties:
+                document_kind: { $ref: "#/components/schemas/InvoiceDocumentKind" }
+                name: { type: string, minLength: 1, maxLength: 100, description: "Ohne Angabe: Name des Originals mit der Belegart" }
+      responses:
+        "201":
+          description: Kopie
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/InvoiceLayout" }
+                  - type: object
+                    required: [adjustments]
+                    properties:
+                      adjustments:
+                        type: array
+                        items:
+                          type: object
+                          required: [element, action, text]
+                          properties:
+                            element: { type: string }
+                            action: { type: string, enum: [retitled, hidden, removed] }
+                            text: { type: string, description: "Neuer Titel bzw. Text, der nicht mehr gedruckt wird" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layouts/{id}/preview:
+    post:
+      operationId: requestInvoiceLayoutPreview
+      summary: "Vorschau eines Layouts mit erfundenen Daten (Berechtigung invoice.master.read)"
+      description: "Neueste Version, eigener Briefkopf, alles andere erfunden, zwei Seiten. Abruf und Grenzen wie bei der Vorschau eines Entwurfs (GET previews/{id}); document_id fehlt."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      responses:
+        "202":
+          description: Eingereiht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePreview" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/layouts/{id}/versions:
     post:
       operationId: createInvoiceLayoutVersion
@@ -4626,7 +5783,7 @@ paths:
     put:
       operationId: replaceInvoiceLayoutAssignments
       summary: "Zuordnung ersetzen (Berechtigung invoice.master.manage)"
-      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found."
+      description: "Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte und kopierte Layouts gelten nur fuer ihre eigene Belegart (422 kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4645,11 +5802,40 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/layout-assignments/{kind}:
+    put:
+      operationId: setDefaultInvoiceLayout
+      summary: "Layout fuer neue Belege einer Belegart waehlen (Berechtigung invoice.master.manage)"
+      description: "layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found; ein importiertes oder kopiertes Layout gilt nur fuer seine Belegart (422 kind_mismatch)."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: kind, in: path, required: true, schema: { $ref: "#/components/schemas/InvoiceDocumentKind" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [layout_id]
+              additionalProperties: false
+              properties:
+                layout_id: { type: [string, "null"], format: uuid }
+      responses:
+        "200":
+          description: Neue Zuordnungen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceLayoutAssignments" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/preview:
     post:
       operationId: requestInvoiceDocumentPreview
       summary: "Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)"
-      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft)."
+      description: "Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes oder kopiertes Layout nur bei seiner Belegart (422 layout_id kind_mismatch)."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4747,8 +5933,8 @@ paths:
   /api/v1/tenants/{tenant}/invoice/documents/{id}/balance:
     get:
       operationId: getInvoiceBalance
-      summary: "Saldo einer finalisierten Rechnung (Berechtigung invoice.payment.read)"
-      description: "Nur finalisierte Rechnungen (sonst 409 document_not_final bzw. 422 not_an_invoice). open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab."
+      summary: "Saldo einer finalisierten Rechnung oder Gutschrift (Berechtigung invoice.payment.read)"
+      description: "Nur finalisierte Rechnungen und Gutschriften (sonst 409 document_not_final bzw. 422 not_an_invoice). Bei einer Gutschrift ist total_balance das Guthaben, das noch an den Kunden zurueckgezahlt werden kann (negativ): hoechstens der Rest der Gutschrift und hoechstens das Guthaben an der Rechnung. open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
@@ -4764,6 +5950,50 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/{id}/payments:
+    post:
+      operationId: recordInvoicePayment
+      summary: "Zahlung an einer finalisierten Rechnung oder Rueckzahlung an einer finalisierten Gutschrift eintragen (Berechtigung invoice.payment.write)"
+      description: "An einer Gutschrift entsteht eine Rueckzahlung an den Kunden (direction=out), hoechstens das Guthaben aus total_balance (sonst 422 exceeds_refundable), ohne overpayment. Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceRecordPaymentInput" }
+      responses:
+        "201":
+          description: Eingetragen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceBalance" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/documents/{id}/payments/{payment}:
+    delete:
+      operationId: takeBackInvoicePayment
+      summary: "Zahlung von einer Rechnung oder Rueckzahlung von einer Gutschrift zuruecknehmen (Berechtigung invoice.payment.write)"
+      description: "Nimmt die Zuordnung zurueck. Galt die Zahlung nur diesem Beleg, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/InvoiceMasterId" }
+        - { name: payment, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Zurueckgenommen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceBalance" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/documents/{id}/links:
     get:
       operationId: listInvoiceDocumentLinks
@@ -4779,8 +6009,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocumentLink" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4841,8 +6072,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocument" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5308,8 +6540,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, has_more]
                 properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceForeignOrder" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5552,13 +6785,17 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    LimitedListHasMore:
+      type: boolean
+      description: "True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege."
     Webhook:
       type: object
-      required: [id, url, event_types, created_at]
+      required: [id, url, event_types, active, created_at]
       properties:
         id: { type: string, format: uuid }
         url: { type: string }
         event_types: { type: array, items: { type: string } }
+        active: { type: boolean, description: "false, sobald die Person, die den Dienst angebunden hat, nicht mehr Mitglied ist; dann wird nichts mehr gesendet" }
         created_at: { type: string, format: date-time }
     WebhookDelivery:
       type: object
@@ -5670,10 +6907,16 @@ components:
           type: array
           items:
             type: object
-            required: [name, selected, instance]
+            required: [name, selected, instance, tenants]
             properties:
               name: { type: string }
-              selected: { type: boolean }
+              selected:
+                type: boolean
+                description: "Ticked in advance: only access that reads or proposes; anything that changes data is chosen by the person."
+              tenants:
+                type: array
+                description: "Companies of the person that can grant this access (module effective there); empty for instance-wide access."
+                items: { type: string, format: uuid }
               instance:
                 type: boolean
                 description: "Instance-wide access of the operator (backup), not limited to the tenant; never preselected."
@@ -5815,10 +7058,65 @@ components:
         setup_token: { type: string }
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
         display_name: { type: string, minLength: 1, maxLength: 80 }
-        tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Hauptmandant); der Nutzer wird Betreiber und Owner" }
+        tenant_name: { type: string, minLength: 1, maxLength: 80, description: "Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner" }
+    ManagedUser:
+      type: object
+      required: [id, display_name, state, signed_in, is_operator, may_create_company, company_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        handle: { type: string, description: Missing until the person has set up the sign-in }
+        state: { type: string, enum: [active, disabled, pending] }
+        is_operator: { type: boolean }
+        may_create_company: { type: boolean }
+        company_count: { type: integer }
+        last_seen_at: { type: string, format: date-time }
+        signed_in: { type: boolean, description: Whether a browser session or an app is still valid }
+        link_expires_at: { type: string, format: date-time, description: Set while a one-time link is open }
+        created_at: { type: string, format: date-time }
+    AccountLink:
+      type: object
+      required: [id, token, expires_at]
+      properties:
+        id: { type: string, format: uuid, description: The account }
+        token: { type: string }
+        link: { type: string }
+        expires_at: { type: string, format: date-time }
+    AccountEvent:
+      type: object
+      required: [action, at]
+      properties:
+        action: { type: string, enum: [user.renamed, user.company_allowed, user.company_denied, user.operator_granted, user.operator_revoked, user.blocked, user.unblocked, user.login_link_created, user.login_link_used, user.signed_out] }
+        at: { type: string, format: date-time }
+    CompanyInvitation:
+      type: object
+      required: [id, role, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        handle: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    MyInvitation:
+      type: object
+      required: [id, company, role, invited_by, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        invited_by: { type: string }
+        expires_at: { type: string, format: date-time }
+    TenantJoined:
+      type: object
+      required: [tenant_id, name, role]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
     RegisterOptionsRequest:
       type: object
-      required: [invite_token, handle, display_name]
+      required: [invite_token]
+      description: handle and display_name are required for a new account and ignored for a link that adds a passkey to an existing one.
       properties:
         invite_token: { type: string }
         handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$" }
@@ -5835,12 +7133,13 @@ components:
       properties:
         user:
           type: object
-          required: [id, handle, display_name, is_operator]
+          required: [id, handle, display_name, is_operator, may_create_company]
           properties:
             id: { type: string, format: uuid }
             handle: { type: string }
             display_name: { type: string }
             is_operator: { type: boolean, description: "Betreiber duerfen Mandanten anlegen (ersetzt is_admin aus WP-K1)" }
+            may_create_company: { type: boolean, description: "May found an own company (POST tenants) while belonging to none" }
         memberships:
           type: array
           items:
@@ -5905,6 +7204,7 @@ components:
       properties:
         field: { type: string }
         code: { type: string }
+        max: { type: integer, description: "Ueberschrittene Grenze, wenn der Fehler eine nennt (z. B. too_many)" }
     Problem:
       type: object
       required: [type, title, status, code, request_id]
@@ -5922,6 +7222,7 @@ components:
             - contact_merged
             - cursor_expired
             - invalid_kinds
+            - layout_not_exportable
             - order_not_final
             - csrf_invalid
             - document_final_immutable
@@ -5932,6 +7233,9 @@ components:
             - document_not_trashed
             - document_trashed
             - view_name_taken
+            - folder_name_taken
+            - folder_count_changed
+            - folder_run_undone
             - forbidden
             - handle_taken
             - idempotency_in_progress
@@ -5945,6 +7249,12 @@ components:
             - invitation_invalid
             - last_owner
             - last_passkey
+            - last_operator
+            - own_account
+            - user_last_owner
+            - account_pending
+            - account_disabled
+            - already_member
             - legal_hold
             - login_failed
             - method_not_allowed
@@ -5993,6 +7303,7 @@ components:
             - upload_interrupted
             - validation_failed
             - xml_unavailable
+            - finalization_confirmation_required
         detail: { type: string }
         request_id: { type: string }
         errors:
@@ -6072,6 +7383,8 @@ components:
         merged_into: { type: [string, "null"], format: uuid }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        city: { type: string, description: "Nur in der Liste: Ort der ersten Anschrift" }
+        email: { type: string, description: "Nur in der Liste: erste E-Mail-Adresse" }
         addresses: { type: array, items: { $ref: "#/components/schemas/Address" }, description: Nur in der Einzelansicht }
         emails: { type: array, items: { $ref: "#/components/schemas/ContactEmail" } }
         bank_accounts: { type: array, items: { $ref: "#/components/schemas/BankAccount" } }
@@ -6115,9 +7428,10 @@ components:
         received_at: { type: string, format: date-time }
         document_type_id: { type: [string, "null"], format: uuid }
         storage_path_id: { type: [string, "null"], format: uuid }
+        folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid, description: "Kontakt (Kern); ueber links kind correspondent" }
         asn: { type: [integer, "null"], format: int64, description: "Archivnummer je Mandant, unveraenderlich" }
-        status: { type: string, enum: [processing, needs_review, archived] }
+        status: { type: string, enum: [processing, needs_review, archived], description: "Aus einem Import uebernommene Dokumente sind archived (auch ohne asn), solange kein Vorschlag offen ist" }
         trashed_at: { type: [string, "null"], format: date-time }
         trash_reason: { type: [string, "null"] }
         created_by: { type: [string, "null"], format: uuid }
@@ -6133,11 +7447,39 @@ components:
         duplicates: { type: array, items: { type: string, format: uuid }, description: "Nur beim Upload: Dokumente mit gleichem Original" }
         ingest_item_id: { type: string, format: uuid, description: "Nur beim Upload: Eingangsvorgang; Fortschritt ueber GET .../documents/{document}/processing" }
         extraction: { $ref: "#/components/schemas/DmsExtraction", description: "WP-D7: Dokumentart und wichtigste Fakten; fehlt, solange nichts extrahiert wurde. In der Liste ohne facts/reasons/invoice." }
+        origin: { $ref: "#/components/schemas/DmsOrigin", description: "Herkunft (nur Einzelansicht)" }
+        filed_record:
+          type: object
+          required: [type, id]
+          description: "Nur Einzelansicht: der fertige Beleg, fuer den dieses Dokument abgelegt ist. Ein solches Dokument laesst sich nicht loeschen (409 document_linked)."
+          properties:
+            type: { type: string, description: "Objekttyp wie in links, z. B. invoice.document" }
+            id: { type: string, format: uuid }
+    DmsOrigin:
+      type: object
+      required: [kind, at]
+      description: Herkunft eines Dokuments. Nur gespeicherte Werte; was nie gespeichert wurde, fehlt.
+      properties:
+        kind: { $ref: "#/components/schemas/DmsDocumentSource" }
+        at: { type: string, format: date-time, description: Eingang in LAB hub }
+        by: { type: string, description: "Person, die hochgeladen oder importiert hat" }
+        file_name: { type: string, description: Dateiname des Originals }
+        paperless_id: { type: integer, format: int64, description: Dokumentnummer in Paperless }
+        mail_from: { type: string }
+        mail_subject: { type: string }
+        mail_date: { type: string, description: "Datumszeile der Mail, unveraendert" }
+    DmsSelectionItem:
+      type: object
+      required: [id, rev, title]
+      properties:
+        id: { type: string, format: uuid }
+        rev: { type: integer }
+        title: { type: string }
     # --- WP-D9 ---
     DmsDocumentSource:
       type: string
-      enum: [upload, mail, folder, share, import, api, unknown]
-      description: "upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, unknown = Bestand ohne erkennbare Herkunft"
+      enum: [upload, mail, folder, share, import, api, record, unknown]
+      description: "upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, record = fertiger Beleg eines anderen Moduls (z. B. Ausgangsrechnung), unknown = Bestand ohne erkennbare Herkunft"
     DmsCurrencyTotal:
       type: object
       required: [currency, sum, count]
@@ -6157,7 +7499,7 @@ components:
     # --- WP-D7 ---
     DmsDocumentKind:
       type: string
-      enum: [invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other]
+      enum: [invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other]
     DmsFact:
       type: object
       required: [type, value, confidence, reason]
@@ -6213,14 +7555,14 @@ components:
       type: object
       description: >-
         Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma,
-        from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source).
+        from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox).
         Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422.
       additionalProperties: false
       properties:
         q: { type: string, maxLength: 500 }
         type: { type: string, maxLength: 500 }
         corr: { type: string, maxLength: 500 }
-        tags: { type: string, maxLength: 500 }
+        tags: { type: string, maxLength: 8000 }
         from: { type: string, maxLength: 500 }
         to: { type: string, maxLength: 500 }
         trash: { type: string, maxLength: 500 }
@@ -6233,6 +7575,7 @@ components:
         order: { type: string, maxLength: 500 }
         open: { type: string, maxLength: 500 }
         source: { type: string, maxLength: 500 }
+        folder: { type: string, maxLength: 500 }
     DmsSavedView:
       type: object
       required: [id, name, filter, created_at, updated_at]
@@ -6242,11 +7585,109 @@ components:
         filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    # --- Karte 02AB965A: Ordner ---
+    DmsFolder:
+      type: object
+      required: [id, name, documents, documents_total, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        parent_id: { type: string, format: uuid, description: "fehlt auf der obersten Ebene" }
+        documents: { type: integer, minimum: 0, description: "direkt in diesem Ordner" }
+        documents_total: { type: integer, minimum: 0, description: "mit allen Unterordnern" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DmsFolderList:
+      type: object
+      required: [items, inbox]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DmsFolder" } }
+        inbox: { type: integer, minimum: 0, description: "Dokumente ohne Ordner" }
+    DmsFolderGrouping:
+      type: string
+      enum: [year, month, correspondent, type, kind]
+      description: Unterordner eines automatischen Ordners
+    DmsAutoFolder:
+      type: object
+      required: [id, name, filter, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        filter: { $ref: "#/components/schemas/DmsSavedViewFilter" }
+        group_by: { $ref: "#/components/schemas/DmsFolderGrouping" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DmsFolderMappingItem:
+      type: object
+      required: [source_kind, source_id]
+      description: Eine Zeile der Zuordnung. Genau eines von folder_id und folder_key (neuer Ordner des Entwurfs); matches und documents nur in der Vorschau.
+      properties:
+        source_kind: { type: string, enum: [tag, document_type, storage_path, correspondent] }
+        source_id: { type: string, format: uuid }
+        source_name: { type: string, description: "nur Antwort; beim Senden ohne Wirkung" }
+        folder_id: { type: string, format: uuid }
+        folder_key: { type: string, maxLength: 100 }
+        folder_name: { type: string, description: "nur Antwort; beim Senden ohne Wirkung" }
+        matches: { type: integer, minimum: 0, description: "passende Dokumente im Eingang" }
+        documents: { type: integer, minimum: 0, description: "davon durch diese Zeile abgelegt" }
+    DmsFolderMapping:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DmsFolderMappingItem" } }
+    DmsFolderMappingDraft:
+      type: object
+      additionalProperties: false
+      properties:
+        folders:
+          type: array
+          maxItems: 500
+          description: Neue Ordner; ein uebergeordneter neuer Ordner (parent_key) steht vor seinen Unterordnern.
+          items:
+            type: object
+            required: [key, name]
+            additionalProperties: false
+            properties:
+              key: { type: string, minLength: 1, maxLength: 100, description: "gilt nur in diesem Entwurf" }
+              name: { type: string, minLength: 1, maxLength: 100 }
+              parent_key: { type: string }
+              parent_id: { type: string, format: uuid }
+        items: { type: array, maxItems: 2000, items: { $ref: "#/components/schemas/DmsFolderMappingItem" } }
+    DmsFolderPreview:
+      type: object
+      required: [documents, without_folder, several_matches, folders, items]
+      properties:
+        documents: { type: integer, minimum: 0, description: "werden abgelegt" }
+        without_folder: { type: integer, minimum: 0, description: "bleiben im Eingang" }
+        several_matches: { type: integer, minimum: 0, description: "Dokumente, zu denen Zeilen mit verschiedenen Ordnern passen" }
+        folders:
+          type: array
+          items:
+            type: object
+            required: [documents]
+            properties:
+              folder_id: { type: string, format: uuid }
+              folder_key: { type: string }
+              documents: { type: integer, minimum: 0 }
+        items: { type: array, items: { $ref: "#/components/schemas/DmsFolderMappingItem" } }
+    DmsFolderRun:
+      type: object
+      required: [id, state, documents, removable_tags, tags_removed, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [applied, undone] }
+        documents: { type: integer, description: "abgelegte Dokumente" }
+        removable_tags: { type: integer, description: "Tags, die zum Ordner wurden und noch am Dokument haengen" }
+        tags_removed: { type: integer }
+        kept_documents: { type: integer, description: "nach dem Rueckgaengigmachen: inzwischen verschobene Dokumente, die bleiben" }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        undone_at: { type: string, format: date-time }
     DmsBulkTargets:
       type: array
       minItems: 1
       maxItems: 200
-      description: Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal)
+      description: Ein Block Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal); groessere Mengen in mehreren Bloecken senden
       items:
         type: object
         required: [id, rev]
@@ -6267,7 +7708,7 @@ components:
               id: { type: string, format: uuid }
               status:
                 type: string
-                enum: [updated, conflict, not_found, trashed, invalid]
+                enum: [updated, conflict, not_found, trashed, linked, invalid]
                 description: conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
               rev: { type: integer, description: Neue rev bei updated }
               code: { type: string }
@@ -6294,6 +7735,7 @@ components:
         doc_date: { type: [string, "null"], format: date }
         document_type_id: { type: [string, "null"], format: uuid }
         storage_path_id: { type: [string, "null"], format: uuid }
+        folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid }
         asn: { type: [integer, "null"], format: int64 }
         status: { type: string, enum: [processing, needs_review, archived] }
@@ -6436,7 +7878,7 @@ components:
     DmsExportParams:
       type: object
       properties:
-        document_ids: { type: array, items: { type: string, format: uuid }, maxItems: 20000, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
+        document_ids: { type: array, items: { type: string, format: uuid }, description: "Im normalen Export mindestens eine ID. Ein Steuerberater-Export ohne Belegverknüpfungen kann eine leere Liste ausgeben." }
         date_from: { type: string, format: date }
         date_to: { type: string, format: date }
         document_type_id: { type: string, format: uuid }
@@ -6467,8 +7909,8 @@ components:
       required: [type]
       additionalProperties: false
       properties:
-        type: { type: string, enum: [text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is] }
-        value: { type: string, maxLength: 200, description: "fuer *_contains; bei source_is upload|folder|mail|share_ext|api" }
+        type: { type: string, enum: [text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is, correspondent_is] }
+        value: { type: string, maxLength: 200, description: "fuer *_contains; bei source_is upload|folder|mail|share_ext|api; bei correspondent_is die Kontakt-ID" }
         pattern: { type: string, maxLength: 200, description: "fuer *_regex (mit Zeitlimit)" }
         case_sensitive: { type: boolean, default: false }
     DmsRuleConditions:
@@ -6486,8 +7928,9 @@ components:
       properties:
         correspondent_id: { type: string, format: uuid }
         document_type_id: { type: string, format: uuid }
-        tag_ids: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        tag_ids: { type: array, items: { type: string, format: uuid } }
         storage_path_id: { type: string, format: uuid }
+        folder_id: { type: string, format: uuid }
         doc_date: { type: string, description: "extracted (erstes gueltiges Datum im Text) oder yyyy-MM-dd" }
         title_template: { type: string, maxLength: 300, description: "Platzhalter {filename}, {match}, {date}" }
     DmsRuleInput:
@@ -6580,8 +8023,8 @@ components:
         id: { type: string, format: uuid }
         document_id: { type: string, format: uuid }
         document_title: { type: string }
-        kind: { type: string, enum: [correspondent, type, tag, date, title, path, amount, note] }
-        value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}" }
+        kind: { type: string, enum: [correspondent, type, tag, date, title, path, folder, amount, note] }
+        value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}, {folder_id}" }
         source: { type: string, enum: [rule, contact_match, extraction, ai] }
         rule_id: { type: [string, "null"], format: uuid }
         rule_version: { type: [integer, "null"] }
@@ -6658,7 +8101,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
@@ -6684,6 +8127,7 @@ components:
           additionalProperties: false
           properties:
             ocr: { type: boolean, default: true, description: "OCR-Job fuer Dokumente ohne uebernommenen Text" }
+            folders: { type: boolean, description: "Karte 02AB965A: neue Dokumente nach der bestaetigten Zuordnung (folder-mapping) ablegen; Standard false" }
     DmsImport:
       type: object
       required: [id, source_kind, mode, state, cancel_requested, config, has_secret, progress, requested_by, created_at]
@@ -6696,7 +8140,7 @@ components:
         config: { type: object, additionalProperties: { type: string }, description: "path bzw. base_url, nie das Token" }
         has_secret: { type: boolean }
         progress: { type: object, additionalProperties: { type: integer }, description: "processed, total und die Zaehler des Laufs" }
-        error_code: { type: [string, "null"], description: "bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed" }
+        error_code: { type: [string, "null"], description: "bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, target_not_allowed, local_network_blocked, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed" }
         requested_by: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         started_at: { type: [string, "null"], format: date-time }
@@ -6710,7 +8154,7 @@ components:
         source_kind: { type: string, enum: [export, api] }
         state: { type: string, enum: [done, failed, cancelled] }
         error_code: { type: string }
-        counts: { type: object, additionalProperties: { type: integer }, description: "u. a. documents_seen, documents_would_import bzw. documents_imported, documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing" }
+        counts: { type: object, additionalProperties: { type: integer }, description: "u. a. documents_seen, documents_would_import bzw. documents_imported, documents_would_file bzw. documents_filed (Ordner), documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing" }
         findings:
           type: object
           description: "je Code: total und die ersten 100 Eintraege (ref = Art:Paperless-ID, detail kurz). Codes u. a. asn_collision, file_without_checksum, file_missing, checksum_mismatch, archive_checksum_mismatch, document_versions_skipped, document_in_trash_skipped, unsupported_type, file_too_large, hash_exists, duplicate_hash_imported, contact_possible_duplicate, reference_matched_by_name, tag_similar, storage_path_untranslatable, custom_field_unsupported, custom_field_type_conflict, monetary_currency_dropped, reference_unknown, reference_not_visible, document_failed"
@@ -6904,12 +8348,14 @@ components:
         config: { type: object, additionalProperties: true }
         password: { type: string, minLength: 1, maxLength: 512, description: "nur kind mail, Pflicht; wird nie zurueckgegeben" }
         enabled: { type: boolean, default: true }
+        include_existing_mails: { type: boolean, description: "nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben" }
     InvoiceSettings:
       type: object
       required: [configured, rev, currency, payment_term_days, require_einvoice, foreign_order_warn_days]
       properties:
         configured: { type: boolean, description: "false, solange nichts gespeichert wurde (Standardwerte)" }
         sender_name: { type: [string, "null"] }
+        sender_addition: { type: [string, "null"], description: "Zweite Zeile im Briefkopf" }
         street: { type: [string, "null"] }
         postal_code: { type: [string, "null"] }
         city: { type: [string, "null"] }
@@ -6918,6 +8364,8 @@ components:
         vat_id: { type: [string, "null"] }
         email: { type: [string, "null"] }
         phone: { type: [string, "null"] }
+        mobile: { type: [string, "null"] }
+        fax: { type: [string, "null"] }
         website: { type: [string, "null"] }
         bank_name: { type: [string, "null"] }
         iban: { type: [string, "null"], description: "ohne Leerzeichen, Pruefziffer geprueft" }
@@ -6925,7 +8373,8 @@ components:
         currency: { type: string, description: "ISO 4217, Standard EUR" }
         payment_term_days: { type: integer, minimum: 0, maximum: 365, description: "Zahlungsziel in Tagen, Standard 14" }
         abbreviation: { type: [string, "null"], description: "Kuerzel fuer {ABBR} im Nummernformat" }
-        footer_text: { type: [string, "null"] }
+        header_text: { type: [string, "null"], description: "Einleitung, mit der eine neue Rechnung beginnt" }
+        footer_text: { type: [string, "null"], description: "Schlusstext, mit dem eine neue Rechnung beginnt" }
         require_einvoice: { type: boolean, description: "true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false" }
         foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, description: "Ampel der Fremdauftraege: gelb ab so vielen Tagen vor der Zusage (WP-FA1), Standard 3" }
         rev: { type: integer }
@@ -6936,6 +8385,7 @@ components:
       additionalProperties: false
       properties:
         sender_name: { type: string, minLength: 1, maxLength: 200 }
+        sender_addition: { type: [string, "null"], maxLength: 200, description: "Zweite Zeile im Briefkopf" }
         street: { type: [string, "null"], maxLength: 200 }
         postal_code: { type: [string, "null"], maxLength: 20 }
         city: { type: [string, "null"], maxLength: 100 }
@@ -6944,6 +8394,8 @@ components:
         vat_id: { type: [string, "null"], maxLength: 20 }
         email: { type: [string, "null"], maxLength: 200 }
         phone: { type: [string, "null"], maxLength: 50 }
+        mobile: { type: [string, "null"], maxLength: 50 }
+        fax: { type: [string, "null"], maxLength: 50 }
         website: { type: [string, "null"], maxLength: 200 }
         bank_name: { type: [string, "null"], maxLength: 100 }
         iban: { type: [string, "null"] }
@@ -6951,9 +8403,38 @@ components:
         currency: { type: string, pattern: "^[A-Z]{3}$", default: EUR }
         payment_term_days: { type: integer, minimum: 0, maximum: 365, default: 14 }
         abbreviation: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,10}$" }
+        header_text: { type: [string, "null"], maxLength: 2000 }
         footer_text: { type: [string, "null"], maxLength: 2000 }
         require_einvoice: { type: boolean, default: false }
         foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60, default: 3 }
+    InvoiceSettingsPatch:
+      type: object
+      description: "Wie InvoiceSettingsInput, alle Felder optional; nur genannte Felder werden geaendert."
+      additionalProperties: false
+      properties:
+        sender_name: { type: string, minLength: 1, maxLength: 200 }
+        sender_addition: { type: [string, "null"], maxLength: 200, description: "Zweite Zeile im Briefkopf" }
+        street: { type: [string, "null"], maxLength: 200 }
+        postal_code: { type: [string, "null"], maxLength: 20 }
+        city: { type: [string, "null"], maxLength: 100 }
+        country: { type: [string, "null"], pattern: "^[A-Z]{2}$" }
+        tax_number: { type: [string, "null"], maxLength: 40 }
+        vat_id: { type: [string, "null"], maxLength: 20 }
+        email: { type: [string, "null"], maxLength: 200 }
+        phone: { type: [string, "null"], maxLength: 50 }
+        mobile: { type: [string, "null"], maxLength: 50 }
+        fax: { type: [string, "null"], maxLength: 50 }
+        website: { type: [string, "null"], maxLength: 200 }
+        bank_name: { type: [string, "null"], maxLength: 100 }
+        iban: { type: [string, "null"] }
+        bic: { type: [string, "null"] }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        payment_term_days: { type: integer, minimum: 0, maximum: 365 }
+        abbreviation: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,10}$" }
+        header_text: { type: [string, "null"], maxLength: 2000 }
+        footer_text: { type: [string, "null"], maxLength: 2000 }
+        require_einvoice: { type: boolean }
+        foreign_order_warn_days: { type: integer, minimum: 0, maximum: 60 }
     InvoiceTaxPeriod:
       type: object
       required: [id, regime, valid_from, valid_to, note, created_at, updated_at]
@@ -6998,12 +8479,13 @@ components:
         active: { type: boolean, default: true }
     InvoiceSeries:
       type: object
-      required: [id, code, name, number_format, counter_scope, active, in_use, numbers_issued, next_number, next_number_preview, created_at, updated_at]
+      required: [id, code, name, number_format, start_number, counter_scope, active, in_use, numbers_issued, next_number, next_number_preview, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
         name: { type: string }
         number_format: { type: string }
+        start_number: { type: integer, format: int64, description: "erste Nummer jedes neuen Zeitraums (Jahr, Monat; ohne Zeitraum: der Serie)" }
         counter_scope: { type: string, enum: [continuous, per_year, per_month], description: "folgt aus dem Format (MM = je Monat, YYYY/YY = je Jahr)" }
         active: { type: boolean }
         in_use: { type: boolean, description: "Der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import); Format und Loeschen gesperrt" }
@@ -7021,10 +8503,11 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         number_format: { type: string, minLength: 1, maxLength: 100 }
         active: { type: boolean, default: true }
-        start_number: { type: integer, format: int64, minimum: 1, description: "nur beim Anlegen; hebt den Kernzaehler auf start_number - 1 an" }
+        start_number: { type: integer, format: int64, minimum: 1, maximum: 999999999999, description: "erste Nummer jedes neuen Zeitraums, Standard 1; ein Zeitraum, der schon zaehlt, zaehlt ohne Luecke weiter" }
+        next_number: { type: integer, format: int64, minimum: 1, maximum: 999999999999, description: "nur beim Anlegen: naechste Nummer im laufenden Zeitraum, Standard start_number" }
     InvoiceItem:
       type: object
-      required: [id, sku, name, description, unit, unit_price, price_includes_tax, tax_rate, track_stock, stock_quantity, active, created_at, updated_at]
+      required: [id, sku, name, description, unit, unit_price, price_includes_tax, tax_rate, net_unit_price, gross_unit_price, track_stock, stock_quantity, active, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         sku: { type: [string, "null"] }
@@ -7034,6 +8517,8 @@ components:
         unit_price: { type: string, description: "Dezimal-String mit 4 Nachkommastellen, z. B. 19.9900" }
         price_includes_tax: { type: boolean }
         tax_rate: { type: string, description: "Prozent als Dezimal-String, z. B. 19.0000" }
+        net_unit_price: { type: string, readOnly: true, description: "Nettopreis, aus unit_price berechnet (4 Nachkommastellen)" }
+        gross_unit_price: { type: string, readOnly: true, description: "Bruttopreis, aus unit_price berechnet (4 Nachkommastellen)" }
         track_stock: { type: boolean }
         stock_quantity: { type: [string, "null"], description: "Dezimal-String; nur mit track_stock (wird nur gespeichert)" }
         active: { type: boolean }
@@ -7049,7 +8534,7 @@ components:
             type: object
             required: [kind, id, rev, op]
             properties:
-              kind: { type: string, enum: [document, type, tag_group, tag, storage_path, custom_field] }
+              kind: { type: string, enum: [document, type, tag_group, tag, storage_path, custom_field, folder] }
               id: { type: string }
               rev: { type: integer }
               op: { type: string, enum: [upsert, delete] }
@@ -7082,20 +8567,23 @@ components:
         has_more: { type: boolean }
     InvoiceDocument:
       type: object
-      required: [id, document_type_id, kind, contact_id, series_id, status, number, counter_value, issue_date, due_date, delivery_date, currency, price_mode, discount_percent, discount_amount,
+      required: [id, document_type_id, kind, contact_id, series_id, status, number, counter_value, issue_date, due_date, delivery_date, delivery_period, currency, price_mode, discount_percent, discount_amount,
                  rounding_mode, header_text, footer_text, note, buyer_reference, net_total, tax_total, gross_total, discount_total, skonto_percent, skonto_days, tax_regime, sender, recipient, content_hash, finalized_at, rev, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         document_type_id: { type: string, format: uuid }
         kind: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] }
         contact_id: { type: [string, "null"], format: uuid }
+        contact_name: { type: [string, "null"], description: "Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt" }
+        payment_state: { type: [string, "null"], enum: [open, partial, settled, credited, overpaid, overdue, null], description: "Nur in Listen, fuer finale Rechnungen mit invoice.payment.read. overdue gilt bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum)." }
         series_id: { type: [string, "null"], format: uuid }
         status: { type: string, enum: [draft, final, cancelled] }
         number: { type: [string, "null"], description: "Erst nach dem Finalisieren" }
         counter_value: { type: [integer, "null"] }
         issue_date: { type: string, format: date }
         due_date: { type: [string, "null"], format: date }
-        delivery_date: { type: [string, "null"], format: date }
+        delivery_date: { type: [string, "null"], format: date, description: "Liefer- oder Leistungsdatum; bei delivery_period month der letzte Tag des Monats" }
+        delivery_period: { type: string, enum: [day, month], description: "month: Als Leistungsdatum gilt und erscheint der Kalendermonat" }
         currency: { type: string }
         price_mode: { type: string, enum: [net, gross] }
         discount_percent: { type: string }
@@ -7132,7 +8620,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               position: { type: integer }
-              kind: { type: string, enum: [item, text] }
+              kind: { type: string, enum: [item, text, heading] }
               item_id: { type: [string, "null"], format: uuid }
               description: { type: string }
               unit: { type: [string, "null"] }
@@ -7195,15 +8683,16 @@ components:
         contact_id: { type: [string, "null"], format: uuid }
         series_id: { type: [string, "null"], format: uuid, description: "Fehlt sie, gilt beim Finalisieren die Standardserie des Belegtyps" }
         issue_date: { type: string, format: date, description: "Standard: heute (UTC, Datenbankuhr)" }
-        due_date: { type: [string, "null"], format: date }
-        delivery_date: { type: [string, "null"], format: date }
+        due_date: { type: [string, "null"], format: date, description: "Rechnung: Faelligkeit; fehlt das Feld beim Anlegen, gilt das Zahlungsziel der Einstellungen (payment_term_days) ab issue_date, null laesst sie leer. Angebot: gueltig bis" }
+        delivery_date: { type: [string, "null"], format: date, description: "Liefer- oder Leistungsdatum; eine Rechnung ohne laesst sich nicht finalisieren (422 delivery_date required)" }
+        delivery_period: { type: string, enum: [day, month], description: "Standard day; month: von delivery_date zaehlt nur der Monat, gespeichert wird sein letzter Tag" }
         currency: { type: string, pattern: "^[A-Z]{3}$", description: "Standard: Waehrung der Einstellungen, sonst EUR" }
         price_mode: { type: string, enum: [net, gross], default: net }
         discount_percent: { type: string, pattern: "^[0-9]{1,3}(\\.[0-9]{1,4})?$", description: "0 bis 100, Belegrabatt" }
         discount_amount: { type: [string, "null"], description: "Fester Belegrabatt im Eingabemodus; hat Vorrang vor discount_percent" }
         rounding_mode: { type: string, enum: [halfAwayFromZero, halfEven, towardZero], default: halfAwayFromZero }
-        header_text: { type: [string, "null"], maxLength: 5000 }
-        footer_text: { type: [string, "null"], maxLength: 5000 }
+        header_text: { type: [string, "null"], maxLength: 5000, description: "Text ueber den Positionen; fehlt das Feld beim Anlegen einer Rechnung, gilt der Text der Einstellungen, null laesst ihn leer" }
+        footer_text: { type: [string, "null"], maxLength: 5000, description: "Text unter den Summen; sonst wie header_text" }
         note: { type: [string, "null"], maxLength: 5000 }
         buyer_reference: { type: [string, "null"], maxLength: 200, description: "Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht" }
         skonto_percent: { type: [string, "null"], pattern: "^[0-9]{1,2}(\\.[0-9]{1,4})?$", description: "Skontosatz, groesser 0; nur zusammen mit skonto_days" }
@@ -7216,9 +8705,9 @@ components:
             required: [kind, description]
             additionalProperties: false
             properties:
-              kind: { type: string, enum: [item, text], description: "item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile" }
+              kind: { type: string, enum: [item, text, heading], description: "item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile; heading: Zwischenueberschrift ueber den folgenden Positionen" }
               item_id: { type: [string, "null"], format: uuid }
-              description: { type: string, minLength: 1, maxLength: 5000 }
+              description: { type: string, minLength: 1, maxLength: 5000, description: "Die erste Zeile steht fett ueber den weiteren" }
               unit: { type: [string, "null"], maxLength: 20 }
               quantity: { type: string }
               second_quantity: { type: [string, "null"] }
@@ -7288,16 +8777,74 @@ components:
             footer: { type: string, maxLength: 2000 }
     InvoiceLayout:
       type: object
-      required: [id, name, version, version_id, params, created_at, updated_at, version_created_at]
+      required: [id, name, is_default, version, version_id, params, created_at, updated_at, version_created_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         version: { type: integer, minimum: 1 }
         version_id: { type: string, format: uuid }
-        params: { $ref: "#/components/schemas/InvoiceLayoutParams" }
+        is_default: { type: boolean, description: "Gilt fuer neue Rechnungen, solange die Serie kein eigenes Layout hat" }
+        params:
+          oneOf:
+            - { $ref: "#/components/schemas/InvoiceLayoutParams" }
+            - { $ref: "#/components/schemas/InvoiceImportedLayoutParams" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         version_created_at: { type: string, format: date-time }
+    InvoiceImportedLayoutParams:
+      type: object
+      description: "Importiertes Layout (Schema 2): was man wissen und aendern kann. Die Anordnung selbst liefert der Export."
+      required: [schema, logo_place, logo_sha256, fonts, warnings, document_kind, hidden]
+      properties:
+        schema: { type: integer, enum: [2] }
+        document_kind: { $ref: "#/components/schemas/InvoiceDocumentKind" }
+        hidden:
+          type: array
+          description: "Ausgeblendete Texte des Layouts"
+          items:
+            type: object
+            required: [element, text]
+            properties:
+              element: { type: string }
+              text: { type: string }
+        logo_place: { type: boolean, description: "Das Layout hat einen Platz fuer ein Logo" }
+        logo_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        fonts:
+          type: array
+          items:
+            type: object
+            required: [area, name, substitute, sha256, label]
+            properties:
+              area: { type: string, enum: [letterhead, document] }
+              name: { type: string, description: "Schrift, die das Layout nennt" }
+              substitute: { type: string, description: "Freie Schrift, die ohne eigene Datei gedruckt wird" }
+              sha256: { type: [string, "null"], description: "Eigene Schrift" }
+              label: { type: [string, "null"] }
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, detail]
+            properties:
+              code: { type: string, enum: [unknown_placeholder, unsupported_element, picture_not_supported, missing_number, missing_date, missing_recipient, missing_total, missing_positions] }
+              detail: { type: [string, "null"] }
+    InvoiceDocumentKind:
+      type: string
+      enum: [quote, order_confirmation, delivery_note, invoice, credit_note]
+    InvoiceLayoutFont:
+      type: object
+      required: [sha256, label, size]
+      properties:
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        label: { type: string }
+        size: { type: integer }
+    InvoiceStandardLayout:
+      type: object
+      required: [version, logo_sha256, is_default]
+      properties:
+        version: { type: integer, minimum: 0, description: "Zaehlt jede Aenderung des Logos; 0 = nie geaendert" }
+        logo_sha256: { type: [string, "null"] }
+        is_default: { type: boolean, description: "Neue Rechnungen nutzen das Standardlayout (kein anderes Layout gewaehlt)" }
     InvoiceLayoutLogo:
       type: object
       required: [sha256, content_type, width, height, size]
@@ -7324,10 +8871,10 @@ components:
               layout_id: { type: string, format: uuid }
     InvoicePreview:
       type: object
-      required: [id, document_id, status, expires_at]
+      required: [id, status, expires_at]
       properties:
         id: { type: string, format: uuid }
-        document_id: { type: string, format: uuid }
+        document_id: { type: string, format: uuid, description: "Fehlt bei der Vorschau eines Layouts" }
         status: { type: string, enum: [pending] }
         expires_at: { type: string, format: date-time }
     InvoiceOpenItemsSummary:
@@ -7338,9 +8885,19 @@ components:
         overdue: { type: integer }
         due_soon: { type: integer }
         warn_days: { type: integer }
+    InvoiceRecordPaymentInput:
+      type: object
+      required: [amount, paid_on]
+      additionalProperties: false
+      properties:
+        amount: { type: string, description: "Dezimal-String, groesser 0, hoechstens 2 Nachkommastellen" }
+        paid_on: { type: string, format: date }
+        method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other], default: bank_transfer }
+        note: { type: [string, "null"], maxLength: 5000 }
+        overpayment: { type: boolean, description: "Standard false: mehr als offen ist ein Fehler" }
     InvoiceBalance:
       type: object
-      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, skonto_terms, allocations, credit_notes]
+      required: [document_id, currency, gross_total, paid, skonto, credited, refunded, open_balance, total_balance, payment_status, payment_state, skonto_terms, allocations, refunds, credit_notes]
       properties:
         document_id: { type: string, format: uuid }
         currency: { type: string }
@@ -7352,6 +8909,7 @@ components:
         open_balance: { type: string }
         total_balance: { type: string, description: "negativ = ueberzahlt" }
         payment_status: { type: string, enum: [open, partial, settled, overpaid] }
+        payment_state: { type: string, enum: [open, partial, settled, credited, overpaid, overdue], description: "Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben (nichts gezahlt oder alles zurueckgezahlt)." }
         skonto_terms:
           type: [object, "null"]
           required: [percent, days, deadline, amount]
@@ -7364,14 +8922,31 @@ components:
           type: array
           items:
             type: object
-            required: [id, payment_id, paid_on, amount, skonto_amount, overpayment, confirmed_at, confirmed_by]
+            required: [id, payment_id, paid_on, method, amount, skonto_amount, overpayment, confirmed_at, confirmed_by]
             properties:
               id: { type: string, format: uuid }
               payment_id: { type: string, format: uuid }
               paid_on: { type: string, format: date }
+              method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
               amount: { type: string }
               skonto_amount: { type: string }
               overpayment: { type: boolean }
+              confirmed_at: { type: string, format: date-time }
+              confirmed_by: { type: string, format: uuid }
+        refunds:
+          type: array
+          description: "Rueckzahlungen an den Kunden: an der Rechnung die ihrer Gutschriften, an einer Gutschrift ihre eigenen"
+          items:
+            type: object
+            required: [id, payment_id, paid_on, method, amount, credit_note_id, credit_note_number, confirmed_at, confirmed_by]
+            properties:
+              id: { type: string, format: uuid }
+              payment_id: { type: string, format: uuid }
+              paid_on: { type: string, format: date }
+              method: { type: string, enum: [bank_transfer, cash, card, direct_debit, other] }
+              amount: { type: string }
+              credit_note_id: { type: string, format: uuid }
+              credit_note_number: { type: string }
               confirmed_at: { type: string, format: date-time }
               confirmed_by: { type: string, format: uuid }
         credit_notes:
@@ -7751,6 +9326,71 @@ components:
         amount: { type: string, description: "vorgeschlagener Betrag" }
         skonto_amount: { type: string }
         reasons: { type: array, items: { type: string, enum: [number_in_reference, amount_matches_open, amount_matches_skonto, same_contact] } }
+    InvoiceTakeover:
+      type: object
+      required: [format, version]
+      properties:
+        format: { type: string, enum: [lab-hub-master-data] }
+        version: { type: integer, enum: [1] }
+        dry_run: { type: boolean, default: true }
+        default_tax_rate: { type: string, description: "Prozent, z. B. 19; fuer Artikel ohne eigenen Steuersatz (ohne Angabe werden sie nicht uebernommen)" }
+        customers:
+          type: array
+          items:
+            type: object
+            required: [origin_ref, name]
+            properties:
+              origin_ref: { type: string, minLength: 1, maxLength: 200 }
+              kind: { type: string, enum: [organization, person], default: organization }
+              name: { type: string, maxLength: 200 }
+              first_name: { type: string }
+              last_name: { type: string }
+              vat_id: { type: string }
+              note: { type: string, maxLength: 4000 }
+              is_customer: { type: boolean, default: true }
+              is_supplier: { type: boolean, default: false }
+              addresses: { type: array, items: { $ref: "#/components/schemas/Address" } }
+              emails: { type: array, items: { $ref: "#/components/schemas/ContactEmail" } }
+              bank_accounts: { type: array, items: { $ref: "#/components/schemas/BankAccount" } }
+        items:
+          type: array
+          items:
+            type: object
+            required: [origin_ref, name, unit_price]
+            properties:
+              origin_ref: { type: string, minLength: 1, maxLength: 200 }
+              sku: { type: string, maxLength: 60 }
+              name: { type: string, maxLength: 200 }
+              description: { type: string, maxLength: 2000 }
+              unit: { type: string, maxLength: 20 }
+              unit_price: { type: string, description: "Dezimal-String" }
+              price_includes_tax: { type: boolean, default: false }
+              tax_rate: { type: string, description: "Prozent als Dezimal-String" }
+    InvoiceTakeoverCounts:
+      type: object
+      required: [created, linked, present, rejected]
+      properties:
+        created: { type: integer }
+        linked: { type: integer, description: "Vorhandener Eintrag wird weiterbenutzt" }
+        present: { type: integer, description: "Schon frueher uebernommen" }
+        rejected: { type: integer }
+    InvoiceTakeoverReport:
+      type: object
+      required: [dry_run, customers, items, notes]
+      properties:
+        dry_run: { type: boolean }
+        customers: { $ref: "#/components/schemas/InvoiceTakeoverCounts" }
+        items: { $ref: "#/components/schemas/InvoiceTakeoverCounts" }
+        notes:
+          type: array
+          items:
+            type: object
+            required: [kind, name, code]
+            properties:
+              kind: { type: string, enum: [customer, item] }
+              name: { type: string }
+              code: { type: string, enum: [linked, rejected, number_taken, tax_rate_missing] }
+              field: { type: [string, "null"], description: "Nur bei rejected: das Feld, das nicht passt" }
     InvoiceItemInput:
       type: object
       required: [name, unit_price, tax_rate]

@@ -162,6 +162,7 @@ enum InvoiceEInvoice {
             }
         }
 
+        let monthly = doc.delivery_period == "month"
         x.element("rsm:CrossIndustryInvoice", [
             ("xmlns:rsm", "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"),
             ("xmlns:ram", "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"),
@@ -230,7 +231,7 @@ enum InvoiceEInvoice {
                 }
                 // Das Element ist Pflicht, auch ohne Lieferdatum
                 x.element("ram:ApplicableHeaderTradeDelivery", keepEmpty: true) { x in
-                    if let delivered = doc.delivery_date.flatMap(date) {
+                    if !monthly, let delivered = doc.delivery_date.flatMap(date) {
                         x.element("ram:ActualDeliverySupplyChainEvent") { x in
                             x.element("ram:OccurrenceDateTime") { $0.leaf("udt:DateTimeString", delivered, [("format", "102")]) }
                         }
@@ -251,6 +252,13 @@ enum InvoiceEInvoice {
                         }
                     }
                     for total in model.taxes { tax(&x, "ram:ApplicableTradeTax", total.rate, basis: total.net * sign, amount: total.tax * sign) }
+                    // BG-14: a supply named by its month is the period from its first to its last day
+                    if monthly, let end = doc.delivery_date.flatMap(date) {
+                        x.element("ram:BillingSpecifiedPeriod") { x in
+                            x.element("ram:StartDateTime") { $0.leaf("udt:DateTimeString", String(end.prefix(6)) + "01", [("format", "102")]) }
+                            x.element("ram:EndDateTime") { $0.leaf("udt:DateTimeString", end, [("format", "102")]) }
+                        }
+                    }
                     for a in model.adjustments { allowanceCharge(&x, charge: a.charge, amount: a.amount, reason: a.reason, categoryRate: a.rate) }
                     if skonto != nil || due != nil {
                         x.element("ram:SpecifiedTradePaymentTerms") { x in
@@ -295,7 +303,7 @@ enum InvoiceEInvoice {
         struct Recipient: Decodable { let display_name, company_name, vat_id, email: String?; let address: Address? }
 
         let kind, status, issue_date, currency, price_mode, rounding_mode, net_total, tax_total, gross_total, discount_total: String
-        let number, due_date, delivery_date, discount_percent, discount_amount, header_text, footer_text, tax_regime, skonto_percent, buyer_reference: String?
+        let number, due_date, delivery_date, discount_percent, discount_amount, header_text, footer_text, tax_regime, skonto_percent, buyer_reference, delivery_period: String?
         let skonto_days: Int?
         let lines: [Line]
         let charges: [Charge]
@@ -386,8 +394,9 @@ enum InvoiceEInvoice {
 
     /// UN/ECE-Rec.-20-Codes zu den freien Einheitentexten. Annahme: Unbekanntes ist „C62“ (Stück/Einheit).
     private static let unitCodes = [
-        "std": "HUR", "h": "HUR", "stunde": "HUR", "stunden": "HUR", "stk": "H87", "stück": "H87", "st": "H87", "m": "MTR", "m²": "MTK", "qm": "MTK", "m2": "MTK",
-        "m³": "MTQ", "m3": "MTQ", "kg": "KGM", "g": "GRM", "t": "TNE", "l": "LTR", "tag": "DAY", "tage": "DAY", "monat": "MON", "monate": "MON", "km": "KMT",
+        "std": "HUR", "h": "HUR", "stunde": "HUR", "stunden": "HUR", "min": "MIN", "minuten": "MIN", "stk": "H87", "stück": "H87", "st": "H87", "m": "MTR", "m²": "MTK", "qm": "MTK", "m2": "MTK",
+        "m³": "MTQ", "m3": "MTQ", "kg": "KGM", "g": "GRM", "t": "TNE", "l": "LTR", "tag": "DAY", "tage": "DAY", "woche": "WEE", "wochen": "WEE", "monat": "MON", "monate": "MON", "km": "KMT",
+        "jahr": "ANN", "jahre": "ANN", "cm": "CMT", "set": "SET", "paar": "PR",
         "pauschal": "LS", "psch": "LS", "pausch": "LS"
     ]
 

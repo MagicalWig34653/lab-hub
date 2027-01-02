@@ -47,6 +47,8 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.document.download_original", roles: [.accountant, .member, .taxAdvisor]),
          PermissionDefinition("dms.tag.manage", roles: [.accountant]),
          PermissionDefinition("dms.master.manage", roles: [.accountant]),
+         // Card 02AB965A: changing the tree and filing the existing documents; filing single documents is `dms.document.update`
+         PermissionDefinition("dms.folder.manage", roles: [.accountant]),
          // WP-D5: endgültiges Löschen nur Owner (Standardrollen MODUL-DMS 3); Frist/Sperre und Prüfung: Buchhaltung; Export auch Steuerberater (Prüfzugriff)
          PermissionDefinition("dms.document.purge"),
          PermissionDefinition("dms.document.retention", roles: [.accountant]),
@@ -64,7 +66,7 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.settings.read", roles: [.accountant]), PermissionDefinition("dms.settings.manage")] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
     }
 
-    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings()] }
+    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CreateDMSFolders(), CreateDMSContactSuggestionErasure(), CreateDMSMailBodyRules(), CorrectDMSFilingKind()] }
     /// WP-H12 (Codex-Befund 10): Ein abgeschaltetes DMS beendet die Job-Kette jeder Quelle (die Läufe enden ohne Folgejob). Beim Wiedereinschalten wird die
     /// Kette für jede aktive Quelle neu angestoßen; `DMSSources.schedule` legt nur dann einen Job an, wenn kein queued/running Job existiert (idempotent).
     public func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {
@@ -129,11 +131,7 @@ public struct DMSModule: HubModule {
             return try dmsJSON(doc)
         }
         routes.on(.PATCH, "documents", ":document", permission: "dms.document.update") { req in
-            let ifMatch: Int?
-            if let raw = req.headers.first(name: .ifMatch) {
-                guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw DMSError.invalid("If-Match") }
-                ifMatch = rev
-            } else { ifMatch = nil }
+            let ifMatch = try req.ifMatchRevision()
             let body = try req.content.decode(DMSDocumentPatch.self)
             return try dmsJSON(try await DMSDocuments.patch(try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id,
                                                          requestID: req.requestId, body: body, ifMatch: ifMatch, on: req.db))
@@ -222,6 +220,13 @@ public struct DMSModule: HubModule {
             try dmsJSON(try await DMSSearch.run(try DMSSearch.parse(req, tenant: try req.requireTenant().tenantID), on: req.db))
         }
 
+        routes.on(.GET, "search", "selection", permission: "dms.document.read") { req in
+            try dmsJSON(["items": try await DMSSearch.selection(try DMSSearch.parse(req, tenant: try req.requireTenant().tenantID), on: req.db)])
+        }
+
+        // Folders, automatic folders, filing existing documents (card 02AB965A)
+        registerFolderRoutes(routes)
+
         // Regeln, Vorschläge, Duplikate (WP-D3)
         registerRuleRoutes(routes)
 
@@ -251,7 +256,7 @@ public struct DMSModule: HubModule {
                                               defaultYears: years, config: try module.objectStore.get(), db: req.db, logger: req.logger))
         }
         routes.on(.GET, "deletion-log", permission: "dms.document.trash") { req in
-            try dmsJSON(["items": try await DMSRetention.log(tenant: try req.requireTenant().tenantID, on: try sql(req.db))])
+            try dmsJSON(try await DMSRetention.log(tenant: try req.requireTenant().tenantID, page: try HubPageRequest(req), on: try sql(req.db)))
         }
         routes.on(.POST, "integrity-runs", permission: "dms.integrity.run") { req in
             try dmsJSON(try await DMSIntegrity.enqueue(tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db), status: .accepted)
@@ -313,7 +318,7 @@ func dmsDocumentID(_ req: Request) throws -> UUID {
     return id
 }
 
-private func dmsJSON(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Response {
+func dmsJSON(_ body: some Encodable, status: HTTPStatus = .ok) throws -> Response {
     var headers = HTTPHeaders()
     headers.contentType = .json
     return Response(status: status, headers: headers, body: .init(data: try JSONEncoder().encode(body)))

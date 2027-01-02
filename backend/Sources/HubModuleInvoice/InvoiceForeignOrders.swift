@@ -104,17 +104,6 @@ enum InvoiceForeignOrders {
 
     // MARK: Eingaben
 
-    private static func onlyKeys(_ body: [String: InvoiceJSON], _ allowed: Set<String>) throws {
-        if let first = Set(body.keys).subtracting(allowed).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
-    }
-
-    /// `If-Match` trägt die zuletzt gelesene Revision (`rev`); fehlt der Kopf, wird nicht geprüft.
-    private static func ifMatch(_ req: Request) throws -> Int? {
-        guard let raw = req.headers.first(name: .ifMatch) else { return nil }
-        guard let rev = Int(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) else { throw InvoiceError.invalid("If-Match") }
-        return rev
-    }
-
     private static func note(_ body: [String: InvoiceJSON]) throws -> String? {
         guard let raw = body["note"], raw != .null else { return nil }
         guard case .string(let text) = raw else { throw InvoiceError.invalid("note") }
@@ -198,9 +187,8 @@ enum InvoiceForeignOrders {
             guard raw == "true" || raw == "false" else { throw InvoiceError.invalid("overdue") }
             q += raw == "true" ? " AND \(unsafeRaw: activeSQL) AND f.promised_on < current_date" : " AND NOT (\(unsafeRaw: activeSQL) AND f.promised_on < current_date)"
         }
-        q += " ORDER BY f.promised_on NULLS LAST, f.created_at, f.id LIMIT 1000"
-        let rows = try await sql(req.db).raw(q).all().map { try $0.decode(column: "j", as: String.self) }
-        return invoiceJSONResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        q += " ORDER BY f.promised_on NULLS LAST, f.created_at, f.id"
+        return try await LimitedList.jsonResponse(q, on: sql(req.db))
     }
 
     static func get(_ req: Request) async throws -> Response {
@@ -227,8 +215,8 @@ enum InvoiceForeignOrders {
     static func create(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let body = try InvoiceValidation.body(req)
-        return try await InvoiceIdempotency.run(req, tenant: tenant) { s in
-            try onlyKeys(body, ["document_id", "supplier_id", "what", "ordered_on", "promised_on", "cost", "currency", "note"])
+        return try await IdempotencyService.create(req, tenant: tenant) { s in
+            try InvoiceValidation.onlyKeys(body, ["document_id", "supplier_id", "what", "ordered_on", "promised_on", "cost", "currency", "note"])
             guard case .string(let rawDocument)? = body["document_id"] else { throw InvoiceError.invalid("document_id", "required") }
             guard let document = UUID(uuidString: rawDocument) else { throw InvoiceError.invalid("document_id") }
             guard body["supplier_id"] != nil else { throw InvoiceError.invalid("supplier_id", "required") }
@@ -267,8 +255,8 @@ enum InvoiceForeignOrders {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
         let body = try InvoiceValidation.body(req)
-        let match = try ifMatch(req)
-        try onlyKeys(body, ["supplier_id", "what", "ordered_on", "promised_on", "cost", "currency", "note"])
+        let match = try req.ifMatchRevision()
+        try InvoiceValidation.onlyKeys(body, ["supplier_id", "what", "ordered_on", "promised_on", "cost", "currency", "note"])
         let values = try fields(body), eventNote = try note(body)
         guard !values.isEmpty else { throw InvoiceError.invalid("body", "empty") }
         for name in ["what", "supplier_id", "currency"] where values[name] == .null { throw InvoiceError.invalid(name) }
@@ -291,8 +279,8 @@ enum InvoiceForeignOrders {
         let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
         let id = try InvoiceValidation.id(req)
         let body = try InvoiceValidation.body(req)
-        let match = try ifMatch(req)
-        try onlyKeys(body, ["status", "note"])
+        let match = try req.ifMatchRevision()
+        try InvoiceValidation.onlyKeys(body, ["status", "note"])
         guard case .string(let target)? = body["status"], allStatuses.contains(target) else { throw InvoiceError.invalid("status") }
         let eventNote = try note(body)
         let out: String = try await invoiceTransaction(req.db) { s in

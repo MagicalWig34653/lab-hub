@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { formatProblem, formatScope, previewNumber } from '../src/lib/modules-impl/invoice/masters.ts';
+import { defaultSender, once, patchSender, senderView } from './contacts.ts';
+import { createLayoutsMock } from './layouts.ts';
 import type { DmsContext } from './dms.ts';
 
 /**
@@ -9,10 +11,21 @@ import type { DmsContext } from './dms.ts';
  * `order_origin` derived from the links (WP-R2b), final documents are immutable. Master data (card 3E3CDA78): number series and
  * document types with the backend rules (code unique, format checked, a series with numbers keeps its format and stays, a type
  * used by documents stays); the number at finalize comes from the type's series. A tenant starts with one type and series per kind
- * (`<PREFIX>-{N:4}`) unless `fresh()` was called: then it starts empty like a real tenant.
+ * (`<PREFIX>-{N:4}`) unless `fresh()` was called: then it starts empty like a real tenant. Card 87A186A3: due date, payments on the
+ * invoice, credit notes (negative quantities, never more than the invoice) and the reasons why an e-invoice is missing. Card
+ * 694E14F5: headings, units, intro and closing text (a new invoice starts with those of the company), service date as a day or a
+ * month (an invoice is not finalized without one) and the preview of a draft.
  */
 
 type Kind = 'quote' | 'order_confirmation' | 'delivery_note' | 'invoice' | 'credit_note';
+/** Names as a company sets them up. */
+const NAMES: Record<Kind, [type: string, series: string]> = {
+	quote: ['Angebot', 'Angebote'],
+	order_confirmation: ['Auftrag', 'Aufträge'],
+	delivery_note: ['Lieferschein', 'Lieferscheine'],
+	invoice: ['Rechnung', 'Rechnungen'],
+	credit_note: ['Gutschrift', 'Gutschriften']
+};
 const PREFIX: Record<Kind, string> = { quote: 'AN', order_confirmation: 'AB', delivery_note: 'LS', invoice: 'RE', credit_note: 'GS' };
 const CONVERSIONS: Partial<Record<Kind, Kind[]>> = {
 	quote: ['order_confirmation', 'delivery_note', 'invoice'],
@@ -23,19 +36,21 @@ const CONVERSIONS: Partial<Record<Kind, Kind[]>> = {
 interface Line {
 	id: string;
 	position: number;
-	kind: 'item';
-	item_id: null;
+	kind: 'item' | 'text' | 'heading';
+	item_id: string | null;
 	description: string;
-	unit: null;
-	quantity: string;
+	unit: string | null;
+	quantity: string | null;
 	second_quantity: null;
-	unit_price: string;
-	tax_rate: string;
+	unit_price: string | null;
+	tax_rate: string | null;
 	discount_kind: null;
 	discount_value: null;
 }
 
 interface Doc {
+	/** Counts the changes of a draft; missing: 1. */
+	rev?: number;
 	id: string;
 	document_type_id: string;
 	kind: Kind;
@@ -44,6 +59,9 @@ interface Doc {
 	number: string | null;
 	issue_date: string;
 	delivery_date: string | null;
+	delivery_period: 'day' | 'month';
+	header_text: string | null;
+	footer_text: string | null;
 	note: string | null;
 	currency: string;
 	lines: Line[];
@@ -52,6 +70,19 @@ interface Doc {
 	counter: number | null;
 	series_id?: string | null; // set at finalize
 	due_date?: string | null;
+	buyer_reference?: string | null;
+	credit_of?: string | null; // the invoice a credit note belongs to
+	payments?: Payment[];
+	missing?: { facturx: string[]; xrechnung: string[] }; // what the e-invoice lacked at finalize
+}
+
+interface Payment {
+	id: string;
+	payment_id: string;
+	paid_on: string;
+	method: string;
+	amount: string;
+	key: string | null;
 }
 
 interface Series {
@@ -59,6 +90,7 @@ interface Series {
 	code: string;
 	name: string;
 	number_format: string;
+	start_number: number;
 	active: boolean;
 	created_at: string;
 	updated_at: string;
@@ -78,6 +110,7 @@ function totals(doc: Doc) {
 	let net = 0;
 	let tax = 0;
 	for (const l of doc.lines) {
+		if (l.unit_price == null) continue; // text or heading
 		const lineNet = Math.round(Number(l.quantity) * cents(l.unit_price));
 		net += lineNet;
 		tax += Math.round((lineNet * Number(l.tax_rate)) / 100);
@@ -121,26 +154,48 @@ const WARN_DAYS = 3;
 const MOCK_ACTOR = '00000000-0000-4000-8000-000000000001';
 const dayNumber = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
 const today = () => new Date().toISOString().slice(0, 10);
+/** `If-Match` with an older revision than the stored one answers 412; without the header nothing is checked (like the backend). */
+function checkRevision(ctx: DmsContext, rev: number) {
+	const read = ctx.headers['if-match'];
+	if (typeof read === 'string' && Number(read.replaceAll('"', '')) !== rev) ctx.fail(412, 'precondition_failed', 'Veraltet');
+}
 
 /** `contactName` resolves a supplier contact of the tenant (contacts live in the DMS mock). */
+interface Item {
+	id: string;
+	sku: string | null;
+	name: string;
+	description: string | null;
+	unit: string | null;
+	unit_price: string;
+	price_includes_tax: boolean;
+	tax_rate: string;
+	track_stock: boolean;
+	stock_quantity: string | null;
+	active: boolean;
+	created_at: string;
+	updated_at: string;
+}
+
 export function createInvoiceMock(contactName: (tenantId: string, id: string) => string | undefined = () => undefined) {
 	const tenants = new Map<string, TenantState>();
 	const foreign = new Map<string, Foreign[]>();
 	let seedMasters = true;
-	/** Test helper flag: no sender data stored (`GET settings` says configured=false, finalize answers 422 like the backend). */
-	let senderMissing = false;
+	/** Sender data; `null`: nothing stored (`GET settings` says configured=false, finalize answers 422 like the backend). */
+	let sender = defaultSender();
+	const layouts = createLayoutsMock();
 
 	function state(tenantId: string): TenantState {
 		let s = tenants.get(tenantId);
 		if (!s) {
 			const now = new Date().toISOString();
 			const kinds = seedMasters ? (Object.keys(PREFIX) as Kind[]) : [];
-			const series: Series[] = kinds.map((kind) => ({ id: randomUUID(), code: kind, name: kind, number_format: `${PREFIX[kind]}-{N:4}`, active: true, created_at: now, updated_at: now }));
+			const series: Series[] = kinds.map((kind) => ({ id: randomUUID(), code: kind, name: NAMES[kind][1], number_format: `${PREFIX[kind]}-{N:4}`, start_number: 1, active: true, created_at: now, updated_at: now }));
 			s = {
 				types: kinds.map((kind, i) => ({
 					id: randomUUID(),
 					code: kind,
-					name: kind,
+					name: NAMES[kind][0],
 					kind,
 					default_series_id: series[i].id,
 					active: true,
@@ -167,7 +222,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	const byName = <T extends { name: string; id: string }>(list: T[]) => [...list].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
 
 	function seriesView(s: TenantState, series: Series) {
-		const next = (s.counters[counterKey(series, new Date())] ?? 0) + 1;
+		const next = (s.counters[counterKey(series, new Date())] ?? series.start_number - 1) + 1;
 		return {
 			...series,
 			counter_scope: formatScope(series.number_format),
@@ -208,13 +263,17 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				if (formatProblem(v)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 				return v;
 			};
+			const number = (key: string, standard: number) => {
+				const v = b[key] ?? standard;
+				if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+				return v;
+			};
 			if (ctx.method === 'POST' && !id) {
-				const series: Series = { id: randomUUID(), code: code(), name: text('name', 100), number_format: format(), active: b.active !== false, created_at: now, updated_at: now };
+				const series: Series = { id: randomUUID(), code: code(), name: text('name', 100), number_format: format(), start_number: number('start_number', 1), active: b.active !== false, created_at: now, updated_at: now };
 				if (s.series.some((x) => x.code === series.code)) ctx.fail(409, 'conflict', 'Konflikt');
-				const start = b.start_number;
-				if (start !== undefined && (typeof start !== 'number' || !Number.isInteger(start) || start < 1)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+				const next = number('next_number', series.start_number);
 				s.series.push(series);
-				if (typeof start === 'number' && start > 1) s.counters[counterKey(series, new Date())] = start - 1;
+				if (next > 1 || next !== series.start_number) s.counters[counterKey(series, new Date())] = next - 1;
 				ctx.send(201, seriesView(s, series));
 				return true;
 			}
@@ -226,6 +285,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 					if (next !== series.number_format && inUse(s, series)) ctx.fail(409, 'series_in_use', 'Serie benutzt');
 					series.number_format = next;
 				}
+				if ('start_number' in b) series.start_number = number('start_number', 1);
 				if ('name' in b) series.name = text('name', 100);
 				if ('active' in b) series.active = b.active === true;
 				series.updated_at = now;
@@ -275,6 +335,72 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		return false;
 	}
 
+	/** Articles (card 3FC0EF22): the number is unique, the net and gross price are derived like in the database. */
+	const articles = new Map<string, Item[]>();
+	const places = (value: number) => (Math.round(value * 10_000) / 10_000).toFixed(4);
+	function itemView(x: Item) {
+		const factor = 1 + Number(x.tax_rate) / 100;
+		const price = Number(x.unit_price);
+		return { ...x, net_unit_price: places(x.price_includes_tax ? price / factor : price), gross_unit_price: places(x.price_includes_tax ? price : price * factor) };
+	}
+	function newItem(input: Record<string, unknown>): Item {
+		const now = new Date().toISOString();
+		return {
+			id: randomUUID().toUpperCase(), sku: null, name: '', description: null, unit: null, unit_price: '0', price_includes_tax: false,
+			tax_rate: '19', track_stock: false, stock_quantity: null, active: true, ...input, created_at: now, updated_at: now
+		} as Item;
+	}
+	function seedItems(tenantId: string, list: Record<string, unknown>[]) {
+		articles.set(tenantId, list.map(newItem));
+	}
+	function handleItems(ctx: DmsContext, id: string | undefined): boolean {
+		const can = (permission: string) => {
+			if (!ctx.permissions.includes(permission)) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
+		};
+		const list = articles.get(ctx.tenantId) ?? [];
+		articles.set(ctx.tenantId, list);
+		const taken = (sku: unknown, except?: Item) => typeof sku === 'string' && list.some((x) => x !== except && x.sku?.toLowerCase() === sku.toLowerCase());
+		if (ctx.method === 'GET' && !id) {
+			can('invoice.master.read');
+			const q = (ctx.query.get('q') ?? '').toLowerCase();
+			const active = ctx.query.get('active');
+			const found = list
+				.filter((x) => (active === null || String(x.active) === active) && (x.name.toLowerCase().includes(q) || (x.sku ?? '').toLowerCase().includes(q)))
+				.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+			ctx.send(200, { items: found.map(itemView), has_more: false });
+			return true;
+		}
+		if (ctx.method === 'POST' && !id) {
+			can('invoice.master.manage');
+			const unique = once(ctx, list);
+			if (!unique) return true;
+			if (taken(ctx.json.sku)) ctx.fail(409, 'conflict', 'Konflikt');
+			const item = newItem(ctx.json);
+			item.unit_price = places(Number(item.unit_price));
+			item.tax_rate = places(Number(item.tax_rate));
+			list.push(item);
+			unique.send(201, itemView(item));
+			return true;
+		}
+		can(ctx.method === 'GET' ? 'invoice.master.read' : 'invoice.master.manage');
+		const item = list.find((x) => x.id === id);
+		if (!item) ctx.fail(404, 'not_found', 'Nicht gefunden');
+		if (ctx.method === 'GET') ctx.send(200, itemView(item));
+		else if (ctx.method === 'PATCH') {
+			if (taken(ctx.json.sku, item)) ctx.fail(409, 'conflict', 'Konflikt');
+			Object.assign(item, ctx.json, { updated_at: new Date().toISOString() });
+			item.unit_price = places(Number(item.unit_price));
+			item.tax_rate = places(Number(item.tax_rate));
+			ctx.send(200, itemView(item));
+		} else if (ctx.method === 'DELETE') {
+			// like the foreign key of the database: a stored line keeps the article
+			if (state(ctx.tenantId).docs.some((d) => d.lines.some((l) => l.item_id === item.id))) ctx.fail(409, 'conflict', 'Konflikt');
+			list.splice(list.indexOf(item), 1);
+			ctx.send(204);
+		} else return false;
+		return true;
+	}
+
 	/** Derived like the backend: only final orders have a state, drafts and other kinds none. */
 	function derived(s: TenantState, doc: Doc) {
 		if (doc.kind !== 'order_confirmation') return { order_origin: null, order_state: null };
@@ -300,15 +426,16 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			issue_date: doc.issue_date,
 			due_date: doc.due_date ?? null,
 			delivery_date: doc.delivery_date,
+			delivery_period: doc.delivery_period,
 			currency: doc.currency,
 			price_mode: 'net',
 			discount_percent: '0',
 			discount_amount: null,
 			rounding_mode: 'halfAwayFromZero',
-			header_text: null,
-			footer_text: null,
+			header_text: doc.header_text,
+			footer_text: doc.footer_text,
 			note: doc.note,
-			buyer_reference: null,
+			buyer_reference: doc.buyer_reference ?? null,
 			discount_total: '0.00',
 			skonto_percent: null,
 			skonto_days: null,
@@ -318,7 +445,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			content_hash: null,
 			finalized_at: doc.status === 'final' ? doc.created_at : null,
 			finalized_by: null,
-			rev: 1,
+			rev: doc.rev ?? 1,
 			created_at: doc.created_at,
 			updated_at: doc.created_at,
 			...totals(doc),
@@ -327,16 +454,97 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		return full ? { ...base, lines: doc.lines, charges: [], tax_totals: [] } : base;
 	}
 
-	const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+	/** Both lists name the customer and include the payment state when permitted. */
+	function listed(ctx: DmsContext, s: TenantState, d: Doc) {
+		const bill = ctx.permissions.includes('invoice.payment.read') && d.kind === 'invoice' && d.status === 'final' ? balance(s, d) : null;
+		return { ...view(s, d, false), contact_name: (d.contact_id && contactName(ctx.tenantId, d.contact_id)) || null, payment_state: bill?.payment_state ?? null };
+	}
 
-	/** Card 3388EE4C: unpaid final invoices; the mock knows no payments, so every final invoice is open. */
+	/** Payments and credit notes of a final invoice (`GET documents/{id}/balance`). */
+	function balance(s: TenantState, doc: Doc): Record<string, unknown> & { total_balance: string; credited: string; payment_state: string } {
+		const entry = ({ key: _key, ...p }: Payment) => ({ ...p, confirmed_at: doc.created_at, confirmed_by: MOCK_ACTOR });
+		const refundsOf = (n: Doc) => (n.payments ?? []).map((p) => ({ ...entry(p), credit_note_id: n.id, credit_note_number: n.number }));
+		const sum = (list: Payment[] = []) => list.reduce((total, p) => total + cents(p.amount), 0);
+		if (doc.kind === 'credit_note') {
+			// what can still go back: the rest of the note, at most the credit the customer has on the invoice
+			const left = -cents(totals(doc).gross_total) - sum(doc.payments);
+			const invoice = s.docs.find((d) => d.id === doc.credit_of);
+			const refundable = Math.max(0, Math.min(left, invoice ? -cents(balance(s, invoice).total_balance) : left));
+			const state = refundable > 0 ? 'overpaid' : 'settled';
+			return {
+				document_id: doc.id, currency: doc.currency, gross_total: totals(doc).gross_total, paid: '0.00', skonto: '0.00', credited: '0.00', refunded: money(sum(doc.payments)),
+				open_balance: money(-left), total_balance: money(-refundable), payment_status: state, payment_state: state, skonto_terms: null,
+				allocations: [], refunds: refundsOf(doc), credit_notes: []
+			};
+		}
+		const notes = s.docs.filter((d) => d.credit_of === doc.id && d.status === 'final');
+		const refunded = notes.reduce((total, n) => total + sum(n.payments), 0);
+		const gross = cents(totals(doc).gross_total);
+		const paid = (doc.payments ?? []).reduce((sum, p) => sum + cents(p.amount), 0);
+		const credited = notes.reduce((sum, n) => sum - cents(totals(n).gross_total), 0);
+		const rest = gross - paid - credited + refunded;
+		const status = rest < 0 ? 'overpaid' : rest === 0 ? 'settled' : paid + credited > 0 ? 'partial' : 'open';
+		return {
+			document_id: doc.id,
+			currency: doc.currency,
+			gross_total: money(gross),
+			paid: money(paid),
+			skonto: '0.00',
+			credited: money(credited),
+			refunded: money(refunded),
+			open_balance: money(gross - paid),
+			total_balance: money(rest),
+			payment_status: status,
+			payment_state: rest > 0 && pastDue(doc) ? 'overdue' : status === 'settled' && paid === refunded ? 'credited' : status,
+			skonto_terms: null,
+			allocations: (doc.payments ?? []).map((p) => ({ ...entry(p), skonto_amount: '0.00', overpayment: false })),
+			refunds: notes.flatMap(refundsOf),
+			credit_notes: notes.map((n) => ({ id: n.id, number: n.number, gross_total: totals(n).gross_total }))
+		};
+	}
+	const plusDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+	const dueOf = (issue: string) => plusDays(issue, Number(senderView(sender).payment_term_days ?? 14));
+
+	const asLines = (value: unknown): Line[] =>
+		(value as Partial<Line>[]).map((l, i) => ({
+			id: randomUUID(),
+			position: i + 1,
+			kind: l.kind ?? 'item',
+			item_id: l.item_id ?? null,
+			description: l.description ?? '',
+			unit: l.unit ?? null,
+			quantity: l.quantity ?? null,
+			second_quantity: null,
+			unit_price: l.unit_price ?? null,
+			tax_rate: l.tax_rate ?? null,
+			discount_kind: null,
+			discount_value: null
+		}));
+	const company = (field: 'header_text' | 'footer_text') => (senderView(sender)[field] as string | null | undefined) ?? null;
+	/** Intro and closing text: what was sent, else a new invoice starts with the texts of the company. */
+	const texts = (body: Record<string, unknown>, kind: Kind) => {
+		const text = (field: 'header_text' | 'footer_text') => (field in body ? (body[field] as string | null) : kind === 'invoice' ? company(field) : null);
+		return { header_text: text('header_text'), footer_text: text('footer_text') };
+	};
+	/** Of a service month the last day is stored. */
+	const supplied = (body: Record<string, unknown>, before: Pick<Doc, 'delivery_date' | 'delivery_period'>) => {
+		const date = 'delivery_date' in body ? (body.delivery_date as string | null) : before.delivery_date;
+		const period = (body.delivery_period as Doc['delivery_period'] | undefined) ?? before.delivery_period;
+		const [year, month] = (date ?? '').split('-').map(Number);
+		return { delivery_period: period, delivery_date: date && period === 'month' ? new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) : date };
+	};
+
+	const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+	const pastDue = (doc: Doc) => Boolean(doc.due_date && doc.due_date < isoDay(0));
+
+	/** Card 3388EE4C: final invoices that are not settled yet. */
 	function handleOpenItems(ctx: DmsContext, s: TenantState, id: string | undefined): boolean {
 		if (ctx.method !== 'GET') return false;
 		if (!ctx.permissions.includes('invoice.payment.read')) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
-		const open = s.docs.filter((d) => d.kind === 'invoice' && d.status === 'final');
+		const open = s.docs.filter((d) => d.kind === 'invoice' && d.status === 'final' && Number(balance(s, d).total_balance) > 0);
 		const filters: Record<string, (d: Doc) => boolean> = {
 			open: () => true,
-			overdue: (d) => Boolean(d.due_date) && d.due_date! < isoDay(0),
+			overdue: pastDue,
 			due_soon: (d) => Boolean(d.due_date) && d.due_date! >= isoDay(0) && d.due_date! <= isoDay(7)
 		};
 		if (id === 'summary') {
@@ -348,9 +556,19 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		const items = open
 			.filter(filter)
 			.sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
-			.map((d) => view(s, d, false));
+			.map((d) => listed(ctx, s, d));
 		ctx.send(200, { items });
 		return true;
+	}
+
+	function calculated(doc: Doc, lines: Doc['lines']) {
+		const priced = { ...doc, lines: lines.filter((l) => l.unit_price != null) };
+		const rates = [...new Set(priced.lines.map((l) => String(l.tax_rate)))].sort((a, b) => Number(a) - Number(b));
+		const taxTotals = rates.map((rate) => {
+			const t = totals({ ...priced, lines: priced.lines.filter((l) => String(l.tax_rate) === rate) });
+			return { rate, net: t.net_total, tax: t.tax_total, gross: t.gross_total };
+		});
+		return { currency: doc.currency, discount_total: '0.00', ...totals(priced), tax_totals: taxTotals };
 	}
 
 	function handle(ctx: DmsContext): boolean {
@@ -363,16 +581,19 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 
 		if (resource === 'settings' && !id && ctx.method === 'GET') {
 			can('invoice.master.read');
-			// like the backend: without stored settings only defaults with configured=false
-			ctx.send(
-				200,
-				senderMissing
-					? { configured: false, rev: 0, abbreviation: null }
-					: { configured: true, rev: 1, abbreviation: null, sender_name: 'Beispiel Druck GmbH', street: 'Musterweg 1', postal_code: '12345', city: 'Musterstadt', country: 'DE' }
-			);
+			ctx.send(200, senderView(sender));
+			return true;
+		}
+		if (resource === 'settings' && !id && ctx.method === 'PATCH') {
+			can('invoice.master.manage');
+			const result = patchSender(sender, ctx.json);
+			if ('field' in result) ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [result] });
+			else ctx.send(200, (sender = result.sender));
 			return true;
 		}
 		if (handleMasters(ctx, s, resource, id)) return true;
+		if (resource === 'items') return handleItems(ctx, id);
+		if (layouts.handle(ctx)) return true;
 		if (resource === 'foreign-orders') return handleForeign(ctx, s);
 		if (resource === 'open-items') return handleOpenItems(ctx, s, id);
 		if (resource !== 'documents') return false;
@@ -384,7 +605,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			const items = s.docs
 				.filter((d) => (!kind || d.kind === kind) && (!status || d.status === status))
 				.sort((a, b) => b.created_at.localeCompare(a.created_at))
-				.map((d) => view(s, d, false));
+				.map((d) => listed(ctx, s, d));
 			ctx.send(200, { items });
 			return true;
 		}
@@ -395,8 +616,27 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			ctx.send(200, view(s, doc, true));
 			return true;
 		}
+		if (ctx.method === 'DELETE' && id && !action) {
+			can('invoice.document.update');
+			const draft = s.docs.find((d) => d.id === id);
+			if (!draft) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			if (draft.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
+			const read = ctx.headers['if-match'];
+			if (read !== undefined && Number(read) !== (draft.rev ?? 1)) ctx.fail(412, 'precondition_failed', 'Inzwischen geaendert');
+			s.docs = s.docs.filter((d) => d !== draft);
+			ctx.send(204);
+			return true;
+		}
+		if (ctx.method === 'POST' && id === 'calculate' && !action) {
+			can('invoice.document.create');
+			ctx.send(200, calculated({ currency: String(senderView(sender).currency ?? 'EUR') } as Doc, ctx.json.lines as Doc['lines']));
+			return true;
+		}
 		if (ctx.method === 'POST' && !id) {
 			can('invoice.document.create');
+			const first = once(ctx, s);
+			if (!first) return true;
+			ctx = first;
 			const type = s.types.find((t) => t.id === ctx.json.document_type_id);
 			if (!type) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 			const lines = Array.isArray(ctx.json.lines) ? (ctx.json.lines as Record<string, string>[]) : [];
@@ -408,23 +648,17 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				status: 'draft',
 				number: null,
 				issue_date: String(ctx.json.issue_date ?? new Date().toISOString().slice(0, 10)),
-				delivery_date: typeof ctx.json.delivery_date === 'string' ? ctx.json.delivery_date : null,
 				note: typeof ctx.json.note === 'string' ? ctx.json.note : null,
 				currency: 'EUR',
-				lines: lines.map((l, i) => ({
-					id: randomUUID(),
-					position: i + 1,
-					kind: 'item',
-					item_id: null,
-					description: l.description,
-					unit: null,
-					quantity: l.quantity,
-					second_quantity: null,
-					unit_price: l.unit_price,
-					tax_rate: l.tax_rate,
-					discount_kind: null,
-					discount_value: null
-				})),
+				...(type.kind === 'invoice'
+					? {
+							due_date: 'due_date' in ctx.json ? (ctx.json.due_date as string | null) : dueOf(String(ctx.json.issue_date ?? today())),
+							buyer_reference: typeof ctx.json.buyer_reference === 'string' ? ctx.json.buyer_reference : null
+						}
+					: {}),
+				...supplied(ctx.json, { delivery_date: null, delivery_period: 'day' }),
+				...texts(ctx.json, type.kind),
+				lines: asLines(lines),
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
 				from: null,
 				counter: null
@@ -435,23 +669,23 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		}
 		const doc = id ? s.docs.find((d) => d.id === id) : undefined;
 		// WP-F6b: draft editor (preview, save) and PDF of final documents; the mock has no discounts, charges or renderer
-		const asLines = (value: unknown) => (value as Doc['lines']).map((l, i) => ({ ...l, id: randomUUID(), position: i + 1 }));
 		if (doc && ((ctx.method === 'POST' && action === 'calculate') || (ctx.method === 'PATCH' && !action))) {
 			can('invoice.document.update');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
 			const lines = Array.isArray(ctx.json.lines) ? asLines(ctx.json.lines) : doc.lines;
 			if (action === 'calculate') {
-				const priced = { ...doc, lines: lines.filter((l) => l.unit_price != null) };
-				const rates = [...new Set(priced.lines.map((l) => String(l.tax_rate)))].sort((a, b) => Number(a) - Number(b));
-				const taxTotals = rates.map((rate) => {
-					const t = totals({ ...priced, lines: priced.lines.filter((l) => String(l.tax_rate) === rate) });
-					return { rate, net: t.net_total, tax: t.tax_total, gross: t.gross_total };
-				});
-				ctx.send(200, { currency: doc.currency, discount_total: '0.00', ...totals(priced), tax_totals: taxTotals });
+				ctx.send(200, calculated(doc, lines));
 				return true;
 			}
-			Object.assign(doc, ctx.json, { lines });
+			checkRevision(ctx, doc.rev ?? 1);
+			Object.assign(doc, ctx.json, { lines }, supplied(ctx.json, doc), { rev: (doc.rev ?? 1) + 1 });
 			ctx.send(200, view(s, doc, true));
+			return true;
+		}
+		if (doc && ctx.method === 'POST' && action === 'preview') {
+			can('invoice.document.update');
+			if (doc.status !== 'draft') ctx.fail(409, 'document_not_draft', 'Beleg ist kein Entwurf');
+			ctx.send(202, { ...layouts.startPreview(), document_id: doc.id });
 			return true;
 		}
 		if (doc && ctx.method === 'GET' && action === 'pdf') {
@@ -463,32 +697,140 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			});
 			return true;
 		}
+		const wrong = (field: string, code: string) => {
+			ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field, code }] });
+			return true;
+		};
+		if (doc && ctx.method === 'GET' && action === 'e-invoice') {
+			can('invoice.document.read');
+			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
+			const missing = doc.missing?.[ctx.query.get('format') === 'xrechnung' ? 'xrechnung' : 'facturx'] ?? ['kind'];
+			if (missing.length > 0) ctx.send(409, { code: 'xml_unavailable', title: 'Keine E-Rechnung', status: 409, errors: missing.map((field) => ({ field, code: 'required' })) });
+			else ctx.sendRaw(200, Buffer.from('<?xml version="1.0"?><Invoice/>'), { 'content-type': 'application/xml', 'content-disposition': `attachment; filename="${doc.number}-xrechnung.xml"` });
+			return true;
+		}
+		if (doc && ctx.method === 'GET' && action === 'links') {
+			can('invoice.document.read');
+			const items = s.docs.flatMap((other) => {
+				const link = (kind: string, direction: string) => ({ id: randomUUID(), kind, direction, created_at: other.created_at, document: { ...view(s, other, false) } });
+				if (other.credit_of === doc.id) return [link('credit_note', 'outgoing')];
+				if (doc.credit_of === other.id) return [link('credit_note', 'incoming')];
+				if (other.from === doc.id) return [link('conversion', 'outgoing')];
+				return doc.from === other.id ? [link('conversion', 'incoming')] : [];
+			});
+			ctx.send(200, { items });
+			return true;
+		}
+		if (doc && ((ctx.method === 'GET' && action === 'balance') || action === 'payments')) {
+			can(ctx.method === 'GET' ? 'invoice.payment.read' : 'invoice.payment.write');
+			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
+			if (doc.kind !== 'invoice' && doc.kind !== 'credit_note') return wrong('id', 'not_an_invoice');
+			doc.payments ??= [];
+			if (ctx.method === 'POST') {
+				const key = typeof ctx.headers['idempotency-key'] === 'string' ? ctx.headers['idempotency-key'] : null;
+				if (!key || !doc.payments.some((p) => p.key === key)) {
+					const amount = String(ctx.json.amount);
+					if (!/^\d{1,12}(\.\d{1,2})?$/.test(amount) || Number(amount) === 0) return wrong('amount', 'invalid');
+					const left = cents(balance(s, doc).total_balance);
+					if (doc.kind === 'credit_note' ? cents(amount) > -left : cents(amount) > left) return wrong('amount', doc.kind === 'credit_note' ? 'exceeds_refundable' : 'exceeds_open_amount');
+					doc.payments.push({ id: randomUUID(), payment_id: randomUUID(), paid_on: String(ctx.json.paid_on), method: String(ctx.json.method ?? 'bank_transfer'), amount: money(cents(amount)), key });
+				}
+				ctx.send(201, balance(s, doc));
+			} else {
+				if (ctx.method === 'DELETE') {
+					if (!doc.payments.some((p) => p.payment_id === ctx.parts[4])) ctx.fail(404, 'not_found', 'Nicht gefunden');
+					doc.payments = doc.payments.filter((p) => p.payment_id !== ctx.parts[4]);
+				}
+				ctx.send(200, balance(s, doc));
+			}
+			return true;
+		}
+		if (doc && ctx.method === 'POST' && action === 'credit-note') {
+			can('invoice.document.create');
+			const first = once(ctx, doc);
+			if (!first) return true;
+			ctx = first;
+			if (doc.kind !== 'invoice') return wrong('id', 'not_an_invoice');
+			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
+			const type = s.types.find((t) => t.id === ctx.json.document_type_id);
+			if (type?.kind !== 'credit_note') return wrong('document_type_id', 'not_a_credit_note_type');
+			const issue = today();
+			const note: Doc = {
+				...doc,
+				id: randomUUID(),
+				document_type_id: type.id,
+				kind: 'credit_note',
+				status: 'draft',
+				number: null,
+				issue_date: issue,
+				due_date: issue,
+				header_text: null,
+				footer_text: null,
+				lines: doc.lines.map((l) => ({ ...l, id: randomUUID(), quantity: l.quantity === null ? null : String(-Number(l.quantity)) })),
+				created_at: new Date(Date.now() + s.docs.length).toISOString(),
+				from: null,
+				credit_of: doc.id,
+				counter: null,
+				series_id: null,
+				payments: [],
+				missing: undefined
+			};
+			s.docs.push(note);
+			ctx.send(201, view(s, note, true));
+			return true;
+		}
 		if (ctx.method === 'POST' && id && action === 'finalize') {
 			can('invoice.document.finalize');
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
 			if (doc.status !== 'draft') ctx.fail(409, 'document_final_immutable', 'Beleg ist abgeschlossen');
+			checkRevision(ctx, doc.rev ?? 1);
 			if (!doc.contact_id) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
-			if (senderMissing) {
+			if (!contactName(ctx.tenantId, doc.contact_id!)) {
+				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'contact_id', code: 'not_found' }] });
+				return true;
+			}
+			if (!sender) {
 				ctx.send(422, { code: 'validation_failed', title: 'Eingabe ungueltig', status: 422, errors: [{ field: 'settings', code: 'required' }] });
 				return true;
+			}
+			if (doc.kind === 'invoice' && !doc.delivery_date) return wrong('delivery_date', 'required');
+			const credited = doc.credit_of ? s.docs.find((d) => d.id === doc.credit_of) : undefined;
+			if (credited) {
+				const back = -cents(totals(doc).gross_total);
+				if (back <= 0) return wrong('lines', 'credit_must_be_negative');
+				const before = cents(balance(s, credited).credited);
+				if (before + back > cents(totals(credited).gross_total)) return wrong('lines', 'credit_exceeds_invoice');
 			}
 			// number from the series of the type, counted per period of the document date (like the backend)
 			const type = s.types.find((t) => t.id === doc.document_type_id);
 			const series = s.series.find((x) => x.id === type?.default_series_id && x.active);
 			if (!series) ctx.fail(422, 'validation_failed', 'Keine aktive Nummernserie');
+			const facturx = sender?.vat_id ? [] : ['sender.vat_id'];
+			if (doc.kind === 'invoice' && facturx.length && (sender?.require_einvoice || ctx.query.get('allow_without_einvoice') === 'false')) {
+				ctx.send(409, { code: sender?.require_einvoice ? 'xml_unavailable' : 'finalization_confirmation_required', status: 409,
+					errors: facturx.map((field) => ({ field, code: 'required' })) });
+				return true;
+			}
 			const date = new Date(`${doc.issue_date}T00:00:00Z`);
 			const key = counterKey(series, date);
-			s.counters[key] = (s.counters[key] ?? 0) + 1;
+			s.counters[key] = (s.counters[key] ?? series.start_number - 1) + 1;
 			doc.counter = s.counters[key];
 			doc.series_id = series.id;
 			doc.number = previewNumber(series.number_format, { counter: doc.counter, date: new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) });
 			doc.status = 'final';
+			if (doc.kind === 'invoice' || doc.kind === 'credit_note') {
+				const from = sender as Record<string, unknown>;
+				doc.missing = { facturx, xrechnung: [...facturx, ...(doc.buyer_reference ? [] : ['buyer_reference']), ...['phone', 'email', 'iban'].filter((k) => !from[k]).map((k) => `sender.${k}`)] };
+			}
 			ctx.send(200, view(s, doc, true));
 			return true;
 		}
 		if (ctx.method === 'POST' && id && action === 'convert') {
 			can('invoice.document.create');
 			if (!doc) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			const first = once(ctx, doc);
+			if (!first) return true;
+			ctx = first;
 			if (doc.status !== 'final') ctx.fail(409, 'document_not_final', 'Beleg ist nicht abgeschlossen');
 			const type = s.types.find((t) => t.id === ctx.json.document_type_id);
 			if (!type) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
@@ -504,7 +846,9 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				created_at: new Date(Date.now() + s.docs.length).toISOString(),
 				from: doc.id,
 				counter: null,
-				series_id: null
+				series_id: null,
+				due_date: type.kind === 'invoice' ? dueOf(doc.issue_date) : null,
+				...(type.kind === 'invoice' ? { header_text: company('header_text') ?? doc.header_text, footer_text: company('footer_text') ?? doc.footer_text } : {})
 			};
 			s.docs.push(copy);
 			ctx.send(201, view(s, copy, true));
@@ -550,10 +894,6 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 			if (value === null) return null;
 			if (typeof value !== 'string' || !/^\d{1,14}(\.\d{1,2})?$/.test(value)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 			return Number(value).toFixed(2);
-		};
-		const precondition = (f: Foreign) => {
-			const raw = ctx.headers['if-match'];
-			if (typeof raw === 'string' && Number(raw.replaceAll('"', '')) !== f.rev) ctx.fail(412, 'precondition_failed', 'Veraltet');
 		};
 
 		if (ctx.method === 'GET' && !id) {
@@ -622,7 +962,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (ctx.method === 'PATCH' && id && !action) {
 			can('invoice.document.update');
 			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
-			precondition(f);
+			checkRevision(ctx, f.rev);
 			const changed: string[] = [];
 			for (const key of Object.keys(ctx.json)) {
 				if (key === 'note') continue;
@@ -643,7 +983,7 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 		if (ctx.method === 'POST' && id && action === 'move') {
 			can('invoice.document.update');
 			if (!f) ctx.fail(404, 'not_found', 'Nicht gefunden');
-			precondition(f);
+			checkRevision(ctx, f.rev);
 			const target = ctx.json.status as ForeignStatus;
 			if (![...FLOW, 'cancelled'].includes(target) || target === f.status) ctx.fail(422, 'validation_failed', 'Statuswechsel ungueltig');
 			let needsNote = target === 'cancelled' || FLOW.indexOf(target) < FLOW.indexOf(f.status);
@@ -665,10 +1005,12 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 	return {
 		handle,
 		reset: () => {
+			articles.clear();
 			tenants.clear();
 			foreign.clear();
 			seedMasters = true;
-			senderMissing = false;
+			sender = defaultSender();
+			layouts.reset();
 		},
 		/** Test helper: one final invoice per entry, due that many days from today (null: no due date). */
 		seedOpenItems: (tenantId: string, dueInDays: (number | null)[]) => {
@@ -685,7 +1027,10 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 					counter: i + 1,
 					issue_date: isoDay(-20),
 					due_date: days === null ? null : isoDay(days),
-					delivery_date: null,
+					delivery_date: isoDay(-20),
+					delivery_period: 'day',
+					header_text: null,
+					footer_text: null,
 					note: null,
 					currency: 'EUR',
 					lines: [{ id: randomUUID(), position: 1, kind: 'item', item_id: null, description: 'Flyer A5, 500 Stück', unit: null, quantity: '1', second_quantity: null, unit_price: String(100 + i * 25), tax_rate: '19', discount_kind: null, discount_value: null }],
@@ -694,9 +1039,14 @@ export function createInvoiceMock(contactName: (tenantId: string, id: string) =>
 				});
 			});
 		},
+		/** Test helper: these articles and no others. */
+		seedItems,
 		/** Test helper: the tenant has no sender data stored. */
 		noSender: () => {
-			senderMissing = true;
+			sender = null;
+		},
+		setSender: (values: Record<string, unknown>) => {
+			sender = { ...senderView(sender), configured: true, ...values };
 		},
 		/** Test helper: tenants created from now on start without document types and series (a real fresh tenant). */
 		fresh: () => {

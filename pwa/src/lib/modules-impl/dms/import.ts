@@ -51,6 +51,8 @@ export const importErrorKeys: Record<string, string> = {
 	invalid_url: 'dms.import.error.invalid_url',
 	scheme_not_allowed: 'dms.import.error.scheme_not_allowed',
 	host_not_allowed: 'dms.import.error.host_not_allowed',
+	target_not_allowed: 'dms.import.error.target_not_allowed',
+	local_network_blocked: 'dms.import.error.local_network_blocked',
 	source_auth_failed: 'dms.import.error.source_auth_failed',
 	source_permission_denied: 'dms.import.error.source_permission_denied',
 	source_api_version_unsupported: 'dms.import.error.source_api_version_unsupported',
@@ -82,7 +84,9 @@ export function errorKeyFor(status: number, fields: { field: string; code: strin
 export const countKeys: Record<string, string> = {
 	documents_seen: 'dms.import.count.documents_seen',
 	documents_would_import: 'dms.import.count.documents_would_import',
+	documents_would_file: 'dms.import.count.documents_would_file',
 	documents_imported: 'dms.import.count.documents_imported',
+	documents_filed: 'dms.import.count.documents_filed',
 	documents_skipped_existing: 'dms.import.count.documents_skipped_existing',
 	documents_skipped: 'dms.import.count.documents_skipped',
 	documents_failed: 'dms.import.count.documents_failed',

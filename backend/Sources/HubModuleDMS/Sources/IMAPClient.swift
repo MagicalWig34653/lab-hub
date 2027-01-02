@@ -8,7 +8,8 @@ import HubCore
 // Entscheidung (Handoff WP-D4): keine neue IMAP-Bibliothek. Der Hub braucht nur LOGIN, SELECT, UID SEARCH/FETCH/STORE/COPY/MOVE, ein
 // Test-APPEND und LOGOUT; ein eigener Client hat keine zusätzliche Lizenz- und Wartungsfläche und lässt TLS, Zeitlimits und Größenlimits
 // an einer Stelle prüfen. Immer implizites TLS (Port 993), niemals Klartext, kein STARTTLS-Rückfall. Eine Sitzung = ein Poll-Lauf, kein Dauerprozess.
-// Nicht unterstützt: IDLE, Modified-UTF-7-Postfachnamen (nur ASCII), SASL außer LOGIN, Pipelining.
+// Folder names of rules are written in modified UTF-7 (`ModifiedUTF7`); `select` takes the name as it goes over the wire.
+// Nicht unterstützt: IDLE, SASL außer LOGIN, Pipelining.
 
 struct IMAPOptions: Sendable {
     /// Zertifikatsprüfung (Standard an). Abschalten nur für Tests/Labor (Betreiber-Umgebung `DMS_MAIL_TLS_VERIFY=false`), nie je Quelle.
@@ -19,8 +20,9 @@ struct IMAPOptions: Sendable {
     /// Gesamtzeit einer Sitzung; danach Abbruch (`imap_timeout`).
     var sessionTimeout: Duration = .seconds(300)
     var maxMessageBytes = 100 * 1024 * 1024
-    /// WP-H10 (Befund 3): Zielprüfung vor jedem Connect (Standard: interne Ziele gesperrt; `DMS_ALLOW_INTERNAL_TARGETS=true` erlaubt sie ausdrücklich) und Portliste (Standard nur 993,
-    /// weitere über `DMS_MAIL_PORT_ALLOWLIST`, kommagetrennt). Verstoß: `target_not_allowed`, immer derselbe Code (kein Port-/Host-Orakel).
+    /// WP-H10 (Befund 3): Zielprüfung vor jedem Connect (`DMS_ALLOW_INTERNAL_TARGETS`, see `NetworkTargetPolicy`) und Portliste (Standard nur 993,
+    /// weitere über `DMS_MAIL_PORT_ALLOWLIST`, kommagetrennt). Codes: `port_not_allowed` depends only on the list, `target_not_allowed` and `local_network_blocked` only on the address rule,
+    /// so neither tells whether something answers there.
     var targetPolicy = NetworkTargetPolicy()
     var allowedPorts: Set<Int> = [993]
     var resolver: NetworkTarget.Resolver = NetworkTarget.systemResolver
@@ -34,6 +36,13 @@ struct IMAPOptions: Sendable {
         var ports: Set<Int> = [993]
         for part in (env["DMS_MAIL_PORT_ALLOWLIST"] ?? "").split(separator: ",") { if let p = Int(part.trimmingCharacters(in: .whitespaces)), (1...65535).contains(p) { ports.insert(p) } }
         return ports
+    }
+
+    /// For a request in the web process: no mail is fetched, so the answers stay small and the time short.
+    static func forRequest() -> IMAPOptions {
+        var o = fromEnvironment()
+        o.sessionTimeout = .seconds(30); o.maxMessageBytes = 64 * 1024; o.maxResponseBytes = 4 * 1024 * 1024
+        return o
     }
 
     static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> IMAPOptions {
@@ -54,7 +63,9 @@ struct IMAPError: Error, Equatable, CustomStringConvertible {
     static let connect = IMAPError(code: "imap_connect_failed"), tls = IMAPError(code: "imap_tls_failed"), auth = IMAPError(code: "imap_auth_failed")
     static let protocolError = IMAPError(code: "imap_protocol_error"), timeout = IMAPError(code: "imap_timeout"), closed = IMAPError(code: "imap_connection_closed")
     static let mailbox = IMAPError(code: "imap_mailbox_not_found"), tooLarge = IMAPError(code: "imap_message_too_large")
-    static let responseTooLarge = IMAPError(code: "imap_response_too_large"), targetNotAllowed = IMAPError(code: "target_not_allowed")
+    static let responseTooLarge = IMAPError(code: "imap_response_too_large")
+    static let searchNotSupported = IMAPError(code: "imap_search_not_supported")
+    static let hostNotAllowed = IMAPError(code: "host_not_allowed"), portNotAllowed = IMAPError(code: "port_not_allowed")
 }
 
 /// Eine Serverzeile; Literale (`{n}` plus Bytes) stehen getrennt, im Text steht an ihrer Stelle `\u{0}`.
@@ -82,6 +93,8 @@ final class IMAPSession: @unchecked Sendable {
     private var responseLines = 0
     private(set) var capabilities: Set<String> = []
     private(set) var uidValidity: String?
+    /// The open folder stores keywords, which is what colours are made of. Only known after a SELECT; EXAMINE lists no permanent flags on some servers.
+    private(set) var keepsKeywords = false
 
     init(inbound: NIOAsyncChannelInboundStream<ByteBuffer>, outbound: NIOAsyncChannelOutboundWriter<ByteBuffer>, maxLiteral: Int,
          maxResponseBytes: Int = 64 * 1024 * 1024, maxResponseLines: Int = 10_000) {
@@ -164,23 +177,22 @@ final class IMAPSession: @unchecked Sendable {
             while true {
                 let line = try await readLine()
                 if line.text.hasPrefix("+") { break }
-                if line.text.hasPrefix(tag + " ") { throw IMAPError.protocolError }
+                if let refused = try Self.completion(line, tag: tag, untagged: []) { return refused }
             }
             try await write(bytes: literal + [0x0D, 0x0A])
         } else {
             try await write("\(tag) \(command)\r\n")
         }
-        var untagged: [IMAPLine] = []
-        while true {
-            let line = try await readLine()
-            if line.text.hasPrefix(tag + " ") {
-                let rest = line.text.dropFirst(tag.count + 1)
-                let status = rest.split(separator: " ", maxSplits: 1).first.map { String($0).uppercased() } ?? ""
-                guard ["OK", "NO", "BAD"].contains(status) else { throw IMAPError.protocolError }
-                return IMAPResponse(untagged: untagged, status: status, statusText: String(rest.dropFirst(status.count)).trimmingCharacters(in: .whitespaces))
-            }
-            if line.text.hasPrefix("*") { untagged.append(line) }
-        }
+        return try await finish(tag: tag)
+    }
+
+    /// The tagged line that ends a command, or nil for any other line.
+    private static func completion(_ line: IMAPLine, tag: String, untagged: [IMAPLine]) throws -> IMAPResponse? {
+        guard line.text.hasPrefix(tag + " ") else { return nil }
+        let rest = line.text.dropFirst(tag.count + 1)
+        let status = rest.split(separator: " ", maxSplits: 1).first.map { String($0).uppercased() } ?? ""
+        guard ["OK", "NO", "BAD"].contains(status) else { throw IMAPError.protocolError }
+        return IMAPResponse(untagged: untagged, status: status, statusText: String(rest.dropFirst(status.count)).trimmingCharacters(in: .whitespaces))
     }
 
     func readGreeting() async throws {
@@ -208,12 +220,7 @@ final class IMAPSession: @unchecked Sendable {
         var untagged: [IMAPLine] = []
         while true {
             let line = try await readLine()
-            if line.text.hasPrefix(tag + " ") {
-                let rest = line.text.dropFirst(tag.count + 1)
-                let status = rest.split(separator: " ", maxSplits: 1).first.map { String($0).uppercased() } ?? ""
-                guard ["OK", "NO", "BAD"].contains(status) else { throw IMAPError.protocolError }
-                return IMAPResponse(untagged: untagged, status: status, statusText: String(rest.dropFirst(status.count)).trimmingCharacters(in: .whitespaces))
-            }
+            if let response = try Self.completion(line, tag: tag, untagged: untagged) { return response }
             if line.text.hasPrefix("*") { untagged.append(line) }
         }
     }
@@ -252,11 +259,17 @@ final class IMAPSession: @unchecked Sendable {
         capabilities = Set(r.untagged.filter { $0.text.uppercased().hasPrefix("* CAPABILITY") }.flatMap { $0.text.uppercased().split(separator: " ").dropFirst(2).map(String.init) })
     }
 
-    func select(_ mailbox: String) async throws {
-        let r = try await command("SELECT \(try Self.quote(mailbox))")
+    /// `readOnly` uses EXAMINE: the server refuses any change to the folder for as long as it is open.
+    func select(_ mailbox: String, readOnly: Bool = false) async throws {
+        let r = try await command("\(readOnly ? "EXAMINE" : "SELECT") \(try Self.quote(mailbox))")
         guard r.status == "OK" else { throw IMAPError.mailbox }
+        uidValidity = nil; keepsKeywords = false
         for line in r.untagged {
-            if let range = line.text.uppercased().range(of: "[UIDVALIDITY ") {
+            if let range = line.text.range(of: "[PERMANENTFLAGS (", options: .caseInsensitive) {
+                let flags = line.text[range.upperBound...].prefix { $0 != ")" }.lowercased().split(separator: " ")
+                keepsKeywords = flags.contains("\\*") || flags.contains { $0.hasPrefix("$mailflagbit") || $0.hasPrefix("$label") }
+            }
+            if let range = line.text.range(of: "[UIDVALIDITY ", options: .caseInsensitive) {
                 let rest = line.text[range.upperBound...]
                 uidValidity = rest.prefix { $0.isNumber }.isEmpty ? nil : String(rest.prefix { $0.isNumber })
             }
@@ -268,17 +281,72 @@ final class IMAPSession: @unchecked Sendable {
         var criteria = "UNSEEN"
         if let from { criteria += " FROM \(try Self.quote(from))" }
         if let subject { criteria += " SUBJECT \(try Self.quote(subject))" }
-        let r = try await command("UID SEARCH \(criteria)")
+        return try await search(criteria).sorted()
+    }
+
+    /// `UID SEARCH`; `criteria` holds only fixed words and quoted ASCII.
+    func search(_ criteria: String) async throws -> Set<UInt32> { try Self.numbers(try await command("UID SEARCH \(criteria)")) }
+
+    /// Search for a text. Beyond ASCII it goes as UTF-8 in a literal (RFC 3501 6.4.4); a server may refuse that.
+    func search(_ key: String, text: String, filter: String) async throws -> Set<UInt32> {
+        if text.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value < 127 }) { return try await search("\(key) \(try Self.quote(text))\(filter)") }
+        let leading = filter.isEmpty ? "" : filter.dropFirst() + " "
+        return try Self.numbers(try await command("UID SEARCH CHARSET UTF-8 \(leading)\(key)", literal: [UInt8](text.utf8)))
+    }
+
+    private static func numbers(_ r: IMAPResponse) throws -> Set<UInt32> {
+        guard r.status == "OK" else { throw IMAPError.searchNotSupported }
+        var found: Set<UInt32> = []
+        for line in r.untagged where line.text.uppercased().hasPrefix("* SEARCH") {
+            found.formUnion(line.text.split(separator: " ").dropFirst(2).compactMap { UInt32($0) })
+            if found.count > 200_000 { throw IMAPError.responseTooLarge }
+        }
+        return found
+    }
+
+    /// Folders that can be opened, inbox first. Names that are not written correctly (RFC 3501 5.1.3) or too long are left out: no command could reach them.
+    func folders() async throws -> [MailFolder] {
+        let r = try await command("LIST \"\" \"*\"")
         guard r.status == "OK" else { throw IMAPError.protocolError }
-        let ids = r.untagged.filter { $0.text.uppercased().hasPrefix("* SEARCH") }.flatMap { $0.text.split(separator: " ").dropFirst(2).compactMap { UInt32($0) } }
-        return Array(Set(ids)).sorted()
+        var byName: [String: MailFolder] = [:]
+        for line in r.untagged {
+            guard let (wire, delimiter) = Self.listEntry(line), wire.utf8.count <= 256, let name = ModifiedUTF7.decode(wire), name.unicodeScalars.count <= 200,
+                  !name.trimmingCharacters(in: .whitespaces).isEmpty, !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { continue }
+            let clean = MailBodyRule.normalized(name)
+            byName[clean] = MailFolder(name: clean, delimiter: delimiter)
+        }
+        func key(_ f: MailFolder) -> (Int, String) { (f.name == "INBOX" ? 0 : 1, f.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)) }
+        return byName.values.sorted { key($0) < key($1) }
+    }
+
+    /// `* LIST (flags) "delimiter" name`, the name as atom, quoted string or literal.
+    private static func listEntry(_ line: IMAPLine) -> (name: String, delimiter: String?)? {
+        guard line.text.uppercased().hasPrefix("* LIST ("), let close = line.text.firstIndex(of: ")") else { return nil }
+        let flags = line.text[..<close].lowercased()
+        guard !flags.contains("\\noselect"), !flags.contains("\\nonexistent") else { return nil }
+        var rest = line.text[line.text.index(after: close)...].drop { $0 == " " }
+        func value() -> String? {
+            if rest.first == "\u{0}" { return line.literals.last.map { String(decoding: $0, as: UTF8.self) } }
+            guard rest.first == "\"" else { let atom = rest.prefix { $0 != " " }; rest = rest.dropFirst(atom.count); return atom.isEmpty ? nil : String(atom) }
+            var out = "", escaped = false
+            rest = rest.dropFirst()
+            while let c = rest.popFirst() {
+                if escaped { out.append(c); escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { return out } else { out.append(c) }
+            }
+            return nil
+        }
+        let quoted = rest.first == "\""
+        guard let delimiter = value() else { return nil }
+        rest = rest.drop { $0 == " " }
+        guard let name = value() else { return nil }
+        return (name, quoted && delimiter.unicodeScalars.count == 1 ? delimiter : nil)
     }
 
     func size(of uid: UInt32) async throws -> Int? {
         let r = try await command("UID FETCH \(uid) (RFC822.SIZE)")
         guard r.status == "OK" else { throw IMAPError.protocolError }
         for line in r.untagged {
-            if let range = line.text.uppercased().range(of: "RFC822.SIZE ") { return Int(line.text[range.upperBound...].prefix { $0.isNumber }) }
+            if let range = line.text.range(of: "RFC822.SIZE ", options: .caseInsensitive) { return Int(line.text[range.upperBound...].prefix { $0.isNumber }) }
         }
         return nil
     }
@@ -323,10 +391,10 @@ enum IMAPClient {
     static func withSession<T: Sendable>(host: String, port: Int, user: String, password: String, options: IMAPOptions,
                                          _ body: @escaping @Sendable (IMAPSession) async throws -> T) async throws -> T {
         // WP-H10: Port- und Zielprüfung VOR dem Connect; verbunden wird mit einer geprüften IP, der TLS-Servername bleibt der DNS-Name (Rebinding-Schutz).
-        guard options.allowedPorts.contains(port) else { throw IMAPError.targetNotAllowed }
+        guard options.allowedPorts.contains(port) else { throw IMAPError.portNotAllowed }
         let addresses: [NetworkTarget.IP]
         do { addresses = try await NetworkTarget.resolve(host: host, policy: options.targetPolicy, resolver: options.resolver) }
-        catch let e as NetworkTargetError { throw e == .notAllowed ? IMAPError.targetNotAllowed : IMAPError.connect }
+        catch let e as NetworkTargetError { throw e == .unresolvable ? IMAPError.connect : IMAPError(code: e.code) }
         var tls = TLSConfiguration.makeClientConfiguration()
         tls.minimumTLSVersion = .tlsv12
         tls.certificateVerification = options.verifyCertificate ? .fullVerification : .none

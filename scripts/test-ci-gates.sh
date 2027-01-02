@@ -77,7 +77,7 @@ wf() { # wf <Verzeichnis> <zusätzliche Zeile>
   {
     printf '%s\n' 'on: [push, pull_request]' 'permissions:' '  contents: read' 'jobs:' '  a:' '    runs-on: ubuntu-24.04' '    steps:'
     printf '%s\n' '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1' "$2"
-  } > "$W/$1/ci.yml"
+  } > "$W/$1/check.yml"
 }
 wf good '      - run: echo ok'
 wf tag '      - uses: actions/setup-node@v7'
@@ -86,11 +86,11 @@ wf push '      - run: docker push example/image'
 wf bpush '      - run: docker buildx build --push .'
 wf release '      - run: gh release create v1'
 wf write '      - run: echo ok'
-sed 's/contents: read/contents: write/' "$W/write/ci.yml" > "$W/write/w" && mv "$W/write/w" "$W/write/ci.yml"
+sed 's/contents: read/contents: write/' "$W/write/check.yml" > "$W/write/w" && mv "$W/write/w" "$W/write/check.yml"
 wf noperm '      - run: echo ok'
-grep -v -e '^permissions:' -e 'contents: read' "$W/noperm/ci.yml" > "$W/noperm/n" && mv "$W/noperm/n" "$W/noperm/ci.yml"
+grep -v -e '^permissions:' -e 'contents: read' "$W/noperm/check.yml" > "$W/noperm/n" && mv "$W/noperm/n" "$W/noperm/check.yml"
 wf target '      - run: echo ok'
-sed 's/pull_request]/pull_request_target]/' "$W/target/ci.yml" > "$W/target/t" && mv "$W/target/t" "$W/target/ci.yml"
+sed 's/pull_request]/pull_request_target]/' "$W/target/check.yml" > "$W/target/t" && mv "$W/target/t" "$W/target/check.yml"
 wf flow '      - { uses: actions/setup-node@v7 }'
 wf flowok '      - { uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 }'
 wf tojson '      - run: echo ${{ toJSON(secrets) }}'
@@ -158,6 +158,10 @@ expect 1 "AK-ST8 contents: write mit Auslöser pull_request" scripts/check-workf
 expect 1 "AK-ST8 Schreibrecht außer contents/packages" scripts/check-workflows.sh "$W/pubscope"
 expect 1 "AK-ST8 Schreibrecht auf oberster Ebene" scripts/check-workflows.sh "$W/pubtop"
 expect 1 "AK-ST8 Push nur in den benannten publizierenden Workflows" scripts/check-workflows.sh "$W/pubother"
+pub nightok nightly.yml '[workflow_dispatch]' 'actions: write' '      - run: echo ${{ github.token }}'
+pub nightbad nightly.yml '[workflow_dispatch]' 'contents: write' '      - run: echo ok'
+expect 0 "nightly may start workflows" scripts/check-workflows.sh "$W/nightok"
+expect 1 "nightly may not write contents" scripts/check-workflows.sh "$W/nightbad"
 
 # ---- WP-ST8: Inhalt des Deploy-Branches ----
 expect 0 "AK-ST8 Deploy-Inhalt exportieren" env LH_DEPLOY_SRC=HEAD scripts/sync-deploy-branch.sh --export "$W/deploy-export"
@@ -223,19 +227,22 @@ contains "storage-check: Zugriff verweigert" "72787880 update.sh nennt die Ursac
 expect 0 "72787880 update.sh mit funktionierendem Speicher" s3_update "storage-check: Objektspeicher ist in Ordnung."
 
 # ---- Karte 3ADDF454: keine Doppel-Läufe (push nur auf main, PR-Läufe brechen den Vorgänger ab) ----
-for f in ci.yml docker.yml bridge.yml; do
-  code=$(sed 's/^[[:space:]]*#.*$//' ".github/workflows/$f")
-  # Karte 19549773 (CI-Lärm 5.12.): Entwurfs-PRs überspringen jeden Job, „Ready for review“ startet den vollen Lauf
-  if grep -Eq '^    types: \[.*ready_for_review' <<< "$code"; then ok "19549773 $f: ready_for_review startet den Lauf"; else fail "19549773 $f: pull_request ohne types/ready_for_review"; fi
-  jobs=$(awk '/^jobs:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:/' <<< "$code" | wc -l)
-  guarded=$(grep -Ec "^    if: .*(pull_request\.draft|github\.event_name != 'pull_request')" <<< "$code" || true)
-  if [ "$jobs" -gt 0 ] && [ "$jobs" -eq "$guarded" ]; then ok "19549773 $f: jeder Job überspringt Entwurfs-PRs"; else fail "19549773 $f: $guarded von $((jobs)) Jobs mit Entwurfs-Bedingung"; fi
-  push_block=$(awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code") # erst ganz lesen: grep in der Pipe gäbe manchmal SIGPIPE
-  if grep -qx '    branches: \[main\]' <<< "$push_block"; then ok "3ADDF454 $f: push nur auf main"; else fail "3ADDF454 $f: push nicht auf main begrenzt"; fi
-  if grep -q '^  pull_request:' <<< "$code" && grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 $f: PR-Läufe mit concurrency"; else fail "3ADDF454 $f: pull_request oder concurrency fehlt"; fi
+code=$(sed 's/^[[:space:]]*#.*$//' .github/workflows/ci.yml)
+# Karte 19549773 (CI-Lärm 5.12.): Entwurfs-PRs überspringen jeden Job, „Ready for review“ startet den Lauf
+if grep -Eq '^    types: \[.*ready_for_review' <<< "$code"; then ok "19549773 ci.yml: ready_for_review starts the run"; else fail "19549773 ci.yml: pull_request without ready_for_review"; fi
+level_block=$(awk '/^  level:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code")
+if grep -q 'pull_request.draft' <<< "$level_block"; then ok "19549773 ci.yml: drafts skip the level job and with it every job"; else fail "19549773 ci.yml: level job runs on drafts"; fi
+push_block=$(awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$code") # erst ganz lesen: grep in der Pipe gäbe manchmal SIGPIPE
+if grep -qx '    branches: \[main\]' <<< "$push_block"; then ok "3ADDF454 ci.yml: push nur auf main"; else fail "3ADDF454 ci.yml: push nicht auf main begrenzt"; fi
+if grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 ci.yml: PR-Läufe mit concurrency"; else fail "3ADDF454 ci.yml: concurrency fehlt"; fi
+# the called workflows have no trigger of their own, otherwise they would run twice and past the level
+for f in docker.yml bridge.yml dms-ocr-failure.yml; do
+  triggers=$(awk '/^on:/ { p = 1; next } p && /^[^ ]/ { p = 0 } p && NF' ".github/workflows/$f")
+  if [ "$triggers" = "  workflow_call:" ] && grep -qF "uses: ./.github/workflows/$f" .github/workflows/ci.yml; then ok "$f runs only from ci.yml"; else fail "$f has own triggers or is not called by ci.yml"; fi
 done
-# Karte 19549773: keine Zeitpläne, keine macOS-Runner (Actions-Budget)
-if grep -Eq '^[[:space:]]*(schedule:|runs-on:.*macos|- macos)' .github/workflows/*.yml; then fail "19549773 Zeitplan oder macOS-Runner in .github/workflows"; else ok "19549773 keine Zeitpläne, keine macOS-Runner"; fi
+# Karte 19549773 and Lino 25.12.2026: the only schedule is the nightly full run; no macOS runners (Actions budget)
+schedules=$(grep -lE '^[[:space:]]*schedule:' .github/workflows/*.yml || true)
+if [ "$schedules" = .github/workflows/nightly.yml ] && ! grep -Eq '^[[:space:]]*(runs-on:.*macos|- macos)' .github/workflows/*.yml; then ok "19549773 only nightly is scheduled, no macOS runners"; else fail "19549773 schedule outside nightly.yml or macOS runner"; fi
 
 # ---- Karte 3ADDF454: ein roter Test steht am Ende von ci-backend.sh, nicht nur tausende Zeilen weiter oben (CI 2.12.) ----
 # docker ist hier ein Ersatz, der nur den Testlauf nachstellt; alles danach läuft wie echt durch das Skript.
@@ -284,16 +291,65 @@ if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep 
 # docker.yml: the takeover smoke runs on the runner that did the mode 1 smoke before
 if [ "$(grep -A1 -E "name: Smoke-Test (Swarm|Übernahme)" .github/workflows/docker.yml | grep -c "matrix.suite == 'swarm'")" = 2 ]; then ok "6CCF18D4 takeover smoke follows the mode 1 smoke"; else fail "6CCF18D4 takeover smoke is not in the suite of the mode 1 smoke"; fi
 # every smoke suite runs on its architecture
-for want in 'amd64 swarm' 'amd64 cluster' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
+for want in 'amd64 swarm' 'amd64 cluster' 'amd64 pinned' 'amd64 defaults' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
   if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
 done
+
+# ---- Card C60FB99A: the PWA is built once per run, all images ship the same files ----
+mkdir -p "$W/pwa-a/_app" "$W/pwa-b/_app" "$W/pwa-empty"
+echo page | tee "$W/pwa-a/index.html" > "$W/pwa-b/index.html"
+echo one | tee "$W/pwa-a/_app/app.A.js" > "$W/pwa-b/_app/app.A.js"
+if scripts/check-pwa-files.sh "$W/pwa-a" "$W/pwa-b" >/dev/null 2>&1; then ok "C60FB99A same PWA files pass"; else fail "C60FB99A same PWA files rejected"; fi
+mv "$W/pwa-b/_app/app.A.js" "$W/pwa-b/_app/app.B.js"
+if scripts/check-pwa-files.sh "$W/pwa-a" "$W/pwa-b" >/dev/null 2>&1; then fail "C60FB99A other file name passes"; else ok "C60FB99A other file name is red"; fi
+if scripts/check-pwa-files.sh "$W/pwa-empty" "$W/pwa-empty" >/dev/null 2>&1; then fail "C60FB99A missing PWA passes"; else ok "C60FB99A missing PWA is red"; fi
+backend_builds=$(grep -cE '^ +file: Dockerfile$' .github/workflows/docker.yml)
+given=$(grep -cF 'build-contexts: pwa-files=${{ runner.temp }}/pwa-files' .github/workflows/docker.yml || true)
+if [ "$backend_builds" -ge 3 ] && [ "$given" = "$((backend_builds - 1))" ]; then ok "C60FB99A every backend image takes the PWA files built once"; else fail "C60FB99A a backend image builds its own PWA ($given of $((backend_builds - 1)))"; fi
+
+# Card C60FB99A: the swarm smoke loads the page and its files through every replica. Two fake replicas behind one address, each
+# request goes to the next one: the same files are green, files of another build are red.
+cat > "$W/replicas.py" <<'PY'
+import http.server, itertools, os, sys
+turn = itertools.cycle(sys.argv[2:])
+class Replica(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = os.path.join(next(turn), self.path.lstrip('/') or 'index.html')
+        found = os.path.isfile(path)
+        self.send_response(200 if found else 404)
+        self.end_headers()
+        if found:
+            self.wfile.write(open(path, 'rb').read())
+    def log_message(self, *args):
+        pass
+server = http.server.HTTPServer(('127.0.0.1', 0), Replica)
+open(sys.argv[1], 'w').write(str(server.server_port))
+server.serve_forever()
+PY
+for r in a b c; do
+  n=A; [ "$r" != c ] || n=B
+  mkdir -p "$W/replica-$r/_app/immutable/entry"
+  for f in app start; do echo "$f" > "$W/replica-$r/_app/immutable/entry/$f.$n.js"; done
+  printf '<html><link href="/_app/immutable/entry/app.%s.js"><script>import("/_app/immutable/entry/start.%s.js")</script></html>\n' "$n" "$n" > "$W/replica-$r/index.html"
+done
+start_files() { # DIR DIR: result of the check against two replicas
+  local pid rc=0
+  rm -f "$W/port"; python3 "$W/replicas.py" "$W/port" "$@" & pid=$!
+  for _ in $(seq 1 50); do [ -s "$W/port" ] && break; sleep 0.1; done
+  scripts/check-start-files.sh "http://127.0.0.1:$(cat "$W/port")" 5 >/dev/null 2>&1 || rc=$?
+  kill "$pid"; wait "$pid" 2>/dev/null || true
+  return "$rc"
+}
+if start_files "$W/replica-a" "$W/replica-b"; then ok "C60FB99A start files of two equal replicas pass"; else fail "C60FB99A start files of two equal replicas rejected"; fi
+rc=0; start_files "$W/replica-a" "$W/replica-c" || rc=$?
+if [ "$rc" = 1 ]; then ok "C60FB99A start files of two different replicas are red"; else fail "C60FB99A start files of two different replicas: exit $rc"; fi
+if grep -q 'scripts/check-start-files\.sh "\$BASE"' scripts/deploy-smoke.sh; then ok "C60FB99A the swarm smoke loads the start files"; else fail "C60FB99A the swarm smoke does not load the start files"; fi
 
 # ---- Card A126305D: an E2E that CI no longer runs must not go unnoticed ----
 # Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.
 # Comments, path filters and docs are no call. Every gated spec and every scripts/e2e-*.sh is executed or listed below.
 # Limit: a condition inside a called script is not evaluated (except E2E_PWA for the scan spec).
-e2e_exceptions="pwa/e2e/auth.spec.ts by hand: npm run test:e2e
-pwa/e2e/device-login.spec.ts by hand: npm run test:e2e:devices
+e2e_exceptions="pwa/e2e/device-login.spec.ts by hand: npm run test:e2e:devices
 pwa/e2e/dms.spec.ts by hand: npm run test:e2e:dms and test:e2e:stack
 pwa/e2e/stack-restart.spec.ts by hand: npm run test:e2e:stack-restart
 pwa/e2e/dms-import.spec.ts by hand: runs in scripts/e2e-paperless-pwa.sh
@@ -373,6 +429,8 @@ dms-ocr-failure.yml run:.*e2e-start\.sh pwa/e2e/start.spec.ts
 dms-ocr-failure.yml run:.*e2e-backup\.sh pwa/e2e/backup.spec.ts
 dms-ocr-failure.yml run:.*e2e-dms-ocr-failure\.sh pwa/e2e/dms-ocr-failure.spec.ts
 dms-ocr-failure.yml run:.*e2e-dms-views-bulk\.sh scripts/e2e-dms-views-bulk.sh
+dms-ocr-failure.yml run:.*e2e-dms-mail\.sh pwa/e2e/dms-mail.spec.ts
+dms-ocr-failure.yml run:.*e2e-dms-mail-rules\.sh pwa/e2e/dms-mail-rules.spec.ts
 bridge.yml E2E_PWA=1.*e2e-scan-bridge-sane\.sh pwa/e2e/scan.spec.ts
 docker.yml scripts\/e2e-invoice-stack\.sh.* scripts/e2e-invoice-stack.sh
 EOF

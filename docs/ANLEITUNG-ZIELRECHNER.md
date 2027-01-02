@@ -1,6 +1,6 @@
 # Anleitung: Zielrechner für den Probelauf aufsetzen (WP-PA7, Teil 1)
 
-Stand 28.11.2026. Gehört zu WP-PA7 (Roadmap, AK-PA7-1 und AK-PA7-2) und zu `docs/PAPERLESS-ABLOESUNG.md`, Abschnitt 4, Schritt 3. Der Nutzer richtet den Rechner selbst ein; Agents deployen nichts. Ergebnis: Der Hub läuft auf einem eigenen Rechner (Docker, Betriebsart 3 aus `deploy/README.md`), Sicherung und Wiederherstellung sind mit einem großen Bestand erprobt, danach kann der Probelauf PA3 (`docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`) beginnen.
+Stand 28.11.2026, Menüwege und Images am 28.12.2026 gegen Version 0.13.0 nachgezogen. Gehört zu WP-PA7 (Roadmap, AK-PA7-1 und AK-PA7-2) und zu `docs/PAPERLESS-ABLOESUNG.md`, Abschnitt 4, Schritt 3. Der Nutzer richtet den Rechner selbst ein; Agents deployen nichts. Ergebnis: Der Hub läuft auf einem eigenen Rechner (Docker, Betriebsart 3 aus `deploy/README.md`), Sicherung und Wiederherstellung sind mit einem großen Bestand erprobt, danach kann der Probelauf PA3 (`docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`) beginnen.
 
 **Geprüft auf:** frische VM mit Ubuntu 24.04.5 LTS (arm64, 6 CPU, 8 GiB RAM, 50 GiB Platte, nur Basissystem), Docker 29.1.3 und Compose 2.40.3 aus den Ubuntu-Paketen. Jeder Schritt unten wurde dort in dieser Reihenfolge ausgeführt; Abweichungen und Fehler sind in Abschnitt 9 aufgeführt. Nicht geprüft: x86-64-Hardware (die Images sind für die Architektur zu bauen, auf der sie laufen; Bau-Dauer dort unbekannt), Docker Desktop oder Colima auf macOS (früher in WP-H9 benutzt), Docker Swarm, ein Reverse Proxy mit echtem Zertifikat.
 
@@ -48,10 +48,21 @@ docker ps && docker compose version && docker buildx version
 
 ## 3. Hub holen und Images bauen
 
-Es gibt noch kein veröffentlichtes Image; beide Images werden auf dem Rechner gebaut (für die Architektur des Rechners). Das Repository ist öffentlich.
+**Schneller Weg: fertige Images der Version** (amd64 und arm64, kein Bau, nur ca. 2 GiB Platz; dieser Weg wurde nicht in der Prüf-VM durchgespielt):
 
 ```
-git clone https://github.com/MagicalWig34653/lab-hub.git
+git clone --branch v0.13.0 https://github.com/MagicalWig34653/lab-hub.git
+cd lab-hub
+docker pull ghcr.io/magicalwig34653/lab-hub:0.13.0
+docker pull ghcr.io/magicalwig34653/lab-hub:0.13.0-worker
+```
+
+Dann in Abschnitt 4 `ghcr.io/magicalwig34653/lab-hub:0.13.0` als Image angeben (bei `LH_IMAGE=` bzw. auf die Frage nach dem Image) und den Rest dieses Abschnitts überspringen.
+
+**Selbst bauen** (so wurde geprüft): beide Images entstehen auf dem Rechner, für seine Architektur. Das Repository ist öffentlich.
+
+```
+git clone --branch v0.13.0 https://github.com/MagicalWig34653/lab-hub.git
 cd lab-hub
 git log --oneline -1                      # Stand notieren
 
@@ -90,19 +101,17 @@ LH_BACKEND_PORT=18480 LH_START=no LH_PROCEED=y \
 
 ## 5. Starten und erste Anmeldung
 
-Die Ersteinrichtung braucht ein einmaliges `SETUP_TOKEN` (nur für das Anlegen des ersten Nutzers; danach entfernen):
+Die Ersteinrichtung braucht ein einmaliges Einrichtungs-Token (nur für das Anlegen des ersten Nutzers; danach entfernen):
 
 ```
-echo "SETUP_TOKEN=$(openssl rand -hex 16)" >> .env
-grep SETUP_TOKEN .env                                   # für den Browser
-docker compose --env-file .env -f deploy/compose/compose.yaml up -d
+deploy/settings.sh --setup-token new --apply                  # zeigt das Token an und startet
 docker compose --env-file .env -f deploy/compose/compose.yaml ps
 curl -fsS http://127.0.0.1:18480/ready                        # 200, sobald die Migration durch ist
 ```
 
 Es laufen vier Dienste: `db` (Postgres 17), `migrate` (läuft einmal und endet mit Exit 0), `backend` (liefert API und PWA auf Port 8080 im Container, lokal `127.0.0.1:18480`) und `worker` (OCR, Prüflauf, Export, Mail, Konsumordner, Paperless-Import, Belege).
 
-**Pflege ohne Hand (WP-PA7):** Der Worker prüft den Bestand jedes Mandanten selbst (`dms.verify`): zum ersten Mal, sobald es Dokumente gibt und er gerade nichts anderes zu tun hat, danach spätestens alle 7 Tage. Export-ZIPs entfernt er 30 Tage nach der Fertigstellung; bei Bedarf wird der Export neu erzeugt. Einstellbar sind `DMS_VERIFY_INTERVAL_HOURS` und `DMS_EXPORT_RETENTION_DAYS` in `.env` (`deploy/README.md`; `0` schaltet ab). **Der Hub verschickt keine Meldung:** Ob die Läufe bestehen, steht unter docs → Integrität. Die **Sicherung läuft weiterhin nicht von selbst** (Abschnitt 7).
+**Pflege ohne Hand (WP-PA7):** Der Worker prüft den Bestand jedes Mandanten selbst (`dms.verify`): zum ersten Mal, sobald es Dokumente gibt und er gerade nichts anderes zu tun hat, danach spätestens alle 7 Tage. Export-ZIPs entfernt er 30 Tage nach der Fertigstellung; bei Bedarf wird der Export neu erzeugt. Einstellbar sind `DMS_VERIFY_INTERVAL_HOURS` und `DMS_EXPORT_RETENTION_DAYS` in `.env` (`deploy/README.md`; `0` schaltet ab). **Der Hub verschickt keine Meldung:** Ob die Läufe bestehen, steht im Menü unter **Verwaltung → Integrität**. Die **Sicherung läuft in dieser Betriebsart nicht von selbst** (Abschnitt 7); die Seite **Einstellungen → Sicherung** richtet einen eigenen Sicherungsdienst nur unter Docker Swarm ein (`docs/DEPLOYMENT.md`, Abschnitt 4).
 
 **Weg A, ohne Proxy (empfohlen für den Probelauf):** Der Browser öffnet `http://localhost:18480`. Läuft der Browser nicht auf dem Zielrechner, per SSH-Tunnel: `ssh -L 18480:127.0.0.1:18480 <benutzer>@<zielrechner>` und dann am eigenen Rechner `http://localhost:18480` öffnen (Passkeys gelten auf `localhost` auch ohne HTTPS). So wurde geprüft: der Browser auf dem Mac sprach über die weitergeleitete Adresse mit dem Stack in der VM.
 
@@ -116,18 +125,17 @@ hub.example.org {
 
 und `TRUSTED_PROXIES` in `.env` auf die Adresse des Proxys (siehe `deploy/README.md`, Abschnitt Härtung). **Dieser Weg ist in der Prüfung nicht ausgeführt** (er braucht eine echte Domain und ein Zertifikat).
 
-**Erster Nutzer:** `/setup` im Browser, Setup-Token aus `.env`, Kennung, Anzeigename, „Passkey anlegen und starten“. Danach unter Einstellungen → Module das DMS einschalten (Menüpunkt docs). **Dann das Token entfernen** und das Backend neu erstellen:
+**Erster Nutzer:** `/setup` im Browser (z. B. `http://localhost:18480/setup`), Einrichtungs-Token von oben, Kennung, Anzeigename, „Passkey anlegen und starten“. Danach unter **Einstellungen → Module** bei „docs“ auf „Einschalten“ tippen; im Menü erscheinen die Abschnitte „docs“ und „Verwaltung“ (am Handy über **Mehr**). **Dann das Token entfernen:**
 
 ```
-sed -i '/^SETUP_TOKEN=/d' .env
-docker compose --env-file .env -f deploy/compose/compose.yaml up -d backend
+deploy/settings.sh --setup-token off --apply
 ```
 
-**Funktionsprobe** (Entwicklerweg, benötigt Node im Repository, Playwright und Chromium am Rechner, von dem aus der Browser läuft): `cd pwa && npm ci && E2E_PORT=18480 E2E_SETUP_TOKEN=<token> npm run test:e2e:stack` richtet einen frischen Stack komplett per Passkey ein, lädt ein erfundenes Scan-PDF hoch, wartet auf die Texterkennung, sucht, öffnet Vorschau und Papierkorb. Er braucht einen Stack ohne bereits angelegten Nutzer (nur eine Einrichtung je Datenbank) und das Setup-Token aus Schritt 5. Für den Probelauf des Nutzers genügt von Hand: ein PDF unter docs hochladen und nach einem Wort daraus suchen.
+**Funktionsprobe** (Entwicklerweg, benötigt Node im Repository, Playwright und Chromium am Rechner, von dem aus der Browser läuft): `cd pwa && npm ci && E2E_PORT=18480 E2E_SETUP_TOKEN=<token> npm run test:e2e:stack` richtet einen frischen Stack komplett per Passkey ein, lädt ein erfundenes Scan-PDF hoch, wartet auf die Texterkennung, sucht, öffnet Vorschau und Papierkorb. Er braucht einen Stack ohne bereits angelegten Nutzer (nur eine Einrichtung je Datenbank) und das Setup-Token aus Schritt 5. Für den Probelauf des Nutzers genügt von Hand: ein PDF unter docs → Übersicht hochladen und nach einem Wort daraus suchen.
 
 ## 6. Einstellungen für den Paperless-Probelauf
 
-Die Netzvoraussetzungen (öffentlicher Name, Zertifikat, interne Ziele mit Allowlist, danach wieder abschalten) stehen in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitte 2 und 3. Für diesen Rechner gilt: die Variablen kommen in `.env`, danach `docker compose … up -d backend worker`.
+Die Netzvoraussetzungen (öffentlicher Name, Zertifikat, Heimnetz und Allowlist) stehen in `docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md`, Abschnitte 2 und 3. Für diesen Rechner gilt: die Variablen kommen in `.env`, danach `docker compose … up -d backend worker`.
 
 ## 7. Sicherung und Wiederherstellung
 

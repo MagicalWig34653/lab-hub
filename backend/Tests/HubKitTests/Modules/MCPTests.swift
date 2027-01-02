@@ -77,7 +77,7 @@ final class MCPTests: DMSTestBase {
         let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
         let suggest = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.suggest"]).token
         let both = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search"]
+        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"]
         try await XCTAssertEqualAsync(try await names(read), readTools)
         try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest"])
         try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest"]).sorted())
@@ -110,6 +110,10 @@ final class MCPTests: DMSTestBase {
         XCTAssertEqual(meta.value["id"] as? String, vertrag.id)
         XCTAssertEqual(meta.value["title"] as? String, vertrag.title)
         XCTAssertNotNil(meta.value["files"])
+        let origin = meta.value["origin"] as? [String: Any]
+        XCTAssertEqual(origin?["kind"] as? String, "upload", "where the document came from (card E48E431C)")
+        XCTAssertNotNil(origin?["at"] as? String)
+        XCTAssertNotNil(origin?["by"] as? String)
 
         // OCR-Text, in Abschnitten
         let text = try await tool(token, "dms_get_document_text", ["document_id": rechnung.id])
@@ -187,6 +191,35 @@ final class MCPTests: DMSTestBase {
         XCTAssertEqual(accepted.status, .ok, "\(accepted.json)")
         let applied = try await call(app1, .GET, base(w.tenantA) + "/documents/\(d.id)", token: w.alice.token)
         XCTAssertEqual(applied.json["tag_ids"] as? [String], [tagID])
+    }
+
+    /// AK-FO-4 (card 02AB965A): an AI lists folders and proposes one; only a person files the document. Automatic folders are those of the token's owner.
+    func testAKFO4_listFoldersAndProposeOne() async throws {
+        let w = try await world(), d = try await doc(w, "fo", title: "Befund")
+        let token = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
+        let doctor = try await call(app1, .POST, base(w.tenantA) + "/folders", json: ["name": "Arzt"], token: w.alice.token)
+        let id = doctor.json["id"] as? String ?? UUID().uuidString
+        let dentist = try await call(app1, .POST, base(w.tenantA) + "/folders", json: ["name": "Zahnarzt", "parent_id": id], token: w.alice.token)
+        XCTAssertEqual(dentist.status, .created, "\(dentist.json)")
+        _ = try await call(app1, .POST, base(w.tenantA) + "/views", json: ["name": "Strom", "filter": ["q": "Strom"]], token: w.alice.token)
+        let listed = try await tool(token, "dms_list_folders")
+        XCTAssertEqual((listed.value["folders"] as? [[String: Any]])?.compactMap { $0["path"] as? String }, ["Arzt", "Arzt / Zahnarzt"], "\(listed.value)")
+        XCTAssertEqual(listed.value["inbox"] as? Int, 1)
+        XCTAssertEqual((listed.value["automatic_folders"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["Strom"])
+
+        let made = try await tool(token, "dms_suggest", ["document_id": d.id, "kind": "folder", "value": ["folder_id": id], "reason": "Befund einer Praxis"])
+        XCTAssertFalse(made.error, "\(made.value)")
+        let before = try await call(app1, .GET, base(w.tenantA) + "/documents/\(d.id)", token: w.alice.token)
+        XCTAssertNil(before.json["folder_id"] as? String, "a proposal files nothing")
+        let accepted = try await call(app1, .POST, base(w.tenantA) + "/suggestions/\(made.value["id"] ?? "")/accept", token: w.alice.token)
+        XCTAssertEqual(accepted.status, .ok, "\(accepted.json)")
+        let found = try await tool(token, "dms_search", ["folder_id": id])
+        XCTAssertEqual((found.value["items"] as? [[String: Any]])?.compactMap { $0["folder_id"] as? String }, [id])
+        let inbox = try await tool(token, "dms_search", ["folder_id": "inbox"])
+        XCTAssertEqual((inbox.value["items"] as? [[String: Any]])?.count, 0)
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "folder", "value": ["folder_id": UUID().uuidString], "reason": "x"], "invalid_arguments")
+        // storage paths are no longer offered: people see folders only
+        try await assertErr(token, "dms_suggest", ["document_id": d.id, "kind": "path", "value": ["storage_path_id": UUID().uuidString], "reason": "x"], "invalid_arguments")
     }
 
     func testAKMCP2_suggestionInputIsValidated() async throws {
@@ -380,7 +413,7 @@ final class MCPTests: DMSTestBase {
         // ein Steuerberater sieht `dms_suggest` gar nicht erst (Recht fehlt), die Lesewerkzeuge schon
         let advisor = try await addUser("tax_advisor", handle: "berta", tenant: w.tenantA, by: w.alice)
         let advisorToken = try await makeToken(advisor, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search"])
+        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
     }
 
     func testAKMCP3_everyCallIsLoggedWithoutContent() async throws {
@@ -403,6 +436,56 @@ final class MCPTests: DMSTestBase {
         let dump = try await scalar("SELECT string_agg(x::text, ' ') AS v FROM mcp_audit x", as: String.self)
         XCTAssertFalse(dump.contains("streng"))
         XCTAssertFalse(dump.contains(d.id))
+    }
+
+    // MARK: Audit log retention and visible write errors (card 853517F7)
+
+    func testAuditEntriesOlderThanRetentionAreRemoved() async throws {
+        let w = try await world()
+        let t = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
+        for (tool, age) in [("expired", 91), ("kept", 89)] {
+            try await db.raw("INSERT INTO mcp_audit (method, tool, ok, occurred_at) VALUES ('tools/call', \(bind: tool), true, now() - make_interval(days => \(bind: age)::int))").run()
+        }
+        let r = try await rpc(t, "ping")
+        XCTAssertEqual(r.status, .ok)
+        let tools = try await auditRows().compactMap(\.tool)
+        XCTAssertEqual(tools, ["kept"])
+    }
+
+    func testAuditWriteFailureIsLoggedAndTheCallStillSucceeds() async throws {
+        let w = try await world()
+        let t = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
+        let lines = CapturedLog()
+        app1.logger = Logger(label: "test.mcp") { _ in CapturingLogHandler(lines: lines) }
+        try await db.raw("ALTER TABLE mcp_audit ADD CONSTRAINT mcp_audit_test_reject CHECK (false) NOT VALID").run()
+        let r = try await rpc(t, "ping")
+        try await db.raw("ALTER TABLE mcp_audit DROP CONSTRAINT mcp_audit_test_reject").run()
+        XCTAssertEqual(r.status, .ok)
+        let warnings = lines.all.filter { $0.contains("mcp_audit") }
+        XCTAssertEqual(warnings.count, 1, "\(lines.all)")
+        // 23514 = check_violation: enough to find the cause, without the bound values or the token
+        XCTAssertTrue(warnings.first?.hasPrefix("warning ") == true && warnings.first?.contains("23514") == true, "\(warnings)")
+        XCTAssertFalse(warnings.contains { $0.contains(t) || $0.contains(w.tenantA.lowercased()) })
+    }
+}
+
+private final class CapturedLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func append(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
+}
+
+private struct CapturingLogHandler: LogHandler {
+    let lines: CapturedLog
+    var metadata: Logger.Metadata = [:]
+    var logLevel: Logger.Level = .info
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { metadata[key] }
+        set { metadata[key] = newValue }
+    }
+    func log(level: Logger.Level, message: Logger.Message, metadata: Logger.Metadata?, source: String, file: String, function: String, line: UInt) {
+        lines.append("\(level) \(message) \(self.metadata.merging(metadata ?? [:]) { _, new in new })")
     }
 }
 

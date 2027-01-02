@@ -1,0 +1,28 @@
+# Full run once a night (Lino 25.12.2026), only when main has a commit without a green full run.
+# May start workflows (actions: write), nothing else (scripts/check-workflows.sh).
+name: Nightly
+
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    name: Start the full run if needed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the full run if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/test_level.py nightly

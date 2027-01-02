@@ -25,6 +25,20 @@ for o in --env-file --answers-file --non-interactive --reconfigure --stack --tag
   if grep -qF -- "$o)" "$ROOT/deploy/swarm/setup.sh" 2>/dev/null; then ok "setup.sh kennt $o"; else bad "setup.sh ohne $o"; fi
 done
 
+# `docker stack deploy` silently drops the short form `tmpfs:`: with read_only the service then has no writable /tmp.
+# Swarm files must mount it in the long form: `- { type: tmpfs, target: /tmp }` under `volumes:`.
+short_tmpfs() { # FILE... : prints every short-form `tmpfs:` key (a value on the line, or a list below it)
+  awk '
+    FNR == 1 { at = "" }
+    /^[[:space:]]*(#|$)/ { next }
+    at != "" { if ($0 ~ /^[[:space:]]*- /) print at; at = "" }
+    /^[[:space:]]*tmpfs:[[:space:]]*(#.*)?$/ { at = FILENAME ":" FNR; next }
+    /^[[:space:]]*tmpfs:[[:space:]]*[^[:space:]{#]/ { print FILENAME ":" FNR }
+  ' "$@"
+}
+found="$(cd "$ROOT" && short_tmpfs deploy/swarm/*.yaml)"
+if [ -z "$found" ]; then ok "swarm files: no short-form tmpfs:"; else bad "swarm files: short-form tmpfs: (docker stack deploy drops it)"; sed 's/^/     /' <<< "$found"; fi
+
 # stack.pinned.yaml wiederholt drei Blöcke aus stack.yaml (Anker reichen nicht über Dateigrenzen).
 block() { awk -v k="$2:" '$1==k && /^x-/ {on=1; print; next} on && /^[^ ]/ {on=0} on && !/^[[:space:]]*#/' "$1"; }
 for b in x-database x-backend x-backend-deploy; do
@@ -54,14 +68,26 @@ case "$1 $2" in
   "secret create") cat > "$FAKE/secrets/$3" ;;
   "info --format") case "$3" in *LocalNodeState*) echo active ;; *ControlAvailable*) echo true ;; *NodeID*) echo node1 ;; esac ;;
   "service inspect") exit 1 ;;
-  "service ls"|"service ps") : ;;
+  "service ls") [ ! -f "$FAKE/dbservice" ] || cat "$FAKE/dbservice" ;;
+  "service ps") : ;;
   "config inspect") exit 1 ;;
+  # $FAKE/nodes: "id host state availability" per line; $FAKE/labels: ids of the nodes labelled labhub-db=true.
+  "node ls")
+    case "$*" in
+      *node.label=labhub-db=true*) cat "$FAKE/labels" 2>/dev/null || true ;;
+      *) while read -r id host state avail; do echo "$host|$state|$avail|$([ "$id" = node1 ] && echo true || echo false)"; done < "$FAKE/nodes" ;;
+    esac ;;
+  "node inspect") awk -v n="$3" '$1 == n || $2 == n {print; f = 1} END {exit !f}' "$FAKE/nodes" ;;
+  "node update")
+    touch "$FAKE/labels"; id="$(awk -v n="$5" '$1 == n || $2 == n {print $1}' "$FAKE/nodes")"
+    grep -vx "$id" "$FAKE/labels" > "$FAKE/labels.new" || true; mv "$FAKE/labels.new" "$FAKE/labels"
+    [ "$3" != --label-add ] || echo "$id" >> "$FAKE/labels" ;;
   *) exit 0 ;;
 esac
 DOCKER
 chmod +x "$T/bin/docker"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/curl"; chmod +x "$T/bin/curl" # no network: every probe answers
-fake_reset() { rm -rf "$T/fake"; mkdir -p "$T/fake/secrets"; : > "$T/fake/calls"; }
+fake_reset() { rm -rf "$T/fake"; mkdir -p "$T/fake/secrets"; : > "$T/fake/calls"; echo "node1 manager-1 ready active" > "$T/fake/nodes"; }
 run() { FAKE="$T/fake" PATH="$T/bin:$PATH" "$@" 2>&1; }
 
 # ---- Ersteinrichtung mit Standardwerten (nichts anlegen, nur Env-Datei und Secrets) ----
@@ -79,6 +105,45 @@ for s in labhub_db_password labhub_secret_key labhub_setup_token; do
 done
 if [ "$(ls "$T/fake/secrets" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]; then ok "nur Passwörter und Schlüssel sind Secrets"; else bad "Secrets: $(ls "$T/fake/secrets" | tr '\n' ' ')"; fi
 if grep -Eq '^[A-Z0-9_]*(PASSWORD|SECRET_KEY|SETUP_TOKEN)=' "$E" 2>/dev/null; then bad "Klartext-Geheimnis in stack.env"; else ok "kein Klartext-Geheimnis in stack.env"; fi
+
+# ---- Card 2197CF55: the node of the database is chosen in setup.sh (label labhub-db, exactly one node) ----
+db_setup() { run env "$@" "$T/w/deploy/swarm/setup.sh" --non-interactive --no-deploy --skip-checks --tag abc1234; }
+labels() { cat "$T/fake/labels" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+pinned() { if [ "$(labels)" = "$1" ]; then ok "$2"; else bad "$2 (label on: '$(labels)')"; fi; }
+three_nodes() { printf '%s\n' "node1 manager-1 ready active" "node2 worker-1 ready active" "node3 worker-2 down active" > "$T/fake/nodes"; }
+fresh; fake_reset; three_nodes
+out="$(db_setup SETUP_DB_NODE=worker-1 || true)"
+pinned node2 "DB_NODE pins the database to another node"
+has "$out" "worker-1" "the summary names the node of the database"
+out="$(db_setup || true)"
+pinned node2 "a second run keeps the node"
+fresh; fake_reset; three_nodes
+db_setup >/dev/null || true
+pinned node1 "without an answer: this node"
+fresh; fake_reset; three_nodes
+if out="$(db_setup SETUP_DB_NODE=nowhere)"; then bad "unknown node is refused"; else has "$out" "nowhere" "unknown node is refused"; fi
+pinned "" "and nothing is labelled"
+if out="$(db_setup SETUP_DB_NODE=worker-2)"; then bad "node that is down is refused"; else has "$out" "nicht bereit" "node that is down is refused"; fi
+if out="$(db_setup SETUP_LABEL_DB_NODE=no)"; then bad "LABEL_DB_NODE=no without a label is refused"; else has "$out" "DB_NODE" "LABEL_DB_NODE=no without a label is refused"; fi
+fresh; fake_reset; three_nodes; printf 'node1\nnode2\n' > "$T/fake/labels"
+if out="$(db_setup)"; then bad "two labelled nodes need a choice"; else has "$out" "mehrere Knoten" "two labelled nodes need a choice"; fi
+db_setup SETUP_DB_NODE=node2 >/dev/null || true
+pinned node2 "the choice (by id) removes the label from the other node"
+fresh; fake_reset; three_nodes
+db_setup SETUP_DB_IN_STACK=false SETUP_DB_HOST=pg.example.org SETUP_DB_PASSWORD=x >/dev/null || true
+pinned "" "external database: no label"
+# A database that already runs is never moved by the label: its data would stay behind.
+fresh; fake_reset; three_nodes; echo node1 > "$T/fake/labels"; echo labhub_db > "$T/fake/dbservice"
+if out="$(db_setup SETUP_DB_NODE=worker-1)"; then bad "running database: setup does not move it"; else has "$out" "move-db.sh" "running database: setup does not move it"; fi
+pinned node1 "and the label stays"
+
+# Restore into the running stack: refuses before anything is touched (the real run: scripts/e2e-swarm-pinned.sh).
+fresh; fake_reset
+db_setup >/dev/null || true
+if out="$(run "$T/w/deploy/swarm/restore.sh")"; then bad "restore without a name is refused"; else has "$out" "--list" "restore without a name names the list"; fi
+if out="$(run "$T/w/deploy/swarm/restore.sh" 2026-12-31_020000 --yes)"; then bad "restore without a running database is refused"; else has "$out" "läuft nicht" "restore without a running database is refused"; fi
+sed -i.bak 's/^DB_IN_STACK=true/DB_IN_STACK=false/' "$E"
+if out="$(run "$T/w/deploy/swarm/restore.sh" 2026-12-31_020000 --yes)"; then bad "restore with an external database is refused"; else has "$out" "DB_IN_STACK=false" "restore with an external database is refused"; fi
 
 # Eigenes Image-Verzeichnis (eigene Registry, CI-Bau) muss in der Env-Datei landen, sonst zieht der Stack das Standard-Image.
 fresh; fake_reset
@@ -418,7 +483,7 @@ echo "$REPO_IMG:latest" > "$T/fake/svc/labhub_backend/image"; update --tag sha-0
 if grep -q '^LABHUB_IMAGE_TAG_PREVIOUS=' "$T/w/.env"; then bad "von latest: veralteter Vorgänger bleibt"; else ok "von latest: veralteter Vorgänger entfernt"; fi
 
 # ---- Übergang von den alten Server-Skripten: sie kennen nur blanke 7-Zeichen-Tags (Abnahme f-3cf09065) ----
-tagblock="$(sed -n '/- name: Tags bestimmen/,/- name: Manifest-Listen/p' "$ROOT/.github/workflows/docker.yml" | sed -n '/run: |/,$p' | sed '1d;$d')"
+tagblock="$(sed -n '/- name: Tags bestimmen/,/- name: Manifest-Listen/p' "$ROOT/.github/workflows/ci.yml" | sed -n '/run: |/,$p' | sed '1d;$d')"
 for ref in refs/heads/main refs/tags/v1.2.3; do
   : > "$T/gh-out"
   GITHUB_SHA=abcdef1234567 GITHUB_REF="$ref" GITHUB_REF_NAME="${ref##*/}" GITHUB_OUTPUT="$T/gh-out" bash -c "$tagblock"
@@ -569,9 +634,17 @@ if [[ "$out" == *"--mount-rm /var/lib/postgresql/data "* ]]; then ok "Umschalten
 dbsh() { local c="$1"; shift; run bash -c '. "$1/deploy/swarm/db.sh"; STACK=labhub; R="$1"; shift; '"$c" _ "$ROOT" "$@" || true; }
 # Alle Schritte als Attrappen; $1 = env-Datei.
 stubs='db_node_of() { echo node1; }; db_defaults() { PG_MAJOR=17 DB_VOLUME=alt DB_DATA_DIR=/d BACKUP_TARGET=x; }
-  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_copy() { :; }
+  db_stop_writers() { echo STOP; }; db_resume_writers() { echo RESUME; }; db_backup_now() { :; }; db_space_check() { :; }; db_copy() { :; }
   db_switch() { echo "SWITCH $1 $2 $(grep "^DB_SWITCH=" "$E" || echo ohne-Marke)"; }; E="$1"; docker() { return 1; }'
 renv="$T/renv"
+
+# Card 7DBE565C: too little space for the backup, on the node the copy goes to, or for the chosen backup: nothing is stopped.
+printf 'X=1\n' > "$renv"
+for short in 'db_backup_now() { [ "${1:-}" != space ]; }' 'db_space_check() { [ "$2 $3" != "node2 node" ]; }' 'db_fill_space() { return 1; }'; do
+  out="$(dbsh "$stubs; $short"'; db_replace "$E" 18 node2' "$renv")"
+  has "$out" "Nicht begonnen" "zu wenig Platz (${short%%(*}): abgelehnt"
+  case "$out" in *STOP*|*SWITCH*) bad "zu wenig Platz: die Anwendung wurde angehalten" ;; *) ok "zu wenig Platz (${short%%(*}): nichts angehalten" ;; esac
+done
 
 printf 'X=1\n' > "$renv"
 out="$(dbsh "$stubs"'; db_replace "$E" 18 node2' "$renv")"
@@ -749,6 +822,66 @@ print(seen.decode())
 ' "$T/w/deploy/swarm/settings.sh" 2>&1 || true)"
 has "$out" "S3-Zugangsschlüssel (S3_ACCESS_KEY) (Eingabe wird nicht angezeigt)" "settings --secret names the key in words"
 silent "$out" "typed key is not echoed"
+
+# ---- Rollback to a version that does not know the newest job kind (card 6C642911) ----
+# Runs the worker start command of each stack file against a fake of the old image: like the real one it refuses the
+# whole list when it contains an unknown kind.
+mkdir -p "$T/oldimg"
+cat > "$T/oldimg/docker-entrypoint.sh" <<'OLD'
+#!/bin/sh
+unknown=
+for k in $(echo "$3" | tr , ' '); do
+  case " $KNOWN " in *" $k "*) ;; *) unknown="$unknown${unknown:+,}$k" ;; esac
+done
+if [ -n "$unknown" ]; then echo "Kein Handler für: $unknown" >&2; exit 1; fi
+echo "started $3"
+OLD
+chmod +x "$T/oldimg/docker-entrypoint.sh"
+# Prints entrypoint script, then "--" and the command list of the worker service (compose interpolation: $$ is $).
+worker_start() { # FILE KNOWN
+  local script list
+  script="$(awk '/^  worker:/ {w=1; next} w && /^  [^ ]/ {w=0} w && /^      - \|/ {s=1; next} s && !/^        / && !/^$/ {s=0} s {sub(/^        /,""); gsub(/\$\$/,"$"); print}' "$1")"
+  list="$(awk '/^  worker:/ {w=1; next} w && /^  [^ ]/ {w=0} w && /^    command:/' "$1" | sed 's/.*--kinds"*, "//; s/"\]$//')"
+  KNOWN="$2" PATH="$T/oldimg:$PATH" /bin/sh -c "${script:-exec docker-entrypoint.sh \"\$@\"}" worker worker --kinds "$list" 2>&1
+}
+for f in deploy/swarm/stack.yaml deploy/compose/compose.yaml; do
+  all="$(awk '/^  worker:/ {w=1; next} w && /^  [^ ]/ {w=0} w && /^    command:/' "$ROOT/$f" | sed 's/.*--kinds"*, "//; s/"\]$//' | tr , ' ')"
+  older="$(echo "$all" | tr ' ' '\n' | grep -vx webhook.deliver | tr '\n' ' ')"
+  out="$(worker_start "$ROOT/$f" "$older" || true)"
+  has "$out" "started $(echo $older | tr ' ' ,)" "$f: older worker starts with the kinds it knows"
+  has "$out" "does not know job kind webhook.deliver" "$f: skipped kind is logged"
+  out="$(worker_start "$ROOT/$f" "$all" || true)"
+  has "$out" "started $(echo $all | tr ' ' ,)" "$f: current worker starts with the full list"
+  if grep -qF "skipping" <<< "$out"; then bad "$f: current worker skips a kind"; else ok "$f: current worker skips nothing"; fi
+done
+
+# ---- Internal webhook targets: settable like the DMS switch (card 6C642911) ----
+fresh
+printf 'LABHUB_IMAGE_TAG=sha-abc1234\nDB_IN_STACK=true\n' > "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --list || true)"
+has "$out" "WEBHOOK_ALLOW_INTERNAL_TARGETS" "swarm settings --list names the webhook switch"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=true || true)"
+line "$T/w/.env" WEBHOOK_ALLOW_INTERNAL_TARGETS=true "swarm settings --set stores the webhook switch"
+out="$(run "$T/w/deploy/swarm/settings.sh" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=vielleicht || true)"
+line "$T/w/.env" WEBHOOK_ALLOW_INTERNAL_TARGETS=true "swarm settings rejects a non-boolean webhook switch"
+printf 'LABHUB_STACK=labhub\nLABHUB_IMAGE=reg/lab-hub:x\n' > "$T/w/compose.env"
+out="$(run "$T/w/deploy/settings.sh" --env-file "$T/w/compose.env" --set WEBHOOK_ALLOW_INTERNAL_TARGETS=vielleicht || true)"
+has "$out" "true oder false" "compose settings rejects a non-boolean webhook switch"
+
+# ---- Card 7B6E2581: nothing set must reach the hub as "not set" (own network allowed), a written default would turn into an explicit true or false ----
+for f in deploy/compose/compose.yaml deploy/swarm/stack.yaml deploy/swarm/stack.pinned.yaml; do
+  for v in DMS_ALLOW_INTERNAL_TARGETS WEBHOOK_ALLOW_INTERNAL_TARGETS; do
+    # shellcheck disable=SC2016 # the literal text of the file
+    other="$(grep "$v:" "$ROOT/$f" | grep -vF "$v: \${$v:-}" || true)"
+    if [ -n "$other" ]; then bad "$f passes $v on unchanged"; else ok "$f passes $v on unchanged"; fi
+  done
+done
+fresh
+printf 'LABHUB_IMAGE_TAG=sha-abc1234\nDB_IN_STACK=true\n' > "$T/w/.env"
+out="$(run "$T/w/deploy/swarm/settings.sh" --list || true)"
+if grep -qE '^DMS_ALLOW_INTERNAL_TARGETS +\(leer\)' <<< "$out"; then ok "swarm settings shows the switch as empty by default"; else bad "swarm settings shows the switch as empty by default"; fi
+out="$(run "$T/w/deploy/swarm/settings.sh" --info DMS_ALLOW_INTERNAL_TARGETS || true)"
+has "$out" "fremde Firmen" "swarm settings explains when to block the own network"
 
 [ "$fail" = 0 ] && echo "test-swarm-deploy: ok" || echo "test-swarm-deploy: Fehler"
 exit $fail

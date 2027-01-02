@@ -17,7 +17,7 @@ Umziehen (`mv <alte Datei> <Projektordner>/.env`). Die Skripte verschieben nicht
 | Images | `ghcr.io/magicalwig34653/lab-hub:<tag>` und `…:<tag>-worker` | Multi-Arch (linux/amd64, linux/arm64), Workflow `docker` |
 | Tags | main: `:sha-<kurz>`, `:latest`; Tag `v1.2.3`: `:1.2.3`, `:1.2`, `:sha-<kurz>`, `:latest` | Vorabversionen (`v1.2.3-rc.1`) ohne `:1.2`/`:latest` |
 | Branch `deploy` | `scripts/sync-deploy-branch.sh`, Workflow `deploy-branch` | bei jeder Änderung an `deploy/**`, `scripts/swarm-deploy.sh` oder dieser Doku auf main neu geschrieben |
-| Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenzhinweisen, Deploy-Paket, SHA256SUMS |
+| Release | Workflow `release` bei Tag `v*` | CI, dann GitHub-Release mit Quellcode (AGPL), OpenAPI, Lizenztexte und Paketlisten aus den Images, Deploy-Paket, SHA256SUMS; ein von Hand angelegtes Release oder ein Entwurf zum Tag bleibt (Titel, Notizen), die Dateien und der Notizkopf kommen dazu |
 | Einrichtung | `deploy/swarm/setup.sh` | fragt alles ab, erzeugt Secrets, schreibt `.env` im Projektordner, startet (Migration vor dem Rollout) |
 | Einstellungen | `deploy/swarm/settings.sh` | ansehen, prüfen, ändern (Menü oder Kommandozeile), Secrets austauschen; zeigt nie einen Wert |
 | Update | `git pull --ff-only`, dann `deploy/swarm/update.sh` | sucht den neuesten Tag, zeigt was neu ist, Migration, dann rollierend Backend und Worker |
@@ -31,6 +31,8 @@ fehlerhaftem Backend und mit fehlerhaftem Worker (beide Dienste und `.env` stehe
 einer Installation der früheren Skripte (Daten und Secrets bleiben) und Compose. Pull Requests bauen und prüfen nur.
 
 ## 2. Swarm einrichten (Hauptweg)
+
+Kurz und in der richtigen Reihenfolge: [ANLEITUNG-SWARM-START.md](ANLEITUNG-SWARM-START.md).
 
 Voraussetzungen: Docker (das Skript bietet `docker swarm init` an), `openssl`, `curl`, Bash 4.4 oder neuer, ein Reverse Proxy mit TLS.
 
@@ -50,8 +52,9 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   und **ohne den Schlüssel `<stack>_secret_key` sind verschlüsselte Zugangsdaten nach einem Restore unlesbar.**
   Ohne `--save-generated` eingerichtet? Solange der Stack läuft, zeigt dieser Befehl den Schlüssel (Stack-Name `labhub`):
   `docker exec $(docker ps -qf label=com.docker.swarm.service.name=labhub_backend | head -n 1) sh -c 'cat "$SECRET_KEY_FILE"'; echo`
-- **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack auf dem Knoten mit Label `labhub-db=true` (setzt das Skript
-  auf Wunsch). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
+- **Datenbank:** `DB_IN_STACK=true` (Standard) startet PostgreSQL im Stack, fest auf einem Knoten. Das Skript zeigt die
+  Knoten und fragt nach dem gewünschten (ohne Fragen: `DB_NODE=<Hostname>`, sonst der eigene) und setzt das Label `labhub-db=true` auf
+  genau diesen. Eine laufende Datenbank zieht nur `move-db.sh` um (Abschnitt 4). Mit `false` zeigt `DB_HOST` auf eine externe PostgreSQL 17.
   Die Verbindung zur Datenbank ist **ohne TLS** (keine Einstellung): eine externe PostgreSQL muss unverschlüsselte Verbindungen
   annehmen und gehört in ein eigenes, nicht öffentliches Netz. Wer bisher `DB_TLS=require` hatte, muss das vor dem Update an der
   Datenbank umstellen; die Zeile wird beim Update mit Warnung entfernt.
@@ -61,8 +64,8 @@ Optionen: `--env-file`, `--answers-file`, `--non-interactive`, `--reconfigure`, 
   Zähler im Rate-Limit.
 - **Healthchecks:** Backend `GET /ready` (503, bis das Schema passt); Swarm nimmt eine neue Replik erst bei grünem Healthcheck in Betrieb.
 
-Erster Owner: Die Einrichtung zeigt das Einrichtungs-Token einmal an; in der PWA eingeben. Ein neues setzt man mit
-`openssl rand -hex 24 | deploy/swarm/settings.sh --secret SETUP_TOKEN`, danach `deploy/swarm/update.sh --force`.
+Erstes Konto (Betreiber): Die Einrichtung zeigt das Einrichtungs-Token einmal an; im Browser `<Adresse>/setup` öffnen und dort eingeben.
+Ein neues setzt man mit `openssl rand -hex 24 | tee /dev/stderr | deploy/swarm/settings.sh --secret SETUP_TOKEN` (zeigt es dabei an), danach `deploy/swarm/update.sh --force`.
 
 ## 3. Einstellungen ändern
 
@@ -82,6 +85,8 @@ deploy/swarm/update.sh --force               # Änderungen ausrollen (--set roll
 - Vor jeder Änderung entsteht eine Sicherung `.env.bak.<Zeitstempel>`.
 - Mail-Abruf (IMAP): Quellen und ihre Passwörter legt man in der Anwendung an; über `settings.sh` laufen nur die Betriebsgrenzen
   (`DMS_MAIL_HOST_ALLOWLIST`, `DMS_MAIL_PORT_ALLOWLIST`, `DMS_MAIL_TLS_VERIFY`, `DMS_MAIL_CA_PATH`, `DMS_ALLOW_INTERNAL_TARGETS`).
+- Geräte im eigenen Netz erreicht der Hub ab Werk, für Mail-Abruf, Import und Webhooks (dort auch per `http`). Sperren: `DMS_ALLOW_INTERNAL_TARGETS=false` und
+  `WEBHOOK_ALLOW_INTERNAL_TARGETS=false`; empfohlen, wenn fremde Firmen den Hub mitnutzen. Einzelheiten: `deploy/README.md`.
 
 ## 4. Update und Rollback
 
@@ -105,6 +110,10 @@ mit dem neuen Image, dann Backend rollierend (start-first) und Worker, zum Schlu
 
 Migrationen sind Expand/Contract, damit alte und neue Repliken gleichzeitig laufen können (ADR 0003).
 
+**Zurück auf eine ältere Version** (Swarm: `update.sh --rollback`; Compose: `deploy/update.sh --image <altes Image>`): Die Skripte
+bleiben auf dem neuen Stand. Kennt die ältere Version eine Job-Art noch nicht (z. B. `webhook.deliver`), startet der Worker ohne sie
+und schreibt das ins Log. Aufträge dieser Art bleiben liegen und laufen nach dem nächsten Update weiter.
+
 ### Sicherung
 
 **Von selbst (Datenbank im Stack):** Der Dienst `<stack>_backup` sichert alle `BACKUP_INTERVAL_HOURS` (24) Datenbank und Dateien,
@@ -126,6 +135,20 @@ seinen Stand in die Tabelle `backup_status`. Eine E-Mail gibt es nicht. Der unbr
 Startet der Dienst nach einem Deploy nicht, sagen `setup.sh` und `update.sh` das und enden mit Exit 3. `update.sh` verlangt eine
 Handsicherung nur, wenn der Dienst nicht läuft oder die letzte Sicherung gescheitert ist.
 Bei `OBJECT_STORE=fs` und mehreren Knoten muss der Dateispeicher geteilt sein (Abschnitt 5), sonst sieht der Dienst nicht alle Dateien.
+
+**Freier Platz:** Vor jeder Sicherung (geplant, „Jetzt sichern“, vor Upgrade und Umzug) und vor jedem Zurückspielen wird gemessen, ob
+der Platz am Sicherungsziel und auf der Platte der Datenbank reicht. Reicht er nicht, beginnt nichts, und die Anwendung wird auch nicht
+angehalten. Der Hinweis in der App und die Meldung im Terminal nennen freien, nötigen und fehlenden Platz.
+- Nötig am Ziel: 1,2 × Datenbank plus 2 × Dateien aus dem Volume (Kopie und Test-Restore). Auf der Platte der Datenbank: einmal die
+  Datenbank für den Test-Restore plus Journal (höchstens `max_wal_size`, 1 GB). Je Platte bleiben zusätzlich 1 GB frei. Liegt beides auf
+  einer Platte, zählt die Summe. In der App abgewählte Inhalte zählen nicht mit.
+- Der Dienst misst außerdem stündlich und warnt in der App, bevor es zu eng wird.
+- Mit freiem Platz läuft es von selbst weiter, spätestens nach 15 Minuten, auch wenn gerade keine Sicherung fällig ist. Ein kleineres `BACKUP_KEEP` räumt vor der Prüfung auf.
+- `restore.sh` und `backup.sh` enden bei zu wenig Platz mit Exit 28. `deploy/restore.sh VERZEICHNIS --space-only` prüft nur.
+- Bei einer externen Datenbank ohne Superuser ist deren Platte nicht messbar; dann steht ein Hinweis im Protokoll und nur das Ziel zählt.
+
+Ein abgebrochener Lauf räumt Prüf-Datenbank, `.neu` und `.work` sofort weg, nach einem harten Abbruch (Stromausfall) beim nächsten Start
+des Dienstes.
 
 **In der App** (Einstellungen → Sicherung, nur der Betreiber):
 
@@ -154,7 +177,19 @@ deploy/restore.sh ~/labhub-backups/<Datum_Uhrzeit> --verify-only    # Test-Wiede
 
 Beides liest Stack und Datenbank selbst aus `.env` bzw. (vor der Übernahme) der alten `deploy/.env` und läuft auf dem Knoten,
 auf dem die Datenbank liegt. Der Schlüssel `SECRET_KEY` ist bewusst nicht dabei; `backup.sh` nennt am Ende den Befehl, der ihn anzeigt.
-Wiederherstellen in eine neue Datenbank und alle Optionen: `deploy/README.md`.
+Wiederherstellen in eine eigene neue Datenbank und alle Optionen: `deploy/README.md`.
+
+**Zurückspielen in den laufenden Stack** (Datenbank im Stack), von einem Manager aus, egal auf welchem Knoten die Datenbank liegt:
+
+```
+deploy/swarm/restore.sh --list                 # geprüfte Sicherungen in BACKUP_TARGET
+deploy/swarm/restore.sh <Datum_Uhrzeit>        # oder ein absoluter Pfad auf dem Datenbank-Knoten
+```
+
+Reihenfolge: Anwendung anhalten, jetzigen Stand sichern (`--skip-backup` nur, wenn er kaputt oder leer ist), Prüfsummen der Sicherung
+prüfen, in ein neues Volume einspielen, umschalten, Migration, Start. Bei einem Fehler vor dem Umschalten läuft der alte Stand weiter.
+Dateien im Volume werden nur ergänzt, nie gelöscht; der S3-Bucket gehört nicht zur Sicherung. Das Image darf nicht älter sein als die
+Version, aus der die Sicherung stammt.
 
 ### Datenbank: Speicher, neue Hauptversion, anderer Knoten
 
@@ -216,6 +251,18 @@ oder als Volume mit NFS-Treiber) oder S3. Auf einem einzelnen Knoten ist `fs` oh
 Betriebsart 3 in `deploy/setup.sh`: gleiche Images und Einstellungen in `.env`, Secrets als Dateien in `deploy/compose/secrets/`
 (0644 in einem 0700-Verzeichnis, weil die Container als UID 10001 laufen). `deploy/settings.sh` (`--show`, `--check`, `--set … --apply`,
 `--setup-token new|off`) und `deploy/update.sh` (`--image repo:tag`; das Backend wird neu erstellt, kurze Unterbrechung).
+
+Erstes Konto (Betreiber): `deploy/setup.sh` erzeugt hier kein Einrichtungs-Token. Nach der Einrichtung:
+
+```
+deploy/settings.sh --setup-token new --apply     # zeigt das Token an und startet damit
+```
+
+Dann im Browser `<Adresse>/setup` öffnen (die Adresse steht als `PUBLIC_URL` in `.env`), Token eingeben, Konto anlegen. Danach:
+
+```
+deploy/settings.sh --setup-token off --apply     # Token entfernen
+```
 
 ## 7. Nach dem ersten Merge (einmalig, Repository-Besitzer)
 

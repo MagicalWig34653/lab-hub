@@ -1,10 +1,12 @@
+import { handleContacts, mockContact, type MockContact } from './contacts.ts';
+import { handleTakeover } from './takeover.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { handleAdmin, newAdminState, onUploaded, type AdminState } from './dms-admin.ts';
 import { handleImports, type ImportRun, type MockNote } from './dms-import.ts';
 import { handleSources } from './dms-sources.ts';
 
 /**
- * Mock of the DMS routes (contracts/openapi.yaml: dms/*, contacts list). Test double with synthetic data only.
+ * Mock of the DMS routes (contracts/openapi.yaml: dms/*). Test double with synthetic data only.
  *
  * Behaviour: an upload returns `ingest_item_id` and starts as status `processing`; after `MOCK_PROCESSING_MS` the status is
  * `needs_review`. `GET …/processing` reports the ingest phase (queued, processing, done, failed) and
@@ -63,6 +65,10 @@ export interface MockDoc {
 	retention_override: string | null;
 	/** Origin (contract `DmsDocumentSource`). */
 	source: string;
+	/** Further details of the contract's `DmsOrigin` (Paperless number, mail head lines, person). */
+	origin?: Record<string, unknown>;
+	/** Filed for a finished invoice: id of the invoice. */
+	invoiceId?: string;
 	/** Recognition result (WP-D7 shape); visible once processing is done. */
 	extraction?: MockExtraction | null;
 	/** Mail document: the original is `message/rfc822`, the protected HTML part is a derivative. */
@@ -142,7 +148,7 @@ export interface TenantData {
 	docs: MockDoc[];
 	types: { id: string; name: string }[];
 	tags: { id: string; name: string }[];
-	contacts: { id: string; name: string }[];
+	contacts: MockContact[];
 	fields: { id: string; name: string; code: string; data_type: string; options?: string[] }[];
 	groups: { id: string; name: string; exclusive?: boolean }[];
 	paths: { id: string; name: string; template: string }[];
@@ -186,7 +192,10 @@ export function createDmsMock() {
 				docs: [],
 				types: ['Rechnung', 'Vertrag', 'Brief'].map((name) => ({ id: randomUUID(), name })),
 				tags: ['Steuer', 'Privat', 'Wichtig'].map((name) => ({ id: randomUUID(), name })),
-				contacts: ['Muster GmbH', 'Beispiel AG'].map((name) => ({ id: randomUUID(), name })),
+				// both also appear as sender of documents and as supplier of foreign orders
+				contacts: ['Muster GmbH', 'Beispiel AG'].map((name, i) =>
+					mockContact(name, { is_supplier: true, is_correspondent: true, addresses: [{ street: `Musterstraße ${12 + i}`, postal_code: '12345', city: 'Musterstadt', country: 'DE' }], emails: [{ email: `post${i + 1}@example.org` }] })
+				),
 				fields: [
 					{ id: randomUUID(), name: 'Rechnungsnummer', code: 'invoice_no', data_type: 'string' },
 					{ id: randomUUID(), name: 'Priorität', code: 'priority', data_type: 'select', options: ['niedrig', 'hoch'] }
@@ -254,6 +263,8 @@ export function createDmsMock() {
 		}
 		if (detail) {
 			out.tag_ids = doc.tag_ids;
+			if (doc.invoiceId) out.filed_record = { type: 'invoice.document', id: doc.invoiceId };
+			out.origin = { kind: doc.source, at: doc.created_at, file_name: doc.file.name, ...doc.origin };
 			out.fields = doc.fields;
 			out.files = [
 				{ role: 'original', mime: doc.file.mime, size_bytes: doc.file.bytes.length, sha256: doc.file.sha256, page_count: 1, original_name: doc.file.name }
@@ -303,7 +314,7 @@ export function createDmsMock() {
 		if (!ctx.permissions.includes(permission)) ctx.fail(403, 'forbidden', 'Keine Berechtigung');
 	}
 
-	function search(d: TenantData, ctx: DmsContext) {
+	function searchMatches(d: TenantData, ctx: DmsContext) {
 		const q = (ctx.query.get('q') ?? '').trim();
 		if (q.length > 200) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
 		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -331,7 +342,11 @@ export function createDmsMock() {
 		}
 		const newestFirst = [...matched].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
 		// WP-D9: same extraction/source/suggestion filters and sorting as the list; `relevance` (default) = newest first in the mock.
-		const sorted = sortList(docFilter(d, extractionFilter(newestFirst, ctx), ctx), ctx);
+		return { tokens, snippets, sorted: sortList(docFilter(d, extractionFilter(newestFirst, ctx), ctx), ctx) };
+	}
+
+	function search(d: TenantData, ctx: DmsContext) {
+		const { tokens, snippets, sorted } = searchMatches(d, ctx);
 		const result = page(
 			sorted.map((doc) => {
 				const pub = publicDoc(d, doc, false);
@@ -467,7 +482,10 @@ export function createDmsMock() {
 		const items = d.docs
 			.filter((x) => x.mailId && (x.id === id || x.mailId === id))
 			.map((x) => ({ id: `link-${x.id}`, from_type: 'dms.document', from_id: x.id, to_type: 'dms.document', to_id: x.mailId as string, kind: 'mail_attachment', source: 'system', created_at: x.created_at }));
-		ctx.send(200, { items });
+		const filed = d.docs
+			.filter((x) => x.invoiceId && (x.id === id || x.invoiceId === id))
+			.map((x) => ({ id: `filed-${x.id}`, from_type: 'invoice.document', from_id: x.invoiceId as string, to_type: 'dms.document', to_id: x.id, kind: 'attachment', source: 'rule', created_at: x.created_at }));
+		ctx.send(200, { items: [...items, ...filed] });
 	}
 
 	function upload(d: TenantData, ctx: DmsContext) {
@@ -542,6 +560,8 @@ export function createDmsMock() {
 
 		if (m === 'POST' && resource === 'uploads') return upload(d, ctx), true;
 		if (m === 'GET' && resource === 'stats' && !id) return need(ctx, 'dms.document.read'), ctx.send(200, stats(d, ctx)), true;
+		if (m === 'GET' && resource === 'search' && id === 'selection')
+			return need(ctx, 'dms.document.read'), ctx.send(200, { items: searchMatches(d, ctx).sorted.map(({ id, rev, title }) => ({ id, rev, title })) }), true;
 		if (m === 'GET' && resource === 'search') return need(ctx, 'dms.document.read'), ctx.send(200, search(d, ctx)), true;
 
 		// WP-PA5: saved views and bulk editing (same rules as the backend: rev per document, one result each)
@@ -576,6 +596,7 @@ export function createDmsMock() {
 				const doc = d.docs.find((x) => x.id === t.id);
 				if (!doc) return { id: t.id, status: 'not_found' };
 				if (doc.trashed_at) return { id: t.id, status: 'trashed' };
+				if (id === 'bulk-trash' && doc.invoiceId) return { id: t.id, status: 'linked' };
 				if (doc.rev !== t.rev) return { id: t.id, status: 'conflict' };
 				if (id === 'bulk-trash') {
 					doc.trashed_at = new Date().toISOString();
@@ -713,6 +734,7 @@ export function createDmsMock() {
 				const reason = ctx.json.reason;
 				if (typeof reason !== 'string' || !reason.trim()) ctx.fail(422, 'validation_failed', 'Grund fehlt');
 				if (doc.trashed_at) ctx.fail(409, 'document_trashed', 'Bereits im Papierkorb');
+				if (doc.invoiceId) ctx.fail(409, 'document_linked', 'Das Dokument ist mit anderen Datensätzen verknüpft.');
 				doc.trashed_at = new Date().toISOString();
 				doc.trash_reason = reason;
 				doc.rev++;
@@ -731,23 +753,15 @@ export function createDmsMock() {
 		return false;
 	}
 
-	/** Contacts (K5) as far as the DMS UI needs them. */
-	function contacts(ctx: DmsContext) {
-		const d = tenantData(ctx.tenantId);
-		const q = (ctx.query.get('q') ?? '').toLowerCase();
-		const items = d.contacts
-			.filter((c) => !q || c.name.toLowerCase().includes(q))
-			.map((c) => ({
-				id: c.id,
-				kind: 'organization',
-				display_name: c.name,
-				is_customer: false,
-				is_supplier: true,
-				is_correspondent: true,
-				created_at: new Date().toISOString(),
-				updated_at: new Date().toISOString()
-			}));
-		ctx.send(200, { items, next_cursor: null });
+	/** Contacts of the core (K5), see `contacts.ts`. */
+	const contacts = (ctx: DmsContext) => handleContacts(ctx, tenantData(ctx.tenantId).contacts);
+	const takeover = (ctx: DmsContext) => handleTakeover(ctx, tenantData(ctx.tenantId).contacts);
+
+	/** Test helper: adds contacts (`clear` removes the others first). */
+	function seedContacts(tenantId: string, list: ({ name: string } & Partial<MockContact>)[], clear: boolean) {
+		const d = tenantData(tenantId);
+		if (clear) d.contacts = [];
+		d.contacts.push(...list.map(({ name, ...extra }) => mockContact(name, extra)));
 	}
 
 	/**
@@ -758,7 +772,7 @@ export function createDmsMock() {
 	function seed(
 		tenantId: string,
 		count: number,
-		options: { expire_exports?: boolean; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
+		options: { expire_exports?: boolean; tag_name?: string; status?: MockDoc['status']; origin?: Record<string, unknown>; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
 	) {
 		const d = tenantData(tenantId);
 		// WP-PA7: the retention period of the finished exports has passed (the hub removed the ZIP).
@@ -774,13 +788,13 @@ export function createDmsMock() {
 				document_type_id: options.type_name ? (d.types.find((t) => t.name === options.type_name)?.id ?? null) : null,
 				correspondent_id: null,
 				asn: null,
-				status: 'needs_review',
+				status: options.status ?? 'needs_review',
 				trashed_at: options.trashed ? at : null,
 				trash_reason: options.trashed ? 'Seed' : null,
 				created_at: at,
 				updated_at: at,
 				rev: 1,
-				tag_ids: [],
+				tag_ids: d.tags.filter((t) => t.name === options.tag_name).map((t) => t.id),
 				fields: {},
 				file: { mime: 'application/pdf', bytes: Buffer.from('%PDF-1.4 seed'), sha256: randomUUID(), name: 'seed.pdf' },
 				text: options.tamper ? 'MOCK-TAMPER seed' : 'seed',
@@ -791,6 +805,7 @@ export function createDmsMock() {
 				legal_hold: false,
 				retention_override: null,
 				source: options.source ?? 'upload',
+				origin: options.origin,
 				notes: options.notes?.map((n) => ({ ...n, id: randomUUID(), created_at: at })),
 				extraction: ex
 					? {
@@ -858,5 +873,5 @@ export function createDmsMock() {
 	/** Stored bytes of the tenant (settings page: used storage). */
 	const usedBytes = (tenantId: string): number => tenantData(tenantId).docs.reduce((sum, doc) => sum + doc.file.bytes.length, 0);
 
-	return { handle, contacts, links, reset, seed, contactName, usedBytes };
+	return { handle, contacts, takeover, seedContacts, links, reset, seed, contactName, usedBytes };
 }

@@ -121,8 +121,7 @@ export class ThemeStore {
 		const root = document.documentElement;
 		root.classList.toggle('dark', this.dark);
 		const tokens = accentTokens(this.accent, this.dark) ?? accentTokens(DEFAULT_ACCENT, this.dark)!;
-		root.style.setProperty('--ui-accent', tokens.primary);
-		root.style.setProperty('--ui-accent-foreground', tokens.foreground);
+		root.style.setProperty('--ui-accent', tokens.accent);
 		root.style.setProperty('--ui-accent-ink', tokens.ink);
 		root.style.setProperty('--ui-accent-soft', tokens.soft);
 		// primary actions carry the accent (TimeTrack pattern)

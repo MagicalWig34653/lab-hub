@@ -159,6 +159,16 @@ enum InvoiceNumbering {
         }
     }
 
+    /// Next number of the series in the period of the document. A period without a counter begins with the first number of the series; a running
+    /// one is never lifted, so editing the first number leaves no gap. Callers hold `lockTenant`, so nobody else can open the period in between.
+    static func next(start: Int64, tenant: UUID, key: CounterKey, on s: any SQLDatabase) async throws -> Int64 {
+        let counters = CounterService(s, auditHook: AuditLogCounterHook())
+        if start > 1, try await s.raw("SELECT 1 AS x FROM counters WHERE tenant_id = \(bind: tenant) AND key = \(bind: key.rawValue)").first() == nil {
+            try await counters.ensureAtLeast(tenant: tenant, key: key, value: start - 1, reason: "period_start", on: s)
+        }
+        return try await counters.next(tenant: tenant, key: key, on: s)
+    }
+
     /// Keep a reviewed counter plan and simultaneous finalizations in a single tenant order. `FOR NO KEY UPDATE` orders these callers
     /// against each other but, unlike `FOR UPDATE`, does not block inserts into tables with a foreign key to `tenants` (`FOR KEY SHARE`).
     static func lockTenant(_ tenant: UUID, on db: any SQLDatabase) async throws {

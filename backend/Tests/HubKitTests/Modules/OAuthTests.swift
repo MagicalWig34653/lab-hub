@@ -10,7 +10,8 @@ import Crypto
 // AK-OA-1 Metadaten und 401 mit resource_metadata   AK-OA-2 Ablauf Registrierung, Code mit PKCE, Token, Refresh-Rotation, `/mcp` mit Zugriffstoken
 // AK-OA-3 Ablehnungen (Redirect, PKCE, Verifier, Wiederverwendung)   AK-OA-4 Scopes, Mandant, Widerruf, Zugriffstoken nur für `/mcp`
 // AK-OA-5 Aufräumen (Karte 6B2C6C64): Clients ohne Freigabe nach 30 Tagen, abgelaufene Anfragen, Codes und Token
-final class OAuthTests: DMSTestBase {
+/// The OAuth steps of a client, shared by the test classes of the flow.
+class OAuthTestBase: DMSTestBase {
     let redirect = "https://client.example.org/callback"
     var origin: String { "http://localhost:18080" }
 
@@ -98,7 +99,9 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(t.status, .ok, "\(t.json)")
         return Connected(client: client, access: t.json["access_token"] as? String ?? "", refresh: t.json["refresh_token"] as? String ?? "", pkce: p)
     }
+}
 
+final class OAuthTests: OAuthTestBase {
     // MARK: AK-OA-1 Metadaten
 
     func testAKOA1_metadataAndChallenge() async throws {
@@ -106,7 +109,10 @@ final class OAuthTests: DMSTestBase {
         XCTAssertEqual(pr.status, .ok)
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
-        XCTAssertEqual(pr.json["scopes_supported"] as? [String], ["backup.read", "backup.run", "dms.read", "dms.suggest"])
+        XCTAssertEqual(pr.json["scopes_supported"] as? [String], [
+            "account.invitation.answer", "backup.read", "backup.run", "company.manage", "dms.read", "dms.suggest", "tenant.member.invite", "tenant.member.read",
+            "tenant.webhook.manage", "tenant.webhook.read", "user.manage", "user.read"
+        ])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")
         XCTAssertEqual(plain.json["resource"] as? String, origin + "/mcp")
         let asm = try await call(app1, .GET, ".well-known/oauth-authorization-server")
@@ -152,7 +158,7 @@ final class OAuthTests: DMSTestBase {
     func testAKOA2_fullFlowAndRefreshRotation() async throws {
         let w = try await world()
         let c = try await connect(w)
-        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search", "dms_suggest"])
+        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search", "dms_suggest"])
         let search = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "dms_search", "arguments": [String: Any]()]], token: c.access)
         XCTAssertEqual((search.json["result"] as? [String: Any])?["isError"] as? Bool, false, "\(search.json)")
         // Refresh: neues Paar, das alte Refresh-Token ist verbraucht
@@ -162,7 +168,7 @@ final class OAuthTests: DMSTestBase {
         XCTAssertNotEqual(refresh2, c.refresh)
         XCTAssertTrue(access2.hasPrefix("lho_") && refresh2.hasPrefix("lhr_"))
         XCTAssertEqual(r1.json["token_type"] as? String, "Bearer")
-        eq(try await toolNames(access2).count, 5)
+        eq(try await toolNames(access2).count, 6)
         // Wiederverwendung des alten Refresh-Tokens: abgelehnt, die ganze Freigabe fällt (auch das neue Paar)
         let reuse = try await form("oauth/token", ["grant_type": "refresh_token", "client_id": c.client, "refresh_token": c.refresh])
         XCTAssertEqual(reuse.status, .badRequest)
@@ -278,7 +284,7 @@ final class OAuthTests: DMSTestBase {
             eq(system.compactMap { $0["selected"] as? Bool }, [false, false])
             eq(system.compactMap { $0["instance"] as? Bool }, [true, true])
             // Acceptance finding: the PWA words every access itself, so no tool titles or flags travel along.
-            eq(offered.map { $0.keys.sorted() }, offered.map { _ in ["instance", "name", "selected"] })
+            eq(offered.map { $0.keys.sorted() }, offered.map { _ in ["instance", "name", "selected", "tenants"] })
         }
         let other = try await consent(bob, scope: "backup.run dms.read")
         eq(other.scopes.compactMap { $0["name"] as? String }, ["dms.read"])
@@ -291,18 +297,46 @@ final class OAuthTests: DMSTestBase {
         eq(try await toolNames(c.access), ["backup_run", "backup_status"])
     }
 
+    // AK-K7-5: OAuth grants are explicitly selected and must match the role in the chosen tenant.
+    func testWebhookScopesRequireExplicitConsentAndTenantPermission() async throws {
+        let w = try await world()
+        let scope = "tenant.webhook.read tenant.webhook.manage"
+        let client = try await register(), p = pkce()
+        let start = try await call(app1, .GET, authorizeQuery(client, p, scope: scope))
+        let request = try XCTUnwrap(params(start.headers.first(name: .location))["request"])
+        let path = "api/v1/auth/oauth/requests/\(request)"
+        let consent = try await call(app1, .GET, path, token: w.alice.token)
+        let offered = try XCTUnwrap(consent.json["scopes"] as? [[String: Any]])
+        eq(offered.compactMap { $0["name"] as? String }.sorted(), ["tenant.webhook.manage", "tenant.webhook.read"])
+        eq(offered.compactMap { $0["selected"] as? Bool }, [false, false])
+        eq(offered.compactMap { $0["instance"] as? Bool }, [false, false])
+
+        let connected = try await connect(w, scope: scope, chosen: ["tenant.webhook.read"])
+        eq(try await toolNames(connected.access), ["webhook_deliveries", "webhook_list"])
+
+        let member = try await addUser("member", handle: "visitor", tenant: w.tenantA, by: w.alice)
+        let memberStart = try await call(app1, .GET, authorizeQuery(client, p, scope: scope))
+        let memberRequest = try XCTUnwrap(params(memberStart.headers.first(name: .location))["request"])
+        let memberPath = "api/v1/auth/oauth/requests/\(memberRequest)"
+        let memberConsent = try await call(app1, .GET, memberPath, token: member.token)
+        eq((memberConsent.json["scopes"] as? [[String: Any]])?.count, 0)
+        let forbidden = try await call(app1, .POST, memberPath + "/decision",
+            json: ["approve": true, "tenant_id": w.tenantA, "scopes": ["tenant.webhook.read"]], token: member.token)
+        eq(forbidden.status, .forbidden)
+    }
+
     // MARK: AK-OA-4 Scopes, Mandant, Widerruf
 
     func testAKOA4_scopesNarrowAndAccessTokenWorksOnlyOnMCP() async throws {
         let w = try await world()
         let c = try await connect(w, scope: "dms.read")
-        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_inbox", "dms_search"])
+        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
         let suggest = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["name": "dms_suggest", "arguments": [String: Any]()]], token: c.access)
         let error = ((suggest.json["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
         XCTAssertEqual(error?["code"] as? String, "insufficient_scope")
         // Weniger gewählt als verlangt
         let narrower = try await connect(w, scope: "dms.read dms.suggest", chosen: ["dms.read"])
-        eq(try await toolNames(narrower.access).count, 4)
+        eq(try await toolNames(narrower.access).count, 5)
         // Das Zugriffstoken ist keine Sitzung und kein API-Token
         for path in ["api/v1/auth/session", "api/v1/auth/api-tokens", "api/v1/tenants/\(w.tenantA)/dms/share?filename=a.pdf"] {
             let r = try await call(app1, path.contains("share") ? .POST : .GET, path, token: c.access)

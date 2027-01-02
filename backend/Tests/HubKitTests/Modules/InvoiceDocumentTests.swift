@@ -18,11 +18,11 @@ final class InvoiceDocumentTests: InvoiceTestBase {
     }
 
     /// Absender, Serie `RE-{N:4}`, Belegtyp „Rechnung“ mit Standardserie, ein Kontakt.
-    func setup(format: String = "RE-{N:4}") async throws -> Setup {
+    func setup(format: String = "RE-{N:4}", start: Int? = nil) async throws -> Setup {
         let w = try await world()
         let put = try await call(app1, .PUT, base(w.tenantA) + "/settings", json: ["sender_name": "Muster GmbH", "city": "Musterstadt", "currency": "EUR"], token: w.alice.token)
         XCTAssertEqual(put.status, .ok, "\(put.json)")
-        let s = try await series(w, format: format)
+        let s = try await series(w, format: format, extra: start.map { ["start_number": $0] } ?? [:])
         XCTAssertEqual(s.status, .created, "\(s.json)")
         let seriesID = s.json["id"] as! String
         let t = try await call(app1, .POST, base(w.tenantA) + "/document-types", json: ["code": "invoice", "name": "Rechnung", "kind": "invoice", "default_series_id": seriesID], token: w.alice.token)
@@ -35,7 +35,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
     /// Entwurf aus dem Vektor `net-mixed-rates` (Summen 261.22 / 30.68 / 291.90).
     func draftBody(_ s: Setup, extra: [String: Any] = [:]) -> [String: Any] {
         var body: [String: Any] = [
-            "document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
+            "document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
             "lines": [
                 ["kind": "item", "description": "Beratung", "quantity": "3", "unit_price": "49.99", "tax_rate": "19"],
                 ["kind": "item", "description": "Material", "quantity": "2.5", "unit_price": "12.5", "tax_rate": "7"],
@@ -53,6 +53,29 @@ final class InvoiceDocumentTests: InvoiceTestBase {
     }
 
     func num(_ any: Any?) -> Decimal? { (any as? String).flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) } }
+
+    func testAK32A6A6AE_DocumentListReportsMoreOnlyBeyondLimit() async throws {
+        let s = try await setup()
+        let tenant = try XCTUnwrap(UUID(uuidString: s.w.tenantA))
+        let documentType = try XCTUnwrap(UUID(uuidString: s.typeID))
+        try await db.raw("""
+            INSERT INTO invoice_documents (tenant_id, document_type_id, kind, issue_date, currency)
+            SELECT \(bind: tenant), \(bind: documentType), 'invoice', CURRENT_DATE, 'EUR'
+            FROM generate_series(1, 1000)
+            """).run()
+
+        let exactly = try await call(app2, .GET, s.docs, token: s.w.alice.token)
+        XCTAssertEqual(exactly.status, .ok)
+        XCTAssertEqual(items(exactly).count, 1000)
+
+        let newest = try await create(s)
+        XCTAssertEqual(newest.status, .created)
+        let overflow = try await call(app2, .GET, s.docs, token: s.w.alice.token)
+        XCTAssertEqual(overflow.status, .ok)
+        XCTAssertEqual(items(overflow).count, 1000)
+        XCTAssertEqual([exactly.json["has_more"] as? Bool, overflow.json["has_more"] as? Bool], [false, true])
+        XCTAssertEqual(items(overflow).first?["id"] as? String, newest.json["id"] as? String)
+    }
 
     // MARK: AK-R2-4 Entwurf und Summen
 
@@ -232,6 +255,25 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await aEq(try await count("audit_log", where: "action = 'invoice.document.finalized'"), 2)
     }
 
+    /// Card 898EBD12: both lists name the customer. A finished document keeps the name it was issued with, a draft follows the contact.
+    func testListsNameTheCustomer() async throws {
+        let s = try await setup()
+        let finished = (try await create(s)).json["id"] as! String, draft = (try await create(s)).json["id"] as! String
+        let nobody = (try await create(s, ["contact_id": NSNull()])).json["id"] as! String
+        try await aEq((try await finalize(s, finished)).status, .ok)
+        let contact = "api/v1/tenants/\(s.w.tenantA)/contacts/\(s.contact)"
+        try await aEq((try await call(app1, .PATCH, contact, json: ["display_name": "Kunde Neu AG"], token: s.w.alice.token)).status, .ok)
+        func names(_ path: String) async throws -> [String: String] {
+            let list = items(try await call(app2, .GET, path, token: s.w.alice.token))
+            return Dictionary(uniqueKeysWithValues: list.map { ($0["id"] as! String, $0["contact_name"] as? String ?? "-") })
+        }
+        try await aEq(try await names(s.docs), [finished: "Kunde AG", draft: "Kunde Neu AG", nobody: "-"])
+        try await aEq(try await names(base(s.w.tenantA) + "/open-items?filter=open"), [finished: "Kunde AG"])
+        // a deleted contact is no longer named on a draft
+        try await aEq((try await call(app1, .DELETE, contact, token: s.w.alice.token)).status, .noContent)
+        try await aEq(try await names(s.docs), [finished: "Kunde AG", draft: "-", nobody: "-"])
+    }
+
     /// AK-R2-9: Finalisieren mit `Idempotency-Key`: Wiederholung (auch über die andere Instanz) liefert dieselbe Antwort und vergibt keine zweite Nummer.
     func testAKR2_9_FinalizeIsIdempotentWithKey() async throws {
         let s = try await setup()
@@ -248,6 +290,54 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         let rs = try await parallel(8) { i in try await self.finalize(s, id2, via: i % 2 == 0 ? self.app1 : self.app2, headers: ["Idempotency-Key": "fin-2"]) }
         XCTAssertEqual(Set(rs.compactMap { $0.json["number"] as? String }), ["RE-0002"], rs.map { "\($0.status.code) \($0.json)" }.joined(separator: "\n"))
         try await aEq(try await scalar("SELECT value AS v FROM counters WHERE tenant_id = '\(s.w.tenantA)' AND key LIKE 'invoice:%'", as: Int64.self), 2)
+    }
+
+    /// Card F2804795: a draft changed in the meantime is not finalized: 412, it stays a draft and no number is used. The current revision goes through.
+    func testFinalizeRefusesAStaleRevision() async throws {
+        let s = try await setup()
+        let created = try await create(s)
+        let id = try XCTUnwrap(created.json["id"] as? String), read = try XCTUnwrap(created.json["rev"] as? Int)
+        let changed = try await call(app2, .PATCH, s.docs + "/\(id)", json: ["header_text": "Neue Fassung"], token: s.w.alice.token, headers: ["If-Match": "\(read)"])
+        XCTAssertEqual(changed.status, .ok, "\(changed.json)")
+        let current = try XCTUnwrap(changed.json["rev"] as? Int)
+
+        for headers in [["If-Match": "\(read)"], ["If-Match": "\"\(read)\""], ["If-Match": "\(read)", "Idempotency-Key": "stale-1"]] {
+            let stale = try await finalize(s, id, headers: headers)
+            XCTAssertEqual(stale.status, .preconditionFailed, "\(headers) \(stale.json)")
+            XCTAssertEqual(stale.problemCode, "precondition_failed")
+        }
+        let junk = try await finalize(s, id, headers: ["If-Match": "abc"])
+        XCTAssertEqual(junk.status, .unprocessableEntity, "\(junk.json)")
+        let draft = try await call(app2, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+        XCTAssertEqual(draft.json["status"] as? String, "draft")
+        XCTAssertNil(draft.json["number"] as? String)
+        XCTAssertEqual(draft.json["rev"] as? Int, current)
+        try await aEq(try await count("counters", where: "key LIKE 'invoice:%'"), 0)
+        try await aEq(try await count("jobs", where: "kind = 'invoice.render'"), 0)
+
+        let final = try await finalize(s, id, via: app2, headers: ["If-Match": "\"\(current)\""])
+        XCTAssertEqual(final.status, .ok, "\(final.json)")
+        XCTAssertEqual(final.json["number"] as? String, "RE-0001")
+        XCTAssertEqual(final.json["header_text"] as? String, "Neue Fassung")
+        // finished already: that is said, not that the revision is old
+        let again = try await finalize(s, id, headers: ["If-Match": "\(current)"])
+        XCTAssertEqual(again.problemCode, "document_final_immutable", "\(again.json)")
+    }
+
+    /// Card F2804795: a change and a finalize with the same revision at the same time, on two instances: exactly one of them wins.
+    func testChangeAndFinalizeAtOnceNeverFinalizeTheUnseenVersion() async throws {
+        let s = try await setup()
+        for round in 1...5 {
+            let created = try await create(s)
+            let id = try XCTUnwrap(created.json["id"] as? String), read = try XCTUnwrap(created.json["rev"] as? Int)
+            let rs = try await parallel(2) { i in
+                i == 0 ? try await self.call(self.app1, .PATCH, s.docs + "/\(id)", json: ["header_text": "Neue Fassung"], token: s.w.alice.token, headers: ["If-Match": "\(read)"])
+                    : try await self.finalize(s, id, via: self.app2, headers: ["If-Match": "\(read)"])
+            }
+            XCTAssertEqual(rs.filter { $0.status == .ok }.count, 1, "round \(round): \(rs.map { "\($0.status.code) \($0.json)" })")
+            let now = try await call(app1, .GET, s.docs + "/\(id)", token: s.w.alice.token)
+            if now.json["status"] as? String == "final" { XCTAssertNotEqual(now.json["header_text"] as? String, "Neue Fassung") }
+        }
     }
 
     /// AK-R2-10: Unvollständige Belege lassen sich nicht finalisieren (Kontakt, Serie, Positionen, Absender); der Fehlversuch verbraucht keine Nummer.
@@ -299,6 +389,22 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await aEq((try await finalize(s, a)).json["number"] as? String, "RE-2026-001")
         try await aEq((try await finalize(s, b)).json["number"] as? String, "RE-2027-001")
         try await aEq((try await finalize(s, c)).json["number"] as? String, "RE-2026-002")
+    }
+
+    /// Card 87A186A3: the first number of a yearly series holds for every new year, not only for the year the series was created in
+    /// (created in 2026 with first number 100: 2026-100, 2027-100, 2028-100).
+    func testFirstNumberHoldsForEveryNewYear() async throws {
+        let s = try await setup(format: "{YYYY}-{N:3}", start: 100)
+        let year = try await scalar("SELECT extract(year FROM (now() AT TIME ZONE 'UTC'))::int AS v", as: Int.self)
+        func number(_ date: String) async throws -> String? {
+            let id = (try await create(s, ["issue_date": date])).json["id"] as! String
+            return (try await finalize(s, id)).json["number"] as? String
+        }
+        try await aEq(try await number("\(year + 1)-01-02"), "\(year + 1)-100")
+        try await aEq(try await number("\(year)-12-31"), "\(year)-100")
+        try await aEq(try await number("\(year + 1)-01-03"), "\(year + 1)-101")
+        try await aEq(try await number("\(year + 2)-06-01"), "\(year + 2)-100")
+        try await aEq(try await number("\(year)-12-31"), "\(year)-101")
     }
 
     // MARK: AK-R2-13 Unveränderlichkeit in der Datenbank
@@ -372,6 +478,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
         try await aEq(try await count("_fluent_migrations", where: "name = 'invoice_028_documents'"), 1)
         let m = CreateInvoiceDocuments(), database = app1.db(.psql)
+        try await CreateInvoiceTakeover().revert(on: database)
         try await CreateInvoiceReportPDF().revert(on: database)
         try await CreateInvoiceReportingSettings().revert(on: database)
         try await CreateInvoiceExpenseUsefulLife().revert(on: database)
@@ -383,6 +490,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await CreateInvoiceImport().revert(on: database)
         try await CreateInvoiceEInvoice().revert(on: database)  // WP-R5 baut darauf auf
         try await CreateInvoiceLayouts().revert(on: database)   // WP-R6d baut darauf auf
+        try await CreateInvoiceDocumentFiling().revert(on: database)
         try await CreateInvoiceRender().revert(on: database)    // WP-R6c baut darauf auf: Rückbau in umgekehrter Reihenfolge
         try await CreateInvoicePayments().revert(on: database)  // WP-R3 baut darauf auf
         try await m.revert(on: database)
@@ -391,6 +499,8 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await m.prepare(on: database)
         try await CreateInvoicePayments().prepare(on: database)
         try await CreateInvoiceRender().prepare(on: database)
+        try await CreateInvoiceDocumentFiling().prepare(on: database)
+        try await CreateInvoiceFilingKind().prepare(on: database)
         try await CreateInvoiceLayouts().prepare(on: database)
         try await CreateInvoiceEInvoice().prepare(on: database)
         try await CreateInvoiceImport().prepare(on: database)
@@ -402,6 +512,7 @@ final class InvoiceDocumentTests: InvoiceTestBase {
         try await CreateInvoiceExpenseUsefulLife().prepare(on: database)
         try await CreateInvoiceReportingSettings().prepare(on: database)
         try await CreateInvoiceReportPDF().prepare(on: database)
+        try await CreateInvoiceTakeover().prepare(on: database)
         for tbl in tables { try await aEq(try await count("information_schema.tables", where: "table_name = '\(tbl)'"), 1, tbl) }
     }
 }

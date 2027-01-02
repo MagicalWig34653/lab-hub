@@ -18,6 +18,7 @@ final class FakeRenderer: InvoiceRendering, @unchecked Sendable {
     private var failuresLeft: Int
     private var used: [InvoiceRenderLayout] = []
     private var attached: [Data?] = []
+    private var inputs: [Data] = []
     let delay: Duration
     let version: String
     /// Ändert die Bytes (zweite „Rendererversion“): ein fertiges PDF darf dadurch nie ersetzt werden.
@@ -32,16 +33,19 @@ final class FakeRenderer: InvoiceRendering, @unchecked Sendable {
     var layouts: [InvoiceRenderLayout] { lock.lock(); defer { lock.unlock() }; return used }
     /// WP-R5: eingebettetes XML je Aufruf.
     var attachments: [Data?] { lock.lock(); defer { lock.unlock() }; return attached }
+    /// The documents as they were handed over for printing.
+    var documents: [Data] { lock.lock(); defer { lock.unlock() }; return inputs }
     func failNext(_ n: Int) { lock.lock(); failuresLeft = n; lock.unlock() }
 
     func rendererVersion() async throws -> String { version }
 
     /// Zählt den Aufruf; `true`, wenn er scheitern soll (synchron, wegen der Sperre).
-    private func register(_ layout: InvoiceRenderLayout, _ attachment: Data?) -> Bool {
+    private func register(_ document: Data, _ layout: InvoiceRenderLayout, _ attachment: Data?) -> Bool {
         lock.lock(); defer { lock.unlock() }
         calls += 1
         used.append(layout)
         attached.append(attachment)
+        inputs.append(document)
         guard failuresLeft > 0 else { return false }
         failuresLeft -= 1
         return true
@@ -49,7 +53,7 @@ final class FakeRenderer: InvoiceRendering, @unchecked Sendable {
 
     /// Bytes nennen Beleg, Layout, Parameter und Logo (WP-R6d): so prüfen die Tests, womit gerendert wurde.
     func render(_ documentJSON: Data, layout: InvoiceRenderLayout, attachment: InvoiceRenderAttachment?) async throws -> Data {
-        let fail = register(layout, attachment?.xml)
+        let fail = register(documentJSON, layout, attachment?.xml)
         if delay > .zero { try await Task.sleep(for: delay) }
         if fail { throw InvoiceRenderError.failed(tool: "typst", exitCode: 1, diagnostics: "geheimer Belegtext") }
         let doc = (try? JSONSerialization.jsonObject(with: documentJSON)) as? [String: Any]
@@ -93,7 +97,7 @@ class InvoiceRenderTestBase: InvoiceTestBase {
     }
 
     func draftBody(_ s: Setup) -> [String: Any] {
-        ["document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
+        ["document_type_id": s.typeID, "contact_id": s.contact, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
          "lines": [["kind": "item", "description": "Beratung", "quantity": "3", "unit_price": "49.99", "tax_rate": "19"]]]
     }
 
@@ -228,7 +232,7 @@ final class InvoiceRenderJobTests: InvoiceRenderTestBase {
         try await aEq(try await count("files", where: "content_type = 'application/pdf'"), 1)
         try await aEq(try await value("SELECT count(DISTINCT sha256)::bigint AS v FROM object_chunks", as: Int64.self), 1)
         XCTAssertGreaterThanOrEqual(renderer.callCount, 1)
-        XCTAssertEqual(rows.first?.layoutKey, "standard"); XCTAssertEqual(rows.first?.layoutVersion, 1); XCTAssertEqual(rows.first?.rendererVersion, "fake 1.0")
+        XCTAssertEqual(rows.first?.layoutKey, "standard"); XCTAssertEqual(rows.first?.layoutVersion, InvoiceStandardLayout.version); XCTAssertEqual(rows.first?.rendererVersion, "fake 1.0")
         let hash = try await value("SELECT content_hash AS v FROM invoice_documents WHERE id = '\(id)'", as: String.self)
         XCTAssertEqual(rows.first?.inputHash, hash, "Inhalt-Hash der Eingabe = eingefrorener Belegstand")
     }

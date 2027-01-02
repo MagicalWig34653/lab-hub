@@ -39,14 +39,14 @@ x-backend: &backend
     DMS_DEFAULT_RETENTION_YEARS: ${DMS_DEFAULT_RETENTION_YEARS:-}
     DMS_TENANT_QUOTA_BYTES: ${DMS_TENANT_QUOTA_BYTES:-}
     DMS_IMPORT_HOST_ALLOWLIST: ${DMS_IMPORT_HOST_ALLOWLIST:-}
-    DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-false}
-    WEBHOOK_ALLOW_INTERNAL_TARGETS: ${WEBHOOK_ALLOW_INTERNAL_TARGETS:-false}
+    DMS_ALLOW_INTERNAL_TARGETS: ${DMS_ALLOW_INTERNAL_TARGETS:-}
+    WEBHOOK_ALLOW_INTERNAL_TARGETS: ${WEBHOOK_ALLOW_INTERNAL_TARGETS:-}
     DMS_MAIL_HOST_ALLOWLIST: ${DMS_MAIL_HOST_ALLOWLIST:-}
     DMS_MAIL_PORT_ALLOWLIST: ${DMS_MAIL_PORT_ALLOWLIST:-}
     DMS_OCR_ENABLED: ${DMS_OCR_ENABLED:-true}
   secrets: [db_password, secret_key, setup_token]
+  # /tmp: each service mounts it under `volumes` in the long form. `docker stack deploy` drops the short form `tmpfs:`.
   read_only: true
-  tmpfs: [/tmp]
 # Shared deploy settings (backend-pinned in stack.pinned.yaml repeats them).
 x-backend-deploy: &backend-deploy
   resources:
@@ -71,6 +71,7 @@ services:
     command: [serve, --env, production, --hostname, 0.0.0.0, --port, '8080']
     volumes:
       - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects
+      - { type: tmpfs, target: /tmp }
     configs:
       - source: healthcheck
         target: /healthcheck.sh

@@ -102,10 +102,26 @@ struct InvoiceLayoutParams: Equatable, Sendable {
 
     /// Namen in `{{…}}`, die keine bekannten Platzhalter sind.
     static func unknownPlaceholders(_ text: String) -> [String] {
-        guard let re = try? NSRegularExpression(pattern: "\\{\\{\\s*([^}]*?)\\s*\\}\\}") else { return [] }
-        return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { m in
-            Range(m.range(at: 1), in: text).map { String(text[$0]) }
-        }.filter { !placeholders.contains($0) }
+        var unknown: [String] = []
+        var searchStart = text.startIndex
+        while let open = text.range(of: "{{", range: searchStart..<text.endIndex) {
+            let contentStart = open.upperBound
+            guard let close = text.range(of: "}}", range: contentStart..<text.endIndex) else {
+                searchStart = contentStart
+                continue
+            }
+            let content = text[contentStart..<close.lowerBound]
+            if content.contains("}"), let nestedOpen = text.range(of: "{{", range: contentStart..<close.lowerBound) {
+                searchStart = nestedOpen.lowerBound
+                continue
+            }
+            if !content.contains("}") {
+                let name = content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !placeholders.contains(name) { unknown.append(name) }
+            }
+            searchStart = close.upperBound
+        }
+        return unknown
     }
 
     /// Ersetzt `{{name}}` durch die Werte (in Swift, nie in Typst); unbekannte Namen gibt es nach `parse` nicht.
@@ -146,6 +162,12 @@ struct InvoiceRenderLayout: Sendable {
     let params: InvoiceLayoutParams?
     let logo: Data?
     let logoType: String?
+    /// Schema 2: imported positional layout with its pictures and uploaded fonts by SHA-256.
+    var positional: InvoicePositionalLayout?
+    var assets: [String: Asset] = [:]
+    /// The logo of the standard layout stands beside the letterhead instead of above it (`InvoiceStandardLayout`).
+    var logoBeside = false
+    struct Asset: Sendable { let contentType: String; let data: Data }
 
     init(key: String, version: Int, params: InvoiceLayoutParams?, logo: Data? = nil, logoType: String? = nil) {
         self.key = key; self.version = version; self.params = params; self.logo = logo; self.logoType = logoType
@@ -162,9 +184,12 @@ struct InvoiceRenderLayout: Sendable {
 /// Prüfung hochgeladener Logos: nur PNG und JPEG, Bytes passend zum angegebenen Typ, Größe und Pixelmaße begrenzt. Das Bild wird hier nicht dekodiert;
 /// das tut Typst im Worker in einem eigenen Prozess mit Speicher- und Zeitlimit (die Maßgrenze begrenzt den Speicher beim Dekodieren).
 enum InvoiceLogo {
-    static let maxBytes = 512 * 1024
-    static let maxPixels = 2000
+    /// A letterhead logo comes in print resolution (the first real one has 1772 × 998 pixels).
+    static let maxBytes = 4 * 1024 * 1024
+    static let maxPixels = 6000
     static let types = ["image/png", "image/jpeg"]
+    /// Width on the standard layout; the template also limits the height, so a tall logo gets narrower.
+    static let standardWidthMM = 60
 
     struct Info: Equatable { let contentType: String; let width: Int; let height: Int }
 
@@ -174,12 +199,12 @@ enum InvoiceLogo {
         return nil
     }
 
-    /// `contentType` ist der angegebene Typ (schon auf `types` geprüft). Fehler: 422 Feld `logo` mit `type_mismatch`, `invalid` oder `dimensions`.
+    /// `contentType` ist der angegebene Typ (schon auf `types` geprüft). Fehler: 422 Feld `logo` mit `type_mismatch`, `invalid`, `cmyk` oder `dimensions`.
     static func inspect(_ data: Data, contentType: String) throws -> Info {
         let d = [UInt8](data)
         guard !d.isEmpty else { throw InvoiceError.invalid("logo", "invalid") }
         guard detect(d) == contentType else { throw InvoiceError.invalid("logo", "type_mismatch") }
-        guard let (w, h) = contentType == "image/png" ? png(d) : jpeg(d) else { throw InvoiceError.invalid("logo", "invalid") }
+        guard let (w, h) = contentType == "image/png" ? png(d) : try jpeg(d) else { throw InvoiceError.invalid("logo", "invalid") }
         guard (1...maxPixels).contains(w), (1...maxPixels).contains(h) else { throw InvoiceError.invalid("logo", "dimensions") }
         return Info(contentType: contentType, width: w, height: h)
     }
@@ -206,10 +231,11 @@ enum InvoiceLogo {
         return nil
     }
 
-    /// JPEG: Segmente ab SOI bis zum ersten SOF (Maße); Datei muss mit EOI enden.
-    static func jpeg(_ d: [UInt8]) -> (Int, Int)? {
+    /// JPEG: segments from SOI to the first SOS, one SOF with the size before it, EOI at the end. Only what the renderer can print: baseline, extended and
+    /// progressive with 8 bits, grey or three colours. CMYK (common for print files) has no place in PDF/A without a colour profile and is refused by name.
+    static func jpeg(_ d: [UInt8]) throws -> (Int, Int)? {
         guard d.count >= 4, d[d.count - 2] == 0xFF, d[d.count - 1] == 0xD9 else { return nil }
-        var i = 2
+        var i = 2, size: (Int, Int)?
         while i + 4 <= d.count {
             guard d[i] == 0xFF else { return nil }
             let marker = d[i + 1]
@@ -217,10 +243,13 @@ enum InvoiceLogo {
             let length = Int(d[i + 2]) << 8 | Int(d[i + 3])
             guard length >= 2, i + 2 + length <= d.count else { return nil }
             if [0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF].contains(marker) {
-                guard length >= 7 else { return nil }
-                return (Int(d[i + 7]) << 8 | Int(d[i + 8]), Int(d[i + 5]) << 8 | Int(d[i + 6]))
+                guard size == nil, length >= 8, marker <= 0xC2, d[i + 4] == 8 else { return nil }
+                guard d[i + 9] != 4 else { throw InvoiceError.invalid("logo", "cmyk") }
+                guard d[i + 9] == 1 || d[i + 9] == 3 else { return nil }
+                size = (Int(d[i + 7]) << 8 | Int(d[i + 8]), Int(d[i + 5]) << 8 | Int(d[i + 6]))
             }
-            if marker == 0xDA || marker == 0xD9 { return nil }
+            if marker == 0xDA { return size }
+            if marker == 0xD9 { return nil }
             i += 2 + length
         }
         return nil

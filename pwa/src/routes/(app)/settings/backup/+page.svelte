@@ -191,7 +191,7 @@
 							{status.last_success_at ? t('bkset.last', { time: formatDateTime(status.last_success_at, i18n.locale) }) : t('bkset.none')}
 							{#if status.last_success_at && without}{t('bkset.without', { parts: without })}{/if}
 						</p>
-						{#if status.state === 'failed' && status.failure !== 'upload' && status.last_failure_at}
+						{#if status.state === 'failed' && status.failure !== 'upload' && status.failure !== 'space' && status.last_failure_at}
 							<p class="text-destructive">{t(status.failure === 'verify' ? 'backup.failedVerify' : 'backup.failedWrite', { time: formatDateTime(status.last_failure_at, i18n.locale) })}</p>
 						{/if}
 						{#if status.running}
@@ -301,7 +301,7 @@
 						</label>
 					{/if}
 
-					<p class="text-muted-foreground text-xs">{t('bkset.note')}</p>
+					<p class="text-muted-foreground text-xs" data-testid="backup-note">{t('bkset.note')}</p>
 					{#if saveError}<p role="alert" class="text-destructive text-sm" data-testid="backup-save-error">{saveError}</p>{/if}
 					<div class="flex flex-wrap items-center gap-3">
 						<Button working={saving} failed={!!saveError || fieldErrors.length > 0} type="submit" variant={dirty ? 'default' : 'outline'} disabled={saving} data-testid="backup-save">{t('bkset.save')}</Button>

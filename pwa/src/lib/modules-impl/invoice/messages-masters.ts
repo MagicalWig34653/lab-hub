@@ -63,8 +63,15 @@ export const mastersDe = {
 		'Diese Serie hat schon Nummern vergeben. Das Muster bleibt fest und die Serie lässt sich nicht löschen, damit keine Nummer doppelt vorkommt oder fehlt. Für ein neues Muster lege eine neue Serie an.',
 	'invoice.masters.series.startLocked':
 		'Für diese Serie ist die erste Nummer schon festgelegt. Das Muster bleibt deshalb fest, und die Serie lässt sich nicht löschen. Für ein neues Muster lege eine neue Serie an.',
-	'invoice.masters.series.start': 'Erste Nummer',
-	'invoice.masters.series.startHelp': 'Nur beim Anlegen. Beim Wechsel aus einem anderen Programm hier die nächste freie Nummer eintragen. Ab einer ersten Nummer über 1 bleibt das Muster fest, und die Serie lässt sich nicht mehr löschen, nur noch auf inaktiv setzen.',
+	'invoice.masters.series.start.continuous': 'Erste Nummer',
+	'invoice.masters.series.start.per_year': 'Erste Nummer in jedem Jahr',
+	'invoice.masters.series.start.per_month': 'Erste Nummer in jedem Monat',
+	'invoice.masters.series.startHelp.continuous': 'Beim Wechsel aus einem anderen Programm hier die nächste freie Nummer eintragen. Ab einer ersten Nummer über 1 bleibt das Muster fest, und die Serie lässt sich nicht mehr löschen, nur noch auf inaktiv setzen.',
+	'invoice.masters.series.startHelp.period': 'Damit beginnt die Zählung jedes Mal neu. Ab einer ersten Nummer über 1 bleibt das Muster fest, und die Serie lässt sich nicht mehr löschen, nur noch auf inaktiv setzen.',
+	'invoice.masters.series.startHelp.edit': 'Gilt ab dem nächsten Neubeginn. Wo schon gezählt wird, geht es ohne Lücke weiter.',
+	'invoice.masters.series.next.per_year': 'Nächste Nummer in diesem Jahr',
+	'invoice.masters.series.next.per_month': 'Nächste Nummer in diesem Monat',
+	'invoice.masters.series.nextHelp': 'Nur beim Wechsel aus einem anderen Programm: die nächste freie Nummer. Sonst leer lassen.',
 	'invoice.masters.series.example': 'Nächste Nummer',
 	'invoice.masters.series.exampleUnknown': 'Erst am Beleg bekannt (Kunden-, Projekt- oder Kürzelwert).',
 	'invoice.masters.series.activeLabel': 'Aktiv (für Belegtypen wählbar)',
@@ -114,11 +121,6 @@ export const mastersDe = {
 	'invoice.setup.calloutReadonly': 'Es sind noch keine Belegtypen eingerichtet. Bitte die Buchhaltung oder den Inhaber, sie anzulegen.',
 	'invoice.setup.link': 'Belegtypen einrichten',
 	'invoice.form.type': 'Belegtyp',
-	'invoice.form.noContacts.title': 'Noch keine Kunden',
-	'invoice.form.noContacts.text':
-		'Ein Beleg braucht einen Kunden. Kunden lassen sich in LAB hub noch nicht anlegen, eine eigene Seite dafür folgt. Bis dahin kann sie nur die Administration über die Schnittstelle (API) anlegen.',
-	'invoice.detail.missingSender':
-		'Zum Abschließen fehlen die Absenderdaten (Name und Anschrift deiner Firma). Sie lassen sich in LAB hub noch nicht eintragen, eine eigene Seite dafür folgt. Bis dahin trägt sie die Administration über die Schnittstelle (API) ein.'
 };
 
 export const mastersEn: Record<keyof typeof mastersDe, string> = {
@@ -185,8 +187,15 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 		'This series has issued numbers already. The pattern stays fixed so that all numbers remain unique and without gaps, and the series cannot be deleted. Create a new series for a new pattern.',
 	'invoice.masters.series.startLocked':
 		'The first number of this series is set already. The pattern therefore stays fixed, and the series cannot be deleted. Create a new series for a new pattern.',
-	'invoice.masters.series.start': 'First number',
-	'invoice.masters.series.startHelp': 'Only when creating. When moving from another program, enter the next free number here. With a first number above 1 the pattern stays fixed and the series can no longer be deleted, only set inactive.',
+	'invoice.masters.series.start.continuous': 'First number',
+	'invoice.masters.series.start.per_year': 'First number of every year',
+	'invoice.masters.series.start.per_month': 'First number of every month',
+	'invoice.masters.series.startHelp.continuous': 'When moving from another program, enter the next free number here. With a first number above 1 the pattern stays fixed and the series can no longer be deleted, only set inactive.',
+	'invoice.masters.series.startHelp.period': 'Every new count begins with it. With a first number above 1 the pattern stays fixed and the series can no longer be deleted, only set inactive.',
+	'invoice.masters.series.startHelp.edit': 'Applies from the next new count. Where counting has begun, it goes on without a gap.',
+	'invoice.masters.series.next.per_year': 'Next number this year',
+	'invoice.masters.series.next.per_month': 'Next number this month',
+	'invoice.masters.series.nextHelp': 'Only when moving from another program: the next free number. Otherwise leave it empty.',
 	'invoice.masters.series.example': 'Next number',
 	'invoice.masters.series.exampleUnknown': 'Known on the document (customer, project or abbreviation value).',
 	'invoice.masters.series.activeLabel': 'Active (selectable for document types)',
@@ -236,9 +245,4 @@ export const mastersEn: Record<keyof typeof mastersDe, string> = {
 	'invoice.setup.calloutReadonly': 'No document types are set up yet. Ask an accountant or the owner to create them.',
 	'invoice.setup.link': 'Set up document types',
 	'invoice.form.type': 'Document type',
-	'invoice.form.noContacts.title': 'No customers yet',
-	'invoice.form.noContacts.text':
-		'A document needs a customer. Customers cannot be created in LAB hub yet, a page for them will follow. Until then only the administration can create them through the interface (API).',
-	'invoice.detail.missingSender':
-		'Finalizing needs the sender data (name and address of your company). They cannot be entered in LAB hub yet, a page for them will follow. Until then the administration enters them through the interface (API).'
 };

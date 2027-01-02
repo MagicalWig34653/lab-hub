@@ -19,6 +19,8 @@ struct DMSExportParams: Content, Sendable {
     var date_to: String?
     var document_type_id: UUID?
     var advisor_year: Int?
+
+    var isPartial: Bool { document_ids != nil || date_from != nil || date_to != nil || document_type_id != nil }
 }
 
 struct DMSExportOut: Content, Sendable {
@@ -41,7 +43,6 @@ enum DMSExport {
     static let kind = "dms.export"
     static let advisorKind = "dms.advisor_export"
     static let maxAttempts = 3
-    static let maxDocuments = 20_000
     static let format = "labhub-dms-export/1"
 
     private struct Supplement: Decodable { let report_files: [String: Data]? }
@@ -54,7 +55,7 @@ enum DMSExport {
         var p = params
         p.advisor_year = reportYear
         if let ids = p.document_ids {
-            guard (!ids.isEmpty || reportYear != nil), ids.count <= maxDocuments else { throw DMSError.invalid("document_ids") }
+            guard !ids.isEmpty || reportYear != nil else { throw DMSError.invalid("document_ids") }
             p.document_ids = Array(Set(ids)).sorted { $0.uuidString < $1.uuidString }
         }
         if let d = p.date_from { p.date_from = try DMSError.date(d, "date_from") }
@@ -123,7 +124,7 @@ enum DMSExport {
         }
     }
 
-    private struct DocRow { let id: UUID; let title: String; let docDate: String?; let typeName: String?; let asn: Int64? }
+    private struct DocRow { let id: UUID; let title: String; let docDate: String?; let typeName: String?; let asn: Int64?; let folder: UUID? }
     private struct FileRow { let doc: DocRow; let role: String; let sha256: String; let size: Int64; let mime: String; let path: String }
 
     /// Release frozen report data if a worker died before it could finish the export.
@@ -157,17 +158,17 @@ enum DMSExport {
         let createdAt = try row.decode(column: "created_at", as: Date.self)
 
         let docs = try await s.raw("""
-            SELECT d.id, d.title, d.doc_date::text AS doc_date, t.name AS type_name, d.asn FROM dms_documents d
+            SELECT d.id, d.title, d.doc_date::text AS doc_date, t.name AS type_name, d.asn, d.folder_id FROM dms_documents d
             LEFT JOIN dms_document_types t ON t.tenant_id = d.tenant_id AND t.id = d.document_type_id
             WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL
               AND (\(bind: params.document_ids)::uuid[] IS NULL OR d.id = ANY(\(bind: params.document_ids)::uuid[]))
               AND (\(bind: params.document_type_id)::uuid IS NULL OR d.document_type_id = \(bind: params.document_type_id)::uuid)
               AND (\(bind: params.date_from)::text IS NULL OR COALESCE(d.doc_date, (d.received_at AT TIME ZONE 'UTC')::date) >= \(bind: params.date_from)::text::date)
               AND (\(bind: params.date_to)::text IS NULL OR COALESCE(d.doc_date, (d.received_at AT TIME ZONE 'UTC')::date) <= \(bind: params.date_to)::text::date)
-            ORDER BY d.asn NULLS LAST, d.created_at, d.id LIMIT \(bind: maxDocuments + 1)
+            ORDER BY d.asn NULLS LAST, d.created_at, d.id
             """).all().map { DocRow(id: try $0.decode(column: "id", as: UUID.self), title: try $0.decode(column: "title", as: String.self), docDate: try $0.decode(column: "doc_date", as: String?.self),
-                                    typeName: try $0.decode(column: "type_name", as: String?.self), asn: try $0.decode(column: "asn", as: Int64?.self)) }
-        if docs.count > maxDocuments { try await fail(id, tenant: tenant, code: "export_too_large", on: s); throw PermanentJobError(code: "export_too_large") }
+                                    typeName: try $0.decode(column: "type_name", as: String?.self), asn: try $0.decode(column: "asn", as: Int64?.self), folder: try $0.decode(column: "folder_id", as: UUID?.self)) }
+        let tree = try await DMSFolders.tree(tenant: tenant, on: s)
 
         let workDir = URL(fileURLWithPath: tempRoot, isDirectory: true).appendingPathComponent("lh-export-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -208,15 +209,20 @@ enum DMSExport {
                     written.append(FileRow(doc: doc, role: role, sha256: sha, size: size, mime: mime, path: path))
                 }
             }
-            let index = indexCSV(written)
+            let index = indexCSV(written, tree: tree)
             let idx = try await zip.add(name: "index.csv", data: index)
             let chain = try await DMSAuditChain.verify(tenant: tenant, on: s)
-            var supplements: [(path: String, sha256: String, size: Int64)] = []
+            var supplements: [(path: String, sha256: String, size: Int64, role: String)] = []
+            // Card 02AB965A: a full export has the whole tree, a partial one only the folders of its documents.
+            if let folders = try foldersJSON(tree, used: params.isPartial ? Set(docs.compactMap(\.folder)) : nil) {
+                let entry = try await zip.add(name: "folders.json", data: folders)
+                supplements.append(("folders.json", entry.sha256, entry.size, "folders"))
+            }
             for name in reportFiles.keys.sorted() {
                 guard name != "index.csv", name.range(of: "^[a-z0-9_-]+\\.csv$", options: .regularExpression) != nil,
                       let data = reportFiles[name] else { throw PermanentJobError(code: "payload_invalid") }
                 let entry = try await zip.add(name: name, data: data)
-                supplements.append((name, entry.sha256, entry.size))
+                supplements.append((name, entry.sha256, entry.size, "report"))
             }
             let manifest = try manifestJSON(tenant: tenant, createdAt: createdAt, files: written, index: idx, supplements: supplements, chain: chain)
             manifestSHA = SHA256.hash(data: manifest).hexString
@@ -271,16 +277,28 @@ enum DMSExport {
         return mapped.isEmpty ? "dokument" : String(mapped.prefix(80))
     }
 
-    private static func indexCSV(_ files: [FileRow]) -> Data {
-        let header = ["document_id", "asn", "title", "doc_date", "document_type", "role", "path", "sha256", "size_bytes", "mime"]
+    private static func indexCSV(_ files: [FileRow], tree: DMSFolders.Tree) -> Data {
+        let header = ["document_id", "asn", "title", "doc_date", "document_type", "role", "path", "sha256", "size_bytes", "mime", "folder"]
         let rows = files.map { f in
             [f.doc.id.uuidString.lowercased(), f.doc.asn.map(String.init) ?? "", HubCSV.text(f.doc.title), f.doc.docDate ?? "",
-             HubCSV.text(f.doc.typeName), f.role, HubCSV.text(f.path), f.sha256, String(f.size), f.mime]
+             HubCSV.text(f.doc.typeName), f.role, HubCSV.text(f.path), f.sha256, String(f.size), f.mime, HubCSV.text(f.doc.folder.map(tree.path) ?? "")]
         }
         return HubCSV.data([header] + rows)
     }
 
-    private static func manifestJSON(tenant: UUID, createdAt: Date, files: [FileRow], index: (sha256: String, size: Int64), supplements: [(path: String, sha256: String, size: Int64)], chain: DMSChainReport) throws -> Data {
+    /// Parents first. `used`: only these folders and the way up to them. Nothing to tell: no file.
+    private static func foldersJSON(_ tree: DMSFolders.Tree, used: Set<UUID>?) throws -> Data? {
+        struct Entry: Encodable { let id: String; let name: String; let parent_id: String? }
+        let parents = Dictionary(uniqueKeysWithValues: tree.ordered.map { ($0.id, $0.parent) })
+        var needed = Set<UUID>()
+        for start in used ?? Set(parents.keys) { var next: UUID? = start; while let id = next, needed.insert(id).inserted { next = parents[id] ?? nil } }
+        let rows = tree.ordered.filter { needed.contains($0.id) }.map { Entry(id: $0.id.uuidString.lowercased(), name: $0.name, parent_id: $0.parent?.uuidString.lowercased()) }
+        guard !rows.isEmpty else { return nil }
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .prettyPrinted]
+        return try e.encode(rows)
+    }
+
+    private static func manifestJSON(tenant: UUID, createdAt: Date, files: [FileRow], index: (sha256: String, size: Int64), supplements: [(path: String, sha256: String, size: Int64, role: String)], chain: DMSChainReport) throws -> Data {
         struct Entry: Encodable { let path: String; let sha256: String; let size_bytes: Int64; let role: String; let document_id: String? }
         struct Chain: Encodable { let entries: Int64; let ok: Bool; let head: String }
         struct Manifest: Encodable {
@@ -288,7 +306,7 @@ enum DMSExport {
         }
         var entries = files.map { Entry(path: $0.path, sha256: $0.sha256, size_bytes: $0.size, role: $0.role, document_id: $0.doc.id.uuidString.lowercased()) }
         entries.append(Entry(path: "index.csv", sha256: index.sha256, size_bytes: index.size, role: "index", document_id: nil))
-        entries += supplements.map { Entry(path: $0.path, sha256: $0.sha256, size_bytes: $0.size, role: "report", document_id: nil) }
+        entries += supplements.map { Entry(path: $0.path, sha256: $0.sha256, size_bytes: $0.size, role: $0.role, document_id: nil) }
         let m = Manifest(format: format, tenant_id: tenant.uuidString.lowercased(), created_at: iso(createdAt), hash_algorithm: "SHA-256",
                          note: "Prüfzugriff auf den Dokumentenbestand. Keine Aussage zur Konformität mit steuerrechtlichen Vorgaben (GoBD-orientiert).",
                          audit_chain: .init(entries: chain.entries, ok: chain.ok, head: chain.head), files: entries)

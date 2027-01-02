@@ -2,6 +2,24 @@
 
 Stand: 04.12.2026 (WP-H1: F-03 als offene Rechtsfrage, Inventar, Lizenzprüfung mit Test in der CI). Das SPDX-Inventar aller Abhängigkeiten und die SBOM stehen im Abschnitt „SPDX-Inventar und SBOM“ am Ende; die übrigen Abschnitte sind die Prüfbefunde der einzelnen WPs. Keine Rechtsberatung; die Rechtsfrage ist **nicht abschließend geklärt**.
 
+## Images sind öffentlich (Stand 31.12.2026, keine Rechtsberatung)
+
+Die Images `ghcr.io/<owner>/lab-hub` (API mit PWA) und `…-worker` sind öffentlich. Jedes Image bringt unter `/usr/share/doc/lab-hub/` mit:
+
+| Datei | Inhalt | entsteht |
+| --- | --- | --- |
+| `LICENSE` | AGPL-3.0 (lab-hub) | Repo |
+| `legal/THIRD-PARTY-LICENSES.txt` | alle Lizenz- und NOTICE-Dateien der SwiftPM-Pakete, im API-Image auch der npm-Pakete | im Build (`scripts/collect-licenses.mjs`) |
+| `legal/third-party/swift/`, `legal/third-party/icu/` | statisch gelinkte Swift-Laufzeit und ICU | Build bzw. Repo |
+| `legal/packages.tsv` | alle installierten Ubuntu-Pakete mit Version, Quellpaket und Archiv-Adresse | im Build (`scripts/image-package-list.sh`) |
+| `legal/SOURCE.md` | Quellhinweis | Repo |
+
+- **Der Build bricht ab**, wenn einem SwiftPM- oder npm-Paket der Lizenztext fehlt, ein Ubuntu-Paket keine `copyright`-Datei hat oder sich die ICU-Hauptversion ändert. Optionale npm-Pakete (native Programme der Build-Werkzeuge) gelangen nicht ins Image und zählen nicht mit.
+- npm-Pakete ohne eigene Lizenzdatei: Text unter `legal/npm-texts/<name>.txt` (aus dem Upstream-Repository; `is-reference` und `locate-character` haben auch dort keine, dort steht der MIT-Standardtext mit Verweis auf `package.json`).
+- **Release:** `lab-hub-licenses-<tag>.tar.gz` enthält diese Dateien aus beiden Images je Architektur (`scripts/export-image-licenses.sh`).
+- Prüfung: `scripts/image-licenses-smoke.sh` in der CI (beide Architekturen), `scripts/collect-licenses.test.mjs`.
+- Ältere Sätze weiter unten, nach denen eine Weitergabe der Hub-Images noch nicht erfolgt ist, sind damit überholt. Die Scan-Bridge bleibt unveröffentlicht.
+
 ## F-03 BoringSSL: offene Rechtsfrage (WP-H1, Stand 04.12.2026)
 
 > **Offene Rechtsfrage, keine Rechtsberatung, keine rechtliche Freigabe.** Dieser Abschnitt hält nur technische Befunde und ihre Quellen fest. Ob die Lizenzlage für Betrieb und Weitergabe des Hubs (AGPL-3.0-only) ausreicht, ist **nicht abschließend bewertet**; das entscheidet der Nutzer, im Zweifel nach Rücksprache mit einer Fachperson (`OFFENE-FRAGEN.md` im Quell-Repository F-03).
@@ -107,7 +125,7 @@ Geprüft anhand der Paketangaben (`dpkg-query`, `/usr/share/doc/<paket>/copyrigh
 | `qpdf` 11.9 | Apache-2.0 | Abhängigkeit von ocrmypdf/pikepdf (Prozess/Bibliothek innerhalb von ocrmypdf) |
 | Python-Bibliotheken von ocrmypdf (u. a. `pikepdf` MPL-2.0, `img2pdf` LGPL-3.0-or-later, `Pillow` HPND, `pdfminer.six` MIT) | siehe links | Laufen im Python-Prozess von ocrmypdf; vom Hub nicht gelinkt |
 
-Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0), Poppler (GPL) und die übrigen Pakete werden als Binärpakete der Distribution ausgeliefert; die Quellen stammen aus den Ubuntu-Quellpaketen (`apt-get source <paket>`), der Lizenztext liegt im Image unter `/usr/share/doc/<paket>/copyright`. Bei eigenem Hosting ohne Weitergabe entsteht keine zusätzliche Pflicht über die AGPL-Netzwerkklausel des Hubs hinaus. **Offen:** Bestätigung durch den Nutzer/Juristen, SBOM mit WP-H1, Quellangebot-Text für ein veröffentlichtes Image.
+Pflichten bei **Weitergabe** des Worker-Images (Registry): Ghostscript (AGPL-3.0), Poppler (GPL) und die übrigen Pakete werden als Binärpakete der Distribution ausgeliefert; die Quellen stammen aus den Ubuntu-Quellpaketen (`apt-get source <paket>`), der Lizenztext liegt im Image unter `/usr/share/doc/<paket>/copyright`. Bei eigenem Hosting ohne Weitergabe entsteht keine zusätzliche Pflicht über die AGPL-Netzwerkklausel des Hubs hinaus. Paketliste und Quellhinweis liegen im Image (Abschnitt „Images sind öffentlich“). **Offen:** Bestätigung durch den Nutzer/Juristen.
 
 ## `openssh-client` im API-Image (Karte 2EB68EE8, 18.12.2026, keine Rechtsberatung)
 
@@ -154,10 +172,13 @@ Nur das Worker-Image enthält sie (`Dockerfile.worker`, Stufen `worker-tools`, `
 | Typst 0.15.1 | Image `ghcr.io/typst/typst:0.15.1@sha256:032e2922…c422f` (Index-Digest amd64 und arm64); Binary `/bin/typst` | Apache-2.0 | Statisch gelinkt; `legal/third-party/typst/LICENSE` und `NOTICE` (Archiv der Version 0.15.1, wörtlich). Das NOTICE nennt Drittcode unter MIT und der LLVM-Ausnahme. Neue Typst-Version = neue PDF-Bytes: Referenzen und Pins gemeinsam ändern. |
 | typst-assets 0.15.1 | im Typst-Binary eingebettet | Libertinus Serif OFL-1.1; New Computer Modern GUST Font License; DejaVu Sans Mono Bitstream Vera / gemeinfrei; ICC-Profile CC0-1.0 | `legal/third-party/typst-assets/LICENSE` und `NOTICE` (Tag v0.15.1, wörtlich). Eingebettete Schriften bleiben aktiv (Rückfallschriften für fehlende Zeichen); Systemschriften werden mit `--ignore-system-fonts` ignoriert. |
 | Inter 4.1 | `Inter-4.1.zip` von `github.com/rsms/inter` (SHA-256 `9883fdd4…6b11e`, im Dockerfile mit `--checksum` geprüft); genutzt: `Inter-Regular.ttf`, `Inter-Bold.ttf` | OFL-1.1 | Eigene Schrift der Standardlayouts; in PDFs als Teilmenge eingebettet. Die OFL erlaubt Einbettung; der Schriftname bleibt unverändert, die Schrift wird nicht einzeln verkauft. `legal/third-party/inter/LICENSE.txt`. (Die PWA nutzt Inter über `@fontsource-variable/inter`, siehe WP-F1.) |
+| Nunito Sans 3.101 (Stand `058bd7a`) | fünf Schnitte von `github.com/googlefonts/NunitoSans`, je Datei mit Prüfsumme im Dockerfile | OFL-1.1 | Ersatzschrift für Briefkopf und Fußzeile importierter Layouts (29.12.2026). Server und Einbettung in PDF erlaubt, auch geschäftlich. `legal/third-party/nunito-sans/OFL.txt`. |
+| Roboto 3.012 | `Roboto_v3.012.zip` von `github.com/googlefonts/roboto-3-classic` (SHA-256 `fda623da…cbc2d`); fünf Schnitte aus `android/static` | OFL-1.1 | Ersatzschrift für den Fließtext importierter Layouts. `legal/third-party/roboto/OFL.txt`. |
+| Liberation Sans 2.1.5 | `liberation-fonts-ttf-2.1.5.tar.gz` (SHA-256 `7191c669…f25d0`); Regular und Bold | OFL-1.1 (geschützter Name „Liberation“) | Gleiche Maße wie Helvetica, für fette Zeilen und einfache Helvetica. `legal/third-party/liberation-fonts/LICENSE`. |
 | qpdf 11.9 | Ubuntu-24.04-Paket (WP-O2) | Apache-2.0 | Neu genutzt für den Factur-X-Metadatenschritt (`--update-from-json`), weiter als eigener Prozess. |
 | veraPDF 1.30.4 | Image `verapdf/cli:v1.30.4@sha256:3252b493…c28c0` | GPL-3.0+ / MPL-2.0 | Nur Prüfwerkzeug in Tests und CI (`scripts/verapdf-check.sh`), nicht im Produkt oder in einem Image des Hubs. |
 
-Pflichten bei **Weitergabe** des Worker-Images: die Lizenztexte reisen mit (`/usr/share/doc/lab-hub/legal/`); Typst steht unter Apache-2.0 (kein Quellangebot nötig), die OFL-Schriften dürfen mit dem Programm weitergegeben werden. Offen wie bei WP-O2: Bestätigung durch den Nutzer/Juristen, SBOM-Erweiterung um Image-Pakete.
+Pflichten bei **Weitergabe** des Worker-Images: die Lizenztexte reisen mit (`/usr/share/doc/lab-hub/legal/`); Typst steht unter Apache-2.0 (kein Quellangebot nötig), die OFL-Schriften dürfen mit dem Programm weitergegeben werden. Hochgeladene Schriften einer Firma liegen nur in deren Objektspeicher, nie im Repo oder Image; ob ihre Lizenz Server und PDF erlaubt, verantwortet die Firma (Adobe Fonts erlaubt es nicht). Offen wie bei WP-O2: Bestätigung durch den Nutzer/Juristen.
 
 ## Scan-Bridge (WP-BR2, 04.12.2026, keine Rechtsberatung)
 
@@ -287,7 +308,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | @polka/url | 1.0.0-next.29 | MIT |
 | @redocly/ajv | 8.11.2 | MIT |
 | @redocly/config | 0.22.0 | MIT |
-| @redocly/openapi-core | 1.34.24 | MIT |
+| @redocly/openapi-core | 1.34.25 | MIT |
 | @rolldown/binding-android-arm-eabi | 1.2.19 | MIT |
 | @rolldown/binding-android-arm64 | 1.2.19 | MIT |
 | @rolldown/binding-darwin-arm64 | 1.2.19 | MIT |
@@ -395,7 +416,7 @@ Eigenes Image `bridge/Dockerfile` (Basis `ubuntu:24.04`, gebaut für linux/amd64
 | jiti | 2.7.0 | MIT |
 | js-levenshtein | 1.1.6 | MIT |
 | js-tokens | 4.0.0 | MIT |
-| js-yaml | 4.3.2 | MIT |
+| js-yaml | 4.3.3 | MIT |
 | jsdom | 30.1.3 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | lightningcss | 1.33.0 | MPL-2.0 |

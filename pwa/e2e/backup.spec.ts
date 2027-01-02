@@ -2,7 +2,7 @@ import { expect, test } from './systemprotokolle';
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { chmodSync, openSync, readdirSync } from 'node:fs';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
 // Card 2EB68EE8 (review 18.12.): target, content and "back up now" in the PWA against the real backend, database, backup
@@ -15,7 +15,7 @@ const shots = process.env.E2E_SHOTS;
 
 test.skip(!setupToken || !backupDir || !dbContainer || !sftpContainer, 'use scripts/e2e-backup.sh');
 
-/** Phone and desktop, light and dark, of the whole page; `caption` says what to look at. */
+/** Phone, tablet and desktop, light and dark, of the whole page; `caption` says what to look at. */
 async function capture(page: Page, name: string, caption = '') {
 	if (!shots) return;
 	const mark = () => page.evaluate((text) => {
@@ -27,7 +27,7 @@ async function capture(page: Page, name: string, caption = '') {
 		bar.style.cssText = `padding:8px 12px 8px ${window.innerWidth > 800 ? 268 : 12}px;background:#111;color:#fff;font:600 14px system-ui`;
 		document.body.prepend(bar);
 	}, caption);
-	for (const [device, width, height] of [['handy', 390, 844], ['rechner', 1280, 900]] as const) {
+	for (const [device, width, height] of [['handy', 390, 844], ['tablet', 820, 1180], ['rechner', 1280, 900]] as const) {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: scheme });
@@ -45,10 +45,11 @@ async function capture(page: Page, name: string, caption = '') {
 const complete = () => readdirSync(backupDir!).filter((n) => /^\d{4}-\d{2}-\d{2}_\d{6}$/.test(n)).sort();
 const inSftp = (path: string) => execFileSync('docker', ['exec', sftpContainer!, 'ls', `/home/backup/upload/${path}`]).toString().split('\n').filter(Boolean);
 const tableData = (name: string) =>
-	execFileSync('docker', ['exec', '-i', dbContainer!, 'pg_restore', '--list'], { input: readFileSync(`${backupDir}/${name}/db.dump`), maxBuffer: 1 << 24 }).toString();
+	// The dump goes in as a file: pg_restore --list stops reading early, and writing it as `input` then fails with EPIPE.
+	execFileSync('docker', ['exec', '-i', dbContainer!, 'pg_restore', '--list'], { stdio: [openSync(`${backupDir}/${name}/db.dump`, 'r'), 'pipe', 'pipe'], maxBuffer: 1 << 24 }).toString();
 
 test('target and content set in the PWA, a backup started there arrives on SFTP and S3', async ({ browser }) => {
-	test.setTimeout(300_000);
+	test.setTimeout(420_000);
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 	const page = await context.newPage();
 	await addVirtualAuthenticator(context, page);
@@ -105,6 +106,61 @@ test('target and content set in the PWA, a backup started there arrives on SFTP 
 	await expect(page.getByTestId('backup-warning')).toHaveCount(0);
 	await expect(page.getByTestId('backup-secret-stored')).toBeVisible();
 	await capture(page, '3-angekommen-sftp');
+
+	// Card 7DBE565C: the disk of the database is nearly full. The backup is refused before it starts, the app says how much is
+	// missing and still works; with space again the backup follows by itself.
+	const inDb = (command: string) => execFileSync('docker', ['exec', dbContainer!, 'bash', '-c', command]).toString().trim();
+	const data = '/var/lib/postgresql/data';
+	inDb(`dd if=/dev/zero of=${data}/ballast bs=1M count=$(( $(df -Pm ${data} | awk 'NR == 2 { print $4 }') - 400 )) status=none`);
+	const refusedAt = complete();
+	await page.getByTestId('backup-run').click();
+	const warning = page.getByTestId('backup-warning');
+	await expect(warning).toContainText('Zu wenig Speicherplatz für die Sicherung', { timeout: 60_000 });
+	await expect(warning).toContainText(/auf der Festplatte der Datenbank: \d+(,\d)? MB frei, \d(,\d)? GB nötig, es fehlen \d+(,\d)? [MG]B/);
+	// Refused means refused: in the same answer nothing is shown as running.
+	expect(await status.textContent()).not.toContain('Sicherung läuft');
+	expect(complete()).toEqual(refusedAt);
+	expect(readdirSync(backupDir!).filter((n) => /\.neu$|^\.work$/.test(n))).toEqual([]);
+	expect(inDb(`psql -U labhub -d labhub -XAtc "select count(*) from pg_database where datname like '%_verify%'"`)).toBe('0');
+	await capture(page, '7-zu-wenig-platz', 'Zu wenig Platz: Der Hinweis nennt freien, nötigen und fehlenden Platz, die Sicherung hat nicht begonnen');
+	// The live database still takes writes.
+	await page.getByTestId('backup-part-dms').uncheck();
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-saved')).toBeVisible();
+	await page.getByTestId('backup-part-dms').check();
+	await page.getByTestId('backup-save').click();
+	await expect(page.getByTestId('backup-unsaved')).toHaveCount(0);
+	await page.goto('/dashboard');
+	await expect(warning).toContainText('läuft die Sicherung von selbst weiter');
+	await page.waitForLoadState('networkidle');
+	await capture(page, '7b-zu-wenig-platz-start', 'Derselbe Hinweis steht auf jeder Seite, hier auf der Startseite');
+	inDb(`rm ${data}/ballast`);
+	await expect.poll(() => complete().length, { timeout: 90_000 }).toBe(refusedAt.length + 1);
+	await page.goto('/settings/backup');
+	await expect(warning).toHaveCount(0);
+	await expect(status).toContainText('Kopie auf dem SFTP-Server angekommen', { timeout: 90_000 });
+	await capture(page, '7c-platz-wieder-da', 'Mit freiem Platz ist die Sicherung von selbst gelaufen, der Hinweis ist weg');
+
+	// Card 244456DD: a file on the server that cannot be read is said in plain words, not as "unknown error".
+	const newest = complete().at(-1)!;
+	chmodSync(`${backupDir}/${newest}/db.dump`, 0o000);
+	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
+	await page.getByTestId('backup-save').click();
+	await expect(status).toContainText('ließ sich nicht lesen oder schreiben', { timeout: 90_000 });
+	await page.reload();
+	await expect(page.getByTestId('backup-warning')).toContainText('Am Ziel und an der Anmeldung liegt es nicht');
+	await capture(page, '3b-datei-nicht-lesbar', 'Bei „Nicht zum SFTP-Server kopiert“ steht jetzt, dass eine Datei auf dem Server nicht lesbar war');
+	// On every other page the hint itself names cause, next step and place.
+	await page.goto('/dashboard');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByTestId('backup-warning')).toContainText('nicht lesen oder schreiben');
+	await expect(page.getByTestId('backup-warning')).toContainText('Einstellungen → Sicherung');
+	await capture(page, '3c-hinweis-start', 'Auf der Startseite nennt der Hinweis jetzt Ursache, nächsten Schritt und Ort');
+	await page.goto('/settings/backup');
+	chmodSync(`${backupDir}/${newest}/db.dump`, 0o644);
+	await page.getByTestId('backup-secret').fill(process.env.LH_TEST_SFTP_PASSWORD!);
+	await page.getByTestId('backup-save').click();
+	await expect(status).toContainText('Kopie auf dem SFTP-Server angekommen', { timeout: 90_000 });
 
 	await page.getByTestId('backup-target').selectOption('s3');
 	await page.getByTestId('backup-s3-endpoint').fill(process.env.LH_TEST_S3_ENDPOINT!);

@@ -1,4 +1,5 @@
 import Vapor
+import Fluent
 
 // Routen der Kontakte und Links (WP-K5). Vertrag: contracts/openapi.yaml. Jede Route entsteht nur zusammen mit ihrer Berechtigung (TenantGuard).
 // Eigene Routentabelle `contactRoutes` (Quelle der Berechtigungsmatrix in den Kontakt-Tests), getrennt von `tenantRoutes` aus WP-K2.
@@ -33,15 +34,20 @@ package func registerContactRoutes(_ app: Application) {
     on(.GET, "contacts", permission: "contact.contact.read") { req in
         let tenant = try req.requireTenant().tenantID
         let role: String? = req.query["role"], kind: String? = req.query["kind"]
-        if let role, !["customer", "supplier", "correspondent"].contains(role) { throw ContactValidation.fail("role") }
+        if let role, !ContactService.roles.contains(role) { throw ContactValidation.fail("role") }
         if let kind, !["person", "organization"].contains(kind) { throw ContactValidation.fail("kind") }
-        let page = try await ContactService.list(tenant: tenant, page: try HubPageRequest(req), q: req.query["q"], role: role, kind: kind, on: req.db)
+        guard let sort = ContactService.Sort(rawValue: req.query["sort"] ?? "created") else { throw ContactValidation.fail("sort") }
+        let page = try await ContactService.list(tenant: tenant, page: try HubPageRequest(req), q: req.query["q"], role: role, kind: kind, sort: sort, on: req.db)
         return try await contactResponse(page, req)
     }
     on(.POST, "contacts", permission: "contact.contact.create") { req in
         let fields = try ContactFields(try req.content.decode(ContactBody.self), creating: true)
-        let out = try await ContactService.create(tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, fields: fields, requestID: req.requestId, on: req.db)
-        return try await contactResponse(out, req, status: .created)
+        let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id
+        return try await IdempotencyService.create(req, tenant: tenant) { s in
+            guard let db = s as? any Database else { throw Abort(.internalServerError) }
+            let out = try await ContactService.create(tenant: tenant, actor: actor, fields: fields, requestID: req.requestId, on: db)
+            return try await contactResponse(out, req).body.string ?? ""
+        }
     }
     on(.GET, "contacts", ":contact", permission: "contact.contact.read") { req in
         guard let out = try await ContactService.load(try uuidParam(req, "contact"), tenant: try req.requireTenant().tenantID, on: try sql(req.db))

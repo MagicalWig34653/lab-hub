@@ -6,8 +6,8 @@
 # Usage: deploy/swarm/setup.sh [options]
 #   --env-file FILE      env file to write and, when it exists, to read as defaults (default: .env in the project root)
 #   --answers-file FILE  KEY=VALUE answers (same names as in the env file, plus the secret values DB_PASSWORD (or
-#                        DB_PASSWORD_FILE), SECRET_KEY, SETUP_TOKEN, and PUBLIC_DOMAIN, CHECK_NETWORK, LABEL_DB_NODE,
-#                        SWARM_ADVERTISE_ADDR); the file is parsed, never executed. With OBJECT_STORE=s3 also S3_ENDPOINT,
+#                        DB_PASSWORD_FILE), SECRET_KEY, SETUP_TOKEN, and PUBLIC_DOMAIN, CHECK_NETWORK, SWARM_ADVERTISE_ADDR,
+#                        DB_NODE (hostname or id of the node the database is pinned to, default: this node)); the file is parsed, never executed. With OBJECT_STORE=s3 also S3_ENDPOINT,
 #                        S3_BUCKET, S3_REGION and S3_ACCESS_KEY, S3_SECRET_KEY (or *_FILE). A key given for an existing
 #                        secret replaces it under a new name (rotation).
 #   --non-interactive    never prompt; take answers (file, SETUP_<KEY> env vars, existing env file, defaults)
@@ -185,6 +185,11 @@ valid_port() { { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 6553
 valid_ident() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ ]] || bad "Name aus Buchstaben, Ziffern, _ . -"; }
 valid_bool() { [[ "$1" == true || "$1" == false ]] || bad "true oder false"; }
 valid_target() { [[ "$1" = labhub-backups || "$1" =~ ^/[A-Za-z0-9_./-]+$ ]] || bad "labhub-backups oder ein absoluter Pfad ohne Leerzeichen"; }
+valid_db_node() {
+  [ "$DRY" = 0 ] || return 0
+  db_node_info "$1" >/dev/null || { bad "Knoten '$1' gibt es nicht oder der Name ist mehrdeutig (docker node ls)"; return 1; }
+  db_node_ready "$1" || bad "Knoten '$1' ist nicht bereit (docker node ls)"
+}
 valid_count() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] || bad "Zahl von 1 bis 999"; }
 valid_storage() { [[ "$1" == fs || "$1" == db || "$1" == s3 ]] || bad "fs (Volume, Standard), db (in PostgreSQL) oder s3 (docs/ANLEITUNG-S3.md)"; }
 
@@ -282,7 +287,7 @@ else
 fi
 ask LABHUB_IMAGE_TAG "Image-Tag (${IMAGE_BASE})" "$tag_default" valid_tag "Empfohlen: ein fest gepinntes <commit>- oder Versions-Tag statt 'latest'."
 [ -z "$TAG_ARG" ] || LABHUB_IMAGE_TAG="$TAG_ARG"
-[ "$LABHUB_IMAGE_TAG" != latest ] || warn "'latest' folgt jedem Push auf main; für Produktion ein festes Tag wählen."
+[ "$LABHUB_IMAGE_TAG" != latest ] || warn "'latest' folgt jedem voll geprüften Stand von main; für Produktion ein festes Tag wählen."
 
 # ---------------------------------------------------------------- Step 3: public address and passkeys
 step "Öffentliche Adresse und Passkeys"
@@ -310,12 +315,47 @@ fi
 
 # ---------------------------------------------------------------- Step 5: PostgreSQL
 step "PostgreSQL"
+# The database stays on one node (label labhub-db). Sets DB_NODE (hostname) and DB_NODE_ID; the label itself is set further down.
+DB_NODE_ID=""
+choose_db_node() {
+  local STACK="$LABHUB_STACK" labelled count user self info default help
+  if [ "$DRY" = 1 ]; then DB_NODE="$(get DB_NODE 'dieser Knoten')"; return 0; fi
+  labelled="$(db_labelled_nodes)"; count="$(grep -c . <<< "$labelled" || true)"
+  user="$(db_label_user)"
+  self="$(docker info --format '{{.Swarm.NodeID}}')"
+  default="$self"
+  if [ "$user" = "${STACK}_db" ] && [ -n "$(db_node_of "$user")" ]; then default="$(db_node_of "$user")"
+  elif [ "$count" = 1 ]; then default="$labelled"; fi
+  if [ -z "$(get DB_NODE '')" ]; then
+    if [ "$count" = 0 ]; then
+      # LABEL_DB_NODE=no: answer of the former commands, "do not label anything for me"
+      case "$(get LABEL_DB_NODE '')" in no|false) die "Der Datenbankdienst braucht einen festen Knoten: DB_NODE=<knoten> angeben (docker node ls)" ;; esac
+    elif [ "$count" -gt 1 ] && [ "$NONINTERACTIVE" = 1 ] && [ "$user" != "${STACK}_db" ]; then
+      die "Das Label labhub-db=true tragen mehrere Knoten; die Datenbank braucht genau einen: DB_NODE=<knoten> angeben (docker node ls)"
+    fi
+  fi
+  info="$(db_node_info "$default")" || die "Knoten $default ist nicht lesbar (docker node ls)"
+  default="$(cut -d' ' -f2 <<< "$info")"
+  if [ -n "$user" ] && [ "$count" = 1 ] && [ -z "$(get DB_NODE '')" ]; then
+    DB_NODE="$default" # already runs there: nothing to ask
+  else
+    help="Auf diesem Knoten läuft die Datenbank fest, nur dort liegen ihre Daten. Knoten im Swarm:"
+    help+=$'\n'"$(docker node ls --format '{{.Hostname}}|{{.Status}}|{{.Availability}}|{{.Self}}' | awk -F'|' '{printf "  %s%s%s\n", $1, ($4 == "true" ? " (dieser Knoten)" : ""), (tolower($2) == "ready" && tolower($3) == "active" ? "" : " - nicht bereit")}')"
+    ask DB_NODE "Knoten für die Datenbank" "$default" valid_db_node "$help"
+  fi
+  info="$(db_node_info "$DB_NODE")" || die "Knoten $DB_NODE gibt es nicht (docker node ls)"
+  DB_NODE_ID="${info%% *}"; DB_NODE="$(cut -d' ' -f2 <<< "$info")"
+  [ -n "$user" ] && [ "$labelled" != "$DB_NODE_ID" ] || return 0
+  if [ "$user" != "${STACK}_db" ]; then die "Der Dienst $user nutzt das Label labhub-db schon auf einem anderen Knoten; hier denselben Knoten wählen."; fi
+  [ "$DB_NODE" = "$(db_node_of "$user")" ] || die "Die Datenbank läuft schon auf einem anderen Knoten. Umziehen mit ihren Daten: deploy/swarm/move-db.sh $DB_NODE"
+}
 ask DB_IN_STACK "PostgreSQL im Stack betreiben (true) oder eine externe nutzen (false)" "true" valid_bool \
-  "true: ein Datenbank-Dienst auf dem Knoten mit Label labhub-db=true, die Daten liegen dort im Volume."
+  "true: ein Datenbank-Dienst fest auf einem Knoten, die Daten liegen dort im Volume. Welcher Knoten, fragt das Skript gleich."
 ask DB_NAME "DB_NAME" "labhub" valid_ident
 ask DB_USER "DB_USER" "labhub" valid_ident
 if [ "$DB_IN_STACK" = true ]; then
   DB_HOST=db; DB_PORT=5432
+  choose_db_node
 else
   ask DB_HOST "DB_HOST" "$(get DB_HOST '')" valid_host "Die Datenbank (PostgreSQL 17) muss von allen Swarm-Knoten erreichbar sein."
   ask DB_PORT "DB_PORT" "5432" valid_port
@@ -450,7 +490,7 @@ Stack:             $LABHUB_STACK
 Image:             ${IMAGE_BASE}:${LABHUB_IMAGE_TAG}
 Adresse:           $PUBLIC_URL (Passkey-Domain $WEBAUTHN_RP_ID)
 Port:              $BACKEND_PORT
-PostgreSQL:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME ($([ "$DB_IN_STACK" = true ] && echo "im Stack" || echo "extern, ohne TLS"))
+PostgreSQL:        $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME ($([ "$DB_IN_STACK" = true ] && echo "im Stack, fest auf Knoten $DB_NODE" || echo "extern, ohne TLS"))
 Dateien:           $OBJECT_STORE$([ "$OBJECT_STORE" != s3 ] || printf ' (%s, Bucket %s, Region %s)' "$S3_ENDPOINT" "$S3_BUCKET" "${S3_REGION:-us-east-1}")
 Sicherung:         $([ "$BACKUP_ENABLED" = true ] && echo "alle $BACKUP_INTERVAL_HOURS h nach $BACKUP_TARGET, $BACKUP_KEEP behalten, mit Test-Restore" || echo "kein Dienst (selbst sichern: deploy/backup.sh)")
 Env-Datei:         $OUT_ENV (Modus 600)
@@ -529,6 +569,7 @@ if [ "$DRY" = 1 ]; then
     status="SS_$key"
     [ "${!status}" = exists ] || echo "  docker secret create $(secret_name "$key") -   (Wert nicht angezeigt)"
   done
+  [ "$DB_IN_STACK" != true ] || echo "  docker node update --label-add labhub-db=true   ($DB_NODE)"
   echo "  scripts/swarm-deploy.sh   (STACK=$LABHUB_STACK, Migration, danach Rollout)"
   echo "  Rollout abwarten, GET $PUBLIC_URL/ready prüfen"
   say "Trockenlauf beendet; es wurden keine Docker-Aufrufe ausgeführt."
@@ -576,6 +617,10 @@ EOF
 fi
 for key in $SECRET_KEYS; do printf -v "SV_$key" '%s' ''; done
 
+if [ "$DB_IN_STACK" = true ] && [ "$(db_labelled_nodes)" != "$DB_NODE_ID" ]; then
+  db_pin "$DB_NODE_ID" || die "Label labhub-db ließ sich nicht auf Knoten $DB_NODE setzen"
+  say "Datenbank fest auf Knoten $DB_NODE (Label labhub-db=true)."
+fi
 if [ "$NO_DEPLOY" = 1 ]; then
   say "--no-deploy: Env-Datei und Secrets sind bereit. Deploy später mit: set -a; . $ENV_FILE; set +a; STACK=$LABHUB_STACK $REPO_ROOT/scripts/swarm-deploy.sh"
   [ "$KEY_UNSAVED" = 0 ] || printf 'Sobald lab-hub läuft, den Schlüssel im Passwortmanager sichern:\n  %s\n' "$KEY_COMMAND"
@@ -584,16 +629,6 @@ fi
 
 # ---------------------------------------------------------------- Step 11: deploy
 step "Deploy (Migration, dann Rollout)"
-if [ "$DB_IN_STACK" = true ] && [ -z "$(docker node ls --filter node.label=labhub-db=true -q 2>/dev/null)" ]; then
-  label=1
-  case "$(get LABEL_DB_NODE '')" in
-    no|false) label=0 ;;
-    '') confirm "Kein Knoten hat das Label labhub-db=true. Diesen Knoten für die Datenbank markieren?" y || label=0 ;;
-  esac
-  [ "$label" = 1 ] || die "Der Datenbankdienst braucht einen Knoten mit Label: docker node update --label-add labhub-db=true <knoten>"
-  docker node update --label-add labhub-db=true "$(docker info --format '{{.Swarm.NodeID}}')" >/dev/null
-  say "Label labhub-db=true gesetzt (das Datenbank-Volume liegt auf diesem Knoten)."
-fi
 (
   set -a
   # shellcheck disable=SC1090
@@ -620,7 +655,7 @@ fi
 
 echo
 echo "Nächste Schritte"
-echo "  1. App öffnen: $PUBLIC_URL"
+echo "  1. App öffnen: $PUBLIC_URL/setup"
 echo "  2. Erstes Konto (Owner) mit Passkey registrieren und das Einrichtungs-Token eingeben"
 echo "     (Secret '$SETUP_TOKEN_SECRET'). Danach ist das Token wirkungslos; das Secret wird vom Stack noch"
 echo "     referenziert und bleibt bestehen."

@@ -61,6 +61,22 @@ enum InvoicePreviewJob {
         guard active < maxActivePerTenant else { throw HubError(.tooManyRequests, "too_many_requests") }
     }
 
+    /// Queues the job and its row (`document` nil: preview of a layout with invented data).
+    static func enqueue(input: String, document: UUID?, version: UUID?, tenant: UUID, actor: UUID, on s: any SQLDatabase) async throws -> String {
+        try await reserve(tenant: tenant, on: s)
+        let id = UUID()
+        let payload = String(decoding: try JSONEncoder().encode(Payload(tenant_id: tenant, preview_id: id)), as: UTF8.self)
+        let job = try await JobService(s).enqueue(kind: kind, payload: payload, priority: priority)
+        guard let row = try await s.raw("""
+            INSERT INTO invoice_previews (id, tenant_id, document_id, layout_version_id, input, job_id, requested_by, expires_at)
+            VALUES (\(bind: id), \(bind: tenant), \(bind: document), \(bind: version), \(bind: input), \(bind: job), \(bind: actor), now() + make_interval(secs => \(bind: ttlSeconds)))
+            RETURNING expires_at
+            """).first() else { throw InvoiceError.notFound }
+        var out: [String: Any] = ["id": id.uuidString, "status": "pending", "expires_at": iso(try row.decode(column: "expires_at", as: Date.self))]
+        if let document { out["document_id"] = document.uuidString }
+        return String(decoding: try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]), as: UTF8.self)
+    }
+
     // MARK: Routen
 
     /// `POST documents/{id}/preview` (Body optional `layout_id`): 202 mit Vorschau-Id. Nur Entwürfe (sonst 409 `document_not_draft`).
@@ -77,7 +93,7 @@ enum InvoicePreviewJob {
             default: throw InvoiceError.invalid("layout_id", "invalid")
             }
         }
-        let previewID = UUID(), chosenLayout = layoutID
+        let chosenLayout = layoutID
         let out = try await invoiceTransaction(req.db) { s -> String in
             guard let doc = try await s.raw("""
                 SELECT status, kind, contact_id, issue_date::text AS issue, coalesce(series_id,
@@ -85,18 +101,19 @@ enum InvoicePreviewJob {
                 FROM invoice_documents d WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id)
                 """).first() else { throw InvoiceError.notFound }
             guard try doc.decode(column: "status", as: String.self) == "draft" else { throw HubError(.conflict, "document_not_draft") }
-            try await reserve(tenant: tenant, on: s)
-
             let version: UUID?
             if let chosenLayout {
                 guard let v = try await InvoiceLayouts.latestVersion(layout: chosenLayout, tenant: tenant, on: s) else { throw InvoiceError.invalid("layout_id", "not_found") }
+                if let only = try await InvoiceLayouts.onlyKind(chosenLayout, tenant: tenant, on: s), try doc.decode(column: "kind", as: String.self) != only {
+                    throw InvoiceError.invalid("layout_id", "kind_mismatch")
+                }
                 version = v
             } else {
                 version = try await InvoiceLayouts.resolve(kind: try doc.decode(column: "kind", as: String.self), series: try doc.decode(column: "series", as: UUID?.self), tenant: tenant, on: s)
             }
 
             // Eingabe wie beim Finalisieren, aber ohne Nummer und Hash: Absender aus den Einstellungen, Empfänger aus dem Kontakt, Steuerregime nach Belegdatum
-            guard var object = try JSONSerialization.jsonObject(with: Data(try await InvoiceDocuments.fetch(id, tenant: tenant, on: s).utf8)) as? [String: Any] else { throw InvoiceError.notFound }
+            guard var object = try JSONSerialization.jsonObject(with: Data(try await InvoiceDocuments.fetchForPrint(id, tenant: tenant, on: s).utf8)) as? [String: Any] else { throw InvoiceError.notFound }
             guard let sender = try await InvoiceDocuments.senderJSON(tenant: tenant, on: s) else { throw InvoiceError.invalid("settings", "required") }
             object["sender"] = try JSONSerialization.jsonObject(with: Data(sender.json.utf8))
             if let contact = try doc.decode(column: "contact_id", as: UUID?.self), let recipient = try await InvoiceDocuments.recipientJSON(contact: contact, tenant: tenant, on: s) {
@@ -107,16 +124,7 @@ enum InvoicePreviewJob {
             object["finalized_at"] = try await s.raw("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS t").first()?.decode(column: "t", as: String.self)
             let input = String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
 
-            let payload = String(decoding: try JSONEncoder().encode(Payload(tenant_id: tenant, preview_id: previewID)), as: UTF8.self)
-            let job = try await JobService(s).enqueue(kind: kind, payload: payload, priority: priority)
-            guard let row = try await s.raw("""
-                INSERT INTO invoice_previews (id, tenant_id, document_id, layout_version_id, input, job_id, requested_by, expires_at)
-                VALUES (\(bind: previewID), \(bind: tenant), \(bind: id), \(bind: version), \(bind: input), \(bind: job), \(bind: actor), now() + make_interval(secs => \(bind: ttlSeconds)))
-                RETURNING expires_at
-                """).first() else { throw InvoiceError.notFound }
-            let expires = iso(try row.decode(column: "expires_at", as: Date.self))
-            return String(decoding: try JSONSerialization.data(withJSONObject: ["id": previewID.uuidString, "document_id": id.uuidString, "status": "pending", "expires_at": expires],
-                                                               options: [.sortedKeys]), as: UTF8.self)
+            return try await enqueue(input: input, document: id, version: version, tenant: tenant, actor: actor, on: s)
         }
         return invoiceJSONResponse(out, status: .accepted)
     }

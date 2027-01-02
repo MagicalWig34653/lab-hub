@@ -1,4 +1,20 @@
 import type { DmsSource, DmsSourceInput } from '#lib/api/client';
+import { bodyOf, ruleProblems, type BodyMode, type MailRule } from './mail-rule';
+
+/** Whether the mail itself is stored (`config.keep_mail`); the backend treats a missing value as `relevant`. */
+export const keepMailModes = ['never', 'relevant', 'always'] as const;
+export type KeepMail = (typeof keepMailModes)[number];
+export const keepMailOf = (config: Record<string, unknown>): KeepMail => keepMailModes.find((m) => m === config.keep_mail) ?? 'relevant';
+export const keepMailLabel: Record<KeepMail, string> = {
+	never: 'dms.sources.keepMail.never',
+	relevant: 'dms.sources.keepMail.relevant',
+	always: 'dms.sources.keepMail.always'
+};
+export const keepMailHint: Record<KeepMail, string> = {
+	never: 'dms.sources.keepMailHint.never',
+	relevant: 'dms.sources.keepMailHint.relevant',
+	always: 'dms.sources.keepMailHint.always'
+};
 
 /** Form model of a source (WP-F5b). Numbers stay strings while typing; `mailConfig`/`folderConfig` convert and drop empty optional fields. */
 export interface MailDraft {
@@ -12,7 +28,9 @@ export interface MailDraft {
 	interval_seconds: string;
 	sender_contains: string;
 	subject_contains: string;
-	include_body: boolean;
+	body_mode: BodyMode;
+	body_rule: MailRule;
+	keep_mail: KeepMail;
 	max_per_run: string;
 }
 export interface FolderDraft {
@@ -32,15 +50,24 @@ export const emptyMail = (): MailDraft => ({
 	interval_seconds: '120',
 	sender_contains: '',
 	subject_contains: '',
-	include_body: false,
+	body_mode: 'never',
+	body_rule: { match: 'any', conditions: [] },
+	keep_mail: 'relevant',
 	max_per_run: '50'
 });
 export const emptyFolder = (): FolderDraft => ({ path: '', interval_seconds: '60', stable_seconds: '10' });
+
+/**
+ * A source folder or export directory as the worker looks for it below `DMS_FOLDER_ROOT` / `DMS_IMPORT_ROOT`: the tenant id in
+ * lower case (the API hands it out in upper case), then the configured path. `null` while no path is set.
+ */
+export const serverPath = (tenant: string, path: string): string | null => (path.trim() ? `${tenant.toLowerCase()}/${path.trim()}` : null);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
 export function mailFromSource(source: DmsSource): MailDraft {
 	const c = source.config as Record<string, unknown>;
+	const body = bodyOf(c);
 	return {
 		host: str(c.host),
 		port: str(c.port) || '993',
@@ -51,7 +78,9 @@ export function mailFromSource(source: DmsSource): MailDraft {
 		interval_seconds: str(c.interval_seconds) || '120',
 		sender_contains: str(c.sender_contains),
 		subject_contains: str(c.subject_contains),
-		include_body: c.include_body === true,
+		body_mode: body.mode,
+		body_rule: body.rule,
+		keep_mail: keepMailOf(c),
 		max_per_run: str(c.max_per_run) || '50'
 	};
 }
@@ -87,6 +116,7 @@ export function validateMail(draft: MailDraft, name: string, editing: boolean): 
 			break;
 		}
 	}
+	if (draft.body_mode === 'rules') problems.push(...ruleProblems(draft.body_rule));
 	return problems;
 }
 export function validateFolder(draft: FolderDraft, name: string): string[] {
@@ -107,9 +137,15 @@ export function mailConfig(draft: MailDraft): Record<string, unknown> {
 		username: draft.username.trim(),
 		mailbox: draft.mailbox.trim() || 'INBOX',
 		interval_seconds: int(draft.interval_seconds),
-		include_body: draft.include_body,
+		include_body: draft.body_mode === 'always',
+		keep_mail: draft.keep_mail,
 		max_per_run: int(draft.max_per_run)
 	};
+	if (draft.body_mode === 'rules') {
+		// folder names stay as the server wrote them
+		const conditions = draft.body_rule.conditions.map((c) => ({ type: c.type, value: c.type === 'folder' ? c.value : c.value.trim() }));
+		config.body_rule = { match: draft.body_rule.match, conditions };
+	}
 	if (draft.processed_mailbox.trim()) config.processed_mailbox = draft.processed_mailbox.trim();
 	if (draft.sender_contains.trim()) config.sender_contains = draft.sender_contains.trim();
 	if (draft.subject_contains.trim()) config.subject_contains = draft.subject_contains.trim();
@@ -135,7 +171,13 @@ export const sourceErrorKeys: Record<string, string> = {
 	imap_mailbox_not_found: 'dms.sources.error.imap_mailbox_not_found',
 	imap_timeout: 'dms.sources.error.imap_timeout',
 	imap_response_too_large: 'dms.sources.error.imap_response_too_large',
+	imap_search_not_supported: 'dms.sources.error.imap_search_not_supported',
+	rule_folder_not_found: 'dms.sources.error.rule_folder_not_found',
+	rule_too_many_mails: 'dms.sources.error.rule_too_many_mails',
 	target_not_allowed: 'dms.sources.error.target_not_allowed',
+	local_network_blocked: 'dms.sources.error.local_network_blocked',
+	host_not_allowed: 'dms.sources.error.host_not_allowed',
+	port_not_allowed: 'dms.sources.fieldError.portNotAllowed',
 	secret_key_missing: 'dms.sources.error.secret_key_missing',
 	secret_unreadable: 'dms.sources.error.secret_unreadable',
 	secret_missing: 'dms.sources.error.secret_missing',
@@ -145,7 +187,9 @@ export const sourceErrorKeys: Record<string, string> = {
 	ingest_failed: 'dms.sources.error.ingest_failed',
 	payload_invalid: 'dms.sources.error.payload_invalid',
 	poll_failed: 'dms.sources.error.poll_failed',
-	scan_failed: 'dms.sources.error.scan_failed'
+	scan_failed: 'dms.sources.error.scan_failed',
+	folder_timeout: 'dms.sources.error.folder_timeout',
+	run_aborted: 'dms.sources.error.run_aborted'
 };
 export const sourceErrorKey = (code: string): string => sourceErrorKeys[code] ?? 'dms.sources.error.unknown';
 
@@ -153,7 +197,7 @@ export const sourceErrorKey = (code: string): string => sourceErrorKeys[code] ??
 export function fieldErrorKey(field: string, code: string): string {
 	if (field === 'password' && code === 'secret_key_missing') return 'dms.sources.error.secret_key_missing';
 	if (field === 'config.host' && code === 'ip_literal_not_allowed') return 'dms.sources.fieldError.hostIp';
-	if (field === 'config.host' && code === 'target_not_allowed') return 'dms.sources.fieldError.hostInternal';
+	if (field === 'config.host' && (code === 'target_not_allowed' || code === 'local_network_blocked' || code === 'host_not_allowed')) return sourceErrorKeys[code];
 	if (field === 'config.port' && code === 'port_not_allowed') return 'dms.sources.fieldError.portNotAllowed';
 	if (field === 'config.host') return 'dms.sources.fieldError.host';
 	if (field.startsWith('config.') && code === 'unknown') return 'dms.sources.fieldError.unknown';
@@ -167,6 +211,7 @@ export const statKeys: Record<SourceKind, { key: string; label: string }[]> = {
 		{ key: 'ingested', label: 'dms.sources.stat.ingested' },
 		{ key: 'duplicates', label: 'dms.sources.stat.duplicates' },
 		{ key: 'skipped', label: 'dms.sources.stat.skipped' },
+		{ key: 'existing', label: 'dms.sources.stat.existing' },
 		{ key: 'failed', label: 'dms.sources.stat.failed' }
 	],
 	folder: [

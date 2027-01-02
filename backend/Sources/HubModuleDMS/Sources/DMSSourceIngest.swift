@@ -40,7 +40,7 @@ enum DMSSourceIngest {
 
     static func title(fromFilename name: String?, fallback: String) -> String {
         let stem = name.map { ($0 as NSString).deletingPathExtension }?.trimmingCharacters(in: .whitespaces) ?? ""
-        return stem.isEmpty ? fallback : String(stem.prefix(300))
+        return stem.isEmpty ? fallback : stem.prefixScalars(300)
     }
 
     /// Nur Dateiname, keine Pfade/Steuerzeichen, höchstens 255 Zeichen; sonst nil.
@@ -48,7 +48,8 @@ enum DMSSourceIngest {
         guard let raw else { return nil }
         let base = raw.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
         let c = String(base.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }).trimmingCharacters(in: .whitespaces)
-        return c.isEmpty || c.count > 255 ? nil : c.precomposedStringWithCanonicalMapping
+        let name = c.precomposedStringWithCanonicalMapping
+        return name.isEmpty || name.unicodeScalars.count > 255 ? nil : name
     }
 
     /// WP-D7: Text einer Mail (Kopfzeilen + Mailtext, schon aus HTML abgeleitet) und der HTML-Teil als Derivat. Statt eines OCR-Jobs läuft der Textschritt
@@ -57,6 +58,9 @@ enum DMSSourceIngest {
         let text: String
         let html: Data?
     }
+
+    /// Subject and date header of the mail a document came with.
+    struct MailHeader: Sendable { let subject: String?, date: String? }
 
     typealias AfterCreate = @Sendable (_ document: UUID, _ db: any Database) async throws -> Void
 
@@ -79,18 +83,18 @@ enum DMSSourceIngest {
     /// Nimmt eine Datei (Bytes im Speicher) auf. `itemKey` bestimmt die Idempotenz. Die Datei wird zuerst im Objektspeicher abgelegt (Dedup, Hash),
     /// danach in einer Transaktion Idempotenz-Eintrag + Dokument. Bei Duplikat/Fehler wird ein unreferenzierter Blob wieder entfernt.
     /// `kind`: feste Dateiart (die Mail selbst als `.eml`), sonst Erkennung am Dateianfang.
-    static func ingest(bytes: Data, filename: String?, title: String, itemKey: (_ contentSHA256: String) -> String, sender: String?, originRef: String,
+    static func ingest(bytes: Data, filename: String?, title: String, itemKey: (_ contentSHA256: String) -> String, sender: String?, header: MailHeader? = nil, originRef: String,
                        source: DMSSourceRow, ingestSource: DMSIngest.Source, limits: DMSSourceLimits, config: ObjectStoreConfig, requestID: String,
                        kind forced: DMSFileKind? = nil, mail: MailText? = nil, afterCreate: AfterCreate? = nil,
                        db: any Database) async throws -> SourceIngestOutcome {
         let limits = try await limits.resolved(tenant: source.tenant, on: try sql(db))
         guard Int64(bytes.count) <= limits.maxUploadBytes else { return .tooLarge }
         guard let kind = forced ?? DMSFileKind.sniff(Array(bytes.prefix(DMSFileKind.sniffLength))) else { return .unsupportedType }
-        return try await ingest(stream: stream(bytes), kind: kind, filename: filename, title: title, itemKey: itemKey, sender: sender, originRef: originRef, source: source,
+        return try await ingest(stream: stream(bytes), kind: kind, filename: filename, title: title, itemKey: itemKey, sender: sender, header: header, originRef: originRef, source: source,
                                 ingestSource: ingestSource, limits: limits, config: config, requestID: requestID, mail: mail, afterCreate: afterCreate, db: db)
     }
 
-    static func ingest(stream: ByteStream, kind: DMSFileKind, filename: String?, title: String, itemKey: (_ contentSHA256: String) -> String, sender: String?, originRef: String,
+    static func ingest(stream: ByteStream, kind: DMSFileKind, filename: String?, title: String, itemKey: (_ contentSHA256: String) -> String, sender: String?, header: MailHeader? = nil, originRef: String,
                        source: DMSSourceRow, ingestSource: DMSIngest.Source, limits: DMSSourceLimits, config: ObjectStoreConfig, requestID: String,
                        mail: MailText? = nil, afterCreate: AfterCreate? = nil,
                        db: any Database) async throws -> SourceIngestOutcome {
@@ -117,7 +121,7 @@ enum DMSSourceIngest {
                     tenant: tenant, actor: actor, requestID: requestID,
                     doc: .init(title: title, docDate: nil, typeID: nil, originalName: filename, archive: false, kind: kind, stored: stored, backend: store.kind,
                                quotaBytes: limits.quotaBytes, verifyBlob: { t in try await config.makeStore(db: t).exists(stored.key) },
-                               ocrPriority: (limits.ocrEnabled && mail == nil) ? DMSOCR.priorityBulk : nil, ingestSource: ingestSource, originRef: String(originRef.prefix(500)), sender: sender), on: tx)
+                               ocrPriority: (limits.ocrEnabled && mail == nil) ? DMSOCR.priorityBulk : nil, ingestSource: ingestSource, originRef: originRef.prefixScalars(500), sender: sender, mailSubject: header?.subject, mailDate: header?.date), on: tx)
                 try await t.raw("UPDATE dms_source_items SET document_id = \(bind: doc.id) WHERE source_id = \(bind: sourceID) AND item_key = \(bind: key)").run()
                 if let mail, let item = doc.ingest_item_id {
                     if let html {

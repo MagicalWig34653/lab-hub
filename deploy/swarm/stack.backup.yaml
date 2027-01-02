@@ -27,6 +27,7 @@ services:
     volumes:
       - ${BACKUP_TARGET:-labhub-backups}:/backups
       - ${OBJECT_STORE_SOURCE:-labhub-objects}:/var/lib/lab-hub/objects:ro
+      - { type: tmpfs, target: /tmp }
     configs:
       - { source: backup-service, target: /lh/backup-service.sh }
       - { source: backup-backup, target: /lh/backup.sh }
@@ -34,7 +35,7 @@ services:
       - { source: backup-common, target: /lh/backup-common.sh }
       - { source: backup-secrets, target: /lh/swarm/secrets.sh }
     read_only: true
-    tmpfs: [/tmp]
+    stop_grace_period: 30s # a stopped run removes what it left half done
     deploy:
       replicas: ${BACKUP_REPLICAS:-1}
       placement: { constraints: ["${BACKUP_CONSTRAINT:-node.role == manager}"] }
@@ -60,8 +61,8 @@ services:
     networks: [labhub]
     volumes:
       - ${BACKUP_TARGET:-labhub-backups}:/backups:ro
+      - { type: tmpfs, target: /tmp }
     read_only: true
-    tmpfs: [/tmp]
     deploy:
       replicas: ${BACKUP_REPLICAS:-1}
       placement: { constraints: ["${BACKUP_CONSTRAINT:-node.role == manager}"] }

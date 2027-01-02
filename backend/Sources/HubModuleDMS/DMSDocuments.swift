@@ -16,7 +16,7 @@ enum DMSDocuments {
     static let correspondentKind = "correspondent"
 
     private static let columns = """
-        d.id, d.title, d.doc_date::text AS doc_date, d.received_at, d.document_type_id, d.storage_path_id,
+        d.id, d.title, d.doc_date::text AS doc_date, d.received_at, d.document_type_id, d.storage_path_id, d.folder_id,
         (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
            AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
         d.asn, d.status, d.trashed_at, d.trash_reason, d.created_by, d.created_at, d.updated_at, d.rev, d.source,
@@ -45,7 +45,7 @@ enum DMSDocuments {
             id: try r.decode(column: "id", as: UUID.self), title: try r.decode(column: "title", as: String.self),
             doc_date: try r.decode(column: "doc_date", as: String?.self), received_at: iso(try r.decode(column: "received_at", as: Date.self)),
             document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
-            correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
+            folder_id: try r.decode(column: "folder_id", as: UUID?.self), correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
             status: try r.decode(column: "status", as: String.self), trashed_at: try r.decode(column: "trashed_at", as: Date?.self).map(iso),
             trash_reason: try r.decode(column: "trash_reason", as: String?.self), created_by: try r.decode(column: "created_by", as: UUID?.self),
             created_at: iso(try r.decode(column: "created_at", as: Date.self)), updated_at: iso(try r.decode(column: "updated_at", as: Date.self)),
@@ -61,6 +61,8 @@ enum DMSDocuments {
     static func load(_ id: UUID, tenant: UUID, on s: any SQLDatabase) async throws -> DMSDocumentOut? {
         guard let row = try await s.raw("SELECT \(unsafeRaw: columns), \(unsafeRaw: extractionColumns) FROM dms_documents d \(unsafeRaw: extractionJoin) WHERE d.tenant_id = \(bind: tenant) AND d.id = \(bind: id)").first() else { return nil }
         var out = try summary(row)
+        out.origin = try await DMSDocumentOrigin.load(id, tenant: tenant, on: s)
+        out.filed_record = try await DMSRecordFiling.record(of: id, tenant: tenant, on: s)
         if out.extraction != nil, let f = try await DMSExtraction.loadFacts(document: id, tenant: tenant, on: s) { out.extraction = DMSExtraction.out(f, detail: true) }
         out.tag_ids = try await s.raw("SELECT tag_id FROM dms_document_tags WHERE tenant_id = \(bind: tenant) AND document_id = \(bind: id) ORDER BY tag_id").all()
             .map { try $0.decode(column: "tag_id", as: UUID.self) }
@@ -111,6 +113,8 @@ enum DMSDocuments {
         // WP-D9: Quelle, offene Vorschläge
         var source: String?
         var hasOpenSuggestions: Bool?
+        /// Card 02AB965A: inbox or a folder
+        var folder: DMSFolderFilter?
         var sort = "created_at"
         var descending = false
     }
@@ -128,7 +132,8 @@ enum DMSDocuments {
 
     /// Gemeinsame Bedingungen von Liste, Summen und Suche (Alias `d` = dms_documents, `x` = dms_extractions): Extraktion, Quelle, offene Vorschläge.
     static func extractionConditions(_ f: Filter) -> SQLQueryString {
-        """
+        let folder = f.folder?.condition ?? ""
+        return """
         AND (\(bind: f.kind)::text IS NULL OR x.kind = \(bind: f.kind)::text)
         AND (\(bind: f.kindCertain)::boolean IS NULL OR x.kind_certain = \(bind: f.kindCertain)::boolean)
         AND (\(bind: f.currency)::text IS NULL OR x.currency = \(bind: f.currency)::text)
@@ -141,7 +146,7 @@ enum DMSDocuments {
         AND (\(bind: f.reference)::text IS NULL OR x.reference = \(bind: f.reference)::text)
         AND (\(bind: f.source)::text IS NULL OR d.source = \(bind: f.source)::text)
         AND (\(bind: f.hasOpenSuggestions)::boolean IS NULL OR \(bind: f.hasOpenSuggestions)::boolean =
-              EXISTS (SELECT 1 FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open'))
+              EXISTS (SELECT 1 FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open'))\(folder)
         """
     }
 
@@ -233,13 +238,19 @@ enum DMSDocuments {
         var ingestSource: DMSIngest.Source = .upload
         var originRef: String? = nil
         var sender: String? = nil
+        /// Card E48E431C: subject and date header of the mail, for `origin`.
+        var mailSubject: String? = nil
+        var mailDate: String? = nil
         /// WP-D9: Quelle des Dokuments; nil = aus `ingestSource` abgeleitet (der Paperless-Import setzt `.import`).
         var documentSource: DMSDocumentSource? = nil
+        /// Card 02AB965A: folder chosen by a person or by the confirmed mapping; nil = inbox.
+        var folderID: UUID? = nil
     }
 
     /// Dokument mit Original in einer Transaktion. Gleiches Original im Mandanten: Hinweis `duplicates`, kein Abbruch.
     /// Mit `archive` wird die ASN in derselben Transaktion vergeben (Rollback gibt die Nummer zurück).
-    static func create(tenant: UUID, actor: UUID, requestID: String, doc n: NewDocument, on db: any Database) async throws -> DMSDocumentOut {
+    /// `actor`: nil = the system itself (filed records).
+    static func create(tenant: UUID, actor: UUID?, requestID: String, doc n: NewDocument, on db: any Database) async throws -> DMSDocumentOut {
         try await dmsTransaction(db) { _, s in
             // WP-H6: erst Blob-Sperre (serialisiert gegen das Verwerfen unreferenzierter Blobs), dann Mandanten-Quota-Sperre; Reihenfolge immer so.
             try await DMSUpload.lockBlob(tenant: tenant, sha256: n.stored.key.sha256, on: s)
@@ -249,13 +260,14 @@ enum DMSDocuments {
             if let verify = n.verifyBlob, !(try await verify(s)) { throw HubError(.conflict, "upload_interrupted") }
             let fileID = try await FileRecordService(s).register(n.stored, backend: n.backend, contentType: n.kind.mime)
             if let typeID = n.typeID { try await requireRef("dms_document_types", typeID, tenant: tenant, field: "document_type_id", on: s) }
+            if let folder = n.folderID { try await DMSFolders.requireTarget(folder, tenant: tenant, on: s) }
             let duplicates = try await s.raw("""
                 SELECT document_id FROM dms_document_files WHERE tenant_id = \(bind: tenant) AND sha256 = \(bind: n.stored.key.sha256) AND role = 'original'
                 ORDER BY created_at, id LIMIT 20
                 """).all().map { try $0.decode(column: "document_id", as: UUID.self) }
             guard let row = try await s.raw("""
-                INSERT INTO dms_documents (tenant_id, title, doc_date, document_type_id, created_by, source)
-                VALUES (\(bind: tenant), \(bind: n.title), \(bind: n.docDate)::text::date, \(bind: n.typeID), \(bind: actor), \(bind: (n.documentSource ?? DMSDocumentSource(ingest: n.ingestSource)).rawValue)) RETURNING id
+                INSERT INTO dms_documents (tenant_id, title, doc_date, document_type_id, folder_id, created_by, source)
+                VALUES (\(bind: tenant), \(bind: n.title), \(bind: n.docDate)::text::date, \(bind: n.typeID), \(bind: n.folderID), \(bind: actor), \(bind: (n.documentSource ?? DMSDocumentSource(ingest: n.ingestSource)).rawValue)) RETURNING id
                 """).first() else { throw Abort(.internalServerError) }
             let id = try row.decode(column: "id", as: UUID.self)
             try await s.raw("""
@@ -265,7 +277,7 @@ enum DMSDocuments {
             try await DMSDuplicates.detectHash(document: id, sha256: n.stored.key.sha256, tenant: tenant, on: s)   // WP-D3 Stufe 1
             var asn: Int64?
             // WP-O1: Eingangsvorgang; Upload hat Speichern und Hash synchron erledigt, weitere Schritte (OCR usw.) führen Worker aus.
-            let ingestID = try await DMSIngest.create(tenant: tenant, document: id, source: n.ingestSource, originRef: n.originRef, sender: n.sender, actor: actor, upTo: .hashed, on: s)
+            let ingestID = try await DMSIngest.create(tenant: tenant, document: id, source: n.ingestSource, originRef: n.originRef, sender: n.sender, mailSubject: n.mailSubject, mailDate: n.mailDate, actor: actor, upTo: .hashed, on: s)
             try await AuditLog.record(AuditEvent(action: "dms.ingest.received", actor: actor, tenant: tenant, subjectType: "dms.ingest_item", subjectID: ingestID.uuidString,
                                                  meta: ["source": .safe(n.ingestSource.rawValue)], requestID: requestID), on: s)
             if let priority = n.ocrPriority { try await DMSOCR.enqueue(item: ingestID, tenant: tenant, priority: priority, on: s) }
@@ -316,7 +328,7 @@ enum DMSDocuments {
     /// Vergibt die Archivnummer atomar: Zeilensperre auf dem Dokument, dann Zähler `dms:asn` in derselben Transaktion (Rollback macht die Nummer wieder frei).
     /// Idempotent: eine vorhandene ASN bleibt. Reihenfolge der Sperren immer Dokument, dann Zähler.
     @discardableResult
-    static func assignASN(_ id: UUID, tenant: UUID, actor: UUID, requestID: String, on s: any SQLDatabase) async throws -> Int64 {
+    static func assignASN(_ id: UUID, tenant: UUID, actor: UUID?, requestID: String, on s: any SQLDatabase) async throws -> Int64 {
         guard let row = try await s.raw("SELECT asn, trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first()
         else { throw DMSError.notFound }
         if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
@@ -346,6 +358,8 @@ enum DMSDocuments {
         let title: String? = present.contains("title") ? try DMSError.title(body.title) : nil
         let docDate: String? = present.contains("doc_date") ? try body.doc_date.map { try DMSError.date($0, "doc_date") } : nil
         return try await dmsTransaction(db) { tx, s in
+            // The folder before the document, the same order as deleting a folder.
+            if let folder = body.folder_id { try await DMSFolders.requireTarget(folder, tenant: tenant, on: s) }
             guard let row = try await s.raw("SELECT rev, trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first()
             else { throw DMSError.notFound }
             if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
@@ -359,6 +373,7 @@ enum DMSDocuments {
                   doc_date = CASE WHEN \(bind: present.contains("doc_date")) THEN \(bind: docDate)::text::date ELSE doc_date END,
                   document_type_id = CASE WHEN \(bind: present.contains("document_type_id")) THEN \(bind: body.document_type_id)::uuid ELSE document_type_id END,
                   storage_path_id = CASE WHEN \(bind: present.contains("storage_path_id")) THEN \(bind: body.storage_path_id)::uuid ELSE storage_path_id END,
+                  folder_id = CASE WHEN \(bind: present.contains("folder_id")) THEN \(bind: body.folder_id)::uuid ELSE folder_id END,
                   rev = rev + 1, updated_at = now()
                 WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)
                 """).run()
@@ -454,6 +469,7 @@ enum DMSDocuments {
             guard let row = try await s.raw("SELECT rev, trashed_at FROM dms_documents WHERE tenant_id = \(bind: tenant) AND id = \(bind: id) FOR UPDATE").first() else { throw DMSError.notFound }
             if try row.decode(column: "trashed_at", as: Date?.self) != nil { throw DMSError.trashed }
             if let ifMatch, ifMatch != Int(try row.decode(column: "rev", as: Int32.self)) { throw HubError(.preconditionFailed, "precondition_failed") }
+            if try await DMSRecordFiling.record(of: id, tenant: tenant, on: s) != nil { throw HubError(.conflict, "document_linked") }
             try await s.raw("""
                 UPDATE dms_documents SET trashed_at = now(), trashed_by = \(bind: actor), trash_reason = \(bind: reason), rev = rev + 1, updated_at = now()
                 WHERE tenant_id = \(bind: tenant) AND id = \(bind: id)

@@ -159,6 +159,15 @@ describe('AK-PA2-1 report and error texts', () => {
 
 	it('picks the field code of a rejected request, else the conflict text', () => {
 		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'host_not_allowed' }], 'start')).toBe(importErrorKeys.host_not_allowed);
+		// The address rule and the allowlist are two reasons with two texts: only the second one is solved by a list entry.
+		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'target_not_allowed' }], 'start')).toBe('dms.import.error.target_not_allowed');
+		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'local_network_blocked' }], 'start')).toBe('dms.import.error.local_network_blocked');
+		// People read these texts: one reason each, no setting names.
+		for (const messages of [dmsManifest.messages.de, dmsManifest.messages.en]) {
+			for (const area of ['import', 'sources']) {
+				for (const code of ['target_not_allowed', 'local_network_blocked', 'host_not_allowed']) expect(messages[`dms.${area}.error.${code}`]).toMatch(/^[^_]+$/);
+			}
+		}
 		expect(errorKeyFor(422, [{ field: 'source.path', code: 'invalid' }], 'start')).toBe('dms.import.error.path_invalid');
 		expect(errorKeyFor(422, [{ field: 'source.base_url', code: 'required' }], 'start')).toBe('dms.import.error.base_url_required');
 		expect(errorKeyFor(422, [{ field: 'source.token', code: 'required' }], 'start')).toBe('dms.import.error.token_required');

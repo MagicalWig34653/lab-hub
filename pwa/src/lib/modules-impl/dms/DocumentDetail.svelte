@@ -3,6 +3,7 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { ApiError, dmsApi, type DmsDocument, type DmsProcessing } from '#lib/api/client';
 	import ErrorBanner from '#lib/components/app/ErrorBanner.svelte';
+	import DetailSkeleton from './DetailSkeleton.svelte';
 	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -15,6 +16,7 @@
 	import LinksPanel from './LinksPanel.svelte';
 	import NotesPanel from './NotesPanel.svelte';
 	import { loadMasters, type Masters } from './masters';
+	import { originLines } from './origin';
 	import { P } from './permissions';
 	import { isProcessingOver, isQuarantined } from './upload.svelte';
 
@@ -27,6 +29,8 @@
 	let doc = $state<DmsDocument | null>(null);
 	let masters = $state<Masters>({ types: [], tags: [], fields: [], paths: [], contacts: [] });
 	let loadError = $state<string | null>(null);
+	/** Not there or not allowed: trying again does not help. */
+	let missing = $state(false);
 	let loading = $state(true);
 
 	// --- form state ---
@@ -70,6 +74,9 @@
 	const canSuggestions = $derived(workspace.can(P.suggestionRead));
 	const canOriginal = $derived(workspace.can('dms.document.download_original'));
 	const trashed = $derived(Boolean(doc?.trashed_at));
+	/** Filed for a finished invoice or credit note: kept as long as that exists. */
+	const filedFor = $derived(doc?.filed_record?.type === 'invoice.document' ? doc.filed_record.id : null);
+	const canOpenInvoice = $derived(workspace.moduleEffective('invoice') && workspace.can('invoice.document.read'));
 	const original = $derived(doc?.files?.find((f) => f.role === 'original'));
 
 	type FieldDef = { id: string; name: string; code: string; dataType: string; options: string[] };
@@ -105,6 +112,7 @@
 	async function load() {
 		loading = true;
 		loadError = null;
+		missing = false;
 		try {
 			const [d, m] = await Promise.all([dmsApi.document(tenantId, documentId), loadMasters(tenantId)]);
 			masters = m;
@@ -114,6 +122,7 @@
 			void pollProcessing(false);
 		} catch (e) {
 			loadError = errorMessage(e);
+			missing = e instanceof ApiError && (e.status === 404 || e.status === 403);
 		} finally {
 			loading = false;
 		}
@@ -311,9 +320,13 @@
 </p>
 
 {#if loading}
-	<p class="text-muted-foreground text-sm">{tx('common.loading')}</p>
+	<DetailSkeleton />
 {:else if loadError || !doc}
 	<ErrorBanner message={loadError} />
+	{#if !missing}
+		<p class="mb-3 text-sm" data-testid="dms-load-hint">{tx('dms.detail.loadHint')}</p>
+		<Button type="button" onclick={load} data-testid="dms-load-retry">{tx('common.retry')}</Button>
+	{/if}
 {:else}
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="page-title break-words" data-testid="dms-detail-title">{doc.title}</h1>
@@ -374,9 +387,12 @@
 					<p class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-none">{tx('dms.preview.none')}</p>
 				{/if}
 			</div>
+			{#if filedFor && canOpenInvoice}
+				<Button href={`/invoice/${filedFor}`} variant="outline" class="mt-3" data-testid="dms-filed-record">{tx('dms.filed.open')}</Button>
+			{/if}
 			{#if canOriginal && original}
-				<p class="mt-2">
-					<a class="text-sm underline" href={dmsApi.fileUrl(tenantId, doc.id, 'original', 'attachment')} download data-testid="dms-download">
+				<p class="mt-1">
+					<a class="inline-flex min-h-11 items-center text-sm underline sm:min-h-7" href={dmsApi.fileUrl(tenantId, doc.id, 'original', 'attachment')} download data-testid="dms-download">
 						{tx('dms.detail.download')}
 					</a>
 				</p>
@@ -390,6 +406,14 @@
 				<dd data-testid="dms-detail-asn">{doc.asn ?? '–'}</dd>
 				<dt class="text-muted-foreground">{tx('dms.field.received')}</dt>
 				<dd>{formatDateTime(doc.received_at, i18n.locale)}</dd>
+				{#if doc.origin}
+					<dt class="text-muted-foreground">{tx('dms.origin.title')}</dt>
+					<dd class="wrap-anywhere" data-testid="dms-detail-origin">
+						{#each originLines(doc.origin, i18n.locale) as line (line.key)}
+							<span class="block">{tx(line.key, line.params)}</span>
+						{/each}
+					</dd>
+				{/if}
 				{#if original}
 					<dt class="text-muted-foreground">{tx('dms.field.file')}</dt>
 					<dd class="flex flex-wrap gap-x-3 break-all">
@@ -402,7 +426,7 @@
 					<dd class="font-mono text-xs break-all">{original.sha256}</dd>
 				{/if}
 			</dl>
-			<FactsPanel tenant={tenantId} documentId={documentId} canRerun={canUpdate && !trashed} onrerun={() => (suggestionsKey += 1)} />
+			<FactsPanel fromRecord={doc.source === 'record'} tenant={tenantId} documentId={documentId} canRerun={canUpdate && !trashed} onrerun={() => (suggestionsKey += 1)} />
 			<LinksPanel tenant={tenantId} {documentId} />
 			<NotesPanel tenant={tenantId} {documentId} />
 		</section>
@@ -489,15 +513,17 @@
 			<h2 class="mt-8 mb-2 panel-title">{tx('dms.actions.title')}</h2>
 			<ErrorBanner message={actionError} />
 			<div class="space-y-3">
-				{#if canUpdate && !trashed && doc.status !== 'archived'}
+				{#if canUpdate && !trashed && doc.asn == null}
 					<div>
 						<Button type="button" variant="outline" disabled={acting} onclick={() => act(() => dmsApi.archive(tenantId, documentId))} data-testid="dms-archive">
-							{tx('dms.actions.archive')}
+							{tx(doc.status === 'archived' ? 'dms.actions.assignAsn' : 'dms.actions.archive')}
 						</Button>
 						<p class="text-muted-foreground mt-1 text-xs">{tx('dms.actions.archiveHint')}</p>
 					</div>
 				{/if}
-				{#if canTrash && !trashed}
+				{#if filedFor && canTrash && !trashed}
+					<p class="text-muted-foreground text-sm" data-testid="dms-filed-kept">{tx('dms.filed.kept')}</p>
+				{:else if canTrash && !trashed}
 					<div class="flex flex-wrap items-end gap-2">
 						<label class="min-w-48 flex-1 text-sm">
 							<span class="mb-1 block">{tx('dms.trash.reasonLabel')}</span>

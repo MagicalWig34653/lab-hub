@@ -162,16 +162,15 @@ struct DMSMasterSpec: Sendable {
     }
 
     func list(tenant: UUID, on s: any SQLDatabase) async throws -> Response {
-        let rows = try await s.raw("""
-            SELECT (\(unsafeRaw: Self.json))::text AS j FROM \(unsafeRaw: table) r WHERE r.tenant_id = \(bind: tenant) ORDER BY lower(r.name), r.id LIMIT 1000
-            """).all().map { Self.canonical(try $0.decode(column: "j", as: String.self)) }
-        return Self.jsonResponse("{\"items\":[" + rows.joined(separator: ",") + "]}", status: .ok)
+        try await LimitedList.jsonResponse("""
+            SELECT (\(unsafeRaw: Self.json))::text AS j FROM \(unsafeRaw: table) r WHERE r.tenant_id = \(bind: tenant) ORDER BY lower(r.name), r.id
+            """, on: s) { $0.map(Self.canonical) }
     }
 
     /// IDs wie überall in der API in der Schreibweise von `UUID.uuidString` (Großbuchstaben); die Datenbank liefert Kleinbuchstaben.
     static func canonical(_ row: String) -> String {
         guard var object = (try? JSONSerialization.jsonObject(with: Data(row.utf8))) as? [String: Any] else { return row }
-        for key in ["id", "group_id"] { if let v = object[key] as? String { object[key] = v.uppercased() } }
+        for key in ["id", "group_id", "parent_id"] { if let v = object[key] as? String { object[key] = v.uppercased() } }
         return String(decoding: (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data(row.utf8), as: UTF8.self)
     }
 

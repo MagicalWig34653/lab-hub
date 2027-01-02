@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# WP-F6m: Rechnungs-Stammdaten gegen das echte Image (pwa/e2e/invoice-masters.spec.ts). Eigene Wegwerf-Container (Postgres 17,
-# Migration, Backend mit PWA) auf einem eigenen Netz, Port nur auf 127.0.0.1, danach Aufräumen. Nur erfundene Daten.
-# Mit Worker-Image läuft danach auf einem zweiten frischen Stack der Belegeditor mit PDF (WP-F6b, pwa/e2e/invoice-editor.spec.ts).
+# WP-F6: Invoice master data and payment states against the real image, each on a fresh PostgreSQL 17 stack.
+# The backend serves the PWA on a localhost-only port. All test data is synthetic; containers are removed at exit.
+# Mit Worker-Image laufen danach auf je einem frischen Stack der Belegeditor mit PDF (WP-F6b, pwa/e2e/invoice-editor.spec.ts) und
+# der Weg zur ersten Rechnung nur über die Oberfläche (Karte 0CED3CEF, pwa/e2e/invoice-customers.spec.ts), eine Rechnung bis zu
+# Zahlung, Gutschrift und geprüfter XRechnung (Karte 87A186A3, pwa/e2e/invoice-write.spec.ts), Rechnungen mit Texten,
+# Zwischenüberschriften, Einheiten und Leistungsmonat (Karte 694E14F5, pwa/e2e/invoice-texts.spec.ts),
+# Logo im Standardlayout (Karte 1EC875E5), Import, Logo, Vorschau und Vorgabe eines eigenen Rechnungslayouts (Karte AD085754, pwa/e2e/invoice-layouts.spec.ts)
+# zwei Firmen mit eigenen Kunden (Karte 2197CF55, pwa/e2e/two-companies.spec.ts)
+# sowie Angebot, Auftrag, Lieferschein und Rechnung nacheinander mit PDF (Karte L-637B, pwa/e2e/invoice-order.spec.ts)
+# und die Ablage fertiger Rechnungen in „docs“ (Karte 87B0610A, pwa/e2e/invoice-filing.spec.ts).
 # Aufruf: scripts/e2e-invoice-stack.sh <image> [bildordner] [worker-image]   (Chromium für Playwright muss installiert sein)
 set -euo pipefail
 
@@ -50,13 +57,36 @@ cd "$ROOT/pwa"
 E2E_INVOICE=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
   npx playwright test -c playwright.stack.config.ts e2e/invoice-masters.spec.ts
 
-if [ -n "$WORKER_IMAGE" ]; then
+start_stack
+E2E_INVOICE_PAYMENT_STATE=1 E2E_INVOICE_DB_CONTAINER="$TAG-db" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
+  npx playwright test -c playwright.stack.config.ts e2e/invoice-payment-state.spec.ts
+
+# with_worker <switch> <spec>: fresh stack with worker, then one spec
+with_worker() {
   cd "$ROOT"
   start_stack
   docker run -d --name "$TAG-worker" --network "$TAG" "${DBENV[@]}" -e SECRET_KEY="$SECRET_KEY" --read-only --tmpfs /tmp \
-    "$WORKER_IMAGE" worker --kinds invoice.render >/dev/null
+    "$WORKER_IMAGE" worker --kinds "${WORKER_KINDS:-invoice.render,invoice.preview}" >/dev/null
   cd "$ROOT/pwa"
-  E2E_INVOICE_EDITOR=1 E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
-    npx playwright test -c playwright.stack.config.ts e2e/invoice-editor.spec.ts ||
+  env "$1=1" E2E_INVOICE_DB_CONTAINER="$TAG-db" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
+    npx playwright test -c playwright.stack.config.ts "$2" ||
     { docker logs --tail 40 "$TAG-worker"; exit 1; }
+}
+if [ -n "$WORKER_IMAGE" ]; then
+  with_worker E2E_INVOICE_EDITOR e2e/invoice-editor.spec.ts
+  WORKER_KINDS=invoice.render,invoice.preview,dms.ocr with_worker E2E_INVOICE_CUSTOMERS e2e/invoice-customers.spec.ts
+  # Card L-637B: quote, order, delivery note and invoice with their PDFs; an order without a quote invoiced directly
+  with_worker E2E_INVOICE_ORDER e2e/invoice-order.spec.ts
+  # Card 87A186A3: the XRechnungen downloaded in the interface (invoice and credit note, desktop and phone) must pass the official validator
+  # Card 694E14F5: the same for units, descriptions and the service month, printed with the standard layout and an imported one
+  XML_DIR="$(mktemp -d)"
+  E2E_XML_DIR="$XML_DIR" with_worker E2E_INVOICE_WRITE e2e/invoice-write.spec.ts
+  E2E_XML_DIR="$XML_DIR" with_worker E2E_INVOICE_TEXTS e2e/invoice-texts.spec.ts
+  "$ROOT/scripts/einvoice-validate.sh" "$XML_DIR" 6
+  if [ -n "$SHOTS" ]; then cp "$XML_DIR"/*.xml "$SHOTS/"; fi
+  rm -rf "$XML_DIR"
+  with_worker E2E_INVOICE_LAYOUTS e2e/invoice-layouts.spec.ts
+  with_worker E2E_TWO_COMPANIES e2e/two-companies.spec.ts
+  # Card 87B0610A: a finished invoice is filed in docs; the kinds of the real worker, so that docs reads it, too
+  WORKER_KINDS=invoice.render,invoice.preview,dms.ocr,dms.thumbnail with_worker E2E_INVOICE_FILING e2e/invoice-filing.spec.ts
 fi

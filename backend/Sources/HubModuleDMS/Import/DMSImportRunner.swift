@@ -13,7 +13,6 @@ import HubCore
 final class DMSImportRunner: @unchecked Sendable {
     struct Cancelled: Error {}
     static let pageSize = 100
-    static let maxFindings = 20_000
 
     struct FieldDef: Sendable { let id: UUID; let hubType: String; let options: [PLOption] }
 
@@ -34,10 +33,10 @@ final class DMSImportRunner: @unchecked Sendable {
     private var corr: [Int64: UUID] = [:], types: [Int64: UUID] = [:], tags: [Int64: UUID] = [:], paths: [Int64: UUID] = [:], fields: [Int64: FieldDef] = [:]
     private var seen: [String: [String: UUID]] = [:]
     private var owners = Set<Int64>()
+    private var folderLines: [DMSFolderMapping.Line] = []
     private var maxASN: Int64 = 0
     private var processed = 0
     private var total: Int?
-    private var findingsWritten = 0
 
     init(run: DMSImport.RunRow, source: any PaperlessSource, config: ObjectStoreConfig, limits: DMSSourceLimits, db: any Database, s: any SQLDatabase, requestID: String,
          afterDocument: (@Sendable (Int) async throws -> Void)?) {
@@ -48,8 +47,6 @@ final class DMSImportRunner: @unchecked Sendable {
 
     func finding(_ code: String, _ ref: String, _ detail: String? = nil) async throws {
         count("findings_\(code)")
-        guard findingsWritten < Self.maxFindings else { return }
-        findingsWritten += 1
         try await s.raw("""
             INSERT INTO dms_import_findings (tenant_id, run_id, code, ref, detail) VALUES (\(bind: tenant), \(bind: run.id), \(bind: code), \(bind: String(ref.prefix(100))), \(bind: detail.map { String($0.prefix(300)) }))
             ON CONFLICT DO NOTHING
@@ -63,6 +60,7 @@ final class DMSImportRunner: @unchecked Sendable {
         count("source_users", refs.userCount); count("source_groups", refs.groupCount)
         for id in refs.trashed.sorted() { try await finding("document_in_trash_skipped", "document:\(id)"); count("documents_in_trash") }
         try await mapReferences()
+        if run.folders { folderLines = DMSFolderMapping.lines(try await DMSFolderMapping.load(tenant: tenant, on: s)) }
         try await analyseReferences()
         try await source.pages(size: Self.pageSize) { docs, total in
             self.total = total
@@ -354,8 +352,10 @@ final class DMSImportRunner: @unchecked Sendable {
         if text.count > 500_000 { text = String(text.prefix(500_000)); try await finding("text_truncated", ref) }
         let fieldValues = try await convertFields(doc, ref: ref)
 
+        let folderID = DMSFolderMapping.folder(typeID: typeID, pathID: pathID, correspondentID: correspondentID, tagIDs: tagIDs, lines: folderLines)
         guard importing else {
-            count("documents_would_import"); count("files_original"); if archive != nil { count("files_archive") }
+            count("documents_would_import"); if folderID != nil { count("documents_would_file") }
+            count("files_original"); if archive != nil { count("files_archive") }
             count("notes_total", doc.notes.count)
             return
         }
@@ -374,16 +374,18 @@ final class DMSImportRunner: @unchecked Sendable {
             let name = DMSSourceIngest.cleanName(doc.originalName)
             let (asnFinal, archiveFinal, tenant, run, requestID, config) = (asn, archiveStored, self.tenant, self.run, self.requestID, self.config)
             let (typeID, pathID, correspondentID, tagIDs, title, text, fieldValues, notes) = (typeID, pathID, correspondentID, tagIDs, title, text, fieldValues, doc.notes)
-            let created: UUID? = try await dmsTransaction(db) { tx, t in
+            let created: (id: UUID, filed: Bool)? = try await dmsTransaction(db) { tx, t in
                 let placeholder = UUID()
                 guard try await self.claim("document", doc.id, placeholder, sha256: stored.key.sha256, on: t) else { return nil }
+                // Deleted since the run started: the document goes to the inbox instead of failing.
+                let folder = try await t.raw("SELECT id FROM dms_folders WHERE tenant_id = \(bind: tenant) AND id = \(bind: folderID) FOR KEY SHARE").first()?.decode(column: "id", as: UUID.self)
                 let out = try await DMSDocuments.create(
                     tenant: tenant, actor: run.requestedBy, requestID: requestID,
                     doc: .init(title: title, docDate: docDate, typeID: typeID, originalName: name, archive: false, kind: kind, stored: stored, backend: store.kind,
                                quotaBytes: self.limits.quotaBytes, verifyBlob: { t in try await config.makeStore(db: t).exists(stored.key) },
-                               ocrPriority: ocrPriority, ingestSource: .api, originRef: "paperless:\(doc.id)", sender: nil, documentSource: .import), on: tx)
+                               ocrPriority: ocrPriority, ingestSource: .api, originRef: "paperless:\(doc.id)", sender: nil, documentSource: .import, folderID: folder), on: tx)
                 let id = out.id
-                try await t.raw("UPDATE dms_import_items SET target_id = \(bind: id) WHERE tenant_id = \(bind: tenant) AND source_key = \(bind: self.key) AND kind = 'document' AND ext_id = \(bind: doc.id)").run()
+                try await t.raw("UPDATE dms_import_items SET target_id = \(bind: id), follow_up_state = 'done' WHERE tenant_id = \(bind: tenant) AND source_key = \(bind: self.key) AND kind = 'document' AND ext_id = \(bind: doc.id)").run()
                 // Archivnummer (Kollision zwischen Prüfung und Schreiben: ohne Nummer weiter), Eingangsdatum, Speicherpfad
                 var asnApplied = asnFinal
                 if let a = asnApplied, try await t.raw("SELECT 1 AS x FROM dms_documents WHERE tenant_id = \(bind: tenant) AND asn = \(bind: a)").first() != nil { asnApplied = nil }
@@ -423,18 +425,24 @@ final class DMSImportRunner: @unchecked Sendable {
                         """).run()
                 }
                 // Ingest-Vorgang: mit übernommenem Text ist er fertig (kein OCR, keine Regeln: die Metadaten stammen aus der Quelle); ohne Text läuft OCR (Option)
+                // Card E48E431C: kind, amount and due date are recognised from the imported text, and the thumbnail is queued. With OCR both follow there.
                 if ocrPriority == nil, let item = out.ingest_item_id {
-                    for st in [DMSIngest.State.ocrQueued, .ocrDone, .classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: st, on: t) }
+                    for st in [DMSIngest.State.ocrQueued, .ocrDone] { try await DMSIngest.advance(item, tenant: tenant, to: st, on: t) }
+                    if !text.isEmpty { try await DMSExtraction.run(document: id, tenant: tenant, text: text, requestID: requestID, ingestItem: item, on: tx) }
+                    for st in [DMSIngest.State.classified, .done] { try await DMSIngest.advance(item, tenant: tenant, to: st, on: t) }
+                    try await DMSThumbnail.enqueue(document: id, tenant: tenant, on: t)
+                    try await DMSImportStatus.settle(id, tenant: tenant, on: t)
                 }
-                return id
+                return (id: id, filed: folder != nil)
             }
-            guard created != nil else {
+            guard let created else {
                 await discard(stored.key); if let a = archiveStored { await discard(a.key) }
                 count("documents_skipped_existing"); return
             }
             count("files_original"); if archiveStored != nil { count("files_archive") }
             count("notes_imported", doc.notes.count)
             if asn != nil { count("asn_assigned") }
+            if created.filed { count("documents_filed") }
         } catch let e as HubError where e.code != "storage_quota_exceeded" {
             await discard(stored.key); if let a = archiveStored { await discard(a.key) }
             try await finding("document_failed", ref, e.code); count("documents_failed"); _ = logger

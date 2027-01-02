@@ -89,8 +89,8 @@ class WebhookTestBase: InvoiceTestBase {
         try await scalar("SELECT count(*)::bigint AS v FROM \(table) WHERE \(condition)", as: Int64.self)
     }
 
-    func handler(resolver: @escaping NetworkTarget.Resolver = NetworkTarget.systemResolver, allowInternal: Bool = true) -> JobHandler {
-        WebhookDelivery.handler(box: WebhookDelivery.secretBox(Self.makeEnv()), policy: NetworkTargetPolicy(allowInternal: allowInternal), resolver: resolver)
+    func handler(resolver: @escaping NetworkTarget.Resolver = NetworkTarget.systemResolver, scope: NetworkTargetPolicy.Scope = .everything) -> JobHandler {
+        WebhookDelivery.handler(box: WebhookDelivery.secretBox(Self.makeEnv()), policy: NetworkTargetPolicy(scope: scope), resolver: resolver)
     }
 
     /// Claims the next due delivery job and runs it, as one worker would. `false` when nothing is due.
@@ -254,13 +254,23 @@ final class WebhookTests: WebhookTestBase {
 
     func testSSRF_internalAndPlainTargetsAreRefusedWithoutConfiguration() throws {
         let strict = NetworkTargetPolicy()
-        for raw in ["https://127.0.0.1/hook", "https://127.1/hook", "https://[::1]/hook", "https://169.254.169.254/latest", "https://10.0.0.5/x",
-                    "https://2130706433/x", "https://localhost/x", "https://printer.local/x"] {
+        for raw in ["https://127.0.0.1/hook", "https://127.1/hook", "https://[::1]/hook", "https://169.254.169.254/latest",
+                    "https://2130706433/x", "https://localhost/x"] {
             XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) { XCTAssertEqual($0 as? NetworkTargetError, .notAllowed, raw) }
         }
-        for raw in ["http://hooks.example.org/x", "ftp://hooks.example.org/x", "https://user:pw@hooks.example.org/x", "https://hooks.example.org/x#y",
+        for raw in ["https://10.0.0.5/x", "https://printer.local/x"] {
+            XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) { XCTAssertEqual($0 as? NetworkTargetError, .localNetworkBlocked, raw) }
+        }
+        let http = "http://hooks.example.org/x"
+        XCTAssertThrowsError(try WebhookTarget.validate(http, policy: strict)) {
+            XCTAssertEqual(($0 as? HubError)?.errors, [FieldError(field: "url", code: "https_required")])
+        }
+        XCTAssertEqual(try WebhookTarget.validate(http, policy: NetworkTargetPolicy(scope: .everything)).url, http)
+        for raw in ["http://", "http://hooks.example.org/x#y", "ftp://hooks.example.org/x", "https://user:pw@hooks.example.org/x", "https://hooks.example.org/x#y",
                     "hooks.example.org", "https://", "https://exa%6dple.org/x", "https://hooks.example.org:0/x"] {
-            XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw)
+            XCTAssertThrowsError(try WebhookTarget.validate(raw, policy: strict), raw) {
+                XCTAssertEqual(($0 as? HubError)?.errors, [FieldError(field: "url", code: "invalid")], raw)
+            }
         }
         XCTAssertEqual(try WebhookTarget.validate("https://Hooks.Example.ORG/x?a=1", policy: strict).host, "hooks.example.org")
     }
@@ -271,10 +281,51 @@ final class WebhookTests: WebhookTestBase {
         let w = try await world()
         _ = try await endpoint(w, url: "https://hooks.example.org:\(receiver.port)/hook")
         try await publish(w.tenantA)
-        try await runDue(handler: handler(resolver: { _ in [.v4([127, 0, 0, 1])] }, allowInternal: false))
+        try await runDue(handler: handler(resolver: { _ in [.v4([127, 0, 0, 1])] }, scope: .localNetwork))
         XCTAssertEqual(receiver.hits.count, 0)
         let refused = try await rowCount("event_deliveries", "state = 'pending' AND last_error = 'target_not_allowed' AND attempts = 1")
         XCTAssertEqual(refused, 1)
+    }
+
+    /// Card 7B6E2581: by default plain `http` is for the own network only. A stored name that points to the internet (or moves there) is refused before the connect.
+    func testSSRF_plainHTTPNameOutsideTheOwnNetworkIsNeverContacted() async throws {
+        receiver = try await .start()
+        let w = try await world()
+        _ = try await endpoint(w, url: "http://hooks.example.org:\(receiver.port)/hook")
+        try await publish(w.tenantA)
+        for addresses in [[NetworkTarget.IP.v4([93, 184, 216, 34])], [.v4([192, 168, 1, 20]), .v4([93, 184, 216, 34])]] {
+            try await runDue(handler: handler(resolver: { _ in addresses }, scope: .localNetwork))
+            try await makeAllDue()
+        }
+        XCTAssertEqual(receiver.hits.count, 0)
+        let refused = try await rowCount("event_deliveries", "state = 'pending' AND last_error = 'https_required' AND attempts = 2")
+        XCTAssertEqual(refused, 1)
+    }
+
+    /// Card 7B6E2581: saving a plain `http` address resolves the name once, so the reason appears at the field and not only at the first delivery.
+    func testPlainHTTPIsSavedOnlyForTheOwnNetwork() async throws {
+        let w = try await world()
+        let saved = app1.webhookSettings
+        defer { app1.webhookSettings = saved }
+        app1.webhookSettings.policy = WebhookDelivery.policy([:])
+        app1.webhookSettings.resolver = { host in
+            switch host {
+            case "nas.example.org": [.v4([192, 168, 1, 20])]
+            case "hooks.example.org": [.v4([93, 184, 216, 34])]
+            case "self.example.org": [.v4([127, 0, 0, 1])]
+            default: throw NetworkTargetError.unresolvable
+            }
+        }
+        func code(_ url: String) async throws -> String? {
+            let r = try await call(app1, .POST, webhooks(w.tenantA), json: ["url": url, "event_types": ["invoice.document.finalized"]], token: w.alice.token)
+            if r.status == .created { return nil }
+            return (r.json["errors"] as? [[String: Any]])?.first?["code"] as? String ?? "\(r.status)"
+        }
+        for (url, expected) in [("http://nas.example.org/x", nil), ("http://192.168.1.20:5678/x", nil), ("http://hooks.example.org/x", "https_required"),
+                                ("http://unknown.example.org/x", "https_required"), ("http://self.example.org/x", "target_not_allowed"), ("https://unknown.example.org/x", nil)] as [(String, String?)] {
+            let result = try await code(url)
+            XCTAssertEqual(result, expected, url)
+        }
     }
 
     func testSSRF_redirectsAreNotFollowed() async throws {
@@ -339,6 +390,38 @@ final class WebhookTests: WebhookTestBase {
         XCTAssertEqual(audit, 2)
     }
 
+    /// Card 2197CF55: an endpoint works only while the person who connected it is a member. The operator who set up a company and
+    /// left it must not keep receiving its events; the company's own endpoint goes on.
+    func testWebhookOfSomeoneWhoLeftIsSilent() async throws {
+        receiver = try await .start()
+        let w = try await world()
+        let theirs = try await endpoint(w)
+        let invitation = try await invite(app1, by: w.alice, tenant: w.tenantA, role: "owner")
+        let registered = try await register(app1, VirtualAuthenticator(), invite: invitation, handle: "carol")
+        XCTAssertEqual(registered.status, .created, "\(registered.json)")
+        let carol = session(registered, handle: "carol")
+        try await publish(w.tenantA)   // still pending when the person leaves
+        let gone = try await call(app1, .DELETE, "api/v1/tenants/\(w.tenantA)/members/\(w.alice.userID)", token: w.alice.token)
+        XCTAssertEqual(gone.status, .noContent, "\(gone.json)")
+
+        try await runDue()
+        XCTAssertEqual(receiver.hits.count, 0, "an event from before the departure is not sent any more")
+        let closed = try await rowCount("event_deliveries", "state = 'failed' AND last_error = 'creator_left' AND attempts = 0")
+        XCTAssertEqual(closed, 1)
+        try await publish(w.tenantA)
+        let deliveries = try await rowCount("event_deliveries")
+        XCTAssertEqual(deliveries, 1, "later events create no delivery")
+
+        let own = try await call(app1, .POST, webhooks(w.tenantA), json: ["url": receiver.url, "event_types": ["invoice.document.finalized"]], token: carol.token)
+        XCTAssertEqual(own.status, .created, "\(own.json)")
+        let list = try await call(app1, .GET, webhooks(w.tenantA), token: carol.token)
+        let active = (list.json["items"] as? [[String: Any]] ?? []).reduce(into: [String: Bool]()) { $0[$1["id"] as? String ?? ""] = $1["active"] as? Bool }
+        XCTAssertEqual(active, [theirs.id: false, own.json["id"] as? String ?? "": true])
+        try await publish(w.tenantA)
+        try await runDue()
+        XCTAssertEqual(receiver.hits.count, 1)
+    }
+
     /// Events of a disabled module stay in the outbox and are not delivered (ARCHITEKTUR 3.3).
     func testDisabledModuleEventsAreHeld() async throws {
         receiver = try await .start()
@@ -394,7 +477,7 @@ final class WebhookProcessTests: WebhookTestBase {
         let contact = try await call(app1, .POST, "api/v1/tenants/\(w.tenantA)/contacts", json: ["kind": "organization", "display_name": "Kunde AG"], token: w.alice.token)
         let docs = "api/v1/tenants/\(w.tenantA)/invoice/documents"
         let draft = try await call(app1, .POST, docs, json: [
-            "document_type_id": type.json["id"] as! String, "contact_id": contact.json["id"] as! String, "issue_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
+            "document_type_id": type.json["id"] as! String, "contact_id": contact.json["id"] as! String, "issue_date": "2026-11-23", "delivery_date": "2026-11-23", "currency": "EUR", "price_mode": "net",
             "lines": [["kind": "item", "description": "Beratung", "quantity": "1", "unit_price": "80", "tax_rate": "19"]]], token: w.alice.token)
         XCTAssertEqual(draft.status, .created, "\(draft.json)")
         let id = try XCTUnwrap(draft.json["id"] as? String)

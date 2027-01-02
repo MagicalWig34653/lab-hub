@@ -8,6 +8,7 @@ const setupToken = process.env.E2E_SETUP_TOKEN;
 test.skip(!setupToken, 'E2E_SETUP_TOKEN not set: real-backend E2E needs a fresh backend started with SETUP_TOKEN');
 
 test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', async ({ browser }) => {
+	test.setTimeout(90_000);
 	// 1. Operator: bootstrap with the setup token.
 	const ownerContext = await browser.newContext();
 	const owner = await ownerContext.newPage();
@@ -112,14 +113,90 @@ test('AK-F1-2 bootstrap, invitation -> passkey -> dashboard, passkey login', asy
 		}
 	}
 
-	// 5. The invitation cannot be used twice.
+	// 5. The invitation cannot be used twice, and the page says so at once.
 	const again = await guestContext.newPage();
 	await again.goto(`/invite/${invitation.token}`);
-	await again.getByLabel('Kennung').fill('guest2');
-	await again.getByLabel('Anzeigename').fill('Guest Two');
-	await again.getByRole('button', { name: 'Passkey anlegen' }).click();
 	await expect(again.getByTestId('form-error')).toBeVisible();
+	await expect(again.getByLabel('Kennung')).toHaveCount(0);
 
+	// 6. An open invitation stops working once its creator is removed from the tenant.
+	const tenant = session.memberships[0].tenant_id;
+	const invite = async (from: typeof ownerContext, role: string) => {
+		const own = (await (await from.request.get('/api/v1/auth/session')).json()) as { csrf_token: string };
+		const response = await from.request.post(`/api/v1/tenants/${tenant}/invitations`, {
+			headers: { 'X-CSRF-Token': own.csrf_token },
+			data: { role }
+		});
+		expect(response.status()).toBe(201);
+		return ((await response.json()) as { token: string }).token;
+	};
+	const register = async (token: string, handle: string, name: string) => {
+		const context = await browser.newContext();
+		const page = await context.newPage();
+		await addVirtualAuthenticator(context, page);
+		await page.goto(`/invite/${token}`);
+		await page.getByLabel('Kennung').fill(handle);
+		await page.getByLabel('Anzeigename').fill(name);
+		await page.getByRole('button', { name: 'Passkey anlegen' }).click();
+		return { context, page };
+	};
+	const second = await register(await invite(ownerContext, 'owner'), 'second', 'Second Owner');
+	await expect(second.page).toHaveURL(/\/dashboard$/);
+	const openToken = await invite(second.context, 'owner');
+	// Pictures of the invitation page on phone, tablet and desktop, light and dark, only with E2E_SCREENSHOT_DIR.
+	const pictures = async (page: typeof owner, name: string) => {
+		if (!shots) return;
+		for (const [width, height, suffix] of [[1280, 800, ''], [820, 1180, '-tablet'], [390, 844, '-handy']] as const) {
+			for (const mode of ['light', 'dark'] as const) {
+				await page.setViewportSize({ width, height });
+				await page.emulateMedia({ colorScheme: mode });
+				await page.mouse.move(0, 0);
+				await page.screenshot({ path: `${shots}/${name}${suffix}-${mode}.png`, animations: 'disabled' });
+			}
+		}
+	};
+	// Opened while the invitation is still good, sent after its creator is gone: the server decides.
+	const lateContext = await browser.newContext({ locale: 'de-DE' });
+	const late = await lateContext.newPage();
+	await addVirtualAuthenticator(lateContext, late);
+	await late.goto(`${new URL(owner.url()).origin}/invite/${openToken}`);
+	await expect(late.getByRole('button', { name: 'Passkey anlegen' })).toBeVisible();
+	await pictures(late, 'einladung-leer');
+	// Card B2: the owner removes the member in the settings and is asked first.
+	await owner.goto('/settings/members');
+	const members = owner.getByTestId('member-list');
+	await members.getByRole('button', { name: 'Second Owner entfernen' }).click();
+	const dialog = owner.getByTestId('member-remove-dialog');
+	await expect(dialog).toContainText('Second Owner');
+	if (shots) {
+		for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+			for (const mode of ['light', 'dark'] as const) {
+				await owner.setViewportSize({ width, height });
+				await owner.emulateMedia({ colorScheme: mode });
+				await owner.screenshot({ path: `${shots}/member-remove-${width}-${mode}.png`, animations: 'disabled' });
+			}
+		}
+		await owner.setViewportSize({ width: 1280, height: 720 });
+	}
+	await owner.getByTestId('member-remove-dialog-cancel').click();
+	await expect(members.locator(`li[data-handle="second"]`)).toBeVisible();
+	await members.getByRole('button', { name: 'Second Owner entfernen' }).click();
+	await owner.getByTestId('member-remove-dialog-confirm').click();
+	await expect(members.locator(`li[data-handle="second"]`)).toHaveCount(0);
+	await late.getByLabel('Kennung').fill('late');
+	await late.getByLabel('Anzeigename').fill('Late Guest');
+	await late.getByRole('button', { name: 'Passkey anlegen' }).click();
+	await expect(late.getByTestId('form-error').or(late.getByTestId('dashboard-heading'))).toBeVisible();
+	await pictures(late, 'einladung-abgelehnt');
+	await expect(late.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
+	await expect(late).toHaveURL(/\/invite\//);
+	// Opened afterwards it does not even offer the form.
+	await late.reload();
+	await expect(late.getByTestId('form-error')).toContainText('Die Einladung ist ungültig');
+	await expect(late.getByLabel('Kennung')).toHaveCount(0);
+
+	await second.context.close();
+	await lateContext.close();
 	await ownerContext.close();
 	await guestContext.close();
 });

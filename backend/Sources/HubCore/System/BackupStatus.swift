@@ -34,7 +34,8 @@ enum BackupState: String, Codable, Sendable {
 
 struct BackupStatusResponse: Content {
     let state: BackupState
-    /// Which step failed last (only with `state: failed`): `backup`, `verify` (test restore) or `upload` (copy to the target).
+    /// Which step failed last (only with `state: failed`): `backup`, `verify` (test restore), `space` (not started, see
+    /// `space`) or `upload` (copy to the target).
     let failure: String?
     let interval_hours: Int?
     let last_success_at: String?
@@ -46,12 +47,13 @@ struct BackupStatusResponse: Content {
     var last_excluded: [String] = []
     var target = "none"
     var upload = BackupUploadState()
+    var space: BackupSpace?
 }
 
 struct BackupUploadState: Content {
     /// `none` (no target or nothing to copy), `pending`, `running`, `done`, `failed`.
     var state = "none"
-    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `error`.
+    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `local_file`, `error`.
     var failure: String?
     /// When the latest backup arrived (`done`) or the copy failed.
     var at: String?
@@ -63,6 +65,7 @@ func loadBackupStatus(hours: Int?, on db: any Database) async throws -> BackupSt
     guard hours != nil, let s = db as? any SQLDatabase, let row = try await s.raw("""
         SELECT since, last_success_at, last_failure_at, failure, requested_at IS NOT NULL AS requested,
           coalesce(running_since > now() - interval '6 hours', false) AS running, latest_name, latest_excluded,
+          space_free_bytes, space_needed_bytes, space_place, space_low,
           coalesce(upload_running_since > now() - interval '2 minutes', false) AS uploading,
           coalesce(upload_name = latest_name AND upload_revision = s.revision, false) AS copied, uploaded_at, upload_failed_at, upload_failure, s.target
         FROM backup_status, backup_settings s
@@ -90,10 +93,17 @@ func loadBackupStatus(hours: Int?, on db: any Database) async throws -> BackupSt
             upload.state = "pending"
         }
     }
+    var space: BackupSpace?
+    let short = failure == "space"
+    if try short || flag("space_low"), let place = try row.decode(column: "space_place", as: String?.self),
+       let free = try row.decode(column: "space_free_bytes", as: Int64?.self),
+       let needed = try row.decode(column: "space_needed_bytes", as: Int64?.self) {
+        space = BackupSpace(state: short ? "short" : "low", place: place, free_bytes: free, needed_bytes: needed)
+    }
     return BackupStatusResponse(state: state, failure: failure, interval_hours: hours, last_success_at: success.map(iso),
                                 last_failure_at: failed.map(iso), requested: try flag("requested"), running: try flag("running"),
                                 last_excluded: try row.decode(column: "latest_excluded", as: String.self).split(separator: ",").map(String.init),
-                                target: target, upload: upload)
+                                target: target, upload: upload, space: space)
 }
 
 /// `GET /api/v1/system/backup`, instance operator only. No paths or error texts of the server: those stay in the service log.

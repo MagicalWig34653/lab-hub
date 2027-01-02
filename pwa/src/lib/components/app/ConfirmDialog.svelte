@@ -6,6 +6,7 @@
 	/**
 	 * Modal confirmation on the native <dialog> element: the browser traps focus, Esc cancels, the page behind is inert.
 	 * Focus starts on "Cancel" (the safe choice); it returns to the opener when the dialog closes.
+	 * While `busy` there is no way out: the action is already under way, closing would only look like a cancel.
 	 */
 	let {
 		open,
@@ -13,8 +14,10 @@
 		confirmLabel,
 		cancelLabel,
 		busy = false,
+		disabled = false,
 		error = null,
 		destructive = false,
+		emphasis = 'confirm',
 		testid = 'confirm',
 		onconfirm,
 		oncancel,
@@ -25,8 +28,12 @@
 		confirmLabel: string;
 		cancelLabel?: string;
 		busy?: boolean;
+		/** Blocks only the confirm button (e.g. a missing acknowledgement); cancelling stays possible. */
+		disabled?: boolean;
 		error?: string | null;
 		destructive?: boolean;
+		/** Which button looks like the main one; `cancel` for steps that cannot be taken back. */
+		emphasis?: 'confirm' | 'cancel' | 'none';
 		testid?: string;
 		onconfirm: () => void;
 		oncancel: () => void;
@@ -52,7 +59,15 @@
 	data-testid={testid}
 	oncancel={(event) => {
 		event.preventDefault();
-		oncancel();
+		if (!busy) oncancel();
+	}}
+	onkeydown={(event) => {
+		// Chromium closes on a second Escape even though `cancel` was prevented.
+		if (busy && event.key === 'Escape') event.preventDefault();
+	}}
+	onclose={() => {
+		// Closed past us (e.g. a repeated back gesture) while still running: show it again.
+		if (busy && open) dialog?.showModal();
 	}}
 >
 	<h2 id={`${testid}-title`} class="mb-2 text-lg font-semibold">{title}</h2>
@@ -62,11 +77,11 @@
 			<p role="alert" class="text-destructive" data-testid={`${testid}-error`}>{error}</p>
 		{/if}
 	</div>
-	<div class="mt-5 flex justify-end gap-2">
-		<Button bind:ref={cancelButton} type="button" variant="outline" onclick={oncancel} data-testid={`${testid}-cancel`}>
+	<div class="mt-5 flex flex-wrap justify-end gap-2">
+		<Button bind:ref={cancelButton} type="button" variant={emphasis === 'cancel' ? 'default' : 'outline'} disabled={busy} onclick={oncancel} data-testid={`${testid}-cancel`}>
 			{cancelLabel ?? tx('common.cancel')}
 		</Button>
-		<Button working={busy} failed={!!error} type="button" variant={destructive ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy} onclick={onconfirm} data-testid={`${testid}-confirm`}>
+		<Button working={busy} failed={!!error} type="button" variant={destructive || emphasis !== 'confirm' ? 'outline' : 'default'} class={destructive ? 'text-destructive' : ''} disabled={busy || disabled} onclick={onconfirm} data-testid={`${testid}-confirm`}>
 			{confirmLabel}
 		</Button>
 	</div>

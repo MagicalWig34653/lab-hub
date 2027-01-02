@@ -195,3 +195,25 @@ extension S3ObjectStore {
         return try await response.body.collect(upTo: 64 << 20)
     }
 }
+
+/// Card 244456DD: a local file that cannot be written or read is reported with reason and path, not as a bare `CocoaError`.
+final class BackupUploadLocalFailureTests: XCTestCase {
+    func testLocalFileErrorNamesReasonAndPath() throws {
+        let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lh-blocker-\(UUID().uuidString)")
+        try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let folder = file.appendingPathComponent("work")
+        var thrown: (any Error)?
+        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) } catch { thrown = error }
+        let failure = BackupUploadFailure.of(try XCTUnwrap(thrown))
+        XCTAssertEqual(failure.code, "local_file")
+        XCTAssertTrue(failure.detail.contains(folder.path), failure.detail)
+        XCTAssertTrue(failure.detail.localizedCaseInsensitiveContains("not a directory"), failure.detail)
+    }
+
+    func testSftpLocalFileErrorIsNotAnUnknownError() {
+        let failure = BackupSFTP.failure("open local \"/backups/2026-12-31_101010/db.dump\": Permission denied\n")
+        XCTAssertEqual(failure.code, "local_file")
+        XCTAssertTrue(failure.detail.contains("/backups/2026-12-31_101010/db.dump"), failure.detail)
+    }
+}

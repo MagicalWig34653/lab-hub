@@ -6,7 +6,7 @@ import type { DmsContext, TenantData } from './dms.ts';
  *
  * Behaviour that tests rely on:
  * - A run walks over 12 invented documents, one per `STEP_MS`; an address ending in `/slow` takes `SLOW_STEP_MS`.
- * - An address ending in `/fail-auth` fails with `source_auth_failed`; the host `intern.example.org` is `host_not_allowed`.
+ * - An address ending in `/fail-auth` fails with `source_auth_failed`; the host `intern.example.org` is `host_not_allowed`, `localhost` is `target_not_allowed`.
  * - The token is only checked for presence and thrown away; it is stored nowhere.
  * - A running run that was asked to cancel ends after one further step, keeping the documents done so far.
  */
@@ -147,10 +147,12 @@ export function handleImports(d: TenantData, ctx: DmsContext): boolean {
 			if (source.path.includes('..') || source.path.startsWith('/')) return invalid('source.path', 'invalid');
 			key = `export:${source.path.toLowerCase()}`;
 			config = { path: source.path };
+			if (source.path.includes('missing')) failCode = 'source_not_found';
 		} else {
 			if (!source.base_url) return invalid('source.base_url', 'required');
 			if (!/^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9._/-]*)?$/.test(source.base_url)) return invalid('source.base_url', 'invalid_url');
 			if (new URL(source.base_url).hostname === 'intern.example.org') return invalid('source.base_url', 'host_not_allowed');
+			if (new URL(source.base_url).hostname === 'localhost') return invalid('source.base_url', 'target_not_allowed');
 			if (!source.token) return invalid('source.token', 'required');
 			key = `api:${source.base_url}`;
 			config = { base_url: source.base_url };

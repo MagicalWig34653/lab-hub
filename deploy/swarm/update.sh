@@ -24,7 +24,7 @@
 #                     lab-hub is not reachable during the copy, the old volume stays as the way back.
 #   --yes             do not ask for confirmation
 #
-# How the newest tag is found: the Docker workflow pushes `latest` together with `sha-<7 chars of the commit>` on every push to
+# How the newest tag is found: the CI workflow publishes `latest` together with `sha-<7 chars of the commit>` for every fully tested
 # main (and semver tags for v* tags). The sha tag whose digest equals `latest` is the newest build. It is found in constant
 # time via the image label org.opencontainers.image.revision (verified against the digest of `latest`); comparing all tags is
 # only a fallback. Needs curl and docker. With the database in the stack the service `backup` saves it on its own; update.sh asks

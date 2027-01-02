@@ -5,9 +5,6 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import FileText from '@lucide/svelte/icons/file-text';
-	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
-	import ReceiptText from '@lucide/svelte/icons/receipt-text';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import Palette from '@lucide/svelte/icons/palette';
@@ -95,7 +92,7 @@
 	onMount(() => (choices = readChoices()));
 	const activeId = $derived(activeGroupId(groups, page.url.pathname));
 	const currentItem = $derived(activeItem(groups, page.url.pathname));
-	// On the phone the settings list is always open (its section header is hidden there): the header shortcuts are hidden too,
+	// Below lg the settings list is always open (its section header is hidden there): the header shortcuts are hidden too,
 	// so the menu is the way to "Darstellung" and the other settings pages.
 	const open = $derived.by(() => {
 		const ids = openGroupIds(groups, choices, activeId);
@@ -118,19 +115,6 @@
 		writeChoices(choices);
 	}
 
-	// Phone bar at the bottom (card 3388EE4C): the main places, shown only if the sidebar offers them; "More" opens the menu.
-	const tabs = $derived.by(() => {
-		const offered = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
-		return (
-			[
-				{ path: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
-				{ path: '/invoice', label: 'shell.tab.invoices', icon: ReceiptText },
-				{ path: '/dms', label: 'shell.tab.documents', icon: FileText }
-			] as const
-		).filter((tab) => offered.has(tab.path));
-	});
-
-	let phone = $state(false);
 	let drawer = $state(false);
 	/** the menu group the user just opened: its entries unfold */
 	let unfolded = $state<string | null>(null);
@@ -163,17 +147,12 @@
 		};
 		update();
 		media.addEventListener('change', update);
-		const narrow = window.matchMedia('(max-width: 767px)');
-		const updatePhone = () => (phone = narrow.matches);
-		updatePhone();
-		narrow.addEventListener('change', updatePhone);
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && drawer) void closeDrawer();
 		};
 		window.addEventListener('keydown', onKey);
 		return () => {
 			media.removeEventListener('change', update);
-			narrow.removeEventListener('change', updatePhone);
 			window.removeEventListener('keydown', onKey);
 		};
 	});
@@ -217,13 +196,13 @@
 		inert={mobile && !drawer}
 		data-testid="sidebar"
 	>
-		<div class="mx-3 flex h-[60px] shrink-0 items-center gap-2">
-			<a href="/dashboard" class="flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-lg px-2 text-[17px] font-semibold tracking-tight">
+		<div class="mx-3 flex h-[60px] shrink-0 items-center gap-2 max-lg:mx-2 max-lg:gap-1">
+			<a href="/dashboard" class="flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-lg px-2 text-[17px] font-semibold tracking-tight whitespace-nowrap max-lg:gap-2 max-lg:px-1">
 				<img src="/icons/icon.svg" alt="" width="34" height="34" class="size-[34px] shrink-0" data-testid="brand-mark" />
 				{t('app.name')}
 			</a>
-			<Button variant="ghost" size="icon" class="lg:hidden" aria-label={t('shell.closeMenu')} onclick={closeDrawer} data-testid="menu-close">
-				<XIcon class="size-[18px]" aria-hidden="true" />
+			<Button variant="ghost" size="sm" class="h-11 shrink-0 gap-1 px-2 lg:hidden" onclick={closeDrawer} data-testid="menu-close">
+				<XIcon class="size-[18px]" aria-hidden="true" />{t('shell.close')}
 			</Button>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -290,19 +269,17 @@
 	</li>
 {/snippet}
 
-<div class={session.isRecovery ? '' : 'lg:pl-64'} inert={mobile && drawer} data-testid="shell-content">
+<div class="pb-[env(safe-area-inset-bottom)] {session.isRecovery ? '' : 'lg:pl-64'}" inert={mobile && drawer} data-testid="shell-content">
 	<header class="glass-header sticky top-0 z-20">
 		<div class="flex min-h-[60px] items-center justify-between gap-2 px-4 py-2 sm:gap-3 min-[1101px]:px-10">
 			<div class="flex min-w-0 flex-1 items-center gap-2">
-				{#if !session.isRecovery && !phone}
-					<Button variant="ghost" size="icon" class="lg:hidden" aria-label={t('shell.openMenu')} aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
-						<MenuIcon class="size-[18px]" aria-hidden="true" />
+				{#if !session.isRecovery}
+					<Button variant="ghost" class="h-11 shrink-0 gap-2 px-3 font-medium lg:hidden" aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
+						<MenuIcon class="size-[18px]" aria-hidden="true" />{t('shell.menu')}
 					</Button>
 				{/if}
 				{#if session.isRecovery}
 					<a href="/dashboard" class="truncate font-semibold">{t('app.name')}</a>
-				{:else}
-					<p class="line-clamp-2 min-w-0 leading-tight font-semibold lg:hidden" data-testid="header-title">{currentItem ? tx(currentItem.labelKey) : t('app.name')}</p>
 				{/if}
 				{#if currentItem && !session.isRecovery}
 					<p class="flex min-w-0 items-center gap-1.5 text-sm max-lg:hidden" data-testid="breadcrumbs">
@@ -313,13 +290,11 @@
 						<span class="truncate font-semibold">{tx(currentItem.labelKey)}</span>
 					</p>
 				{/if}
-			</div>
-			<div class="flex min-w-0 flex-initial items-center justify-end gap-1 sm:gap-3">
 				{#if workspace.memberships.length > 1 && !session.isRecovery}
-					<label class="text-muted-foreground flex min-w-0 items-center gap-2 text-sm">
+					<label class="text-muted-foreground flex min-w-0 items-center gap-2 text-sm lg:ml-auto">
 						<span class="sr-only">{t('shell.tenant')}</span>
 						<select
-							class="hover:bg-muted bg-background text-foreground h-9 w-37 max-w-full min-w-0 truncate sm:w-auto rounded-lg border border-transparent px-1 text-sm font-medium sm:max-w-56"
+							class="hover:bg-muted bg-background text-foreground h-11 max-w-full min-w-0 truncate lg:h-9 rounded-lg border border-transparent px-1 text-sm font-medium sm:max-w-56"
 							value={workspace.activeId ?? ''}
 							onchange={onTenantChange}
 							data-testid="tenant-switch"
@@ -330,15 +305,17 @@
 						</select>
 					</label>
 				{:else if workspace.detail}
-					<span class="text-muted-foreground max-w-40 truncate text-sm max-sm:hidden" data-testid="tenant-name">{workspace.detail.name}</span>
+					<span class="text-muted-foreground min-w-0 truncate text-sm lg:ml-auto lg:max-w-40" data-testid="tenant-name">{workspace.detail.name}</span>
 				{/if}
+			</div>
+			<div class="flex min-w-0 flex-initial items-center justify-end gap-1 sm:gap-3">
 				<!-- on the phone the language is chosen in the profile (card 703A0C3B) -->
 				<div class="max-md:hidden"><LanguageSwitch compact /></div>
 				{#if !session.isRecovery}
 					<Button
 						variant="ghost"
 						size="icon"
-						class="max-sm:hidden"
+						class="max-lg:hidden"
 						href="/settings/appearance"
 						aria-label={t('settings.appearance')}
 						title={t('settings.appearance')}
@@ -348,10 +325,11 @@
 					</Button>
 					<a
 						href="/settings/profile"
-						class="text-muted-foreground hover:bg-muted hover:text-foreground flex h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-sm"
+						class="text-muted-foreground hover:bg-muted hover:text-foreground flex h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-sm max-lg:hidden"
+						data-testid="header-profile"
 					>
 						<UserRound class="size-[18px] shrink-0" aria-hidden="true" />
-						<span class="max-w-40 truncate max-md:sr-only" data-testid="user-name">{session.current?.user.display_name}</span>
+						<span class="max-w-40 truncate" data-testid="user-name">{session.current?.user.display_name}</span>
 					</a>
 				{:else}
 					<span class="text-muted-foreground text-sm" data-testid="user-name">{session.current?.user.display_name}</span>
@@ -365,7 +343,7 @@
 			</div>
 		</div>
 	</header>
-	<main id="main" bind:this={mainEl} class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9 {phone && !session.isRecovery ? 'pb-24' : ''}">
+	<main id="main" bind:this={mainEl} class="mx-auto w-full max-w-[1240px] min-w-0 px-4 py-[22px] min-[761px]:px-6 min-[761px]:py-7 min-[1101px]:px-10 min-[1101px]:py-9">
 		{#if session.current?.user.is_operator && !session.isRecovery}
 			<BackupWarning />
 		{/if}
@@ -385,18 +363,3 @@
 		{/key}
 	</main>
 </div>
-
-{#if phone && !session.isRecovery}
-	<nav aria-label={t('shell.tabs')} class="bg-card fixed inset-x-0 bottom-0 z-20 flex border-t pb-[env(safe-area-inset-bottom)]" inert={drawer} data-testid="tab-bar">
-		{#each tabs as tab (tab.path)}
-			{@const Icon = tab.icon}
-			{@const active = currentItem?.path === tab.path}
-			<a href={tab.path} class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium {active ? 'text-ui-accent-ink font-semibold' : 'text-muted-foreground'}" aria-current={active ? 'page' : undefined}>
-				<Icon class="size-5" aria-hidden="true" />{t(tab.label)}
-			</a>
-		{/each}
-		<button type="button" class="text-muted-foreground flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium" aria-expanded={drawer} aria-controls="app-sidebar" onclick={openDrawer} data-testid="menu-toggle">
-			<MenuIcon class="size-5" aria-hidden="true" />{t('shell.tab.more')}
-		</button>
-	</nav>
-{/if}

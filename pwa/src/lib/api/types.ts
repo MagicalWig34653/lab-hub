@@ -101,7 +101,7 @@ export interface paths {
         };
         /**
          * Autorisierungsanfrage (Code-Ablauf mit PKCE S256); leitet auf die PWA-Seite /oauth-consent
-         * @description Parameter: response_type=code, client_id, redirect_uri (genau eine registrierte), code_challenge, code_challenge_method=S256, resource (= <Herkunft>/mcp), optional scope (dms.read, dms.suggest; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung an den Client (error, state, iss). Die Anfrage gilt 10 Minuten.
+         * @description Parameter: response_type=code, client_id, redirect_uri (genau eine registrierte), code_challenge, code_challenge_method=S256, resource (= <Herkunft>/mcp), optional scope (verfuegbare Scopes siehe Ressourcendokument; leer = alle) und state. Fehler vor einem gueltigen Client/Redirect-Paar als JSON (400), alle anderen als Weiterleitung an den Client (error, state, iss). Die Anfrage gilt 10 Minuten.
          */
         get: operations["oauthAuthorize"];
         put?: never;
@@ -180,7 +180,7 @@ export interface paths {
         put?: never;
         /**
          * Anfrage bestaetigen (Mandant und Scopes waehlen) oder ablehnen; liefert die Rueckleitung an den Client
-         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
+         * @description Nur mit Sitzung. approve=true braucht tenant_id (Mitgliedschaft Pflicht, sonst 404) und mindestens einen angefragten Scope, dessen Modul im Mandanten wirksam ist (sonst 404 module_disabled; errors nennt je betroffenem Scope das Modul: field = Scope, code = Modul). Die Freigabe gilt fuer genau diesen Mandanten. Jede Anfrage wird nur einmal entschieden.
          */
         post: operations["decideOauthRequest"];
         delete?: never;
@@ -220,7 +220,11 @@ export interface paths {
         delete: operations["revokeOauthGrant"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Einzelne Rechte eines verbundenen KI-Clients entziehen; wirkt sofort, auch auf ausgestellte Token
+         * @description Nur mit Sitzung und nur zum Entziehen; weitere Rechte gibt es nur ueber neues Verbinden. Scopes, die der Client nicht hat, werden uebergangen. Bleibt kein Recht uebrig, ist die Freigabe widerrufen (scopes ist dann leer).
+         */
+        patch: operations["narrowOauthGrant"];
         trace?: never;
     };
     "/mcp": {
@@ -238,7 +242,7 @@ export interface paths {
         put?: never;
         /**
          * MCP-Endpunkt (JSON-RPC 2.0, Streamable HTTP ohne Stream)
-         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), Scopes `dms.read` und `dms.suggest`, an einen Mandanten gebunden. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
+         * @description Model Context Protocol für KI-Clients, Adapter auf die Dienste des Kerns und der Module. Zugang mit OAuth-Zugriffstoken (`Bearer lho_…`, siehe `/.well-known/oauth-protected-resource/mcp`) oder persönlichem API-Token (`Bearer lhp_…`), an einen Mandanten gebunden. Zu den Modul-Scopes gehören `dms.read`, `dms.suggest`, `invoice.items.read|write`, `invoice.customers.read|write`, `invoice.sender.read|write`, `invoice.documents.read|write|finalize` und `invoice.payments.read|write`. `webhook_list` und `webhook_deliveries` verlangen `tenant.webhook.read`, `webhook_create` und `webhook_delete` verlangen `tenant.webhook.manage`, je als Scope und Mandantenrecht. Das Signaturgeheimnis steht nur im Ergebnis von `webhook_create`. Die 401-Antwort nennt `resource_metadata`. Methoden `initialize`, `ping`, `tools/list`, `tools/call`. Werkzeugfehler stehen im Ergebnis (`isError`), nicht im HTTP-Status. Jeder Aufruf wird protokolliert; ungültige Token zählen je Client-Adresse gegen das Rate-Limit der Anmeldung.
          */
         post: operations["postMcp"];
         delete?: never;
@@ -273,6 +277,23 @@ export interface paths {
         };
         /** Server-, API- und Schema-Version */
         get: operations["getVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the installation still needs its first account (public) */
+        get: operations["setupState"];
         put?: never;
         post?: never;
         delete?: never;
@@ -329,6 +350,26 @@ export interface paths {
         put?: never;
         /** Registrierung per Einladung, Schritt 1 */
         post: operations["registerOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invitations/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a one-time link leads to, without using it (public, rate-limited)
+         * @description company: joins a company, with a new account or (signed in) with the existing one. account: first sign-in of an account the operator added. login: a further passkey for an existing account. Unknown, used, expired and withdrawn links answer 410 alike.
+         */
+        post: operations["lookupInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -498,7 +539,10 @@ export interface paths {
         /** Mandanten, in denen der Nutzer Mitglied ist (nur eigene) */
         get: operations["listTenants"];
         put?: never;
-        /** Mandant anlegen; nur Betreiber. Der Aufrufer wird Owner. */
+        /**
+         * Mandant anlegen; der Aufrufer wird Owner. Betreiber jederzeit, alle anderen nur ohne eigene Firma.
+         * @description Wer kein Betreiber ist, braucht may_create_company und darf noch zu keinem Mandanten gehören (sonst 403). Leerzeichen am Rand des Namens entfallen. Weitere Owner kommen über eine Einladung mit Rolle owner; danach kann der Betreiber seine eigene Mitgliedschaft beenden (DELETE membership) und sieht den Mandanten nicht mehr.
+         */
         post: operations["createTenant"];
         delete?: never;
         options?: never;
@@ -561,7 +605,7 @@ export interface paths {
         patch: operations["changeMemberRole"];
         trace?: never;
     };
-    "/api/v1/tenants/{tenant}/invitations": {
+    "/api/v1/tenants/{tenant}/membership": {
         parameters: {
             query?: never;
             header?: never;
@@ -570,9 +614,47 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        post?: never;
+        /** End the own membership (every role); the last owner stays (409 last_owner) */
+        delete: operations["leaveTenant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invitations/{invitation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw an open invitation and its link (permission tenant.member.invite) */
+        delete: operations["withdrawInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open invitations of the company (permission tenant.member.invite)
+         * @description Never tells whether an account with the handle exists, or whether it declined.
+         */
+        get: operations["listInvitations"];
+        put?: never;
         /**
          * Einladung (Einmal-Link) in den Mandanten erzeugen (Berechtigung tenant.member.invite)
-         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert.
+         * @description Die Einladung bindet Mandant und Rolle (Standard member). Der Klartext-Token wird nur in dieser Antwort geliefert. Sie verfällt, sobald die einladende Person nicht mehr einladen darf. Mit handle findet ein vorhandenes Konto die Einladung nach der Anmeldung; die Antwort ist dieselbe, ob es das Konto gibt oder nicht, und enthält immer auch den Link. Eine offene Einladung für dieselbe Kennung wird ersetzt. Je Person höchstens 30 Einladungen je Stunde (429).
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -593,7 +675,7 @@ export interface paths {
         put?: never;
         /**
          * Dienst anbinden (Berechtigung tenant.webhook.manage); die Antwort enthaelt das Signatur-Secret genau einmal
-         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Nur https und keine internen Ziele, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[]: url invalid, target_not_allowed, secret_key_missing.
+         * @description Der Hub sendet je Ereignis einen POST mit JSON-Body {id, type, version, occurred_at, tenant_id, data} und den Headern X-Hub-Event-Id, X-Hub-Event-Type, X-Hub-Timestamp und X-Hub-Signature = "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)). Zustellung mindestens einmal (Empfaenger deduplizieren ueber die Event-Id). Jede Antwort ausser 2xx wird wiederholt (nach 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h), Weiterleitungen werden nicht verfolgt. Ziele im Internet nur per https. Geräte im eigenen Netz (private Netze, Tailscale, IPv6-ULA) sind erlaubt, auch per http, ausser der Betreiber setzt WEBHOOK_ALLOW_INTERNAL_TARGETS=false. Loopback, Link-Local, reservierte Adressen und http ins Internet nur mit WEBHOOK_ALLOW_INTERNAL_TARGETS=true. Fehlercodes in errors[] für url: invalid, https_required (HTTP-Adresse, die nicht nachweislich im eigenen Netz liegt), target_not_allowed (der Hub selbst oder eine reservierte Adresse), local_network_blocked (Gerät im eigenen Netz, vom Betreiber gesperrt), secret_key_missing.
          */
         post: operations["createWebhook"];
         delete?: never;
@@ -748,7 +830,7 @@ export interface paths {
          * Dokument-Einstellungen der Installation (nur Betreiber)
          * @description Karte 22D52A15: Texterkennung insgesamt, Obergrenze der Dateigroesse, Standard-Speichergrenze je Mandant und Standard der Aufbewahrung. null = Standard des Programms (siehe defaults).
          *     env_import nennt die Umgebungsvariablen, die beim ersten Gebrauch einmal uebernommen wurden (leer: nichts war gesetzt); danach gilt nur noch die Datenbank.
-         *     tenants: je Mandant eigene und wirksame Speichergrenze und der belegte Speicher.
+         *     tenants: eigene und wirksame Speichergrenze und belegter Speicher, nur fuer Mandanten, in denen der Betreiber Mitglied ist.
          */
         get: operations["getDmsOperatorSettings"];
         /**
@@ -773,7 +855,7 @@ export interface paths {
         get?: never;
         /**
          * Speichergrenze eines Mandanten festlegen (nur Betreiber)
-         * @description quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert.
+         * @description quota_bytes null = Standard des Betreibers. Der Mandant sieht die Grenze, aendert sie nie selbst. Wird im Audit protokolliert. 404, wenn der Betreiber kein Mitglied des Mandanten ist.
          */
         put: operations["updateDmsTenantQuota"];
         post?: never;
@@ -817,6 +899,167 @@ export interface paths {
          */
         put: operations["setTenantModule"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accounts of the installation (operator only); of companies only their number */
+        get: operations["listUsers"];
+        put?: never;
+        /** Add a person without a company (operator only); the one-time link appears only in this answer */
+        post: operations["addUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an account (operator only); name and handle stay on record for documents and logs
+         * @description Ends every access and all memberships. 409 like PATCH. The handle is not given out again.
+         */
+        delete: operations["deleteUser"];
+        options?: never;
+        head?: never;
+        /**
+         * Change name, own-company permission, block or operator right (operator only)
+         * @description disabled true ends all sessions, apps, tokens and AI connections at once. 409 last_operator, own_account, user_last_owner (detail names the companies, but only those the caller belongs to), account_pending, account_disabled.
+         */
+        patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/api/v1/operator/users/{user}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New one-time sign-in link (operator only); ends the sessions and apps of the person and an older link */
+        post: operations["createUserLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{user}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End all sessions, apps, tokens and AI connections of a person (operator only) */
+        post: operations["signOutUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/account-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the operator changed on the own account, newest first (at most five of a kind) */
+        get: operations["listAccountEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Companies that invite the own account */
+        get: operations["listMyInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join the company of a one-time link with the own account */
+        post: operations["joinByInvitationLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/{invitation}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept an invitation for the own account */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/{invitation}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline an invitation; the company is not told */
+        post: operations["declineInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -937,7 +1180,10 @@ export interface paths {
         /** Kontakte des Mandanten (Berechtigung contact.contact.read); ohne geloeschte und zusammengefuehrte; Liste ohne Unterlisten */
         get: operations["listContacts"];
         put?: never;
-        /** Kontakt anlegen (Berechtigung contact.contact.create); die Antwort nennt moegliche Dubletten (gleiche USt-ID oder IBAN), legt aber immer an */
+        /**
+         * Kontakt anlegen (Berechtigung contact.contact.create); die Antwort nennt moegliche Dubletten (gleiche USt-ID oder IBAN), legt aber immer an
+         * @description Optional Idempotency-Key: Geht die Antwort verloren, liefert dieselbe Anfrage unter demselben Key den schon angelegten Kontakt und legt keinen zweiten an; anderer Inhalt unter demselben Key 422 idempotency_key_reused.
+         */
         post: operations["createContact"];
         delete?: never;
         options?: never;
@@ -956,7 +1202,7 @@ export interface paths {
         get: operations["getContact"];
         put?: never;
         post?: never;
-        /** Kontakt loeschen (Berechtigung contact.contact.delete); setzt deleted_at, Zeile und links bleiben */
+        /** Kontakt loeschen (Berechtigung contact.contact.delete); entfernt alle Angaben endgueltig, auch die der hierher zusammengefuehrten Kontakte; es bleibt eine leere Zeile ohne Personenbezug */
         delete: operations["deleteContact"];
         options?: never;
         head?: never;
@@ -1085,7 +1331,7 @@ export interface paths {
         };
         /**
          * Aenderungs-Feed fuer App-Zwischenstaende (dms.document.read, WP-AB2)
-         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field. Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu.
+         * @description Pro Mandant geordnete Eintraege (Art, Hub-ID, Revision, Operation) und ein opaker Cursor, gebunden an Mandant und diesen Feed. Ohne cursor beginnt der Feed beim Gesamtstand. Je Objekt gibt es nur den neuesten Eintrag. upsert traegt die Nutzdaten der Leseroute, delete ist ein Loeschmarker (endgueltig geloeschtes Dokument oder geloeschtes Stammdatum; Papierkorb ist ein upsert mit trashed_at). Arten: document, type, tag_group, tag, storage_path, custom_field, folder (id, name, parent_id). Der Korrespondent ist nur als correspondent_id enthalten; Umbenennen meldet das Dokument erneut. Die Revision zaehlt die aendernden Transaktionen (nicht das rev des Dokuments, das fuer If-Match in data steht). Alte Loeschmarker werden nach der Aufbewahrungsfrist (Standard 90 Tage) entfernt; ein aelterer Cursor ist dann abgelaufen: 410 cursor_expired, der Client beginnt ohne Cursor neu.
          */
         get: operations["listDmsChanges"];
         put?: never;
@@ -1185,7 +1431,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
+         * Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
          * @description Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
          */
         patch: operations["updateDmsDocument"];
@@ -1201,8 +1447,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Tags fuer bis zu 200 Dokumente
-         * @description Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder correspondent_id entfernt den Wert; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die ganze Anfrage (Feld changes, document_type_id, correspondent_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
+         * Massenbearbeitung (WP-PA5, Berechtigung dms.document.update) - Typ, Korrespondent, Ordner, Tags fuer bis zu 200 Dokumente
+         * @description Je Dokument eigene Transaktion mit seiner rev (wie If-Match); ein Konflikt betrifft nur sein Dokument. null bei document_type_id oder correspondent_id entfernt den Wert, bei folder_id legt es in den Eingang; add_tag_ids/remove_tag_ids aendern nur diese Tags. Unbekannte Bezuege oder keine Aenderung: 422 fuer die ganze Anfrage (Feld changes, document_type_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids). Audit und Aenderungs-Feed wie bei PATCH je Dokument.
          */
         post: operations["bulkEditDmsDocuments"];
         delete?: never;
@@ -1263,6 +1509,261 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ordner des Mandanten als Baum (Berechtigung dms.document.read)
+         * @description Reihenfolge nach Name, Unterordner direkt hinter ihrem Ordner. documents = direkt im Ordner, documents_total = mit Unterordnern, inbox = Dokumente ohne Ordner; der Papierkorb zaehlt nicht.
+         */
+        get: operations["listDmsFolders"];
+        put?: never;
+        /**
+         * Ordner anlegen (Berechtigung dms.folder.manage); Audit dms.folder.created
+         * @description Hoechstens 10 Ebenen (422 parent_id too_deep). Gleicher Name am selben Ort (ohne Gross-/Kleinschreibung): 409 folder_name_taken.
+         */
+        post: operations["createDmsFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folders/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Ordner mit Unterordnern loeschen, nie Dokumente (Berechtigung dms.folder.manage); Audit dms.folder.deleted
+         * @description Alle Dokumente daraus liegen danach im Eingang. expected_documents ist die Zahl, die der Mensch gesehen hat (documents_total); stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed.
+         */
+        delete: operations["deleteDmsFolder"];
+        options?: never;
+        head?: never;
+        /**
+         * Ordner umbenennen oder verschieben (Berechtigung dms.folder.manage); Audit dms.folder.updated
+         * @description Nur gesetzte Felder; parent_id null = oberste Ebene. Unter sich selbst: 422 parent_id cycle.
+         */
+        patch: operations["updateDmsFolder"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene automatische Ordner (Berechtigung dms.document.read), nach Name sortiert
+         * @description Ein automatischer Ordner ist ein gespeicherter Filter, der sich selbst fuellt; die Dokumente bleiben in ihrem Ordner. Derselbe Bestand wie dms/views (gespeicherte Ansichten), nur fuer den angemeldeten Nutzer sichtbar.
+         *     dms/views bleibt fuer die heutige Oberflaeche, bis sie automatische Ordner zeigt.
+         */
+        get: operations["listDmsAutoFolders"];
+        put?: never;
+        /** Automatischen Ordner anlegen (Name je Nutzer eindeutig, sonst 409 view_name_taken); Audit dms.view.created */
+        post: operations["createDmsAutoFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Eigenen automatischen Ordner loeschen (Dokumente bleiben); Audit dms.view.deleted */
+        delete: operations["deleteDmsAutoFolder"];
+        options?: never;
+        head?: never;
+        /** Eigenen automatischen Ordner aendern; nur gesetzte Felder, group_by null = ohne Unterordner; Audit dms.view.updated */
+        patch: operations["updateDmsAutoFolder"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders/{folder}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unterordner eines automatischen Ordners mit Anzahl
+         * @description key = Jahr (2026), Monat (2026-11), ID des Korrespondenten oder Typs, Dokumentart oder none (kein Wert, steht zuletzt). Jahr und Monat aus dem Dokumentdatum, sonst dem erkannten Datum, neueste zuerst.
+         *     documents = Anzahl im ganzen Ordner. Ohne group_by ist items leer.
+         */
+        get: operations["listDmsAutoFolderGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/auto-folders/{folder}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dokumente eines automatischen Ordners oder eines seiner Unterordner (group = key)
+         * @description Seitenform wie GET search. Unbekanntes group: 422.
+         */
+        get: operations["listDmsAutoFolderDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Zuordnung Tag, Typ, Ablagepfad oder Korrespondent zu Ordner (Berechtigung dms.folder.manage)
+         * @description Die Reihenfolge entscheidet, wenn zu einem Dokument mehrere Zeilen passen: die oberste gewinnt.
+         */
+        get: operations["getDmsFolderMapping"];
+        /**
+         * Zuordnung bestaetigen; ersetzt die bisherige und legt die neuen Ordner des Entwurfs an; Audit dms.folder_mapping.updated
+         * @description Alles oder nichts. Dokumente aendern sich dadurch nicht. Fehler nennen die Stelle (items[2].source_id).
+         */
+        put: operations["saveDmsFolderMapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vorschlag fuer Ordner und Zuordnung aus den Dokumenten im Eingang; legt nichts an
+         * @description Ablagepfade werden zu Ordnerpfaden, ein Tag kommt unter einen groesseren, wenn alle seine Dokumente diesen auch tragen, Typen zuletzt. Merkzettel-Tags (Neu, Offen) bleiben aussen vor.
+         *     Bestaetigte Zeilen und vorhandene Ordner bleiben. Die Antwort laesst sich bearbeitet als Entwurf senden.
+         */
+        get: operations["proposeDmsFolderMapping"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zahlen je Ordner vor dem Ablegen; aendert nichts
+         * @description Mit Entwurf oder mit leerem Objekt fuer die gespeicherte Zuordnung. Gezaehlt wird nur der Eingang: Dokumente in einem Ordner fasst das Ablegen nie an.
+         */
+        post: operations["previewDmsFolderMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bisheriges Ablegen des Bestands, neuestes zuerst, hoechstens 50 (Berechtigung dms.folder.manage) */
+        get: operations["listDmsFolderRuns"];
+        put?: never;
+        /**
+         * Dokumente im Eingang nach der gespeicherten Zuordnung ablegen; Audit dms.folder_run.applied
+         * @description expected_documents ist die Zahl aus der Vorschau; stimmt sie nicht mehr, passiert nichts: 409 folder_count_changed. Nichts abzulegen: 422 nothing_to_file.
+         */
+        post: operations["applyDmsFolderMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/remove-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Je Dokument das Tag entfernen, das zu seinem Ordner wurde; Audit dms.folder_run.tags_removed
+         * @description Andere Tags bleiben, das Tag selbst auch. Schon rueckgaengig gemacht: 409 folder_run_undone.
+         */
+        post: operations["removeDmsFolderRunTags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/folder-mapping/runs/{run}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ablegen rueckgaengig machen; Audit dms.folder_run.undone
+         * @description Dokumente, die noch dort liegen, kommen zurueck in den Eingang, entfernte Tags kommen wieder. Inzwischen verschobene bleiben (kept_documents). Zweites Mal: 409 folder_run_undone.
+         */
+        post: operations["undoDmsFolderRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/documents/{document}/archive": {
         parameters: {
             query?: never;
@@ -1311,7 +1812,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben */
+        /** In den Papierkorb (Berechtigung dms.document.trash); Grund ist Pflicht, Original und Metadaten bleiben. Fuer einen Beleg abgelegt (filed_record) 409 document_linked */
         post: operations["trashDmsDocument"];
         delete?: never;
         options?: never;
@@ -1345,7 +1846,7 @@ export interface paths {
         };
         /**
          * Dokumentart und Fakten eines Dokuments (WP-D7, Berechtigung dms.document.read); ohne Extraktion 404
-         * @description Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
+         * @description Allgemeines Ergebnis fuer alle Dokumente: kind (invoice, credit_note, receipt, contract, letter, bank_statement, insurance, tax_notice, reminder, other) mit Score und Begruendung,
          *     facts mit Typ, Wert (Betraege als Dezimalzeichenkette, Daten yyyy-MM-dd, IBAN/USt-ID kompakt), Konfidenz, Begruendung und Fundstelle (offset, length, excerpt).
          *     Nur fuer kind=invoice liefert invoice das typisierte Faktenprofil (Grundlage der Eingangsrechnung-Vorschlaege, WP X1). Nichts wird angewendet, Vorschlaege stehen unter suggestions.
          */
@@ -1655,6 +2156,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/search/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alle Treffer einer Suche als Ziele der Sammelbearbeitung (Berechtigung dms.document.read)
+         * @description Dieselben Filter wie GET search, ohne Seiten und ohne Obergrenze: id, rev und Titel je Treffer, neueste zuerst.
+         *     Damit meint "Alle auswaehlen" alle Treffer; documents/bulk und documents/bulk-trash nehmen die Ziele in Bloecken zu hoechstens 200.
+         */
+        get: operations["listDmsSearchSelection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/documents/{document}/retention": {
         parameters: {
             query?: never;
@@ -1692,7 +2214,8 @@ export interface paths {
         /**
          * Endgueltig loeschen (Berechtigung dms.document.purge, nur Owner)
          * @description Nur aus dem Papierkorb, nach Ablauf der Aufbewahrungsfrist, ohne Loeschsperre und ohne aktive Verknuepfung (z. B. von einem Beleg). Sonst 409 mit dem ersten Grund als Code
-         *     (document_not_trashed, legal_hold, retention_not_expired, document_linked). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
+         *     (document_not_trashed, legal_hold, retention_not_expired, document_linked). Eine Mail und ihre Anhaenge (mail_attachment) sperren sich nur, solange der andere Teil bleibt
+         *     (nicht im Papierkorb, Loeschsperre oder laufende Frist). Entfernt Metadaten, Text, Eingangsvorgaenge und Dateizeilen in einer Transaktion und schreibt das Loeschprotokoll
          *     (Hash des Originals, Zeitpunkt, Person; kein Titel); die Bytes im Objektspeicher werden nur geloescht, wenn keine Dateizeile des Mandanten mehr darauf zeigt. Audit dms.document.purged.
          */
         post: operations["purgeDmsDocument"];
@@ -1709,7 +2232,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Loeschprotokoll, neueste 100 Eintraege (Berechtigung dms.document.trash) */
+        /** Loeschprotokoll, neueste zuerst, seitenweise (Berechtigung dms.document.trash) */
         get: operations["listDmsDeletionLog"];
         put?: never;
         post?: never;
@@ -1771,7 +2294,7 @@ export interface paths {
         put?: never;
         /**
          * Export starten (Berechtigung dms.export.run)
-         * @description Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
+         * @description Reiht den Worker-Job dms.export ein (202). Ergebnis: ZIP mit documents/<ASN>/<rolle>-<titel>.<ext>, index.csv (letzte Spalte folder = Ordner als Pfad), folders.json (Ordnerbaum, nur wenn es Ordner gibt) und manifest.json (SHA-256 und Groesse je Datei, Kopf der Hash-Kette).
          *     Papierkorb ist nicht enthalten. Jede Datei wird beim Packen gegen den gespeicherten Hash geprueft; Abweichung = Export failed (integrity_failed). Keine Konformitaetsaussage.
          */
         post: operations["startDmsExport"];
@@ -1827,10 +2350,10 @@ export interface paths {
         put?: never;
         /**
          * Regel anlegen (Berechtigung dms.rule.manage); Modus Standard suggest, Audit dms.rule.created
-         * @description Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is.
+         * @description Bedingungen (conditions.conditions, match all|any): text_contains, text_regex, filename_contains, filename_regex, sender_contains, source_is, correspondent_is (Kontakt des Dokuments, sonst der eine beste Kontakt-Treffer im Text).
          *     Regex hoechstens 200 Zeichen und mit Zeitlimit bei der Auswertung (Standard 250 ms je Dokument, Betrieb DMS_REGEX_TIMEOUT_MS); ein Abbruch zaehlt als "nicht erfuellt".
-         *     Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
-         *     Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
+         *     Aktionen: correspondent_id, document_type_id, tag_ids, storage_path_id, folder_id, doc_date (extracted oder yyyy-MM-dd), title_template ({filename}, {match}, {date}).
+         *     Modus auto wendet nur bei leeren Einzelwerten an (F-25), Standard suggest aendert nie Metadaten. Erkennt correspondent_is den Absender nur am Namen (nicht an IBAN oder USt-ID), schlaegt auch auto nur vor. Unbekannte Schluessel und fremde Verweise: 422. Gleicher Name (ohne Gross-/Kleinschreibung): 409.
          */
         post: operations["createDmsRule"];
         delete?: never;
@@ -2185,12 +2708,36 @@ export interface paths {
         /**
          * Quelle anlegen (Berechtigung dms.source.manage); Audit dms.source.created, plant den ersten Lauf ein
          * @description kind mail: IMAP ueber implizites TLS (config.host, port 993, username, mailbox INBOX, processed_mailbox, interval_seconds 30..86400, include_body, sender_contains, subject_contains, keep_mail (WP-D7: relevant = Standard, die Mail wird als Original .eml abgelegt, wenn der Mailtext als Dokumentart erkannt wird; always; never; Anhaenge werden immer aufgenommen, mit Verknuepfung kind mail_attachment),
-         *     max_per_run) und password (Pflicht). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
+         *     max_per_run, body_rule) und password (Pflicht). Mailtext als PDF: include_body false = nie, true = immer, body_rule (nur mit include_body false) = nach Regel:
+         *     {match: any|all, conditions: [{type: folder|flag|sender|subject, value}]}, hoechstens 20; folder = Ordnername wie aus mail-folders, flag = any|red|orange|yellow|green|blue|purple|gray.
+         *     Die Regel sieht auch gelesene Mails, nimmt jede nur einmal auf und aendert im Postfach nichts; Filter der Quelle gelten mit. Ist die ganze Mail schon gespeichert, kommt kein PDF dazu.
+         *     Ohne include_existing_mails zaehlt nur, was ab dem Speichern dazukommt (last_stats.existing = beiseitegelassen). Das Passwort wird mit AES-256-GCM verschluesselt (Schluessel aus SECRET_KEY, Betrieb) gespeichert und nie ausgegeben, geloggt oder auditiert
          *     (Antwort: has_secret). Ohne SECRET_KEY auf dem Server: 422 mit Feld password und Code secret_key_missing (5xx-Details gibt die API nie aus). Verarbeitet werden ungelesene Nachrichten; danach als gelesen markiert und optional verschoben, nie geloescht.
          *     kind folder: config.path relativ zum Mount <DMS_FOLDER_ROOT>/<mandant>/ im Worker-Container (nur [A-Za-z0-9_. -] und /), interval_seconds 10..86400, stable_seconds 0..3600.
          *     Unbekannte Schluessel 422, gleicher Name 409, mehr als 50 Quellen 409.
          */
         post: operations["createDmsSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/sources/mail-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ordner des Mailservers fuer das Formular (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.folders_listed
+         * @description Ohne password wird das gespeicherte Passwort von source benutzt, aber nur fuer deren gespeicherte Verbindung (sonst 422 password required). Fuer Server und Port gelten dieselben Regeln wie beim Speichern.
+         *     Antwort immer 200 mit ok; bei Fehler nur ein Code wie bei testDmsSource. colors = der Server speichert Farben (Schluesselwoerter).
+         */
+        post: operations["listDmsMailFolders"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2449,7 +2996,7 @@ export interface paths {
         /**
          * Import-Lauf anlegen (Berechtigung dms.import.manage)
          * @description Reiht den Worker-Job dms.import.paperless ein (202). Quelle export: Verzeichnis eines document_exporter-Exports im Worker unter DMS_IMPORT_ROOT/<mandant>/<pfad> (manifest.json + Dateien);
-         *     Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST, keine Weiterleitungen).
+         *     Quelle api: REST-API einer Paperless-ngx-Instanz (nur GET, Token im Header, nur https mit Zertifikatspruefung, Host-Allowlist DMS_IMPORT_HOST_ALLOWLIST (sonst host_not_allowed), keine Weiterleitungen; Geraete im eigenen Netz erlaubt, ausser DMS_ALLOW_INTERNAL_TARGETS=false (local_network_blocked), Loopback und Link-Local gesperrt (target_not_allowed)).
          *     Das Token wird sofort verschluesselt (SecretBox) und nie zurueckgegeben. Modus dry_run schreibt nichts ins DMS (nur Bericht); import ist idempotent (Schluessel Quelle + Paperless-ID, Hash) und
          *     wird durch einen neuen Lauf gegen dieselbe Quelle fortgesetzt. Rechte/Besitzer der Quelle werden nie uebernommen, Matching-Regeln nur als Vorschlaege im Bericht (F-23).
          *     409 conflict (detail import_already_open), wenn fuer dieselbe Quelle ein Lauf wartet oder laeuft.
@@ -2557,7 +3104,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Einzelne Absenderdaten und Einstellungen aendern (Berechtigung invoice.master.manage)
+         * @description Aendert nur die genannten Felder, null leert ein Feld; alles andere bleibt. Beim ersten Speichern ist sender_name Pflicht. Audit invoice.settings.updated; rev zaehlt jede Aenderung.
+         */
+        patch: operations["updateInvoiceSettings"];
         trace?: never;
     };
     "/api/v1/tenants/{tenant}/invoice/settings/reporting": {
@@ -2688,7 +3239,7 @@ export interface paths {
         put?: never;
         /**
          * Nummernserien anlegen (Berechtigung invoice.master.manage)
-         * @description Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number hebt den Kernzaehler des laufenden Zeitraums an (Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused).
+         * @description Nummernserie; number_format in der Syntax {YYYY} {YY} {MM} {N:<Stellen>} {ABBR} {CLIENT} {PROJECT} (doppelte geschweifte Klammern als Klammerzeichen, genau ein Zaehler); Fehler 422 mit errors[number_format] (unknown_token, unbalanced_brace, counter_count, invalid_digits). start_number ist die erste Nummer jedes neuen Zeitraums (Jahr, Monat); next_number setzt im laufenden Zeitraum fort (Wechsel aus einem anderen Programm, Audit counter.raised). Doppelter Code 409. Optional Idempotency-Key (Wiederholung liefert dieselbe Antwort; anderer Inhalt unter demselben Key 422 idempotency_key_reused).
          */
         post: operations["createInvoiceSeries"];
         delete?: never;
@@ -2717,6 +3268,26 @@ export interface paths {
          * @description number_format und Loeschen sind gesperrt (409 series_in_use), sobald der Zaehler steht (vergebene Nummer, erste Nummer ueber 1 oder Import).
          */
         patch: operations["updateInvoiceSeries"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Kunden und Artikel aus einem anderen Programm uebernehmen (Berechtigungen invoice.master.manage, contact.contact.create und contact.contact.update)
+         * @description Jeder Eintrag traegt eine feste Herkunft origin_ref. Wiederholen legt nichts doppelt an; bereits Uebernommenes bleibt, wie es jetzt im Hub steht. dry_run (Standard true) rechnet denselben Lauf und verwirft ihn. Ein vorhandener Kontakt mit gleichem Namen (und passender Postleitzahl) wird weiterbenutzt und nur um fehlende Angaben ergaenzt, ebenso ein Artikel mit gleicher Nummer und gleichem Namen. Hoechstens 10000 Eintraege und 8 MB.
+         */
+        post: operations["takeOverInvoiceMasterData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/tenants/{tenant}/invoice/items": {
@@ -2970,6 +3541,26 @@ export interface paths {
         patch: operations["updateInvoiceDocuments"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/documents/calculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Summenvorschau eines noch nicht gespeicherten Belegs (Berechtigung invoice.document.create)
+         * @description Rechnet die uebergebenen Positionen wie Speichern (Nettopreise, Waehrung der Einstellungen) und schreibt nichts.
+         */
+        post: operations["calculateNewInvoiceDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/documents/{id}/calculate": {
         parameters: {
             query?: never;
@@ -3001,7 +3592,7 @@ export interface paths {
         put?: never;
         /**
          * Beleg finalisieren (Berechtigung invoice.document.finalize)
-         * @description Eine Transaktion: Beleg sperren, Nummer aus dem Hub-Zaehler der Serie (Format der Serie, Zaehlerzeitraum nach Belegdatum), Absender (Einstellungen) und Empfaenger (Kontakt) einfrieren, Inhaltshash, Status final. Jeder Fehler rollt den Zaehler mit zurueck (keine Luecke). Danach unveraenderlich (auch per SQL). Voraussetzungen (422): Kontakt, mindestens eine Position, aktive Serie (Beleg oder Standard des Belegtyps), Absender-Einstellungen, Format ohne fehlende Werte. Ein zweites Finalisieren 409 document_final_immutable; belegte Nummer 409 number_conflict. Optional Idempotency-Key: Wiederholung liefert dieselbe Antwort ohne zweite Nummer. Ist invoice.settings require_einvoice an (F-40 d), lehnt 409 xml_unavailable mit den Gruenden in errors ab, wenn fuer eine Rechnung oder Gutschrift keine E-Rechnung entstehen kann; dann bleibt der Beleg ein Entwurf und es wird keine Nummer verbraucht.
+         * @description Eine Transaktion: Beleg sperren, Nummer aus dem Hub-Zaehler der Serie (Format der Serie, Zaehlerzeitraum nach Belegdatum), Absender (Einstellungen) und Empfaenger (Kontakt) einfrieren, Inhaltshash, Status final. Jeder Fehler rollt den Zaehler mit zurueck (keine Luecke). Danach unveraenderlich (auch per SQL). Voraussetzungen (422): Kontakt, mindestens eine Position, aktive Serie (Beleg oder Standard des Belegtyps), Absender-Einstellungen, Format ohne fehlende Werte. Ein zweites Finalisieren 409 document_final_immutable; belegte Nummer 409 number_conflict. Optional Idempotency-Key: Wiederholung liefert dieselbe Antwort ohne zweite Nummer. Mit allow_without_einvoice=false meldet 409 finalization_confirmation_required vor dem Abschliessen einer Rechnung, wenn das PDF keine eingebettete E-Rechnung enthalten wuerde. errors nennt die Gruende und die Rechnung bleibt ein Entwurf. Ist invoice.settings require_einvoice an (F-40 d), lehnt 409 xml_unavailable mit den Gruenden in errors ab, wenn fuer eine Rechnung oder Gutschrift keine E-Rechnung entstehen kann; dann bleibt der Beleg ein Entwurf und es wird keine Nummer verbraucht.
          */
         post: operations["finalizeInvoiceDocuments"];
         delete?: never;
@@ -3079,7 +3670,7 @@ export interface paths {
         };
         /**
          * Liste Layouts mit neuester Version (Berechtigung invoice.master.read)
-         * @description WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern.
+         * @description WP-R6d: Layouts des Mandanten, sortiert nach Name; je Layout die neueste Version mit Parametern. standard: das eingebaute Standardlayout mit dem Logo des Mandanten (kein Eintrag in items).
          */
         get: operations["listInvoiceLayouts"];
         put?: never;
@@ -3105,10 +3696,112 @@ export interface paths {
         put?: never;
         /**
          * Logo hochladen (Berechtigung invoice.master.manage)
-         * @description Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), hoechstens 2000 x 2000 Pixel (dimensions) und 512 KiB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256.
+         * @description Rohe Bildbytes. Nur image/png und image/jpeg (sonst 415), Bytes muessen zum Typ passen (422 errors[logo] type_mismatch), gueltige Struktur (invalid), kein CMYK (cmyk), hoechstens 6000 x 6000 Pixel (dimensions) und 4 MB (413). Gleiche Bytes ergeben dieselbe Antwort. Verweis in params.logo.sha256.
          */
         post: operations["uploadInvoiceLayoutLogo"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Layoutdatei importieren (Berechtigung invoice.master.manage)
+         * @description Datei .taxlayout (hoechstens 20 MB, sonst 413). Legt immer ein neues Layout an; ein vergebener Name bekommt eine Zahl. Bilder der Datei werden gespeichert. 422 errors[file]: not_a_layout, newer_version, damaged, no_table, too_complex, too_many_pictures, picture_too_large, picture_damaged. Was die Datei nicht mitbringt oder was nicht gedruckt wird, steht in params.warnings. Importierte Layouts gelten nur fuer Rechnungen.
+         */
+        post: operations["importInvoiceLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/standard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Standardlayout mit Logo des Mandanten (Berechtigung invoice.master.read) */
+        get: operations["getInvoiceStandardLayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Logo des Standardlayouts setzen oder entfernen (Berechtigung invoice.master.manage)
+         * @description logo_sha256: Bild aus POST layouts/logos, null entfernt das Logo. Gilt ab dem naechsten abgeschlossenen Beleg jeder Art, fuer den kein anderes Layout zugeordnet ist; fertige Belege behalten ihr Aussehen. 422 errors[logo_sha256]: required, invalid, not_found.
+         */
+        patch: operations["updateInvoiceStandardLayout"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/standard/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vorschau des Standardlayouts mit erfundenen Daten (Berechtigung invoice.master.read)
+         * @description Wie POST layouts/{id}/preview, mit dem gespeicherten Logo des Mandanten.
+         */
+        post: operations["requestInvoiceStandardLayoutPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eigene Schriften des Mandanten (Berechtigung invoice.master.read) */
+        get: operations["listInvoiceLayoutFonts"];
+        put?: never;
+        /**
+         * Schrift hochladen (Berechtigung invoice.master.manage)
+         * @description Rohe Bytes einer TrueType- oder OpenType-Datei, hoechstens 5 MB (413) und 50 je Mandant. 422 errors[font]: invalid, web_font, font_collection, embedding_forbidden (die Datei verbietet das Einbetten), too_many. Gleiche Bytes ergeben dieselbe Schrift.
+         */
+        post: operations["uploadInvoiceLayoutFont"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/fonts/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Schrift loeschen (Berechtigung invoice.master.manage)
+         * @description Loescht auch die Datei. 409 conflict (detail in_use), solange ein Layout oder eine fertige Rechnung ohne PDF sie braucht.
+         */
+        delete: operations["deleteInvoiceLayoutFont"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3128,6 +3821,74 @@ export interface paths {
         get: operations["getInvoiceLayout"];
         put?: never;
         post?: never;
+        /**
+         * Layout loeschen (Berechtigung invoice.master.manage)
+         * @description Das Layout verschwindet aus Listen und Zuordnungen; war es die Vorgabe, gilt wieder das Standardlayout. Fertige Rechnungen behalten ihr Aussehen.
+         */
+        delete: operations["deleteInvoiceLayout"];
+        options?: never;
+        head?: never;
+        /**
+         * Layout aendern (Berechtigung invoice.master.manage)
+         * @description Nur genannte Felder. name benennt um; logo_sha256 (Bild aus POST layouts/logos, null leert den Platz) und fonts (sha256 null = Ersatzschrift) gibt es nur bei importierten Layouts und sie ergeben eine neue Version: fertige Rechnungen behalten ihr Aussehen. 422 errors[logo_sha256]: no_place, not_found, not_imported, invalid; errors[fonts]: not_used, not_found, invalid; errors[name]: invalid.
+         */
+        patch: operations["updateInvoiceLayout"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Layout als Datei .taxlayout (Berechtigung invoice.master.read)
+         * @description Nur importierte Layouts, sonst 409 layout_not_exportable. Eigene Schriften sind nicht enthalten.
+         */
+        get: operations["exportInvoiceLayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Layout fuer eine Belegart kopieren (Berechtigung invoice.master.manage)
+         * @description Legt ein neues Layout an, das Original bleibt. Bei einem importierten Layout wird der Titel passend gesetzt; Texte und Spalten, die zur Belegart nicht passen, werden ausgeblendet und in adjustments genannt (Lieferschein ohne Preise, Angebot ohne Zahlungsaufforderung). Die Kopie wird nicht zugeordnet. Das Standardlayout gilt ohnehin fuer jede Belegart und laesst sich nicht kopieren (404).
+         */
+        post: operations["duplicateInvoiceLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layouts/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vorschau eines Layouts mit erfundenen Daten (Berechtigung invoice.master.read)
+         * @description Neueste Version, eigener Briefkopf, alles andere erfunden, zwei Seiten. Abruf und Grenzen wie bei der Vorschau eines Entwurfs (GET previews/{id}); document_id fehlt.
+         */
+        post: operations["requestInvoiceLayoutPreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3182,9 +3943,29 @@ export interface paths {
         get: operations["listInvoiceLayoutAssignments"];
         /**
          * Zuordnung ersetzen (Berechtigung invoice.master.manage)
-         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found.
+         * @description Ersetzt alle Zuordnungen. Beim Finalisieren gilt: Belegart und Serie, sonst nur Serie, sonst nur Belegart, sonst Vorgabe (beide leer), sonst Standardlayout; jeweils die neueste Version. Jede Kombination hoechstens einmal (422 duplicate); fremde Layouts oder Serien 422 not_found; importierte und kopierte Layouts gelten nur fuer ihre eigene Belegart (422 kind_mismatch).
          */
         put: operations["replaceInvoiceLayoutAssignments"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/layout-assignments/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Layout fuer neue Belege einer Belegart waehlen (Berechtigung invoice.master.manage)
+         * @description layout_id null: Standardlayout. Andere Zuordnungen bleiben; ein Layout einer Serie geht fuer diese Serie vor. Unbekanntes Layout 422 not_found; ein importiertes oder kopiertes Layout gilt nur fuer seine Belegart (422 kind_mismatch).
+         */
+        put: operations["setDefaultInvoiceLayout"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3203,7 +3984,7 @@ export interface paths {
         put?: never;
         /**
          * Vorschau eines Entwurfs anfordern (Berechtigung invoice.document.update)
-         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft).
+         * @description Reiht den Worker-Job invoice.preview ein (API ohne Typst). Layout: layout_id (neueste Version) oder die Zuordnung. Ohne Nummer (ENTWURF) und mit Hinweis auf jeder Seite; verbraucht keine Nummer, legt keine Datei an. Gueltig 15 Minuten, hoechstens 20 gueltige Vorschauen je Mandant (429). Nur Entwuerfe (409 document_not_draft); ein importiertes oder kopiertes Layout nur bei seiner Belegart (422 layout_id kind_mismatch).
          */
         post: operations["requestInvoiceDocumentPreview"];
         delete?: never;
@@ -3280,13 +4061,53 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Saldo einer finalisierten Rechnung (Berechtigung invoice.payment.read)
-         * @description Nur finalisierte Rechnungen (sonst 409 document_not_final bzw. 422 not_an_invoice). open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab.
+         * Saldo einer finalisierten Rechnung oder Gutschrift (Berechtigung invoice.payment.read)
+         * @description Nur finalisierte Rechnungen und Gutschriften (sonst 409 document_not_final bzw. 422 not_an_invoice). Bei einer Gutschrift ist total_balance das Guthaben, das noch an den Kunden zurueckgezahlt werden kann (negativ): hoechstens der Rest der Gutschrift und hoechstens das Guthaben an der Rechnung. open_balance = Brutto minus zugeordnete Zahlungen minus gewaehrtes Skonto; total_balance zieht finalisierte Gutschriften ab.
          */
         get: operations["getInvoiceBalance"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/documents/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zahlung an einer finalisierten Rechnung oder Rueckzahlung an einer finalisierten Gutschrift eintragen (Berechtigung invoice.payment.write)
+         * @description An einer Gutschrift entsteht eine Rueckzahlung an den Kunden (direction=out), hoechstens das Guthaben aus total_balance (sonst 422 exceeds_refundable), ohne overpayment. Zahlung und Zuordnung in einem Schritt; ohne Zuordnung bleibt keine Zahlung zurueck. Teilzahlungen sind moeglich; mehr als der offene Betrag nur mit overpayment=true (sonst 422 exceeds_open_amount). Antwort ist der neue Saldo. Optional Idempotency-Key.
+         */
+        post: operations["recordInvoicePayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/invoice/documents/{id}/payments/{payment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Zahlung von einer Rechnung oder Rueckzahlung von einer Gutschrift zuruecknehmen (Berechtigung invoice.payment.write)
+         * @description Nimmt die Zuordnung zurueck. Galt die Zahlung nur diesem Beleg, wird sie mit storniert; deckt sie mehr ab, bleibt sie ohne Zuordnung bestehen. Beides bleibt in der Historie. Antwort ist der neue Saldo.
+         */
+        delete: operations["takeBackInvoicePayment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3763,11 +4584,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege. */
+        LimitedListHasMore: boolean;
         Webhook: {
             /** Format: uuid */
             id: string;
             url: string;
             event_types: string[];
+            /** @description false, sobald die Person, die den Dienst angebunden hat, nicht mehr Mitglied ist; dann wird nichts mehr gesendet */
+            active: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -3871,7 +4696,10 @@ export interface components {
             expires_at: string;
             scopes: {
                 name: string;
+                /** @description Ticked in advance: only access that reads or proposes; anything that changes data is chosen by the person. */
                 selected: boolean;
+                /** @description Companies of the person that can grant this access (module effective there); empty for instance-wide access. */
+                tenants: string[];
                 /** @description Instance-wide access of the operator (backup), not limited to the tenant; never preselected. */
                 instance: boolean;
             }[];
@@ -4017,13 +4845,79 @@ export interface components {
             setup_token: string;
             handle: string;
             display_name: string;
-            /** @description Name des ersten Mandanten (Standard Hauptmandant); der Nutzer wird Betreiber und Owner */
+            /** @description Name des ersten Mandanten (Standard Meine Firma); der Nutzer wird Betreiber und Owner */
             tenant_name?: string;
         };
+        ManagedUser: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            /** @description Missing until the person has set up the sign-in */
+            handle?: string;
+            /** @enum {string} */
+            state: "active" | "disabled" | "pending";
+            is_operator: boolean;
+            may_create_company: boolean;
+            company_count: number;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** @description Whether a browser session or an app is still valid */
+            signed_in: boolean;
+            /**
+             * Format: date-time
+             * @description Set while a one-time link is open
+             */
+            link_expires_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AccountLink: {
+            /**
+             * Format: uuid
+             * @description The account
+             */
+            id: string;
+            token: string;
+            link?: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AccountEvent: {
+            /** @enum {string} */
+            action: "user.renamed" | "user.company_allowed" | "user.company_denied" | "user.operator_granted" | "user.operator_revoked" | "user.blocked" | "user.unblocked" | "user.login_link_created" | "user.login_link_used" | "user.signed_out";
+            /** Format: date-time */
+            at: string;
+        };
+        CompanyInvitation: {
+            /** Format: uuid */
+            id: string;
+            handle?: string;
+            role: components["schemas"]["Role"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        MyInvitation: {
+            /** Format: uuid */
+            id: string;
+            company: string;
+            role: components["schemas"]["Role"];
+            invited_by: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        TenantJoined: {
+            /** Format: uuid */
+            tenant_id: string;
+            name: string;
+            role: components["schemas"]["Role"];
+        };
+        /** @description handle and display_name are required for a new account and ignored for a link that adds a passkey to an existing one. */
         RegisterOptionsRequest: {
             invite_token: string;
-            handle: string;
-            display_name: string;
+            handle?: string;
+            display_name?: string;
         };
         RecoveryLoginRequest: {
             handle: string;
@@ -4037,6 +4931,8 @@ export interface components {
                 display_name: string;
                 /** @description Betreiber duerfen Mandanten anlegen (ersetzt is_admin aus WP-K1) */
                 is_operator: boolean;
+                /** @description May found an own company (POST tenants) while belonging to none */
+                may_create_company: boolean;
             };
             memberships: {
                 /** Format: uuid */
@@ -4100,6 +4996,8 @@ export interface components {
         FieldError: {
             field: string;
             code: string;
+            /** @description Ueberschrittene Grenze, wenn der Fehler eine nennt (z. B. too_many) */
+            max?: number;
         };
         Problem: {
             /** Format: uri */
@@ -4111,7 +5009,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -4185,6 +5083,10 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Nur in der Liste: Ort der ersten Anschrift */
+            city?: string;
+            /** @description Nur in der Liste: erste E-Mail-Adresse */
+            email?: string;
             /** @description Nur in der Einzelansicht */
             addresses?: components["schemas"]["Address"][];
             emails?: components["schemas"]["ContactEmail"][];
@@ -4246,6 +5148,11 @@ export interface components {
             storage_path_id?: string | null;
             /**
              * Format: uuid
+             * @description Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang
+             */
+            folder_id?: string | null;
+            /**
+             * Format: uuid
              * @description Kontakt (Kern); ueber links kind correspondent
              */
             correspondent_id?: string | null;
@@ -4254,7 +5161,10 @@ export interface components {
              * @description Archivnummer je Mandant, unveraenderlich
              */
             asn?: number | null;
-            /** @enum {string} */
+            /**
+             * @description Aus einem Import uebernommene Dokumente sind archived (auch ohne asn), solange kein Vorschlag offen ist
+             * @enum {string}
+             */
             status: "processing" | "needs_review" | "archived";
             /** Format: date-time */
             trashed_at?: string | null;
@@ -4289,12 +5199,49 @@ export interface components {
             ingest_item_id?: string;
             /** @description WP-D7: Dokumentart und wichtigste Fakten; fehlt, solange nichts extrahiert wurde. In der Liste ohne facts/reasons/invoice. */
             extraction?: components["schemas"]["DmsExtraction"];
+            /** @description Herkunft (nur Einzelansicht) */
+            origin?: components["schemas"]["DmsOrigin"];
+            /** @description Nur Einzelansicht: der fertige Beleg, fuer den dieses Dokument abgelegt ist. Ein solches Dokument laesst sich nicht loeschen (409 document_linked). */
+            filed_record?: {
+                /** @description Objekttyp wie in links, z. B. invoice.document */
+                type: string;
+                /** Format: uuid */
+                id: string;
+            };
+        };
+        /** @description Herkunft eines Dokuments. Nur gespeicherte Werte; was nie gespeichert wurde, fehlt. */
+        DmsOrigin: {
+            kind: components["schemas"]["DmsDocumentSource"];
+            /**
+             * Format: date-time
+             * @description Eingang in LAB hub
+             */
+            at: string;
+            /** @description Person, die hochgeladen oder importiert hat */
+            by?: string;
+            /** @description Dateiname des Originals */
+            file_name?: string;
+            /**
+             * Format: int64
+             * @description Dokumentnummer in Paperless
+             */
+            paperless_id?: number;
+            mail_from?: string;
+            mail_subject?: string;
+            /** @description Datumszeile der Mail, unveraendert */
+            mail_date?: string;
+        };
+        DmsSelectionItem: {
+            /** Format: uuid */
+            id: string;
+            rev: number;
+            title: string;
         };
         /**
-         * @description upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, unknown = Bestand ohne erkennbare Herkunft
+         * @description upload = Oberflaeche/Upload-Route, mail = Mail-Postfach, folder = Konsumordner, share = Share-/Scan-API (Api-Token), import = Paperless-Import, api = sonstige API, record = fertiger Beleg eines anderen Moduls (z. B. Ausgangsrechnung), unknown = Bestand ohne erkennbare Herkunft
          * @enum {string}
          */
-        DmsDocumentSource: "upload" | "mail" | "folder" | "share" | "import" | "api" | "unknown";
+        DmsDocumentSource: "upload" | "mail" | "folder" | "share" | "import" | "api" | "record" | "unknown";
         DmsCurrencyTotal: {
             /** @description null = Betrag ohne erkannte Waehrung (nie mit anderen Waehrungen vermischt) */
             currency: string | null;
@@ -4316,7 +5263,7 @@ export interface components {
             new_last_7_days: number;
         };
         /** @enum {string} */
-        DmsDocumentKind: "invoice" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
+        DmsDocumentKind: "invoice" | "credit_note" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
         DmsFact: {
             /** @enum {string} */
             type: "invoice_number" | "reference" | "date" | "due_date" | "deadline" | "amount" | "amount_gross" | "amount_net" | "amount_tax" | "iban" | "vat_id" | "seller" | "title" | "counterparty" | "contract_number" | "period_start" | "period_end" | "term" | "notice_period" | "auto_renewal" | "recurring_amount" | "payment_interval" | "policy_number" | "premium" | "notice_type" | "tax_number" | "tax_id" | "objection_deadline" | "settlement_amount" | "balance_opening" | "balance_closing" | "amount_tax_7" | "amount_tax_19" | "payment_method" | "insurer" | "authority";
@@ -4374,7 +5321,7 @@ export interface components {
             /** @description Nur bei kind=invoice in der Einzelansicht */
             invoice?: components["schemas"]["DmsInvoiceProfile"];
         };
-        /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
+        /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
         DmsSavedViewFilter: {
             q?: string;
             type?: string;
@@ -4392,6 +5339,7 @@ export interface components {
             order?: string;
             open?: string;
             source?: string;
+            folder?: string;
         };
         DmsSavedView: {
             /** Format: uuid */
@@ -4403,7 +5351,113 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal) */
+        DmsFolder: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: uuid
+             * @description fehlt auf der obersten Ebene
+             */
+            parent_id?: string;
+            /** @description direkt in diesem Ordner */
+            documents: number;
+            /** @description mit allen Unterordnern */
+            documents_total: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DmsFolderList: {
+            items: components["schemas"]["DmsFolder"][];
+            /** @description Dokumente ohne Ordner */
+            inbox: number;
+        };
+        /**
+         * @description Unterordner eines automatischen Ordners
+         * @enum {string}
+         */
+        DmsFolderGrouping: "year" | "month" | "correspondent" | "type" | "kind";
+        DmsAutoFolder: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            filter: components["schemas"]["DmsSavedViewFilter"];
+            group_by?: components["schemas"]["DmsFolderGrouping"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Eine Zeile der Zuordnung. Genau eines von folder_id und folder_key (neuer Ordner des Entwurfs); matches und documents nur in der Vorschau. */
+        DmsFolderMappingItem: {
+            /** @enum {string} */
+            source_kind: "tag" | "document_type" | "storage_path" | "correspondent";
+            /** Format: uuid */
+            source_id: string;
+            /** @description nur Antwort; beim Senden ohne Wirkung */
+            source_name?: string;
+            /** Format: uuid */
+            folder_id?: string;
+            folder_key?: string;
+            /** @description nur Antwort; beim Senden ohne Wirkung */
+            folder_name?: string;
+            /** @description passende Dokumente im Eingang */
+            matches?: number;
+            /** @description davon durch diese Zeile abgelegt */
+            documents?: number;
+        };
+        DmsFolderMapping: {
+            items: components["schemas"]["DmsFolderMappingItem"][];
+        };
+        DmsFolderMappingDraft: {
+            /** @description Neue Ordner; ein uebergeordneter neuer Ordner (parent_key) steht vor seinen Unterordnern. */
+            folders?: {
+                /** @description gilt nur in diesem Entwurf */
+                key: string;
+                name: string;
+                parent_key?: string;
+                /** Format: uuid */
+                parent_id?: string;
+            }[];
+            items?: components["schemas"]["DmsFolderMappingItem"][];
+        };
+        DmsFolderPreview: {
+            /** @description werden abgelegt */
+            documents: number;
+            /** @description bleiben im Eingang */
+            without_folder: number;
+            /** @description Dokumente, zu denen Zeilen mit verschiedenen Ordnern passen */
+            several_matches: number;
+            folders: {
+                /** Format: uuid */
+                folder_id?: string;
+                folder_key?: string;
+                documents: number;
+            }[];
+            items: components["schemas"]["DmsFolderMappingItem"][];
+        };
+        DmsFolderRun: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "applied" | "undone";
+            /** @description abgelegte Dokumente */
+            documents: number;
+            /** @description Tags, die zum Ordner wurden und noch am Dokument haengen */
+            removable_tags: number;
+            tags_removed: number;
+            /** @description nach dem Rueckgaengigmachen: inzwischen verschobene Dokumente, die bleiben */
+            kept_documents?: number;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            undone_at?: string;
+        };
+        /** @description Ein Block Dokumente mit ihrer bekannten rev (jede ID hoechstens einmal); groessere Mengen in mehreren Bloecken senden */
         DmsBulkTargets: {
             /** Format: uuid */
             id: string;
@@ -4419,7 +5473,7 @@ export interface components {
                  * @description conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
                  * @enum {string}
                  */
-                status: "updated" | "conflict" | "not_found" | "trashed" | "invalid";
+                status: "updated" | "conflict" | "not_found" | "trashed" | "linked" | "invalid";
                 /** @description Neue rev bei updated */
                 rev?: number;
                 code?: string;
@@ -4449,6 +5503,11 @@ export interface components {
             document_type_id?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang
+             */
+            folder_id?: string | null;
             /** Format: uuid */
             correspondent_id?: string | null;
             /** Format: int64 */
@@ -4664,8 +5723,8 @@ export interface components {
         };
         DmsRuleCondition: {
             /** @enum {string} */
-            type: "text_contains" | "text_regex" | "filename_contains" | "filename_regex" | "sender_contains" | "source_is";
-            /** @description fuer *_contains; bei source_is upload|folder|mail|share_ext|api */
+            type: "text_contains" | "text_regex" | "filename_contains" | "filename_regex" | "sender_contains" | "source_is" | "correspondent_is";
+            /** @description fuer *_contains; bei source_is upload|folder|mail|share_ext|api; bei correspondent_is die Kontakt-ID */
             value?: string;
             /** @description fuer *_regex (mit Zeitlimit) */
             pattern?: string;
@@ -4691,6 +5750,8 @@ export interface components {
             tag_ids?: string[];
             /** Format: uuid */
             storage_path_id?: string;
+            /** Format: uuid */
+            folder_id?: string;
             /** @description extracted (erstes gueltiges Datum im Text) oder yyyy-MM-dd */
             doc_date?: string;
             /** @description Platzhalter {filename}, {match}, {date} */
@@ -4788,8 +5849,8 @@ export interface components {
             document_id: string;
             document_title: string;
             /** @enum {string} */
-            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "amount" | "note";
-            /** @description z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id} */
+            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "folder" | "amount" | "note";
+            /** @description z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}, {folder_id} */
             value: {
                 [key: string]: string;
             };
@@ -4892,7 +5953,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -4923,6 +5984,8 @@ export interface components {
                  * @default true
                  */
                 ocr: boolean;
+                /** @description Karte 02AB965A: neue Dokumente nach der bestaetigten Zuordnung (folder-mapping) ablegen; Standard false */
+                folders?: boolean;
             };
         };
         DmsImport: {
@@ -4944,7 +6007,7 @@ export interface components {
             progress: {
                 [key: string]: number;
             };
-            /** @description bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed */
+            /** @description bei failed: import_root_missing, source_not_found, manifest_missing, manifest_too_large, manifest_invalid, invalid_url, scheme_not_allowed, host_not_allowed, target_not_allowed, local_network_blocked, source_auth_failed, source_permission_denied, source_api_version_unsupported, source_unreachable, source_tls_failed, source_http_error, source_response_invalid, secret_key_missing, secret_unreadable, storage_quota_exceeded, module_disabled, worker_lost, import_failed */
             error_code?: string | null;
             /** Format: uuid */
             requested_by: string;
@@ -4965,7 +6028,7 @@ export interface components {
             /** @enum {string} */
             state: "done" | "failed" | "cancelled";
             error_code?: string;
-            /** @description u. a. documents_seen, documents_would_import bzw. documents_imported, documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing */
+            /** @description u. a. documents_seen, documents_would_import bzw. documents_imported, documents_would_file bzw. documents_filed (Ordner), documents_skipped_existing, documents_skipped, files_original, files_archive, files_without_checksum, asn_collisions, <art>_created|would_create|matched|merged|existing */
             counts: {
                 [key: string]: number;
             };
@@ -5182,11 +6245,15 @@ export interface components {
             password?: string;
             /** @default true */
             enabled: boolean;
+            /** @description nur kind mail mit config.body_rule: auch Mails aufnehmen, die jetzt schon passen; gilt fuer dieses Speichern, wird nicht ausgegeben */
+            include_existing_mails?: boolean;
         };
         InvoiceSettings: {
             /** @description false, solange nichts gespeichert wurde (Standardwerte) */
             configured: boolean;
             sender_name?: string | null;
+            /** @description Zweite Zeile im Briefkopf */
+            sender_addition?: string | null;
             street?: string | null;
             postal_code?: string | null;
             city?: string | null;
@@ -5196,6 +6263,8 @@ export interface components {
             vat_id?: string | null;
             email?: string | null;
             phone?: string | null;
+            mobile?: string | null;
+            fax?: string | null;
             website?: string | null;
             bank_name?: string | null;
             /** @description ohne Leerzeichen, Pruefziffer geprueft */
@@ -5207,6 +6276,9 @@ export interface components {
             payment_term_days: number;
             /** @description Kuerzel fuer {ABBR} im Nummernformat */
             abbreviation?: string | null;
+            /** @description Einleitung, mit der eine neue Rechnung beginnt */
+            header_text?: string | null;
+            /** @description Schlusstext, mit dem eine neue Rechnung beginnt */
             footer_text?: string | null;
             /** @description true: Finalisieren einer Rechnung oder Gutschrift wird mit xml_unavailable abgelehnt, wenn keine E-Rechnung entstehen kann (F-40 d); Standard false */
             require_einvoice: boolean;
@@ -5218,6 +6290,8 @@ export interface components {
         };
         InvoiceSettingsInput: {
             sender_name: string;
+            /** @description Zweite Zeile im Briefkopf */
+            sender_addition?: string | null;
             street?: string | null;
             postal_code?: string | null;
             city?: string | null;
@@ -5226,6 +6300,8 @@ export interface components {
             vat_id?: string | null;
             email?: string | null;
             phone?: string | null;
+            mobile?: string | null;
+            fax?: string | null;
             website?: string | null;
             bank_name?: string | null;
             iban?: string | null;
@@ -5235,11 +6311,39 @@ export interface components {
             /** @default 14 */
             payment_term_days: number;
             abbreviation?: string | null;
+            header_text?: string | null;
             footer_text?: string | null;
             /** @default false */
             require_einvoice: boolean;
             /** @default 3 */
             foreign_order_warn_days: number;
+        };
+        /** @description Wie InvoiceSettingsInput, alle Felder optional; nur genannte Felder werden geaendert. */
+        InvoiceSettingsPatch: {
+            sender_name?: string;
+            /** @description Zweite Zeile im Briefkopf */
+            sender_addition?: string | null;
+            street?: string | null;
+            postal_code?: string | null;
+            city?: string | null;
+            country?: string | null;
+            tax_number?: string | null;
+            vat_id?: string | null;
+            email?: string | null;
+            phone?: string | null;
+            mobile?: string | null;
+            fax?: string | null;
+            website?: string | null;
+            bank_name?: string | null;
+            iban?: string | null;
+            bic?: string | null;
+            currency?: string;
+            payment_term_days?: number;
+            abbreviation?: string | null;
+            header_text?: string | null;
+            footer_text?: string | null;
+            require_einvoice?: boolean;
+            foreign_order_warn_days?: number;
         };
         InvoiceTaxPeriod: {
             /** Format: uuid */
@@ -5303,6 +6407,11 @@ export interface components {
             name: string;
             number_format: string;
             /**
+             * Format: int64
+             * @description erste Nummer jedes neuen Zeitraums (Jahr, Monat; ohne Zeitraum: der Serie)
+             */
+            start_number: number;
+            /**
              * @description folgt aus dem Format (MM = je Monat, YYYY/YY = je Jahr)
              * @enum {string}
              */
@@ -5332,9 +6441,14 @@ export interface components {
             active: boolean;
             /**
              * Format: int64
-             * @description nur beim Anlegen; hebt den Kernzaehler auf start_number - 1 an
+             * @description erste Nummer jedes neuen Zeitraums, Standard 1; ein Zeitraum, der schon zaehlt, zaehlt ohne Luecke weiter
              */
             start_number?: number;
+            /**
+             * Format: int64
+             * @description nur beim Anlegen: naechste Nummer im laufenden Zeitraum, Standard start_number
+             */
+            next_number?: number;
         };
         InvoiceItem: {
             /** Format: uuid */
@@ -5348,6 +6462,10 @@ export interface components {
             price_includes_tax: boolean;
             /** @description Prozent als Dezimal-String, z. B. 19.0000 */
             tax_rate: string;
+            /** @description Nettopreis, aus unit_price berechnet (4 Nachkommastellen) */
+            readonly net_unit_price: string;
+            /** @description Bruttopreis, aus unit_price berechnet (4 Nachkommastellen) */
+            readonly gross_unit_price: string;
             track_stock: boolean;
             /** @description Dezimal-String; nur mit track_stock (wird nur gespeichert) */
             stock_quantity: string | null;
@@ -5360,7 +6478,7 @@ export interface components {
         DmsChangePage: {
             items: {
                 /** @enum {string} */
-                kind: "document" | "type" | "tag_group" | "tag" | "storage_path" | "custom_field";
+                kind: "document" | "type" | "tag_group" | "tag" | "storage_path" | "custom_field" | "folder";
                 id: string;
                 rev: number;
                 /** @enum {string} */
@@ -5396,6 +6514,13 @@ export interface components {
             kind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
             /** Format: uuid */
             contact_id: string | null;
+            /** @description Nur in Listen: Name des Kunden, bei fertigen Belegen wie beim Finalisieren, bei Entwuerfen der aktuelle Name; null ohne oder mit geloeschtem Kontakt */
+            contact_name?: string | null;
+            /**
+             * @description Nur in Listen, fuer finale Rechnungen mit invoice.payment.read. overdue gilt bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum).
+             * @enum {string|null}
+             */
+            payment_state?: "open" | "partial" | "settled" | "credited" | "overpaid" | "overdue" | null;
             /** Format: uuid */
             series_id: string | null;
             /** @enum {string} */
@@ -5407,8 +6532,16 @@ export interface components {
             issue_date: string;
             /** Format: date */
             due_date: string | null;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Liefer- oder Leistungsdatum; bei delivery_period month der letzte Tag des Monats
+             */
             delivery_date: string | null;
+            /**
+             * @description month: Als Leistungsdatum gilt und erscheint der Kalendermonat
+             * @enum {string}
+             */
+            delivery_period: "day" | "month";
             currency: string;
             /** @enum {string} */
             price_mode: "net" | "gross";
@@ -5467,7 +6600,7 @@ export interface components {
                 id: string;
                 position: number;
                 /** @enum {string} */
-                kind: "item" | "text";
+                kind: "item" | "text" | "heading";
                 /** Format: uuid */
                 item_id: string | null;
                 description: string;
@@ -5528,10 +6661,21 @@ export interface components {
              * @description Standard: heute (UTC, Datenbankuhr)
              */
             issue_date?: string;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Rechnung: Faelligkeit; fehlt das Feld beim Anlegen, gilt das Zahlungsziel der Einstellungen (payment_term_days) ab issue_date, null laesst sie leer. Angebot: gueltig bis
+             */
             due_date?: string | null;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Liefer- oder Leistungsdatum; eine Rechnung ohne laesst sich nicht finalisieren (422 delivery_date required)
+             */
             delivery_date?: string | null;
+            /**
+             * @description Standard day; month: von delivery_date zaehlt nur der Monat, gespeichert wird sein letzter Tag
+             * @enum {string}
+             */
+            delivery_period?: "day" | "month";
             /** @description Standard: Waehrung der Einstellungen, sonst EUR */
             currency?: string;
             /**
@@ -5548,7 +6692,9 @@ export interface components {
              * @enum {string}
              */
             rounding_mode: "halfAwayFromZero" | "halfEven" | "towardZero";
+            /** @description Text ueber den Positionen; fehlt das Feld beim Anlegen einer Rechnung, gilt der Text der Einstellungen, null laesst ihn leer */
             header_text?: string | null;
+            /** @description Text unter den Summen; sonst wie header_text */
             footer_text?: string | null;
             note?: string | null;
             /** @description Kaeuferreferenz bzw. Leitweg-ID; fuer das Profil XRechnung Pflicht */
@@ -5559,12 +6705,13 @@ export interface components {
             skonto_days?: number | null;
             lines?: {
                 /**
-                 * @description item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile
+                 * @description item: Artikelposition (quantity, unit_price, tax_rate Pflicht); text: reine Textzeile; heading: Zwischenueberschrift ueber den folgenden Positionen
                  * @enum {string}
                  */
-                kind: "item" | "text";
+                kind: "item" | "text" | "heading";
                 /** Format: uuid */
                 item_id?: string | null;
+                /** @description Die erste Zeile steht fett ueber den weiteren */
                 description: string;
                 unit?: string | null;
                 quantity?: string;
@@ -5647,13 +6794,59 @@ export interface components {
             version: number;
             /** Format: uuid */
             version_id: string;
-            params: components["schemas"]["InvoiceLayoutParams"];
+            /** @description Gilt fuer neue Rechnungen, solange die Serie kein eigenes Layout hat */
+            is_default: boolean;
+            params: components["schemas"]["InvoiceLayoutParams"] | components["schemas"]["InvoiceImportedLayoutParams"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
             /** Format: date-time */
             version_created_at: string;
+        };
+        /** @description Importiertes Layout (Schema 2): was man wissen und aendern kann. Die Anordnung selbst liefert der Export. */
+        InvoiceImportedLayoutParams: {
+            /** @enum {integer} */
+            schema: 2;
+            document_kind: components["schemas"]["InvoiceDocumentKind"];
+            /** @description Ausgeblendete Texte des Layouts */
+            hidden: {
+                element: string;
+                text: string;
+            }[];
+            /** @description Das Layout hat einen Platz fuer ein Logo */
+            logo_place: boolean;
+            logo_sha256: string | null;
+            fonts: {
+                /** @enum {string} */
+                area: "letterhead" | "document";
+                /** @description Schrift, die das Layout nennt */
+                name: string;
+                /** @description Freie Schrift, die ohne eigene Datei gedruckt wird */
+                substitute: string;
+                /** @description Eigene Schrift */
+                sha256: string | null;
+                label: string | null;
+            }[];
+            warnings: {
+                /** @enum {string} */
+                code: "unknown_placeholder" | "unsupported_element" | "picture_not_supported" | "missing_number" | "missing_date" | "missing_recipient" | "missing_total" | "missing_positions";
+                detail: string | null;
+            }[];
+        };
+        /** @enum {string} */
+        InvoiceDocumentKind: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
+        InvoiceLayoutFont: {
+            sha256: string;
+            label: string;
+            size: number;
+        };
+        InvoiceStandardLayout: {
+            /** @description Zaehlt jede Aenderung des Logos; 0 = nie geaendert */
+            version: number;
+            logo_sha256: string | null;
+            /** @description Neue Rechnungen nutzen das Standardlayout (kein anderes Layout gewaehlt) */
+            is_default: boolean;
         };
         InvoiceLayoutLogo: {
             sha256: string;
@@ -5676,8 +6869,11 @@ export interface components {
         InvoicePreview: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            document_id: string;
+            /**
+             * Format: uuid
+             * @description Fehlt bei der Vorschau eines Layouts
+             */
+            document_id?: string;
             /** @enum {string} */
             status: "pending";
             /** Format: date-time */
@@ -5688,6 +6884,20 @@ export interface components {
             overdue: number;
             due_soon: number;
             warn_days: number;
+        };
+        InvoiceRecordPaymentInput: {
+            /** @description Dezimal-String, groesser 0, hoechstens 2 Nachkommastellen */
+            amount: string;
+            /** Format: date */
+            paid_on: string;
+            /**
+             * @default bank_transfer
+             * @enum {string}
+             */
+            method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
+            note?: string | null;
+            /** @description Standard false: mehr als offen ist ein Fehler */
+            overpayment?: boolean;
         };
         InvoiceBalance: {
             /** Format: uuid */
@@ -5705,6 +6915,11 @@ export interface components {
             total_balance: string;
             /** @enum {string} */
             payment_status: "open" | "partial" | "settled" | "overpaid";
+            /**
+             * @description Derselbe Stand wie in den Listen: overdue bei positivem Restbetrag und Faelligkeit vor heute (Serverdatum), credited wenn allein Gutschriften ausgeglichen haben (nichts gezahlt oder alles zurueckgezahlt).
+             * @enum {string}
+             */
+            payment_state: "open" | "partial" | "settled" | "credited" | "overpaid" | "overdue";
             skonto_terms: {
                 percent: string;
                 days: number;
@@ -5720,9 +6935,30 @@ export interface components {
                 payment_id: string;
                 /** Format: date */
                 paid_on: string;
+                /** @enum {string} */
+                method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
                 amount: string;
                 skonto_amount: string;
                 overpayment: boolean;
+                /** Format: date-time */
+                confirmed_at: string;
+                /** Format: uuid */
+                confirmed_by: string;
+            }[];
+            /** @description Rueckzahlungen an den Kunden: an der Rechnung die ihrer Gutschriften, an einer Gutschrift ihre eigenen */
+            refunds: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                payment_id: string;
+                /** Format: date */
+                paid_on: string;
+                /** @enum {string} */
+                method: "bank_transfer" | "cash" | "card" | "direct_debit" | "other";
+                amount: string;
+                /** Format: uuid */
+                credit_note_id: string;
+                credit_note_number: string;
                 /** Format: date-time */
                 confirmed_at: string;
                 /** Format: uuid */
@@ -6216,6 +7452,71 @@ export interface components {
             amount: string;
             skonto_amount: string;
             reasons: ("number_in_reference" | "amount_matches_open" | "amount_matches_skonto" | "same_contact")[];
+        };
+        InvoiceTakeover: {
+            /** @enum {string} */
+            format: "lab-hub-master-data";
+            /** @enum {integer} */
+            version: 1;
+            /** @default true */
+            dry_run: boolean;
+            /** @description Prozent, z. B. 19; fuer Artikel ohne eigenen Steuersatz (ohne Angabe werden sie nicht uebernommen) */
+            default_tax_rate?: string;
+            customers?: {
+                origin_ref: string;
+                /**
+                 * @default organization
+                 * @enum {string}
+                 */
+                kind: "organization" | "person";
+                name: string;
+                first_name?: string;
+                last_name?: string;
+                vat_id?: string;
+                note?: string;
+                /** @default true */
+                is_customer: boolean;
+                /** @default false */
+                is_supplier: boolean;
+                addresses?: components["schemas"]["Address"][];
+                emails?: components["schemas"]["ContactEmail"][];
+                bank_accounts?: components["schemas"]["BankAccount"][];
+            }[];
+            items?: {
+                origin_ref: string;
+                sku?: string;
+                name: string;
+                description?: string;
+                unit?: string;
+                /** @description Dezimal-String */
+                unit_price: string;
+                /** @default false */
+                price_includes_tax: boolean;
+                /** @description Prozent als Dezimal-String */
+                tax_rate?: string;
+            }[];
+        };
+        InvoiceTakeoverCounts: {
+            created: number;
+            /** @description Vorhandener Eintrag wird weiterbenutzt */
+            linked: number;
+            /** @description Schon frueher uebernommen */
+            present: number;
+            rejected: number;
+        };
+        InvoiceTakeoverReport: {
+            dry_run: boolean;
+            customers: components["schemas"]["InvoiceTakeoverCounts"];
+            items: components["schemas"]["InvoiceTakeoverCounts"];
+            notes: {
+                /** @enum {string} */
+                kind: "customer" | "item";
+                name: string;
+                /** @enum {string} */
+                code: "linked" | "rejected" | "number_taken" | "tax_rate_missing";
+                /** @description Nur bei rejected: das Feld, das nicht passt */
+                field?: string | null;
+            }[];
         };
         InvoiceItemInput: {
             sku?: string | null;
@@ -6775,6 +8076,39 @@ export interface operations {
             404: components["responses"]["Problem"];
         };
     };
+    narrowOauthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    withdraw_scopes: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Verbleibende Rechte */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scopes: string[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getMcp: {
         parameters: {
             query?: never;
@@ -6902,6 +8236,28 @@ export interface operations {
             };
         };
     };
+    setupState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State of the first setup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        needed: boolean;
+                    };
+                };
+            };
+        };
+    };
     bootstrapOptions: {
         parameters: {
             query?: never;
@@ -6958,6 +8314,43 @@ export interface operations {
         responses: {
             200: components["responses"]["PasskeyOptions"];
             409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+        };
+    };
+    lookupInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    invite_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Purpose of the link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        kind: "company" | "account" | "login";
+                        company?: string;
+                        role?: components["schemas"]["Role"];
+                        display_name?: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
             410: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
@@ -7316,6 +8709,84 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    leaveTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Left */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    withdrawInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open invitations, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CompanyInvitation"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     createInvitation: {
         parameters: {
             query?: never;
@@ -7329,6 +8800,8 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
+                    /** @description Handle of an existing account */
+                    handle?: string;
                     role?: components["schemas"]["Role"];
                     expires_in_hours?: number;
                 };
@@ -7349,13 +8822,16 @@ export interface operations {
                         expires_at: string;
                         role: components["schemas"]["Role"];
                         link?: string;
+                        handle?: string;
                     };
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
         };
     };
     listWebhooks: {
@@ -7409,6 +8885,7 @@ export interface operations {
             /** @description Angelegt */
             201: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -7500,10 +8977,10 @@ export interface operations {
                         /** @enum {string} */
                         state: "off" | "ok" | "failed" | "overdue";
                         /**
-                         * @description Nur bei state failed: Sicherung, Test-Restore oder Kopie zum Ziel.
+                         * @description Nur bei state failed: Sicherung, Test-Restore, zu wenig Platz (nicht begonnen, siehe space) oder Kopie zum Ziel.
                          * @enum {string}
                          */
-                        failure?: "backup" | "verify" | "upload";
+                        failure?: "backup" | "verify" | "space" | "upload";
                         interval_hours?: number;
                         /** Format: date-time */
                         last_success_at?: string;
@@ -7523,12 +9000,29 @@ export interface operations {
                              * @description Nur bei state failed.
                              * @enum {string}
                              */
-                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "error";
+                            failure?: "auth" | "host_key" | "unreachable" | "not_found" | "secret_key" | "local_file" | "error";
                             /**
                              * Format: date-time
                              * @description Zeit der Kopie (done) oder des Fehlschlags (failed).
                              */
                             at?: string;
+                        };
+                        /** @description Nur wenn der Platz auf dem Server nicht reicht (short: die letzte Sicherung wurde nicht begonnen) oder knapp wird (low). Gemeint ist die Platte, auf der am meisten fehlt. */
+                        space?: {
+                            /** @enum {string} */
+                            state: "short" | "low";
+                            /**
+                             * @description Ordner der Sicherungen, Platte der Datenbank oder beides auf einer Platte.
+                             * @enum {string}
+                             */
+                            place: "target" | "database" | "shared";
+                            /** Format: int64 */
+                            free_bytes: number;
+                            /**
+                             * Format: int64
+                             * @description Für eine Sicherung nötig, bei low so viel, wie frei sein sollte.
+                             */
+                            needed_bytes: number;
                         };
                     };
                 };
@@ -7854,6 +9348,306 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accounts by name, without deleted ones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ManagedUser"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    addUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Chosen by the client. The same request with the same id adds nobody twice; its fresh link ends the first one.
+                     */
+                    id?: string;
+                    display_name: string;
+                    /** @default true */
+                    may_create_company?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Account with its link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLink"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name?: string;
+                    may_create_company?: boolean;
+                    disabled?: boolean;
+                    is_operator?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedUser"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createUserLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLink"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    signOutUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    listAccountEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AccountEvent"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    listMyInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open invitations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MyInvitation"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    joinByInvitationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    invite_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Joined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantJoined"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Joined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantJoined"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
+        };
+    };
+    declineInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declined */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     getRecoveryCodeStatus: {
         parameters: {
             query?: never;
@@ -8049,8 +9843,11 @@ export interface operations {
                 count?: components["parameters"]["Count"];
                 /** @description Suche in Name, Aliasen, USt-ID, E-Mail */
                 q?: string;
-                role?: "customer" | "supplier" | "correspondent";
+                /** @description non_customer = alle Kontakte ohne Kundenmerkmal */
+                role?: "customer" | "supplier" | "correspondent" | "non_customer";
                 kind?: "person" | "organization";
+                /** @description created = nach Anlage (Standard), name = nach Anzeigename; ein Cursor gilt nur fuer seine Sortierung */
+                sort?: "created" | "name";
             };
             header?: never;
             path: {
@@ -8084,7 +9881,9 @@ export interface operations {
     createContact: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
@@ -8408,6 +10207,8 @@ export interface operations {
                 doc_date?: string;
                 document_type_id?: string;
                 archive?: boolean;
+                /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
+                folder_id?: string;
             };
             header: {
                 /** @description Pflicht bei finalisierenden POSTs und der Erstübertragung. Gleicher Key + gleicher Request = gespeicherte Antwort; anderer Request = 422 idempotency_key_reused. */
@@ -8596,6 +10397,10 @@ export interface operations {
                 order?: "asc" | "desc";
                 source?: components["schemas"]["DmsDocumentSource"];
                 has_open_suggestions?: boolean;
+                /** @description Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner) */
+                folder_id?: string;
+                /** @description true = auch die Unterordner von folder_id */
+                subfolders?: boolean;
                 /** @description Summe je Waehrung der gefilterten Menge mitliefern */
                 totals?: boolean;
             };
@@ -8680,6 +10485,11 @@ export interface operations {
                     document_type_id?: string | null;
                     /** Format: uuid */
                     storage_path_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description null = Eingang
+                     */
+                    folder_id?: string | null;
                     /** Format: uuid */
                     correspondent_id?: string | null;
                     tag_ids?: string[];
@@ -8725,6 +10535,11 @@ export interface operations {
                     document_type_id?: string | null;
                     /** Format: uuid */
                     correspondent_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description null = Eingang
+                     */
+                    folder_id?: string | null;
                     add_tag_ids?: string[];
                     remove_tag_ids?: string[];
                 };
@@ -8862,6 +10677,576 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    listDmsFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDmsFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** Format: uuid */
+                    parent_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsFolder: {
+        parameters: {
+            query: {
+                expected_documents: number;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloeschte Ordner und Dokumente */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        folders: number;
+                        documents: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    updateDmsFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    /** Format: uuid */
+                    parent_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsAutoFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Automatische Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsAutoFolder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDmsAutoFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    filter: components["schemas"]["DmsSavedViewFilter"];
+                    group_by?: components["schemas"]["DmsFolderGrouping"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Automatischer Ordner */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsAutoFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsAutoFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateDmsAutoFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    filter?: components["schemas"]["DmsSavedViewFilter"];
+                    group_by?: components["schemas"]["DmsFolderGrouping"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Automatischer Ordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsAutoFolder"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsAutoFolderGroups: {
+        parameters: {
+            query?: {
+                /** @description Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unterordner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        documents: number;
+                        items: {
+                            key: string;
+                            name?: string;
+                            documents: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsAutoFolderDocuments: {
+        parameters: {
+            query?: {
+                /** @description Tag des Nutzers fuer den Faelligkeitsfilter; Standard Datenbankdatum */
+                today?: string;
+                group?: string;
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaker Cursor aus next_cursor der vorigen Seite. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Gesamtzahl nur auf Anforderung (teuer). */
+                count?: components["parameters"]["Count"];
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trefferseite */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsSearchPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zuordnung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderMapping"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    saveDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsFolderMappingDraft"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherte Zuordnung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderMapping"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    proposeDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entwurf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderMappingDraft"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    previewDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsFolderMappingDraft"];
+            };
+        };
+        responses: {
+            /** @description Vorschau */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderPreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsFolderRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Laeufe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsFolderRun"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    applyDmsFolderMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_documents: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Lauf */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderRun"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    removeDmsFolderRunTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lauf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderRun"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    undoDmsFolderRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lauf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFolderRun"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
         };
     };
     archiveDmsDocument: {
@@ -9157,6 +11542,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9276,6 +11662,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9395,6 +11782,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9514,6 +11902,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9633,6 +12022,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["DmsMaster"][];
                     };
                 };
@@ -9749,7 +12139,7 @@ export interface operations {
                 document_type_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
-                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt (hoechstens 10); alle muessen zutreffen */
+                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
                 tag_id?: string;
                 /** @description doc_date >= (inklusive) */
                 date_from?: string;
@@ -9767,6 +12157,10 @@ export interface operations {
                 reference?: string;
                 source?: components["schemas"]["DmsDocumentSource"];
                 has_open_suggestions?: boolean;
+                /** @description Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner) */
+                folder_id?: string;
+                /** @description true = auch die Unterordner von folder_id */
+                subfolders?: boolean;
                 sort?: "relevance" | "created_at" | "amount" | "extracted_date" | "due_date";
                 order?: "asc" | "desc";
             };
@@ -9786,6 +12180,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DmsSearchPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsSearchSelection: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff */
+                q?: string;
+                /** @description false schaltet den Tippfehler-Fallback ab */
+                fuzzy?: boolean;
+                document_type_id?: string;
+                storage_path_id?: string;
+                correspondent_id?: string;
+                /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
+                tag_id?: string;
+                /** @description doc_date >= (inklusive) */
+                date_from?: string;
+                /** @description doc_date <= (inklusive) */
+                date_to?: string;
+                kind?: components["schemas"]["DmsDocumentKind"];
+                kind_certain?: boolean;
+                currency?: string;
+                amount_min?: string;
+                amount_max?: string;
+                extracted_from?: string;
+                extracted_to?: string;
+                due_from?: string;
+                due_to?: string;
+                reference?: string;
+                source?: components["schemas"]["DmsDocumentSource"];
+                has_open_suggestions?: boolean;
+                /** @description Karte 02AB965A: ID eines Ordners oder inbox (Eingang, Dokumente ohne Ordner) */
+                folder_id?: string;
+                /** @description true = auch die Unterordner von folder_id */
+                subfolders?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alle Treffer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsSelectionItem"][];
+                    };
                 };
             };
             400: components["responses"]["Problem"];
@@ -9888,7 +12342,11 @@ export interface operations {
     };
     listDmsDeletionLog: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaker Cursor aus next_cursor der vorigen Seite. */
+                cursor?: components["parameters"]["Cursor"];
+            };
             header?: never;
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
@@ -9906,6 +12364,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["DmsDeletionLogEntry"][];
+                        next_cursor?: string | null;
                     };
                 };
             };
@@ -10562,7 +13021,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat
@@ -10792,6 +13251,8 @@ export interface operations {
                 doc_date?: string;
                 document_type_id?: string;
                 archive?: boolean;
+                /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
+                folder_id?: string;
             };
             header?: {
                 "Idempotency-Key"?: string;
@@ -10887,6 +13348,55 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listDmsMailFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    source?: string;
+                    host: string;
+                    /** @default 993 */
+                    port?: number;
+                    username: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Ordner oder Fehlercode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        folders?: {
+                            /** @description Name in Klarschrift, Posteingang = INBOX */
+                            name: string;
+                            /** @description Trennzeichen der Ebenen, fehlt ohne Ebenen */
+                            delimiter?: string;
+                        }[];
+                        colors?: boolean;
+                        error?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getDmsSource: {
         parameters: {
             query?: never;
@@ -10962,6 +13472,8 @@ export interface operations {
                     };
                     password?: string;
                     enabled?: boolean;
+                    /** @description nur zusammen mit config; siehe createDmsSource */
+                    include_existing_mails?: boolean;
                 };
             };
         };
@@ -11550,6 +14062,37 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    updateInvoiceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     getInvoiceReportingSettings: {
         parameters: {
             query?: never;
@@ -11626,6 +14169,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceTaxPeriod"][];
                     };
                 };
@@ -11772,6 +14316,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocumentType"][];
                     };
                 };
@@ -11918,6 +14463,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceSeries"][];
                     };
                 };
@@ -12045,6 +14591,37 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    takeOverInvoiceMasterData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceTakeover"];
+            };
+        };
+        responses: {
+            /** @description Ergebnis bzw. Vorschau */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceTakeoverReport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     listInvoiceItems: {
         parameters: {
             query?: never;
@@ -12064,6 +14641,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceItem"][];
                     };
                 };
@@ -12483,6 +15061,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocument"][];
                     };
                 };
@@ -12618,6 +15197,39 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    calculateNewInvoiceDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: Record<string, never>[];
+                };
+            };
+        };
+        responses: {
+            /** @description Summen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceCalculation"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     calculateInvoiceDocument: {
         parameters: {
             query?: never;
@@ -12655,8 +15267,14 @@ export interface operations {
     };
     finalizeInvoiceDocuments: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description false fragt nach, bevor die Rechnung nur als PDF abgeschlossen wird. Die Einstellung require_einvoice gilt in beiden Faellen. */
+                allow_without_einvoice?: boolean;
+            };
+            header?: {
+                /** @description Zuletzt gelesene rev (mit oder ohne Anfuehrungszeichen); weicht sie ab, 412: der Beleg bleibt ein Entwurf und es wird keine Nummer verbraucht */
+                "If-Match"?: string;
+            };
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
                 tenant: components["parameters"]["Tenant"];
@@ -12679,6 +15297,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };
@@ -12820,6 +15439,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["InvoiceLayout"][];
+                        standard: components["schemas"]["InvoiceStandardLayout"];
                     };
                 };
             };
@@ -12896,6 +15516,210 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    importInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getInvoiceStandardLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Standardlayout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceStandardLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceStandardLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    logo_sha256: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Standardlayout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceStandardLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    requestInvoiceStandardLayoutPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eingereiht */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+        };
+    };
+    listInvoiceLayoutFonts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schriften */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["InvoiceLayoutFont"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    uploadInvoiceLayoutFont: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayoutFont"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteInvoiceLayoutFont: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
     getInvoiceLayout: {
         parameters: {
             query?: never;
@@ -12921,6 +15745,172 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    deleteInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    logo_sha256?: string | null;
+                    fonts?: {
+                        /** @enum {string} */
+                        area: "letterhead" | "document";
+                        name: string;
+                        sha256: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Layout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    exportInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Layoutdatei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    duplicateInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    document_kind: components["schemas"]["InvoiceDocumentKind"];
+                    /** @description Ohne Angabe: Name des Originals mit der Belegart */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kopie */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayout"] & {
+                        adjustments: {
+                            element: string;
+                            /** @enum {string} */
+                            action: "retitled" | "hidden" | "removed";
+                            /** @description Neuer Titel bzw. Text, der nicht mehr gedruckt wird */
+                            text: string;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    requestInvoiceLayoutPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eingereiht */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
         };
     };
     createInvoiceLayoutVersion: {
@@ -13024,6 +16014,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InvoiceLayoutAssignments"];
+            };
+        };
+        responses: {
+            /** @description Neue Zuordnungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceLayoutAssignments"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    setDefaultInvoiceLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                kind: components["schemas"]["InvoiceDocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    layout_id: string | null;
+                };
             };
         };
         responses: {
@@ -13202,6 +16227,67 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    recordInvoicePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceRecordPaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Eingetragen */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceBalance"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    takeBackInvoicePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["InvoiceMasterId"];
+                payment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zurueckgenommen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceBalance"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     listInvoiceDocumentLinks: {
         parameters: {
             query?: never;
@@ -13222,6 +16308,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocumentLink"][];
                     };
                 };
@@ -13312,6 +16399,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceDocument"][];
                     };
                 };
@@ -13972,6 +17060,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
                         items: components["schemas"]["InvoiceForeignOrder"][];
                     };
                 };

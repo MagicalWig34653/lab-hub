@@ -124,6 +124,11 @@ enum EInvoiceFixtures {
 
     static func json(_ object: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: object) }
 
+    /// The units of the form (`UNITS` in `pwa/src/lib/modules-impl/invoice/documents.ts`) with their code of UN/ECE recommendation 20.
+    static let units: [(name: String, code: String)] = [
+        ("Stk.", "H87"), ("Std.", "HUR"), ("Min.", "MIN"), ("Tag", "DAY"), ("Tage", "DAY"), ("Woche", "WEE"), ("Wochen", "WEE"), ("Monat", "MON"), ("Monate", "MON"), ("pauschal", "LS"), ("Set", "SET"),
+        ("Paar", "PR"), ("m", "MTR"), ("m²", "MTK"), ("m³", "MTQ"), ("km", "KMT"), ("g", "GRM"), ("kg", "KGM"), ("l", "LTR")]
+
     /// Beispielfälle für die Validierung (Name → Beleg, Bezug). Mischung aus Netto/Brutto, Rabatt, Zusatzkosten, Skonto, Gutschrift, Kleinunternehmer.
     static func samples() throws -> [(name: String, doc: [String: Any], preceding: InvoiceEInvoiceReference?)] {
         var out: [(String, [String: Any], InvoiceEInvoiceReference?)] = []
@@ -146,6 +151,10 @@ enum EInvoiceFixtures {
                                             item("Rabattierte Pauschale", quantity: "-1", price: "100", rate: "7", discount: ("amount", "-10"))],
                                             charges: [["description": "Versand", "tax_rate": "19", "amount": "-5.9"]]),
                     InvoiceEInvoiceReference(number: "RE-2026-0001", issueDate: "2026-11-01")))
+        // Card 694E14F5: a month as the service date, headings, a description of several lines, every unit the form offers
+        out.append(("service-month", document(lines: [["kind": "heading", "description": "Werkstatt"]] + units.enumerated().map { i, u in
+            item("Leistung \(i + 1)\nin mehreren Zeilen beschrieben", quantity: "2", price: "10", rate: "19", unit: u.name)
+        }) { $0["delivery_date"] = "2026-11-30"; $0["delivery_period"] = "month"; $0["header_text"] = "Guten Tag,\nwir berechnen wie folgt:" }, nil))
         out.append(("small-business", document(lines: [item("Beratung", quantity: "2", price: "40", rate: "0")]) { $0["tax_regime"] = "small_business" }, nil))
         return out
     }
@@ -241,6 +250,23 @@ final class InvoiceEInvoiceTests: XCTestCase {
             assertArithmetic(p, id)
         }
         XCTAssertEqual(checked, 15, "alle Vektoren außer dem leeren Beleg")
+    }
+
+    /// Card 694E14F5: unit codes, title and description of a line, the month of supply as a period (BG-14); a day stays the delivery date (BT-72).
+    func testUnitsDescriptionAndServiceMonth() throws {
+        let sample = try XCTUnwrap(try F.samples().first { $0.name == "service-month" })
+        for profile in InvoiceEInvoiceProfile.allCases {
+            let p = try parts(try xml(sample.doc, profile))
+            XCTAssertEqual(p.lines.compactMap { $0.first("SpecifiedLineTradeDelivery/BilledQuantity")?.attributes["unitCode"] }, F.units.map(\.code))
+            XCTAssertEqual(p.lines.first?.value("SpecifiedTradeProduct/Name"), "Leistung 1")
+            XCTAssertEqual(p.lines.first?.value("SpecifiedTradeProduct/Description"), "Leistung 1\nin mehreren Zeilen beschrieben")
+            XCTAssertNil(p.delivery.first("ActualDeliverySupplyChainEvent"))
+            XCTAssertEqual(p.settlement.value("BillingSpecifiedPeriod/StartDateTime/DateTimeString"), "20261101")
+            XCTAssertEqual(p.settlement.value("BillingSpecifiedPeriod/EndDateTime/DateTimeString"), "20261130")
+            let day = try parts(try xml(F.document(lines: [F.item("Beratung", quantity: "1", price: "10", rate: "19")]), profile))
+            XCTAssertEqual(day.delivery.value("ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString"), "20261120")
+            XCTAssertNil(day.settlement.first("BillingSpecifiedPeriod"))
+        }
     }
 
     /// AK-R5-1: Der leere Beleg hat keine Position und ergibt keine E-Rechnung (BR-16).

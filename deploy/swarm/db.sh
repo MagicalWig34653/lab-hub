@@ -170,12 +170,21 @@ backup_configs_ensure() {
       || docker config create "${BACKUP_CONFIG_PREFIX}_$key" "$DB_LIB_DIR/$file" > /dev/null || return 1
   done < <(backup_files)
 }
-# A checked backup now (dump, files, test restore) into BACKUP_TARGET, the same code as the scheduled service.
-db_backup_now() {
-  local key file args=()
+# Fills DB_SCRIPT_ARGS: the backup scripts at their paths inside a job.
+declare -a DB_SCRIPT_ARGS=()
+db_script_args() {
+  local key
   backup_configs_ensure || return 1
-  while read -r key file; do args+=(--config "source=${BACKUP_CONFIG_PREFIX}_$key,target=$(backup_path "$key")"); done < <(backup_files)
-  args+=(--mount "$(db_mount "$BACKUP_TARGET" /backups)" --constraint "$BACKUP_CONSTRAINT")
+  DB_SCRIPT_ARGS=()
+  while read -r key _; do DB_SCRIPT_ARGS+=(--config "source=${BACKUP_CONFIG_PREFIX}_$key,target=$(backup_path "$key")"); done < <(backup_files)
+}
+# A checked backup now (dump, files, test restore) into BACKUP_TARGET, the same code as the scheduled service. With
+# `space` it only checks whether there is room for it.
+db_backup_now() {
+  local args=()
+  db_script_args || return 1
+  args=("${DB_SCRIPT_ARGS[@]}" --stop-grace-period 30s --mount "$(db_mount "$BACKUP_TARGET" /backups)" --constraint "$BACKUP_CONSTRAINT")
+  [ "${1:-}" != space ] || args+=(--env BACKUP_SPACE_ONLY=1)
   if [ -n "$BACKUP_OBJECTS_PATH" ]; then
     args+=(--mount "$(db_mount "${OBJECT_STORE_SOURCE:-labhub-objects}" "$BACKUP_OBJECTS_PATH"),readonly" --env "OBJECT_STORE_FS_PATH=$BACKUP_OBJECTS_PATH")
   fi
@@ -183,6 +192,25 @@ db_backup_now() {
     --env DB_HOST="${DB_HOST:-db}" --env DB_PORT="${DB_PORT:-5432}" --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" \
     --env DB_PASSWORD_FILE=/run/secrets/db_password \
     --env BACKUP_ONCE=1 --env BACKUP_INTERVAL_HOURS=0 --env BACKUP_KEEP="$BACKUP_KEEP"
+}
+
+# Runs in a job: does the database `db` fit a second time? Measured where it is to go: at db-next if that runs already, before
+# that on the disk this job itself is on (Docker keeps containers and volumes on the same one).
+db_space_script() {
+  cat <<'SPACE'
+set -euo pipefail
+. /lh/backup-common.sh
+DB_HOST=db; lh_db_init
+for i in $(seq 1 60); do pg_isready -q -h db -U "$DB_USER" -d "$DB_NAME" && break; sleep 2; done
+kb="$(lh_db_kb "$DB_NAME" "")"; kb=$(( ${kb% *} + ${kb#* } ))
+if [ "$SPACE_AT" = db-next ]; then DB_HOST=db-next; lh_db_init; dir=""; else dir=/; fi
+if [ -n "$dir" ]; then lh_space "$dir" "$kb" 0; else lh_space "" 0 "$kb"; fi || { lh_no_space; exit "$LH_NO_SPACE"; }
+SPACE
+}
+db_space_check() { # IMAGE NODE AT(node|db-next)
+  db_script_args || return 1
+  db_job dbspace "$1" "$(db_space_script)" "${DB_SCRIPT_ARGS[@]}" --constraint "node.hostname == $2" --env SPACE_AT="$3" \
+    --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" --env DB_PASSWORD_FILE=/run/secrets/db_password
 }
 
 # Runs in a job: copy database `db` into the empty `db-next`, then compare every table by row count.
@@ -214,8 +242,10 @@ db_copy() {
     --env POSTGRES_DB="${DB_NAME:-labhub}" --env POSTGRES_USER="${DB_USER:-labhub}" --env POSTGRES_PASSWORD_FILE=/run/secrets/db_password \
     --mount "type=volume,source=$volume,target=$dir" --constraint "node.hostname == $node" "$image" > /dev/null || return 1
   db_wait_up "$next" || rc=1
-  if [ "$rc" = 0 ]; then
-    db_job dbcopy "$image" "$(db_copy_script)" --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" || rc=1
+  if [ "$rc" = 0 ] && declare -F db_fill > /dev/null; then
+    db_fill "$image" || rc=1 # restore.sh: filled from a backup instead of the running database
+  elif [ "$rc" = 0 ]; then
+    db_space_check "$image" "$node" db-next && db_job dbcopy "$image" "$(db_copy_script)" --env DB_NAME="${DB_NAME:-labhub}" --env DB_USER="${DB_USER:-labhub}" || rc=1
   fi
   # Stop before the volume is used by db: two servers on one volume would destroy it.
   docker service scale --detach "$next=0" > /dev/null || rc=1
@@ -278,6 +308,25 @@ db_env_unset() { # FILE KEY
   { awk -v k="$2" 'index($0, k "=") != 1' "$1" > "$tmp" && cat "$tmp" > "$1"; } || rc=1
   rm -f "$tmp"; return "$rc"
 }
+# ---- Which node the database is pinned to: exactly one node carries the label labhub-db=true.
+db_labelled_nodes() { docker node ls --filter node.label=labhub-db=true -q 2> /dev/null; }
+# "id hostname state availability" of a node given by hostname or id; fails when it does not exist or the name is ambiguous.
+db_node_info() { docker node inspect "$1" --format '{{.ID}} {{.Description.Hostname}} {{.Status.State}} {{.Spec.Availability}}' 2> /dev/null; }
+db_node_ready() { local info; info="$(db_node_info "$1")" && [[ "$info" == *" ready active" ]]; }
+# Name of a running service that depends on the label (this stack first), empty when the label is free to move.
+db_label_user() {
+  local names s
+  names="$(docker service ls --format '{{.Name}}' 2> /dev/null || true)"
+  if grep -qx "${STACK}_db" <<< "$names"; then echo "${STACK}_db"; return 0; fi
+  for s in $(grep '_db$' <<< "$names" || true); do
+    case "$(docker service inspect "$s" --format '{{.Spec.TaskTemplate.Placement.Constraints}}' 2> /dev/null || true)" in *node.labels.labhub-db*) echo "$s"; return 0 ;; esac
+  done
+}
+db_pin() { # NODE_ID: the label on this node and on no other
+  local id
+  for id in $(db_labelled_nodes); do [ "$id" = "$1" ] || docker node update --label-rm labhub-db "$id" > /dev/null || return 1; done
+  docker node update --label-add labhub-db=true "$1" > /dev/null
+}
 # Moves the node label the services db and backup are bound to. Works also when FROM does not carry it (any more).
 db_label() { # FROM TO
   docker node update --label-rm labhub-db "$1" > /dev/null 2>&1 || true
@@ -288,7 +337,7 @@ db_label() { # FROM TO
 db_undo() {
   trap '' INT TERM HUP
   docker service rm "${STACK}_db-next" > /dev/null 2>&1 || true
-  docker service rm "${STACK}_dbbackup" "${STACK}_dbcopy" > /dev/null 2>&1 || true
+  docker service rm "${STACK}_dbbackup" "${STACK}_dbspace" "${STACK}_dbcopy" "${STACK}_dbrestore" > /dev/null 2>&1 || true
   if [ "$switching" = 1 ]; then
     echo "Zurück auf den alten Stand." >&2
     if db_switch "postgres:$old_major" "$old_volume" "$old_dir" "$dir" ${on_rollback[@]+"${on_rollback[@]}"}; then
@@ -301,7 +350,9 @@ db_undo() {
   db_resume_writers
 }
 
-# db_replace ENV_FILE MAJOR TARGET_NODE: backup, copy, switch. Used for upgrade and move (empty node: stays where it is).
+# db_replace ENV_FILE MAJOR TARGET_NODE: backup, copy, switch. Used for upgrade and move (empty node: stays where it is), and
+# by restore.sh, which defines db_fill IMAGE (fills db-next from a backup) and db_fill_space (is there room for it), sets DB_KEEP_STOPPED=1 (the application starts
+# only after the migration) and, on request, DB_SKIP_BACKUP=1.
 # The caller may define db_on_switch and db_on_rollback; they run while db is stopped (move-db.sh moves the node label).
 # Leaves the old volume in place and prints the way back; on failure, Ctrl-C or a lost connection the old state runs again.
 # While it switches, the env file carries DB_SWITCH=<old node>: after a kill or power loss, deploys refuse until it is resolved.
@@ -318,11 +369,19 @@ db_replace() {
   node="${node:-$current}"
   volume="${STACK}_labhub-db-pg${major}-$(date -u +%Y%m%d%H%M%S)"
   dir="$(db_data_dir "$major")"
+  # Room for the backup, its test restore and the copy, while everything still runs. After the backup the copy is measured again.
+  db_say "Freien Platz prüfen"
+  if { [ "${DB_SKIP_BACKUP:-0}" != 1 ] && ! db_backup_now space; } \
+     || { [ "$node" != "$current" ] && ! db_space_check "postgres:$old_major" "$node" node; } \
+     || { declare -F db_fill_space > /dev/null && ! db_fill_space; }; then
+    echo "Nicht begonnen; lab-hub läuft unverändert weiter." >&2; return 1
+  fi
   trap 'db_undo; exit 130' INT TERM HUP
   db_say "Anwendung anhalten (bis die Datenbank umgeschaltet ist, ist lab-hub nicht erreichbar)"
   db_stop_writers || { db_undo; trap - INT TERM HUP; return 1; }
-  db_say "Vorher sichern (Dump, Dateien, Test-Restore) nach $BACKUP_TARGET"
-  if ! db_backup_now; then db_undo; trap - INT TERM HUP; echo "Sicherung fehlgeschlagen; nichts geändert." >&2; return 1; fi
+  if [ "${DB_SKIP_BACKUP:-0}" = 1 ]; then db_say "Keine Sicherung vorher (--skip-backup)"
+  else db_say "Vorher sichern (Dump, Dateien, Test-Restore) nach $BACKUP_TARGET"; fi
+  if [ "${DB_SKIP_BACKUP:-0}" != 1 ] && ! db_backup_now; then db_undo; trap - INT TERM HUP; echo "Sicherung fehlgeschlagen; nichts geändert." >&2; return 1; fi
   db_say "Kopie in postgres:$major auf Knoten $node (Volume $volume)"
   if ! db_copy "postgres:$major" "$volume" "$dir" "$node"; then
     db_undo; trap - INT TERM HUP; echo "Kopie fehlgeschlagen; die Datenbank läuft unverändert weiter." >&2; return 1
@@ -342,7 +401,7 @@ db_replace() {
   if docker service inspect "${STACK}_backup" > /dev/null 2>&1; then
     docker service update --detach --no-resolve-image --image "postgres:$major" "${STACK}_backup" > /dev/null || db_say "WARNUNG: ${STACK}_backup läuft noch mit postgres:$old_major"
   fi
-  db_resume_writers
+  [ "${DB_KEEP_STOPPED:-0}" = 1 ] || db_resume_writers
   trap - INT TERM HUP
   db_say "Datenbank umgeschaltet. Das alte Volume $old_volume bleibt auf Knoten $current als Rückweg liegen."
   db_say "Aufräumen, wenn alles geprüft ist (auf $current): docker volume rm $old_volume"

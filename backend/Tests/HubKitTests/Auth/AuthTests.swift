@@ -28,6 +28,8 @@ final class AuthTests: AuthTestCase {
         XCTAssertEqual(wrong.status, .forbidden); XCTAssertEqual(wrong.problemCode, "setup_token_invalid")
         let usersBefore = try await scalar("SELECT count(*)::bigint AS v FROM users", as: Int64.self)
         XCTAssertEqual(usersBefore, 0)
+        let fresh = try await call(app2, .GET, "api/v1/auth/setup")
+        XCTAssertEqual(fresh.json["needed"] as? Bool, true)
 
         let auth = VirtualAuthenticator()
         let s = try await bootstrap(app1, auth)
@@ -41,6 +43,8 @@ final class AuthTests: AuthTestCase {
         for app in [app1!, app2!] {
             let again = try await call(app, .POST, "api/v1/auth/bootstrap/options", json: ["setup_token": setupToken, "handle": "mallory", "display_name": "M"])
             XCTAssertEqual(again.status, .notFound)
+            let state = try await call(app, .GET, "api/v1/auth/setup")
+            XCTAssertEqual(state.json["needed"] as? Bool, false)
         }
     }
 
@@ -516,6 +520,7 @@ final class AuthTests: AuthTestCase {
         XCTAssertEqual(v, 17)  // WP-O1 (017)
         let authMigrations: [any Migration] = [CreateUsers(), CreatePasskeyCredentials(), CreateSessions(), CreateInvitations(), CreateRecoveryCodes(), CreateAuditLog(), CreateAuthSupport()]
         let database = app1.db(.psql)
+        try await CreateUserManagement().revert(on: database)  // card 093FA4B6 (032): columns on users and invitations
         try await CreateEventsAndWebhooks().revert(on: database)  // WP-K7 (029): references tenants
         try await CreateOAuth().revert(on: database)  // Karte 7D0C2DE4 (026) zuerst: verweist auf users/tenants
         try await CreateMcpAudit().revert(on: database)  // Karte 7D0C2DE4 (025)

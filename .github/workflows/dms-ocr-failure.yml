@@ -4,39 +4,15 @@
 # Read-only, no secrets, no image push, no release.
 name: Backend E2E
 
+# Called by ci.yml on full runs only (scripts/test_level.py).
 on:
-  push:
-    branches: [main]
-    paths: &paths
-      - "backend/Package.*"
-      - "backend/Sources/**"
-      - "pwa/**"
-      - "Dockerfile"
-      - "scripts/e2e-dms-ocr-failure.sh"
-      - "scripts/e2e-dms-views-bulk.sh"
-      - "scripts/e2e-start.sh"
-      - "scripts/e2e-backup.sh"
-      - "scripts/test-sftp-server.sh"
-      - "scripts/test-s3-server.sh"
-      - "deploy/backup*.sh"
-      - "deploy/restore.sh"
-      - "deploy/swarm/*.sh"
-      - ".github/workflows/dms-ocr-failure.yml"
-  pull_request:
-    # Draft PRs skip the job; "Ready for review" starts it.
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths: *paths
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: dms-ocr-failure-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   e2e:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: PWA flows against the real backend
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -96,6 +72,52 @@ jobs:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-dms-views-bulk.sh
+      - name: E2E mail intake, take in and delete a mail for good (card 8346CF56)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-mail
+        run: scripts/e2e-dms-mail.sh
+      - name: Keep the mail intake pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-mail
+          path: ${{ runner.temp }}/shots-mail/*.png
+          retention-days: 3
+      - name: E2E rules for the text of a mail (card 2769FC47)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-mail-rules
+        run: scripts/e2e-dms-mail-rules.sh
+      - name: Keep the mail rule pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-mail-rules
+          path: ${{ runner.temp }}/shots-mail-rules/*.png
+          retention-days: 3
+      - name: E2E stalled mail source (card DA824314)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-stall
+        run: scripts/e2e-dms-source-stall.sh
+      - name: Keep the stalled source pictures for review
+        if: success() || failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-stall
+          path: ${{ runner.temp }}/shots-stall/*.png
+          retention-days: 3
       - name: E2E start page
         if: success() || failure()
         timeout-minutes: 10
@@ -103,9 +125,142 @@ jobs:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-start.sh
+      - name: E2E sign-in and invitation (card 58EDCA46)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-auth
+        run: E2E_SPEC=e2e/auth.spec.ts DMS_OCR_ENABLED=false scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the invitation pictures
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: invitation-pictures
+          path: |
+            ${{ runner.temp }}/shots-auth/einladung-*.png
+            ${{ runner.temp }}/shots-auth/member-remove-*.png
+          retention-days: 3
+      - name: E2E user management (card 093FA4B6)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-users
+        run: E2E_USERS=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/users.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the user management pictures
+        if: success() || failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-users
+          path: ${{ runner.temp }}/shots-users/*.png
+          retention-days: 3
+      - name: E2E articles, interface and MCP (card 3FC0EF22)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-items
+        run: E2E_ITEMS=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/invoice-items.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the article pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-items
+          path: ${{ runner.temp }}/shots-items/*.png
+          retention-days: 3
+      - name: E2E delete a draft, credit note, refund, interface and MCP (card 4FFFA48B)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-refund
+        run: E2E_REFUND=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/invoice-refund.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the refund pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-refund
+          path: ${{ runner.temp }}/shots-refund/*.png
+          retention-days: 3
       - name: E2E backup target and "back up now" (SFTP, S3)
         if: success() || failure()
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_SHOTS: ${{ runner.temp }}/shots-backup
         run: scripts/e2e-backup.sh
+      - name: Keep the backup pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-backup
+          path: ${{ runner.temp }}/shots-backup/*.png
+          retention-days: 3
+      - name: E2E connected services and webhook delivery
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-webhooks
+        run: SECRET_KEY="$(openssl rand -hex 32)" WEBHOOK_ALLOW_INTERNAL_TARGETS=true DMS_OCR_ENABLED=false E2E_SPEC=e2e/webhooks.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep webhook pictures on failure
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webhook-pictures
+          path: ${{ runner.temp }}/shots-webhooks/*.png
+          retention-days: 3
+      - name: E2E access of AI clients
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-client-access
+        run: DMS_OCR_ENABLED=false E2E_SPEC=e2e/client-access.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the AI client pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-client-access
+          path: ${{ runner.temp }}/shots-client-access/*.png
+          retention-days: 3
+      - name: E2E webhook HTTPS requirement with the default policy
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-webhook-https
+        run: SECRET_KEY="$(openssl rand -hex 32)" DMS_OCR_ENABLED=false E2E_SPEC=e2e/webhook-https.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the HTTPS requirement pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-webhook-https
+          path: ${{ runner.temp }}/shots-webhook-https/*.png
+          retention-days: 3
+      - name: E2E mail from a server in the own network without a setting (card 7B6E2581)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-local-mail
+        run: scripts/e2e-local-mail.sh
+      - name: Keep the local mail pictures for review
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-local-mail
+          path: ${{ runner.temp }}/shots-local-mail/*.png
+          retention-days: 3

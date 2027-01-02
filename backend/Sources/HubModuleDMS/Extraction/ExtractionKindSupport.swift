@@ -56,7 +56,9 @@ enum KS {
             if let cut = v.range(of: "\\s{3,}|\\s\\|\\s|\\t", options: .regularExpression) { v = String(v[..<cut.lowerBound]) }
             let t = trimValue(v)
             guard !t.isEmpty else { continue }
-            let vr = NSRange(location: r.location + (ns.substring(with: r) as NSString).range(of: t).location, length: (t as NSString).length)
+            let valueOffset = (ns.substring(with: r) as NSString).range(of: t).location
+            guard valueOffset != NSNotFound else { continue }
+            let vr = NSRange(location: r.location + valueOffset, length: (t as NSString).length)
             out.append(LabelValue(label: ns.substring(with: m.range), value: t, valueRange: vr,
                                   range: NSRange(location: m.range.location, length: vr.location + vr.length - m.range.location)))
         }
@@ -105,7 +107,8 @@ enum KS {
         labeledValues(rx, ns, maxLen: 60).compactMap { lv in
             guard let t = idToken(lv.value) else { return nil }
             let off = (lv.value as NSString).range(of: t).location
-            let start = lv.valueRange.location + (off == NSNotFound ? 0 : off)
+            guard off != NSNotFound else { return nil }
+            let start = lv.valueRange.location + off
             return (t, lv.label, NSRange(location: lv.range.location, length: start + (t as NSString).length - lv.range.location))
         }
     }
@@ -160,17 +163,6 @@ enum KS {
         for sep in [" · ", " | ", "·", " • "] { if let r = name.range(of: sep) { name = String(name[..<r.lowerBound]) } }
         if let r = name.range(of: ",\\s{0,3}\\d", options: .regularExpression) { name = String(name[..<r.lowerBound]) }
         return trimValue(name)
-    }
-
-    /// Hat eine der ersten `n` nicht leeren Zeilen (Briefkopf/Titel) einen Treffer? Liefert die Zeile.
-    static func headLine(_ rx: Rx, _ ns: NSString, first n: Int = 12) -> (text: String, range: NSRange, index: Int)? {
-        var seen = 0
-        for l in lines(ns, limit: 80) where !l.text.trimmingCharacters(in: .whitespaces).isEmpty {
-            seen += 1
-            if seen > n { break }
-            if rx.first(l.text as NSString) != nil { return l }
-        }
-        return nil
     }
 }
 

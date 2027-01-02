@@ -20,9 +20,7 @@ enum InvoiceJSON: Decodable, Sendable, Equatable {
 }
 
 enum InvoiceError {
-    static func invalid(_ field: String, _ code: String = "invalid") -> HubError {
-        HubError(.unprocessableEntity, "validation_failed", errors: [FieldError(field: field, code: code)])
-    }
+    static func invalid(_ field: String, _ code: String = "invalid") -> HubError { HubError.invalid(field, code) }
     static let notFound = HubError(.notFound, "not_found")
     static let duplicate = HubError(.conflict, "conflict", detail: "duplicate")
     static let inUse = HubError(.conflict, "conflict", detail: "in_use")
@@ -39,10 +37,26 @@ func invoiceJSONResponse(_ body: String, status: HTTPStatus) -> Response {
     return Response(status: status, headers: headers, body: .init(string: body))
 }
 
+/// Who writes: the routes and the MCP tools share the same functions with it.
+struct InvoiceCaller: Sendable {
+    let tenant: UUID, user: UUID, requestID: String?
+
+    init(_ req: Request) throws { tenant = try req.requireTenant().tenantID; user = try req.requireAuth().user.id; requestID = req.requestId }
+    init(_ ctx: MCPContext) { tenant = ctx.tenant; user = ctx.user; requestID = ctx.requestID }
+
+    func audit(_ action: String, _ subject: String, _ id: UUID, on s: any SQLDatabase) async throws {
+        try await AuditLog.record(AuditEvent(action: action, actor: user, tenant: tenant, subjectType: subject, subjectID: id.uuidString, requestID: requestID), on: s)
+    }
+}
+
 enum InvoiceValidation {
     static func body(_ req: Request) throws -> [String: InvoiceJSON] {
         guard let body = try? req.content.decode([String: InvoiceJSON].self) else { throw InvoiceError.invalid("body", "invalid") }
         return body
+    }
+
+    static func onlyKeys(_ body: [String: InvoiceJSON], _ allowed: Set<String>) throws {
+        if let first = Set(body.keys).subtracting(allowed).sorted().first { throw InvoiceError.invalid(first, "unknown_field") }
     }
 
     static func id(_ req: Request) throws -> UUID {
@@ -88,22 +102,5 @@ enum InvoiceValidation {
         var h = SHA256()
         for p in parts { h.update(data: p) }
         return h.finalize().hexString
-    }
-}
-
-/// Optionaler `Idempotency-Key` für Anlegen (POST). Ohne Header läuft die Arbeit einfach in einer Transaktion; mit Header wird sie atomar mit dem Key gespeichert
-/// (Wiederholung liefert dieselbe Antwort, auch über eine andere Instanz; Fehler rollen den Key mit zurück).
-enum InvoiceIdempotency {
-    static func run(_ req: Request, tenant: UUID, status: HTTPStatus = .created, work: @escaping @Sendable (any SQLDatabase) async throws -> String) async throws -> Response {
-        guard let key = req.headers.first(name: IdempotencyService.header) else {
-            let body = try await invoiceTransaction(req.db, work)
-            return invoiceJSONResponse(body, status: status)
-        }
-        guard !key.isEmpty, key.count <= 255 else { throw HubError(.badRequest, "idempotency_key_required") }
-        let hash = InvoiceValidation.sha256([Data("\(req.method.rawValue) \(req.url.path)?\(req.url.query ?? "")\n".utf8), req.body.data.map { Data(buffer: $0) } ?? Data()])
-        let stored = try await IdempotencyService(try sql(req.db)).executeAtomic(tenant: tenant, key: key, requestHash: hash) { s in
-            StoredResponse(status: Int(status.code), body: try await work(s))
-        }
-        return invoiceJSONResponse(stored.body, status: HTTPStatus(statusCode: stored.status))
     }
 }

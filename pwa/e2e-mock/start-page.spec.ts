@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../e2e/virtual-authenticator';
 import { MOCK_SETUP_TOKEN } from '../mock/api';
 
-// Card 3388EE4C / 150CC483: start page with warning strip, quick actions, open items, two cards and the phone bar.
+// Card 3388EE4C / 150CC483: start page with warning strip, quick actions, open items, two cards and the menu button.
 // E2E_SCREENSHOT_DIR=<dir> writes pictures in light and dark. Synthetic data only.
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 
@@ -68,14 +68,14 @@ test('warning strip: yellow with few codes, red with its own text at zero, butto
 	await setCodes(page, 0);
 	await page.reload();
 	await expect(hint).toHaveAttribute('data-level', 'none');
-	await expect(hint).toContainText('Keine Recovery-Codes mehr übrig');
+	await expect(hint).toContainText('Keine Recovery-Codes vorhanden');
 	await expect(hint).not.toContainText('wenige');
 	await expectNoSeriousA11y(page);
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await expectNoSeriousA11y(page);
 	await page.emulateMedia({ colorScheme: 'light' });
 	await shots(page, 'start-desktop-no-codes', false);
-	await hint.getByRole('link', { name: 'Neue Codes erzeugen' }).click();
+	await hint.getByRole('link', { name: 'Codes erzeugen', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings\/security$/);
 
 	await setCodes(page, 8);
@@ -194,34 +194,78 @@ test('modules on but no read right: the start page names the missing access, wit
 	await shots(page, 'start-desktop-no-access', false);
 });
 
-test('phone: bar at the bottom replaces the menu button in the header', async ({ page, context }) => {
-	await bootstrap(page, context);
-	await enableModules(page);
-	await setCodes(page, 0);
-	await seedInvoices(page, [-12, 4, 30]);
-	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/dashboard');
-	const bar = page.getByTestId('tab-bar');
-	await expect(bar).toBeVisible();
-	const box = (await bar.boundingBox())!;
-	expect(Math.round(box.y + box.height)).toBe(844);
-	await expect(page.locator('header').getByTestId('menu-toggle')).toHaveCount(0);
-	await expect(page.getByTestId('open-items-overdue')).toContainText('1');
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-	await expectNoSeriousA11y(page);
-	await shots(page, 'start-phone');
-	await shots(page, 'start-phone-first-screen', false);
+// Card 34DBF0B2: no bar at the bottom any more, one labelled menu button at the top left below 1024 px.
+for (const [device, viewport] of [['narrow', { width: 360, height: 780 }], ['phone', { width: 390, height: 844 }], ['tablet', { width: 820, height: 1180 }]] as const) {
+	test(`${device}: the menu button at the top left opens the only menu, nothing sits at the bottom`, async ({ page, context }) => {
+		await bootstrap(page, context);
+		await enableModules(page);
+		await setCodes(page, 0);
+		await seedInvoices(page, [-12, 4, 30]);
+		await page.setViewportSize(viewport);
+		await page.goto('/dashboard');
+		await expect(page.getByTestId('open-items-overdue')).toContainText('1');
 
-	await bar.getByRole('link', { name: 'Belege' }).click();
-	await expect(page).toHaveURL(/\/invoice$/);
-	await bar.getByRole('link', { name: 'Dokumente' }).click();
-	await expect(page).toHaveURL(/\/dms$/);
-	await bar.getByRole('link', { name: 'Start' }).click();
-	await expect(page).toHaveURL(/\/dashboard$/);
-	await bar.getByTestId('menu-toggle').click();
-	await expect(page.getByTestId('menu-close')).toBeFocused();
-	await page.keyboard.press('Escape');
-	await expect(bar.getByTestId('menu-toggle')).toBeFocused();
+		const toggle = page.locator('header').getByTestId('menu-toggle');
+		await expect(toggle).toHaveText('Menü');
+		await expect(page.getByTestId('tab-bar')).toHaveCount(0);
+		expect(await page.locator('main').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom))).toBeLessThanOrEqual(36);
+
+		// The company stands right of the button, in full.
+		const button = (await toggle.boundingBox())!;
+		const company = page.locator('header').getByTestId('tenant-name').or(page.locator('header').getByTestId('tenant-switch'));
+		await expect(company).toBeVisible();
+		const name = (await company.boundingBox())!;
+		expect(button.x).toBeLessThanOrEqual(20);
+		expect(name.x).toBeGreaterThanOrEqual(button.x + button.width);
+		expect(name.x - (button.x + button.width)).toBeLessThanOrEqual(16);
+		expect(await company.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+
+		// Profile, appearance and sign-out live in the menu only.
+		await expect(page.getByTestId('header-appearance')).toBeHidden();
+		await expect(page.getByTestId('header-profile')).toBeHidden();
+		await expect(page.getByTestId('logout')).toBeHidden();
+		await expectNoSeriousA11y(page);
+		await shots(page, `start-${device}-menu-closed`, false);
+
+		await toggle.click();
+		const close = page.getByTestId('menu-close');
+		await expect(close).toBeFocused();
+		await expect(close).toHaveText('Schließen');
+		const sidebar = page.getByTestId('sidebar');
+		// the name of the hub keeps one line next to "Schließen"
+		expect((await sidebar.getByRole('link', { name: 'LAB hub' }).evaluate((el) => {
+			const range = document.createRange();
+			range.selectNodeContents(el.lastChild!);
+			return range.getClientRects().length;
+		}))).toBe(1);
+		for (const id of ['settings-tab-profile', 'settings-tab-appearance', 'drawer-settings', 'drawer-logout']) {
+			await expect(sidebar.getByTestId(id)).toBeAttached();
+		}
+		await expectNoSeriousA11y(page);
+		await shots(page, `start-${device}-menu-open`, false);
+
+		// Choosing a page closes the menu.
+		await page.getByTestId('nav-invoice').click();
+		await expect(page).toHaveURL(/\/invoice$/);
+		await expect(sidebar).not.toBeInViewport();
+
+		await toggle.click();
+		await close.click();
+		await expect(sidebar).not.toBeInViewport();
+		await expect(toggle).toBeFocused();
+		await toggle.click();
+		await expect(close).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(toggle).toBeFocused();
+	});
+}
+
+test('computer: no menu button, profile, appearance and sign-out stay in the header', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await expect(page.getByTestId('menu-toggle')).toBeHidden();
+	await expect(page.getByTestId('menu-close')).toBeHidden();
+	for (const id of ['header-appearance', 'header-profile', 'logout']) await expect(page.getByTestId(id)).toBeVisible();
 });
 
 // Card D0BA7A9F: the recovery-code status arrives late and must not push anything tappable away.
