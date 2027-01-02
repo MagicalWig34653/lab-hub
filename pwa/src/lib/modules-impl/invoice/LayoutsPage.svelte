@@ -100,7 +100,7 @@
 		<div class="mt-5 space-y-2">
 			<input bind:this={input} type="file" accept={LAYOUT_FILE} class="hidden" onchange={importFile} data-testid="layouts-file" />
 			<div class="flex flex-wrap gap-2">
-			{#if !standard?.logo_sha256 && items.length === 0}<Button href="/invoice/layouts/standard" class="max-sm:w-full" data-testid="layouts-logo">{tx('invoice.layouts.logo.choose')}</Button>{/if}
+			{#if !standard?.logo_sha256 && items.length === 0}<Button href="/invoice/layouts/standard" class="max-sm:w-full" data-testid="layouts-logo">{tx('invoice.layouts.logo.setUp')}</Button>{/if}
 			<Button type="button" class="max-sm:w-full" variant="outline" working={busy} failed={!!error} disabled={busy} onclick={() => input?.click()} data-testid="layouts-import">{tx('invoice.layouts.import')}</Button>
 			</div>
 			<p class="text-muted-foreground text-xs">{tx('invoice.layouts.importHint')}</p>
