@@ -65,8 +65,8 @@ if [ -z "$SKIP" ]; then
   docker cp "$helper:/build/render-out/." "$pdfs" || echo "FEHLER: keine gerenderten PDFs im Testlauf" >&2
   docker cp "$helper:/build/einvoice-out/." "$xml" || echo "FEHLER: keine E-Rechnungen im Testlauf" >&2
   docker rm -v "$helper" > /dev/null
-  scripts/verapdf-check.sh "$pdfs" 16 || { status=1; red="$red veraPDF"; }
-  scripts/einvoice-validate.sh "$xml" 46 || { status=1; red="$red E-Rechnung"; }
+  scripts/verapdf-check.sh "$pdfs" 21 || { status=1; red="$red veraPDF"; }
+  scripts/einvoice-validate.sh "$xml" 50 || { status=1; red="$red E-Rechnung"; }
   rm -rf "$pdfs" "$xml"
 fi
 # Am Ende noch einmal sagen, was rot ist: Die Prüfungen danach schreiben viel und enden auch nach roten Tests grün.

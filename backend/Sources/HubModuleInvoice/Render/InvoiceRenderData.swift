@@ -104,7 +104,7 @@ struct InvoiceRenderData: Encodable, Sendable {
         func supplied(_ format: (String) -> String) -> String? { delivery_date.map { delivery_period == "month" ? InvoiceRenderFormat.month($0) : format($0) } }
     }
 
-    private static let titles = [
+    static let titles = [
         "quote": ("Angebot", "Angebotsnummer", "Datum"), "order_confirmation": ("Auftragsbestätigung", "Auftragsnummer", "Datum"),
         "delivery_note": ("Lieferschein", "Lieferscheinnummer", "Datum"), "invoice": ("Rechnung", "Rechnungsnummer", "Rechnungsdatum"),
         "credit_note": ("Gutschrift", "Gutschriftnummer", "Datum")
