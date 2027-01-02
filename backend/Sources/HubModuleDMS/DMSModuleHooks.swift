@@ -51,9 +51,13 @@ extension DMSModule {
                     try await DMSImport.sweepOrphans(s)
                     try await DMSImportFollowUp.run(on: s)
                 },
-                DMSIntegrity.kind: { s in try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s) },
-                DMSExport.advisorKind: { s in try await DMSExport.discardFailedAdvisorReports(on: s) },
+                DMSIntegrity.kind: { s in
+                    try await DMSIntegrity.closeAbandoned(on: s)
+                    try await DMSVerifySchedule.run(intervalHours: verifyHours, on: s)
+                },
+                DMSExport.advisorKind: { s in try await DMSExport.closeAbandoned(on: s) },
                 DMSExport.kind: { s in
+                    try await DMSExport.closeAbandoned(on: s)
                     try await DMSExportExpiry.run(retentionDays: exportDays, config: { try ObjectStoreConfig.fromEnvironment(environment) }, on: s)
                     try await DMSChangeFeed.feed.purgeDeleteMarkers(retentionDays: changeDays, on: s)
                 }]
