@@ -509,6 +509,76 @@ final class DMSRulesPipelineTests: DMSRulesTestBase {
         left = try await tables()
         XCTAssertEqual(left, [])
     }
+
+    /// Card 4251CA76: whatever a rule suggested because of the correspondent goes with the contact, open or decided, also for one merged into it.
+    func testRuleSuggestionsThatNameADeletedContactGoWithIt() async throws {
+        let w = try await world(), engine = ScriptedOCREngine()
+        let contact = try await makeContact(w, ["kind": "organization", "display_name": "Zaunhof GmbH", "bank_accounts": [["iban": Self.iban]]])
+        let twin = try await makeContact(w, ["kind": "organization", "display_name": "Altbach OHG", "vat_id": "DE135792468"])
+        let other = try await makeContact(w, ["kind": "organization", "display_name": "Nachbar Druck KG", "vat_id": "DE987654321"])
+        let tag = try await makeTag(w, "Werkstatt"), type = try await makeType(w, "Rechnung"), plain = try await makeTag(w, "Post")
+        for (name, id) in [("Eins", contact), ("Zwei", twin), ("Drei", other)] {
+            try await makeRule(w, name: name, conditions: [["type": "correspondent_is", "value": id]], actions: ["tag_ids": [tag], "document_type_id": type, "title_template": "Beleg {match}"])
+        }
+        try await makeRule(w, name: "Vier", conditions: [["type": "text_contains", "value": "Sonderblatt"]], actions: ["tag_ids": [plain]])
+        // The documents themselves do not name anybody.
+        var docs: [String] = []
+        for (n, text) in ["IBAN \(Self.iban)", "IBAN \(Self.iban)", "IBAN \(Self.iban) Sonderblatt", "USt-IdNr. DE135792468", "USt-IdNr. DE987654321"].enumerated() {
+            docs.append(try await uploadText(w, engine, seed: "named-\(n)", text: text + "\n" + words(40, prefix: "blatt\(n)x")))
+        }
+        try await drain(engine)
+        /// Kind and state of what the rules suggested for a document.
+        func ruled(_ doc: String) async throws -> [String] {
+            try await suggestions(w, doc: doc).filter { $0["source"] as? String == "rule" }.map { "\($0["kind"]!) \($0["state"]!)" }.sorted()
+        }
+        for (doc, decision) in [(docs[1], "accept"), (docs[2], "reject"), (docs[3], "accept")] {
+            let id = try await suggestions(w, doc: doc).first { ($0["value"] as? [String: String])?["tag_id"] == tag.lowercased() }?["id"] ?? ""
+            try await aEq((try await call(app1, .POST, api(w) + "/suggestions/\(id)/\(decision)", token: w.alice.token)).status, .ok)
+        }
+        var found: [[String]] = []
+        for doc in docs { found.append(try await ruled(doc)) }
+        XCTAssertEqual(found, [["tag open", "title open", "type open"], ["tag accepted", "title open", "type open"], ["tag open", "tag rejected", "title open", "type open"],
+                               ["tag accepted", "title open", "type open"], ["tag open", "title open", "type open"]])
+        try await db.raw("UPDATE dms_documents SET source = 'import', status = 'needs_review'").run()
+
+        func tables() async throws -> [String] {
+            let names = try await db.raw("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY 1").all()
+                .map { try $0.decode(column: "t", as: String.self) }
+            var hits: [String] = []
+            for name in names { if try await count(name, where: "\(name)::text ILIKE '%Zaunhof%' OR \(name)::text ILIKE '%Altbach%'") > 0 { hits.append(name) } }
+            return hits
+        }
+        let before = try await tables()
+        XCTAssertTrue(before.contains("dms_suggestions"), "\(before)")
+        let stored = try await db.raw("SELECT to_jsonb(s)::text AS v FROM dms_suggestions s WHERE source = 'rule' AND (reason LIKE '%Zaunhof%' OR reason LIKE '%Altbach%')").all()
+            .map { try $0.decode(column: "v", as: String.self) }
+        XCTAssertEqual(stored.count, 12)
+
+        try await aEq((try await call(app1, .POST, "api/v1/tenants/\(w.tenantA)/contacts/\(contact)/merge", json: ["source_id": twin], token: w.alice.token)).status, .ok)
+        let gone = try await call(app1, .DELETE, "api/v1/tenants/\(w.tenantA)/contacts/\(contact)", token: w.alice.token)
+        XCTAssertTrue((200..<300).contains(Int(gone.status.code)), "\(gone.json)")
+        var left = try await tables()
+        XCTAssertEqual(left, [])
+        found = []
+        for doc in docs { found.append(try await ruled(doc)) }
+        XCTAssertEqual(found, [[], [], ["tag open"], [], ["tag open", "title open", "type open"]])
+        var states: [String] = []
+        for doc in docs { states.append(try await docJSON(w, doc)["status"] as? String ?? "") }
+        XCTAssertEqual(states, ["archived", "archived", "needs_review", "archived", "needs_review"])
+
+        // Written before this version: without the id of the contact, and some by a rule that was changed since. Those of a contact that is still there stay.
+        try await CreateDMSRuleSuggestionErasure().revert(on: app1.db(.psql))
+        for row in stored { try await db.raw("INSERT INTO dms_suggestions SELECT * FROM jsonb_populate_record(NULL::dms_suggestions, \(bind: row)::text::jsonb)").run() }
+        try await db.raw("UPDATE dms_suggestions SET evidence = evidence - 'contact_id'").run()
+        try await db.raw("UPDATE dms_rules SET version = version + 1 WHERE name IN ('Zwei', 'Drei')").run()
+        left = try await tables()
+        XCTAssertEqual(left, ["dms_suggestions"])
+        try await CreateDMSRuleSuggestionErasure().prepare(on: app1.db(.psql))
+        left = try await tables()
+        XCTAssertEqual(left, [])
+        try await aEq(try await ruled(docs[4]), ["tag open", "title open", "type open"])
+        try await aEq(try await count("dms_suggestions", where: "evidence->>'contact_id' = '\(other.lowercased())'"), 3)
+    }
 }
 
 // MARK: - Trockenlauf
