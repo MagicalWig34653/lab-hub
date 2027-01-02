@@ -20,6 +20,7 @@ const sql = (statement: string) =>
 const documents = [
 	{ file: 'Rechnung Buerobedarf.pdf', type: 'Rechnungen', lines: ['Muster Bürobedarf GmbH', 'Rechnung', 'Rechnungsnummer 2026-0815', 'Rechnungsdatum 02.12.2026', 'Nettobetrag 100,00 EUR', 'MwSt 19 % 19,00 EUR', 'Rechnungsbetrag 119,00 EUR', 'Zahlbar bis 16.12.2026', 'IBAN DE89 3704 0044 0532 0130 00'] },
 	{ file: 'Mietvertrag Garage.pdf', type: 'Mietvertrag Garage', lines: ['Mietvertrag', 'Vertragsnummer MV-2026-3', 'zwischen Vermieter Beispiel und Mieter Muster', 'Mietbeginn 01.01.2026, Vertragslaufzeit unbefristet', 'Kündigungsfrist 3 Monate', 'monatliche Miete 60,00 EUR', 'Unterschrift Vermieter, Unterschrift Mieter'] },
+	{ file: 'Mietvertrag Stellplatz.pdf', type: 'Mietvertrag Garage', lines: ['Mietvertrag', 'Vertragsnummer MV-2026-4', 'zwischen Vermieter Muster und Mieter Beispiel', 'Mietbeginn 01.03.2026, Vertragslaufzeit 24 Monate', 'Kündigungsfrist 3 Monate', 'monatliche Miete 35,00 EUR', 'Unterschrift Vermieter, Unterschrift Mieter'] },
 	{ file: 'Rechnung Garagentor.pdf', type: 'Mietvertrag Garage', lines: ['Torbau Beispiel KG', 'Rechnung', 'Rechnungsnummer TB-2026-77', 'Rechnungsdatum 05.12.2026', 'Nettobetrag 200,00 EUR', 'MwSt 19 % 38,00 EUR', 'Rechnungsbetrag 238,00 EUR', 'Zahlbar bis 19.12.2026'] },
 	{ file: 'Mahnung Zeitschrift.pdf', type: '', lines: ['Beispiel Verlag', 'Mahnung', '2. Mahnung', 'Trotz unserer Zahlungserinnerung ist der Betrag offen.', 'Bitte überweisen Sie 24,90 EUR bis 10.01.2027.', 'Mahngebühr 2,50 EUR'] },
 	{ file: 'Nebenkosten 2025.pdf', type: 'Nebenkosten', lines: ['Hausverwaltung Muster', 'Sehr geehrte Damen und Herren,', 'anbei erhalten Sie die Abrechnung 2025.', 'Mit freundlichen Grüßen'] }
@@ -95,7 +96,7 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	execFileSync(process.env.E2E_APP_BIN!, ['migrate', '--yes'], { env: { ...process.env, DB_NAME: process.env.E2E_DB_NAME! }, stdio: 'inherit' });
 	expect(sql("SELECT string_agg(name || ':' || counts_as, ',' ORDER BY name) FROM dms_document_types")).toBe('Mietvertrag Garage:contract,Nebenkosten:other,Rechnungen:invoice');
 	expect(sql("SELECT string_agg(title, ',' ORDER BY title) FROM dms_documents WHERE kind_conflict IS NOT NULL")).toBe('Rechnung Garagentor');
-	expect(sql('SELECT count(*) FROM dms_documents WHERE document_type_id IS NOT NULL')).toBe('4');
+	expect(sql('SELECT count(*) FROM dms_documents WHERE document_type_id IS NOT NULL')).toBe('5');
 
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-kind-conflicts')).toBeVisible();
