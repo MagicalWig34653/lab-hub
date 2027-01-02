@@ -194,7 +194,7 @@ enum DMSFolderScan {
         for name in names {
             try Task.checkCancellation()
             let url = dir.appendingPathComponent(name)
-            guard let m = try await io.run(id, "stat", { measure(url) }) else { continue }
+            guard let m = try await io.run(id, "stat", { try measure(url) }) else { continue }
             stats["files", default: 0] += 1
             // Messung vergleichen und festhalten (Zeit aus der Datenbank)
             let stable = try await s.raw("""
@@ -266,7 +266,7 @@ enum DMSFolderScan {
             }
             io.discard(id) { try? box.value.close() }
             // Hat sich die Datei während des Lesens verändert, wurde sie womöglich unvollständig gelesen: Messung zurücksetzen, nicht verschieben
-            guard let after = try await io.run(id, "stat", { measure(url) }), after.size == m.size, after.mtimeMicros == m.mtimeMicros else {
+            guard let after = try await io.run(id, "stat", { try measure(url) }), after.size == m.size, after.mtimeMicros == m.mtimeMicros else {
                 try await s.raw("DELETE FROM dms_folder_observations WHERE source_id = \(bind: source.id) AND rel_name = \(bind: name)").run()
                 stats["waiting", default: 0] += 1
                 continue
