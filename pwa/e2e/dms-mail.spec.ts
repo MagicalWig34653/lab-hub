@@ -126,7 +126,7 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(4);
 	await shots(page, 'documents');
-	await row(PRIVATE_MAIL).getByRole('link').first().click();
+	await row(PRIVATE_MAIL).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-link')).toContainText(PRIVATE_FILE);
 	const mailUrl = page.url();
 	await shots(page, 'stored-mail', page.getByTestId('dms-links'));
@@ -145,14 +145,14 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	// 4. without a document type the default period runs: the trash says what it depends on, and the way out works in the pages alone
 	await trash(PRIVATE_MAIL, PRIVATE_FILE);
 	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) {
-		await expect(trashed(title).getByTestId('trash-purge-state')).toContainText('noch nicht abgelaufen. Sie richtet sich nach dem Dokumenttyp.');
+		await expect(trashed(title).getByTestId('trash-purge-state')).toContainText('noch nicht abgelaufen. Sie richtet sich nach der Art.');
 		await expect(trashed(title).getByTestId('trash-purge')).toBeDisabled();
 	}
 	const typeHint = page.getByTestId('trash-type-hint');
-	await expect(typeHint).toContainText('Stelle das Dokument wieder her, wähle den passenden Dokumenttyp');
+	await expect(typeHint).toContainText('Stelle das Dokument wieder her, wähle die passende Art');
 	await shots(page, 'trash-period', typeHint);
 	await page.getByTestId('language-switch').selectOption('en');
-	await expect(typeHint).toContainText('Restore the document, choose the right document type');
+	await expect(typeHint).toContainText('Restore the document, choose the right kind');
 	await shots(page, 'trash-period-en', typeHint);
 	await page.getByTestId('language-switch').selectOption('de');
 	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) {
@@ -170,7 +170,7 @@ test('card 8346CF56: see what the mail intake stores, then delete a mail with it
 	for (const title of [PRIVATE_MAIL, PRIVATE_FILE]) await row(title).getByTestId('dms-row-select').check();
 	await page.getByTestId('dms-bulk-type').selectOption({ label: 'Privat' });
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.', { timeout: 20_000 });
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('2 Dokumente geändert.', { timeout: 20_000 });
 
 	// 5. only the mail is in the trash: still blocked, and the text says what to do
 	await trash(PRIVATE_MAIL);

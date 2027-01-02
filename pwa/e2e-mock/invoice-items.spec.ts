@@ -96,14 +96,14 @@ test('articles: empty, create with checks, search, change, delete', async ({ pag
 	await expect(page.getByTestId('item-row')).toHaveCount(2);
 	await shots(page, 'artikel-liste');
 
-	await page.getByTestId('item-search').fill('b-1');
+	await page.getByTestId('items-search').fill('b-1');
 	await expect(page.getByTestId('item-row')).toHaveCount(1);
 	await shots(page, 'artikel-suche');
-	await page.getByTestId('item-search').fill('nichts davon');
+	await page.getByTestId('items-search').fill('nichts davon');
 	await expect(page.getByTestId('items-no-hit')).toBeVisible();
 	// what was saved a while ago is not what a search is about
 	await expect(page.getByTestId('items-notice')).toHaveCount(0);
-	await page.getByTestId('item-search').fill('');
+	await page.getByTestId('items-search').fill('');
 	await expect(page.getByTestId('item-row')).toHaveCount(2);
 
 	await page.getByRole('link', { name: 'Brett Eiche bearbeiten' }).click();
@@ -275,13 +275,13 @@ test('the other states: full list, failures at the page and in the window', asyn
 	await page.goto('/invoice/items');
 	await expect(page.getByTestId('item-row')).toHaveCount(13);
 	await shots(page, 'artikel-voll');
-	await page.getByTestId('item-search').fill('xyz');
-	await expect(page.getByTestId('items-no-hit')).toContainText('Kein Artikel passt zu „xyz“.');
+	await page.getByTestId('items-search').fill('xyz');
+	await expect(page.getByTestId('items-no-hit')).toContainText('Nichts passt zu Suche und Filter.');
 	await shots(page, 'artikel-kein-treffer');
 
 	const one = '**/api/v1/tenants/*/invoice/items/*';
 	const problem = (status: number, code: string) => ({ status, contentType: 'application/problem+json', body: JSON.stringify({ code, status, title: 'Fehler' }) });
-	await page.getByTestId('item-search').fill('');
+	await page.getByTestId('items-search').fill('');
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 	await page.route(one, async (route) => {

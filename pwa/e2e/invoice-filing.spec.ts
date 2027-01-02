@@ -141,8 +141,11 @@ test('real backend: a finished invoice is filed in docs, with the way there and 
 	await checkView(page, '4-gutschrift');
 
 	await page.goto('/dms');
-	await expect(page.getByTestId('kind-badge').filter({ hasText: 'Gutschrift' })).toHaveCount(1);
-	await expect(page.getByTestId('kind-badge').filter({ hasText: 'Rechnung' })).toHaveCount(2);
+	await page.getByTestId('dms-sort').click();
+	await page.getByTestId('dms-column-kind').check();
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('dms-row-kind').filter({ hasText: 'Gutschrift' })).toHaveCount(1);
+	await expect(page.getByTestId('dms-row-kind').filter({ hasText: 'rechnung' })).toHaveCount(2);
 	await checkView(page, '5-gutschrift-uebersicht');
 
 	// Loading shows the shape of the document; without a connection the page says what to do, and trying again works.

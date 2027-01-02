@@ -77,15 +77,42 @@ final class MCPTests: DMSTestBase {
         let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
         let suggest = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.suggest"]).token
         let both = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"]
+        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_documents", "dms_list_folders", "dms_list_inbox", "dms_list_kinds", "dms_search"]
         try await XCTAssertEqualAsync(try await names(read), readTools)
-        try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest"])
-        try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest"]).sorted())
+        try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest", "dms_suggest_many"])
+        try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest", "dms_suggest_many"]).sorted())
         // der Server meldet sich mit Name und Protokollversion
         let initialize = try await rpc(read, "initialize", ["protocolVersion": "2025-06-18"])
         let result = initialize.json["result"] as? [String: Any] ?? [:]
         XCTAssertEqual((result["serverInfo"] as? [String: Any])?["name"] as? String, "lab-hub")
         XCTAssertEqual(result["protocolVersion"] as? String, "2025-06-18")
+    }
+
+    // card 62A39513: folders and automatic folders are sorted by AI clients through their own access
+    func testFolderToolsNeedTheirOwnScope() async throws {
+        let w = try await world()
+        let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
+        let folders = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.folders.write"]).token
+        try await XCTAssertEqualAsync(try await names(folders), ["dms_create_folder", "dms_delete_auto_folder", "dms_delete_folder", "dms_save_auto_folder", "dms_update_folder"])
+        let denied = try await rpc(read, "tools/call", ["name": "dms_create_folder", "arguments": ["name": "Wohnung"]])
+        XCTAssertTrue(denied.json["error"] != nil || (denied.json["result"] as? [String: Any])?["isError"] as? Bool == true, "\(denied.json)")
+
+        let created = try await tool(folders, "dms_create_folder", ["name": "Wohnung"])
+        XCTAssertFalse(created.error, "\(created.value)")
+        let id = try XCTUnwrap(created.value["id"] as? String)
+        let renamed = try await tool(folders, "dms_update_folder", ["folder_id": id, "name": "Haus"])
+        XCTAssertEqual(renamed.value["name"] as? String, "Haus", "\(renamed.value)")
+        let auto = try await tool(folders, "dms_save_auto_folder", ["name": "Rechnungen", "filter": ["q": "rechnung"]])
+        XCTAssertFalse(auto.error, "\(auto.value)")
+        let autoID = try XCTUnwrap(auto.value["id"] as? String)
+        let changed = try await tool(folders, "dms_save_auto_folder", ["auto_folder_id": autoID, "group_by": "year"])
+        XCTAssertEqual(changed.value["group_by"] as? String, "year", "\(changed.value)")
+        let removed = try await tool(folders, "dms_delete_auto_folder", ["auto_folder_id": autoID])
+        XCTAssertFalse(removed.error, "\(removed.value)")
+        let stale = try await tool(folders, "dms_delete_folder", ["folder_id": id, "expected_documents": 3])
+        XCTAssertTrue(stale.error, "\(stale.value)")
+        let deleted = try await tool(folders, "dms_delete_folder", ["folder_id": id, "expected_documents": 0])
+        XCTAssertFalse(deleted.error, "\(deleted.value)")
     }
 
     func testAKMCP1_searchMetadataTextAndInbox() async throws {
@@ -417,7 +444,7 @@ final class MCPTests: DMSTestBase {
         // ein Steuerberater sieht `dms_suggest` gar nicht erst (Recht fehlt), die Lesewerkzeuge schon
         let advisor = try await addUser("tax_advisor", handle: "berta", tenant: w.tenantA, by: w.alice)
         let advisorToken = try await makeToken(advisor, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
+        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_documents", "dms_list_folders", "dms_list_inbox", "dms_list_kinds", "dms_search"])
     }
 
     func testAKMCP3_everyCallIsLoggedWithoutContent() async throws {

@@ -7,7 +7,7 @@ import { addVirtualAuthenticator } from './virtual-authenticator';
 const setupToken = process.env.E2E_SETUP_TOKEN;
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 const database = process.env.E2E_INVOICE_DB_CONTAINER;
-const documents = /\/api\/v1\/tenants\/[^/]+\/invoice\/documents$/;
+const documents = /\/api\/v1\/tenants\/[^/]+\/invoice\/documents(\?.*)?$/;
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 test.skip(!setupToken || !process.env.E2E_INVOICE_PAYMENT_STATE, 'Needs a fresh invoice stack');
@@ -23,7 +23,7 @@ async function checkView(page: Page, name: string, viewportOnly = false) {
 			await page.evaluate(() => document.fonts.ready);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 			const audit = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
-			if (viewportOnly) audit.include('[data-testid="invoice-list-limit"]');
+			if (viewportOnly) audit.include('[data-testid="invoice-shown"]');
 			const { violations } = await audit.analyze();
 			expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
 			if (shotDir) {
@@ -57,7 +57,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 
 	await page.goto('/invoice');
 	await expect(page.getByTestId('invoice-empty')).toBeVisible();
-	await expect(page.getByTestId('invoice-count')).toHaveCount(0);
+	await expect(page.getByTestId('invoice-shown')).toHaveCount(0);
 	await checkView(page, 'leer');
 
 	const session = await (await context.request.get('/api/v1/auth/session')).json();
@@ -139,7 +139,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 	try {
 		await page.goto('/invoice');
 		await expect(page.getByTestId('invoice-loading')).toBeVisible();
-		await expect(page.getByTestId('invoice-count')).toHaveCount(0);
+		await expect(page.getByTestId('invoice-shown')).toHaveCount(0);
 		await checkView(page, 'laden');
 	} finally {
 		release();
@@ -156,7 +156,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 		await page.reload();
 		await expect.soft(page.getByTestId('error-banner')).toContainText(message, { timeout: 2000 });
 		await expect.soft(page.getByTestId('error-banner')).not.toContainText('Serverfehler', { timeout: 1000 });
-		await expect.soft(page.getByTestId('invoice-count')).toHaveCount(0, { timeout: 1000 });
+		await expect.soft(page.getByTestId('invoice-shown')).toHaveCount(0, { timeout: 1000 });
 		await expect.soft(page.getByTestId('invoice-list')).toHaveCount(0, { timeout: 1000 });
 		await expect(page.getByTestId('invoice-empty')).toHaveCount(0);
 		await checkView(page, name);
@@ -167,7 +167,7 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 		}
 	}
 
-	await test.step('AK-32A6A6AE: both lists show when matching invoices exceed 1,000', async () => {
+	await test.step('AK-32A6A6AE, card 841EB776: more than 1,000 invoices stay reachable, no end of the list', async () => {
 		expect(database, 'Set E2E_INVOICE_DB_CONTAINER to the disposable PostgreSQL container').toBeTruthy();
 		// Copy a finalized synthetic invoice into the disposable database, keeping real list queries and permissions.
 		const seed = (first: number, last: number) => execFileSync('docker', [
@@ -183,20 +183,13 @@ test('AK-F6-FF6C6457: document list shows live payment states, empty, loading an
 			FROM invoice_documents CROSS JOIN generate_series(${first}, ${last}) AS n
 			WHERE id = :'sample'::uuid;
 		` });
-		seed(1, 997);
-		await page.goto('/invoice?open=open');
-		await expect(page.getByTestId('invoice-row')).toHaveCount(1000);
-		await expect(page.getByTestId('invoice-count')).toHaveText('1000 Belege');
-		await expect(page.getByTestId('invoice-list-limit')).toHaveCount(0);
-		seed(998, 998);
-
-		for (const [path, name, text] of [
-			['/invoice', 'listenlimit', 'Es gibt weitere Belege. Die Liste zeigt die ersten 1000.'],
-			['/invoice?open=open', 'offene-posten-listenlimit', 'Es gibt weitere offene Rechnungen. Die Liste zeigt die ersten 1000.']
-		]) {
+		seed(1, 998);
+		for (const [path, total, name] of [['/invoice', 1003, 'nachladen'], ['/invoice?open=open', 1001, 'offene-posten-nachladen']] as const) {
 			await page.goto(path);
-			await expect(page.getByTestId('invoice-row')).toHaveCount(1000);
-			await expect(page.getByTestId('invoice-list-limit')).toHaveText(text);
+			await expect(page.getByTestId('invoice-row')).toHaveCount(50);
+			await expect(page.getByTestId('invoice-shown')).toHaveText(`50 von ${total} angezeigt`);
+			await page.getByTestId('invoice-more').click();
+			await expect(page.getByTestId('invoice-row')).toHaveCount(100);
 			await checkView(page, name, true);
 		}
 	});

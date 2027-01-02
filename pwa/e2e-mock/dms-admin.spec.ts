@@ -39,6 +39,7 @@ async function seed(page: Page, options: Record<string, unknown>) {
 }
 
 async function uploadAndWait(page: Page, ...files: ReturnType<typeof pdf>[]) {
+	if ((await page.getByTestId('dms-add').getAttribute('aria-expanded')) === 'false') await page.getByTestId('dms-add').click();
 	await page.getByTestId('dms-file-input').setInputFiles(files);
 	await expect(page.getByTestId('dms-upload-item').first()).toHaveAttribute('data-state', 'done', { timeout: 15_000 });
 	await expect(page.getByTestId('dms-upload-item').last()).toHaveAttribute('data-state', 'done', { timeout: 15_000 });
@@ -84,7 +85,7 @@ test('AK-F5-1 review workflow: rule -> upload -> suggestion with reason -> keybo
 	await page.keyboard.press('a');
 	await expect(page.getByTestId('review-row')).toHaveCount(3);
 	await expect(page.getByTestId('review-announce')).toContainText('Angenommen');
-	const acceptedTitle = ((await page.getByTestId('review-announce').innerText()).match(/Angenommen: (.+?): Dokumenttyp/) ?? [])[1];
+	const acceptedTitle = ((await page.getByTestId('review-announce').innerText()).match(/Angenommen: (.+?): Art/) ?? [])[1];
 	expect(acceptedTitle).toBeTruthy();
 	await expect(page.getByTestId('review-row').first().getByTestId('suggestion-document')).toBeFocused();
 	await page.keyboard.press('r');
@@ -97,7 +98,7 @@ test('AK-F5-1 review workflow: rule -> upload -> suggestion with reason -> keybo
 
 	// the accepted suggestion changed the document (type Rechnung), the rejected one did not add its tag
 	await page.getByTestId('nav-dms').click();
-	await page.getByTestId('dms-row').filter({ hasText: acceptedTitle }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: acceptedTitle }).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-detail-title')).toHaveText(acceptedTitle);
 	await expect(page.getByTestId('dms-edit-type').locator('option:checked')).toHaveText('Rechnung');
 
@@ -125,7 +126,7 @@ test('AK-F5-1 review: suggestion of a rule in the document detail', async ({ pag
 	await createRule(page);
 	await page.getByTestId('nav-dms').click();
 	await uploadAndWait(page, pdf('eins.pdf', 'Rechnung Nummer 7'));
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	const card = page.getByTestId('doc-suggestion').first();
 	await expect(card).toBeVisible();
 	await card.getByTestId('suggestion-accept').click();
@@ -197,6 +198,7 @@ test('AK-F5-2 rule with dry run: hits before saving, invalid regex, time limit, 
 
 test('AK-F5-2 time limit of a regular expression is shown in the dry run', async ({ page, context }) => {
 	await bootstrap(page, context);
+	if ((await page.getByTestId('dms-add').getAttribute('aria-expanded')) === 'false') await page.getByTestId('dms-add').click();
 	await page.getByTestId('dms-file-input').setInputFiles(pdf('a.pdf', 'xx aaaaaaaaaaaaaaaaaaaaaaaaaaaa yy'));
 	await expect(page.getByTestId('dms-upload-item')).toHaveAttribute('data-state', 'done', { timeout: 15_000 });
 	await page.getByTestId('dms-nav-rules').click();
@@ -221,8 +223,8 @@ test('AK-F5-3 trash and purge: retention and blockers visible, owner confirmatio
 	const fresh = page.getByTestId('trash-row').filter({ hasText: 'Frischer Beleg' });
 	await expect(old.getByTestId('trash-retention-until')).toContainText('2015');
 	await expect(old.getByTestId('trash-purge-state')).toContainText('Möglich');
-	await expect(fresh.getByTestId('trash-purge-state')).toContainText('Aufbewahrungsfrist ist noch nicht abgelaufen. Sie richtet sich nach dem Dokumenttyp.');
-	await expect(page.getByTestId('trash-type-hint')).toContainText('wähle den passenden Dokumenttyp');
+	await expect(fresh.getByTestId('trash-purge-state')).toContainText('Aufbewahrungsfrist ist noch nicht abgelaufen. Sie richtet sich nach der Art.');
+	await expect(page.getByTestId('trash-type-hint')).toContainText('wähle die passende Art');
 	await expect(page.getByTestId('trash-type-link')).toHaveAttribute('href', '/dms/masters');
 	await expect(fresh.getByTestId('trash-purge')).toBeDisabled();
 	await expectNoSeriousA11y(page);
@@ -392,6 +394,7 @@ test('duplicates: same file twice -> hint, side by side comparison, decision', a
 	await bootstrap(page, context);
 	const same = pdf('kopie.pdf', 'Identischer Inhalt');
 	await uploadAndWait(page, same);
+	if ((await page.getByTestId('dms-add').getAttribute('aria-expanded')) === 'false') await page.getByTestId('dms-add').click();
 	await page.getByTestId('dms-file-input').setInputFiles({ ...same, name: 'kopie-2.pdf' });
 	await expect(page.getByTestId('dms-upload-item').last()).toHaveAttribute('data-state', /duplicate|done/, { timeout: 15_000 });
 	await page.getByTestId('dms-nav-duplicates').click();

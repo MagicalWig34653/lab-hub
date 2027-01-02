@@ -143,8 +143,8 @@ test('customers: empty page, first customer with checks, list, change, delete fo
 	await page.getByTestId('customer-save').click();
 	await expect(row.filter({ hasText: /doppel ag/i })).toHaveCount(1);
 	await page.getByTestId('customers-search').fill('nichts');
-	await expect(page.getByTestId('customers-no-hit')).toContainText('Kein Kunde passt zu „nichts“.');
-	await page.getByTestId('customers-search-clear').click();
+	await expect(page.getByTestId('customers-no-hit')).toContainText('Nichts passt zu Suche und Filter.');
+	await page.getByTestId('customers-reset').click();
 	await expect(row).toHaveCount(2);
 });
 
@@ -153,12 +153,12 @@ test('customers: loading, failed, more than 200, deleted meanwhile', async ({ pa
 	await contacts(page, many(201));
 	let release!: () => void;
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route('**/contacts?*', async (route) => (await held, route.fulfill({ status: 500, body: '{}' })));
+	await page.route('**/invoice/customers?*', async (route) => (await held, route.fulfill({ status: 500, body: '{}' })));
 	await page.goto('/invoice/customers');
 	await expect(page.getByTestId('customers-loading')).toBeVisible();
 	release();
 	await expect(page.getByTestId('customers-error')).toContainText('Die Kunden konnten nicht geladen werden.');
-	await page.unroute('**/contacts?*');
+	await page.unroute('**/invoice/customers?*');
 	await page.getByTestId('customers-error-retry').click();
 	const rows = page.getByTestId('customer-row');
 	await expect(rows).toHaveCount(50);
@@ -597,7 +597,7 @@ for (const mode of ['light', 'dark'] as const) {
 		await page.getByTestId('customer-name').fill('Papier Beispiel KG');
 		await expect(page.getByTestId('customer-known')).toBeVisible();
 		await both('kunde-schon-als-kontakt');
-		await failing('**/contacts?*', '/invoice/customers', 'kunden', 'customers-loading', 'customers-error');
+		await failing('**/invoice/customers?*', '/invoice/customers', 'kunden', 'customers-loading', 'customers-error');
 
 		// sender data
 		await helper(page, 'invoice/no-sender');

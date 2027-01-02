@@ -109,20 +109,17 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 
 	// 5. Hit in the search with a highlighted snippet.
 	await page.getByTestId('dms-search').fill(unique);
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(1, { timeout: 30_000 });
 	await expect(page.getByTestId('dms-snippet').locator('mark').first()).toContainText(/wasserzaehler/i);
 	await expectNoSeriousA11y(page);
 
 	// 6. Empty search term = browsing: the document is listed, without snippet.
 	await page.getByTestId('dms-search').fill('');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-snippet')).toHaveCount(0);
-	await expect(page.getByTestId('dms-filter-from')).toBeEnabled();
 
 	// 7. Detail: processing is over, archive version previewed from a blob URL, original can be downloaded.
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-detail-title')).toBeVisible();
 	await expect(page.getByTestId('dms-processing-status')).toHaveCount(0);
 	await expect(page.getByTestId('dms-quarantine-banner')).toHaveCount(0);
@@ -152,7 +149,7 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 	expect(zip.status()).toBe(200);
 	expect((await zip.body()).subarray(0, 2).toString('latin1')).toBe('PK');
 	await page.getByTestId('nav-dms').click();
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-detail-title')).toBeVisible();
 
 	// 8. Trash with a reason: the document leaves the search, shows up in the trash.
@@ -162,16 +159,10 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 	await page.getByTestId('dms-back').click();
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
 	await page.getByTestId('dms-search').fill(unique);
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page).toHaveURL(/q=Wasserzaehler/);
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
 	await page.getByTestId('dms-search').fill('');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page).not.toHaveURL(/q=/);
-	if (!(await page.getByTestId('dms-trash-toggle').isVisible())) await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-trash-toggle').check();
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-
 	// 9. WP-F5: the trash page shows the retention period and why purging is not possible (period running, owner only).
 	await page.getByTestId('dms-nav-trash').click();
 	await expect(page.getByTestId('trash-row')).toHaveCount(1);
@@ -238,7 +229,7 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 
 		await page.getByTestId('nav-dms').click();
 		await expect(page.getByTestId('dms-row')).toHaveCount(1, { timeout: 30_000 });
-		await page.getByTestId('dms-row').first().getByRole('link').first().click();
+		await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 		await expect(page).toHaveURL(new RegExp(created.id));
 		await expect(page.getByTestId('dms-detail-title')).toBeVisible();
 		await expect(page.getByTestId('dms-processing-status')).toHaveCount(0, { timeout: 180_000 });
@@ -249,8 +240,7 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 			.toBe('done');
 		await page.getByTestId('dms-back').click();
 		await page.getByTestId('dms-search').fill(curlUnique);
-		await page.getByTestId('dms-search-submit').click();
-		await expect(page.getByTestId('dms-row')).toHaveCount(1, { timeout: 30_000 });
+			await expect(page.getByTestId('dms-row')).toHaveCount(1, { timeout: 30_000 });
 		await expect(page).toHaveURL(/q=Heizkostenabrechnung/);
 		await expect(page.getByTestId('dms-snippet').locator('mark').first()).toContainText(/heizkostenabrechnung/i, { timeout: 30_000 });
 
@@ -280,24 +270,29 @@ test('AK-F4-1 real: bootstrap, invitation, passkey, scan upload, OCR done, searc
 	await page.reload();
 	const invoiceRow = page.getByTestId('dms-row').filter({ hasText: 'rechnung-e2e' });
 	await expect(invoiceRow).toHaveCount(1, { timeout: 30_000 });
-	await expect(invoiceRow.getByTestId('kind-badge')).toContainText('Rechnung');
+	await page.getByTestId('dms-sort').click();
+	await page.getByTestId('dms-column-kind').check();
+	await page.keyboard.press('Escape');
+	await expect(invoiceRow.getByTestId('dms-row-kind')).toContainText('Rechnung');
 	await expect(invoiceRow.getByTestId('dms-row-amount')).toContainText('119,00');
 	await expectNoSeriousA11y(page);
 	// filter by amount: the range 100..150 finds it, 200 and up does not
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
-	await page.getByTestId('dms-filter-min').fill('100');
-	await page.getByTestId('dms-filter-min').blur();
-	await page.getByTestId('dms-filter-max').fill('150');
-	await page.getByTestId('dms-filter-max').blur();
+	await page.getByTestId('dms-filter').click();
+	await page.getByTestId('dms-category-amount').click();
+	const bound = async (which: 'min' | 'max', value: string) => {
+		await page.getByTestId(`dms-${which}`).fill(value);
+		await page.getByTestId(`dms-${which}`).blur();
+	};
+	await bound('min', '100');
+	await bound('max', '150');
 	await expect(page.getByTestId('dms-row').filter({ hasText: 'rechnung-e2e' })).toHaveCount(1);
-	await page.getByTestId('dms-filter-min').fill('200');
-	await page.getByTestId('dms-filter-min').blur();
-	await page.getByTestId('dms-filter-max').fill('');
-	await page.getByTestId('dms-filter-max').blur();
+	await bound('min', '200');
+	await bound('max', '');
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
-	await page.getByTestId('dms-filter-reset').click();
+	await page.getByTestId('dms-show').click();
+	await page.getByTestId('dms-clear').click();
 	// detail: the recognised facts with their source passage
-	await page.getByTestId('dms-row').filter({ hasText: 'rechnung-e2e' }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: 'rechnung-e2e' }).getByRole('link').first().dblclick();
 	await expect(page.locator('[data-testid=dms-fact][data-type=amount_gross]').getByTestId('dms-fact-value')).toContainText('119,00');
 	await expect(page.getByTestId('dms-fact').first().getByTestId('dms-fact-source')).toBeVisible();
 	await expectNoSeriousA11y(page);

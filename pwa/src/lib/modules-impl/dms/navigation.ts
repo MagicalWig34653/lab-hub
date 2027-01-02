@@ -24,10 +24,11 @@ export const dmsNavigation: NavGroupDef[] = [
 	{
 		id: 'documents',
 		labelKey: 'dms.nav.group.documents',
+		panel: () => import('./FolderNav.svelte'),
 		items: [
+			{ id: 'inbox', path: '/dms/inbox', labelKey: 'dms.nav.inbox', icon: InboxIcon, permission: 'dms.document.read', testId: 'dms-nav-inbox' },
 			// The overview is also current on a document detail page (/dms/<uuid>).
 			{ id: 'overview', path: '/dms', labelKey: 'dms.nav.overview', icon: FileText, permission: 'dms.document.read', testId: 'nav-dms', matches: /^\/dms(\/[0-9a-f-]{36})?$/ },
-			{ id: 'inbox', path: '/dms/inbox', labelKey: 'dms.nav.inbox', icon: InboxIcon, permission: 'dms.document.read', testId: 'dms-nav-inbox' },
 			{ id: 'scan', path: '/dms/scan', labelKey: 'dms.nav.scan', icon: ScanLine, permission: P.scanUse, testId: 'dms-nav-scan' },
 			{ id: 'review', path: '/dms/review', labelKey: 'dms.nav.review', icon: ListChecks, permission: P.suggestionRead, testId: 'dms-nav-review' },
 			{ id: 'duplicates', path: '/dms/duplicates', labelKey: 'dms.nav.duplicates', icon: CopyIcon, permission: 'dms.document.read', testId: 'dms-nav-duplicates' },

@@ -296,31 +296,6 @@ enum InvoiceDocuments {
 
     // MARK: Routen
 
-    static func list(_ req: Request) async throws -> Response {
-        let context = try req.requireTenant()
-        let paymentState = context.permissions.contains("invoice.payment.read") ? """
-            CASE WHEN r.status = 'final' AND r.kind = 'invoice' THEN (
-                SELECT \(InvoicePayments.paymentStatus(alias: "b", includesListStates: true))
-                FROM (\(InvoicePayments.balances)) b WHERE b.tenant_id = r.tenant_id AND b.id = r.id
-            ) END
-            """ : "NULL"
-        var q: SQLQueryString = "SELECT \(unsafeRaw: listJSON(paymentState: paymentState)) AS j FROM invoice_documents r WHERE r.tenant_id = \(bind: context.tenantID)"
-        if let status: String = req.query["status"] {
-            guard ["draft", "final", "cancelled"].contains(status) else { throw InvoiceError.invalid("status") }
-            q += " AND r.status = \(bind: status)"
-        }
-        if let kind: String = req.query["kind"] {
-            guard ["quote", "order_confirmation", "delivery_note", "invoice", "credit_note"].contains(kind) else { throw InvoiceError.invalid("kind") }
-            q += " AND r.kind = \(bind: kind)"
-        }
-        if let contact: String = req.query["contact_id"] {
-            guard let id = UUID(uuidString: contact) else { throw InvoiceError.invalid("contact_id") }
-            q += " AND r.contact_id = \(bind: id)"
-        }
-        q += " ORDER BY r.created_at DESC, r.id"
-        return try await LimitedList.jsonResponse(q, on: sql(req.db))
-    }
-
     static func get(_ req: Request) async throws -> Response {
         let tenant = try req.requireTenant().tenantID, id = try InvoiceValidation.id(req)
         return invoiceJSONResponse(try await fetch(id, tenant: tenant, on: try sql(req.db)), status: .ok)

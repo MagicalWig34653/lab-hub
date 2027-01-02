@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { DmsDocumentKind } from '#lib/api/client';
+	import { KIND_LABEL, KINDS } from './overview';
 	import { glide } from '#lib/motion/glide';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { ApiError, dmsAdminApi, type DmsMaster, type MasterResource } from '#lib/api/client';
@@ -14,7 +16,7 @@
 	// svelte-ignore state_referenced_locally
 	const tenantId = tenant;
 
-	type FieldKind = 'text' | 'int' | 'bool' | 'color' | 'group' | 'datatype' | 'options';
+	type FieldKind = 'text' | 'int' | 'bool' | 'color' | 'group' | 'datatype' | 'options' | 'countsas';
 	interface FieldDef {
 		key: string;
 		label: string;
@@ -41,6 +43,7 @@
 				{ key: 'name', label: 'dms.masters.f.name', kind: 'text', required: true },
 				{ key: 'code', label: 'dms.masters.f.code', kind: 'text', createOnly: true },
 				{ key: 'description', label: 'dms.masters.f.description', kind: 'text' },
+				{ key: 'counts_as', label: 'dms.masters.f.countsAs', kind: 'countsas', hint: 'dms.masters.f.countsAsHint' },
 				{ key: 'default_retention_years', label: 'dms.masters.f.retentionYears', kind: 'int', hint: 'dms.masters.f.retentionHint' }
 			]
 		},
@@ -150,6 +153,7 @@
 			next[f.key] = f.kind === 'bool' ? raw === true : f.kind === 'options' ? (Array.isArray(raw) ? raw.join(', ') : '') : raw === undefined || raw === null ? '' : String(raw);
 		}
 		if (!row && active === 'custom-fields') next.data_type = 'string';
+		if (active === 'types' && !next.counts_as) next.counts_as = 'other';
 		values = next;
 	}
 
@@ -165,7 +169,7 @@
 			} else if (f.kind === 'options') {
 				const list = String(v).split(',').map((x) => x.trim()).filter(Boolean);
 				if (values.data_type === 'select' || list.length > 0) body[f.key] = list;
-			} else if (f.kind === 'group' || f.kind === 'color') {
+			} else if (f.kind === 'group' || f.kind === 'color' || f.kind === 'countsas') {
 				if (v !== '') body[f.key] = v;
 				else if (editing) body[f.key] = null;
 			} else if (v !== '' || f.required) body[f.key] = String(v).trim();
@@ -214,9 +218,10 @@
 	}
 
 	const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? '';
+	const kindName = (kind: string) => ((KINDS as string[]).includes(kind) ? tx(KIND_LABEL[kind as DmsDocumentKind]) : '');
 	const selectClass = 'border-input bg-background h-10 w-full rounded-lg border px-2.5 text-sm';
 	const cell = (row: DmsMaster, f: FieldDef): string =>
-		f.kind === 'bool' ? tx((row as Record<string, unknown>)[f.key] === true ? 'dms.masters.yes' : 'dms.masters.no') : f.kind === 'group' ? groupName(text(row, f.key)) : text(row, f.key);
+		f.kind === 'bool' ? tx((row as Record<string, unknown>)[f.key] === true ? 'dms.masters.yes' : 'dms.masters.no') : f.kind === 'group' ? groupName(text(row, f.key)) : f.kind === 'countsas' ? kindName(text(row, f.key)) : text(row, f.key);
 </script>
 
 <PageHeader title={tx('dms.masters.title')} lead={tx('dms.masters.intro')} testid="masters-title">
@@ -263,6 +268,10 @@
 							<select class={selectClass} bind:value={values[f.key] as string} data-testid={`masters-f-${f.key}`}>
 								<option value="">{tx('dms.edit.none')}</option>
 								{#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+							</select>
+						{:else if f.kind === 'countsas'}
+							<select class={selectClass} bind:value={values[f.key] as string} data-testid={`masters-f-${f.key}`}>
+								{#each KINDS as k (k)}<option value={k}>{tx(KIND_LABEL[k])}</option>{/each}
 							</select>
 						{:else if f.kind === 'datatype'}
 							<select class={selectClass} bind:value={values[f.key] as string} data-testid={`masters-f-${f.key}`}>

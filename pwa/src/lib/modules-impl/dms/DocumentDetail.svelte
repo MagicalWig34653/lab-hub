@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DmsDocumentKind } from '#lib/api/client';
 	import { onDestroy } from 'svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { ApiError, dmsApi, type DmsDocument, type DmsProcessing } from '#lib/api/client';
@@ -11,11 +12,16 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import DocumentSuggestions from './DocumentSuggestions.svelte';
+	import DocumentViewer from './DocumentViewer.svelte';
+	import ListSteps from './ListSteps.svelte';
+	import { listOf } from './list-context';
 	import FactsPanel from './FactsPanel.svelte';
 	import KindBadge from './KindBadge.svelte';
+	import { KIND_LABEL } from './overview';
+	import KindSelect from './KindSelect.svelte';
 	import LinksPanel from './LinksPanel.svelte';
 	import NotesPanel from './NotesPanel.svelte';
-	import { loadMasters, type Masters } from './masters';
+	import { loadMasters, nameOf, type Masters } from './masters';
 	import { originLines } from './origin';
 	import { P } from './permissions';
 	import { isProcessingOver, isQuarantined } from './upload.svelte';
@@ -55,13 +61,8 @@
 	let actionError = $state<string | null>(null);
 	let acting = $state(false);
 
-	// --- preview ---
-	let previewUrl = $state<string | null>(null);
-	let previewKind = $state<'image' | 'pdf' | 'html' | 'none'>('none');
 	/** Bumped after a re-run of the recognition: the candidate list reloads. */
 	let suggestionsKey = $state(0);
-	let previewError = $state<string | null>(null);
-	let previewLoading = $state(false);
 
 	// --- processing status (GET …/processing); polled until over, then the document is reloaded for the archive version ---
 	let processing = $state<DmsProcessing | null>(null);
@@ -118,7 +119,6 @@
 			masters = m;
 			doc = d;
 			fillForm(d);
-			void loadPreview(d);
 			void pollProcessing(false);
 		} catch (e) {
 			loadError = errorMessage(e);
@@ -128,41 +128,6 @@
 		}
 	}
 	void load();
-
-	/** Preview source: the archive version, else the original (only with the download right), else a thumbnail. */
-	function previewRole(d: DmsDocument): 'archive' | 'original' | 'thumbnail' | null {
-		const roles = new Set((d.files ?? []).map((f) => f.role));
-		if (roles.has('archive')) return 'archive';
-		if (roles.has('original') && canOriginal) return 'original';
-		if (roles.has('thumbnail')) return 'thumbnail';
-		return null;
-	}
-
-	async function loadPreview(d: DmsDocument) {
-		// A mail is kept as .eml (no preview); its protected HTML part is shown in a sandboxed frame straight from the file route,
-		// whose answer carries CSP `default-src 'none'; sandbox` and nosniff. Never inserted as markup into this page.
-		const isMail = (d.files ?? []).some((f) => f.role === 'original' && f.mime === 'message/rfc822');
-		if (isMail && (d.files ?? []).some((f) => f.role === 'derivative' && f.mime.startsWith('text/html'))) {
-			previewKind = 'html';
-			previewUrl = dmsApi.fileUrl(tenantId, d.id, 'derivative', 'inline');
-			return;
-		}
-		const role = previewRole(d);
-		if (!role) return;
-		previewError = null;
-		previewLoading = true;
-		try {
-			const blob = await dmsApi.fileBlob(tenantId, d.id, role);
-			if (blob.type === 'application/pdf') previewKind = 'pdf';
-			else if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(blob.type)) previewKind = 'image';
-			else return;
-			previewUrl = URL.createObjectURL(blob);
-		} catch (e) {
-			previewError = errorMessage(e);
-		} finally {
-			previewLoading = false;
-		}
-	}
 
 	async function pollProcessing(reloadWhenDone: boolean) {
 		clearTimeout(pollTimer);
@@ -181,10 +146,6 @@
 			try {
 				const d = await dmsApi.document(tenantId, documentId);
 				doc = { ...(doc as DmsDocument), files: d.files, status: d.status };
-				if (previewUrl && previewKind !== 'html') URL.revokeObjectURL(previewUrl);
-				previewUrl = null;
-				previewKind = 'none';
-				void loadPreview(d);
 			} catch {
 				// the page keeps working with the data it has
 			}
@@ -207,7 +168,6 @@
 	onDestroy(() => {
 		destroyed = true;
 		clearTimeout(pollTimer);
-		if (previewUrl && previewKind !== 'html') URL.revokeObjectURL(previewUrl);
 	});
 
 	async function save(event: SubmitEvent) {
@@ -314,9 +274,10 @@
 </script>
 
 <p class="mb-4">
-	<a href="/dms" class="inline-flex min-h-7 items-center gap-1 text-sm underline-offset-2 hover:underline" data-testid="dms-back">
+	<a href={listOf(tenantId, documentId)?.address ?? '/dms'} class="inline-flex min-h-7 items-center gap-1 text-sm underline-offset-2 hover:underline" data-testid="dms-back">
 		<ArrowLeft class="size-4" aria-hidden="true" />{tx('dms.detail.back')}
 	</a>
+	<ListSteps tenant={tenantId} id={documentId} />
 </p>
 
 {#if loading}
@@ -330,8 +291,15 @@
 {:else}
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="page-title break-words" data-testid="dms-detail-title">{doc.title}</h1>
-		{#if doc.extraction}<KindBadge kind={doc.extraction.kind} certain={doc.extraction.kind_certain} />{/if}
+		{#if doc.kind !== 'credit_note' && doc.document_type_id && nameOf(masters.types, doc.document_type_id)}
+			<KindBadge label={nameOf(masters.types, doc.document_type_id)} />
+		{:else if doc.extraction}<KindBadge kind={doc.extraction.kind} certain={doc.extraction.kind_certain} />{/if}
 	</div>
+	{#if doc.kind_conflict}
+		<p class="text-muted-foreground -mt-2 mb-4 text-sm" data-testid="dms-detail-kind-conflict">
+			{tx('dms.kind.conflictDetail', { kind: tx(KIND_LABEL[doc.kind_conflict as DmsDocumentKind]) })}
+		</p>
+	{/if}
 
 	{#if trashed}
 		<div class="mb-4" data-testid="dms-trashed-banner">
@@ -362,31 +330,7 @@
 	<div class="grid gap-6 lg:grid-cols-2">
 		<section aria-labelledby="dms-preview-title">
 			<h2 id="dms-preview-title" class="mb-2 panel-title">{tx('dms.preview.title')}</h2>
-			<div class="bg-muted/40 flex min-h-64 items-center justify-center rounded-md border" data-testid="dms-preview">
-				{#if previewUrl && previewKind === 'image'}
-					<img src={previewUrl} alt={doc.title} class="max-h-[32rem] max-w-full" data-testid="dms-preview-image" />
-				{:else if previewUrl && previewKind === 'pdf'}
-					<iframe src={previewUrl} title={tx('dms.preview.frame', { title: doc.title })} class="h-[32rem] w-full" data-testid="dms-preview-pdf"></iframe>
-				{:else if previewUrl && previewKind === 'html'}
-					<iframe
-						src={previewUrl}
-						sandbox=""
-						referrerpolicy="no-referrer"
-						title={tx('dms.preview.mailFrame', { title: doc.title })}
-						class="bg-background h-[32rem] w-full"
-						data-testid="dms-preview-mail"
-					></iframe>
-				{:else if previewError}
-					<div class="flex flex-col items-center gap-3 p-4 text-center">
-						<p role="alert" class="text-destructive text-sm">{previewError}</p>
-						<Button type="button" size="sm" variant="outline" onclick={() => doc && loadPreview(doc)}>{tx('common.retry')}</Button>
-					</div>
-				{:else if previewLoading}
-					<p role="status" class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-loading">{tx('dms.preview.loading')}</p>
-				{:else}
-					<p class="text-muted-foreground p-4 text-sm" data-testid="dms-preview-none">{tx('dms.preview.none')}</p>
-				{/if}
-			</div>
+			<DocumentViewer tenant={tenantId} {doc} />
 			{#if filedFor && canOpenInvoice}
 				<Button href={`/invoice/${filedFor}`} variant="outline" class="mt-3" data-testid="dms-filed-record">{tx('dms.filed.open')}</Button>
 			{/if}
@@ -445,10 +389,8 @@
 					</label>
 					<label class="block text-sm">
 						<span class="mb-1 block">{tx('dms.field.type')}</span>
-						<select class={selectClass} bind:value={typeId} data-testid="dms-edit-type">
-							<option value="">{tx('dms.edit.none')}</option>
-							{#each masters.types as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
-						</select>
+						<KindSelect tenant={tenantId} bind:rows={masters.types} bind:value={typeId} class={selectClass} testid="dms-edit-type"
+							fixed={[{ value: '', label: doc.extraction ? tx('dms.kind.detected', { kind: tx(KIND_LABEL[doc.extraction.kind]) }) : tx('dms.edit.none') }]} />
 					</label>
 					<label class="block text-sm">
 						<span class="mb-1 block">{tx('dms.field.correspondent')}</span>

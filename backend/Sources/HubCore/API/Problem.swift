@@ -104,6 +104,7 @@ public enum ProblemCatalog {
         "view_name_taken": "Eine Ansicht mit diesem Namen gibt es schon.",
         "folder_name_taken": "An dieser Stelle gibt es schon einen Ordner mit diesem Namen.",
         "folder_count_changed": "Inzwischen betrifft das eine andere Anzahl. Bitte die Zahl neu laden und noch einmal bestätigen.",
+        "selection_changed": "Die Trefferliste hat sich inzwischen geändert. Bitte neu laden und noch einmal auswählen.",
         "folder_run_undone": "Dieses Ablegen wurde schon rückgängig gemacht.",
         "document_not_trashed": "Das Dokument muss zuerst in den Papierkorb verschoben werden.",
         "retention_not_expired": "Die Aufbewahrungsfrist ist noch nicht abgelaufen.",

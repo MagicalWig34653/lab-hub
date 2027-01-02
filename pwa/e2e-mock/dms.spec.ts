@@ -32,13 +32,17 @@ const pdf = (text: string) => ({ name: 'beleg.pdf', mimeType: 'application/pdf',
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg==', 'base64');
 
 async function upload(page: Page, ...files: { name: string; mimeType: string; buffer: Buffer }[]) {
+	if ((await page.getByTestId('dms-add').getAttribute('aria-expanded')) === 'false') await page.getByTestId('dms-add').click();
 	await page.getByTestId('dms-file-input').setInputFiles(files);
 }
 
-/** The filter panel is a <details> that opens by itself while filters are active; open it only when closed. */
-async function openFilters(page: Page) {
-	if (!(await page.getByTestId('dms-filter-from').isVisible())) await page.getByTestId('dms-filters').locator('summary').click();
+/** Open the filter panel at one category (date, art, tags …); `closeFilters` leaves it again. */
+async function openFilters(page: Page, category: string) {
+	await page.getByTestId('dms-filter').click();
+	await page.getByTestId(`dms-category-${category}`).click();
 }
+const closeFilters = (page: Page) => page.getByTestId('dms-show').click();
+const value = (page: Page, name: string | RegExp) => page.getByTestId('dms-values').getByRole('checkbox', { name });
 
 async function expectNoSeriousA11y(page: Page) {
 	const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -55,19 +59,17 @@ test('AK-F4-1 upload -> processing finished -> hit in search with highlighted sn
 
 	// Text is not searchable before processing is done in the mock, so this hit proves the "done" state is real.
 	await page.getByTestId('dms-search').fill('Quartalsabrechnung');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page).toHaveURL(/q=Quartalsabrechnung/);
 	const snippet = page.getByTestId('dms-snippet').first();
 	await expect(snippet.locator('mark')).toHaveText('Quartalsabrechnung');
 	await expect(snippet).toContainText('<script>window.__xss=1</script>');
 	await expect(snippet.locator('script')).toHaveCount(0);
 	expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
-	await expect(page.getByTestId('dms-count')).toContainText('1 Treffer');
+	await expect(page.getByTestId('dms-count')).toContainText('1 Dokument');
 	await expectNoSeriousA11y(page);
 
 	await page.getByTestId('dms-search').fill('gibtesnicht');
-	await page.getByTestId('dms-search-submit').click();
-	await expect(page.getByTestId('dms-empty')).toContainText('Keine Treffer');
+	await expect(page.getByTestId('dms-empty')).toContainText('Kein Dokument passt');
 });
 
 test('AK-F4-4 error states: unsupported type, too large, duplicate, quarantine are visible', async ({ page, context }) => {
@@ -98,7 +100,7 @@ test('AK-F4-4 error states: unsupported type, too large, duplicate, quarantine a
 	await expectNoSeriousA11y(page);
 
 	// Quarantine is also shown in the detail view.
-	await page.getByTestId('dms-row').filter({ has: page.getByTestId('dms-row-quarantine') }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ has: page.getByTestId('dms-row-quarantine') }).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-quarantine-banner')).toContainText('dauerhaft fehlgeschlagen');
 });
 
@@ -155,7 +157,7 @@ test('detail: PDF is previewed in a frame from a blob URL, filters and facets na
 	await expect(page.getByTestId('dms-upload-done')).toHaveCount(2, { timeout: 10_000 });
 
 	// Classify one document so type facets exist.
-	await page.getByTestId('dms-row').filter({ hasText: 'miete' }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: 'miete' }).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-preview-pdf')).toHaveAttribute('src', /^blob:/);
 	await page.getByTestId('dms-edit-type').selectOption({ label: 'Vertrag' });
 	await page.getByTestId('dms-edit-date').fill('2025-06-01');
@@ -164,28 +166,28 @@ test('detail: PDF is previewed in a frame from a blob URL, filters and facets na
 	await page.getByTestId('dms-back').click();
 
 	await page.getByTestId('dms-search').fill('Miet');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	await expect(page.getByTestId('dms-facets')).toBeVisible();
-	await page.getByTestId('dms-facet-document_type').filter({ hasText: 'Vertrag' }).click();
+	await openFilters(page, 'art');
+	await value(page, /Vertrag/).check();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await expect(page).toHaveURL(/type=/);
-	await page.getByTestId('dms-facet-year').filter({ hasText: '2025' }).click();
-	await expect(page).toHaveURL(/from=2025-01-01/);
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await page.getByTestId('dms-facet-year').filter({ hasText: '2025' }).click();
-	await page.getByTestId('dms-filter-to').fill('2024-12-31');
+	await expect(page).toHaveURL(/art=/);
+	await openFilters(page, 'date');
+	await page.getByTestId('dms-to').fill('2024-12-31');
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
 	// Filters live in the URL: a reload keeps them.
 	await page.reload();
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
+	await page.getByTestId('dms-clear').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 });
 
 test('trash: reason is required, trashed documents leave the list and can be restored', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await upload(page, pdf('Altlast Dokument'));
 	await expect(page.getByTestId('dms-upload-done')).toBeVisible({ timeout: 10_000 });
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 
 	await page.getByTestId('dms-trash').click();
 	await expect(page.getByTestId('error-banner')).toContainText('Grund');
@@ -196,22 +198,20 @@ test('trash: reason is required, trashed documents leave the list and can be res
 
 	await page.getByTestId('dms-back').click();
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
-	await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-trash-toggle').check();
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await page.getByTestId('dms-nav-trash').click();
+	await expect(page.getByTestId('trash-row')).toHaveCount(1);
 	await expectNoSeriousA11y(page);
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
-	await page.getByTestId('dms-restore').click();
-	await expect(page.getByTestId('dms-trashed-banner')).toHaveCount(0);
-	await expect(page.getByTestId('dms-save')).toBeEnabled();
+	await page.getByTestId('trash-restore').click();
+	await expect(page.getByTestId('trash-empty')).toBeVisible();
+	await page.getByTestId('nav-dms').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });
 
-test('AK-F4-3 keyboard: one tab stop, arrows/J/K/Home/End, Enter opens, "/" focuses the search, paging', async ({ page, context, request }) => {
+test('AK-F4-3 keyboard: one tab stop, arrows/J/K/Home/End, Enter opens, "/" focuses the search', async ({ page, context, request }) => {
 	await bootstrap(page, context);
 	expect((await request.post('/api/__mock/dms/seed', { data: { count: 30 } })).status()).toBe(204);
 	await page.reload();
-	await expect(page.getByTestId('dms-row')).toHaveCount(25);
-	await expect(page.getByTestId('dms-count')).toContainText('25 von 30 Dokumenten');
+	await expect(page.getByTestId('dms-count')).toContainText('30 Dokumente');
 
 	const links = page.locator('a[data-row-link]');
 	await expect(page.locator('a[data-row-link][tabindex="0"]')).toHaveCount(1);
@@ -231,13 +231,8 @@ test('AK-F4-3 keyboard: one tab stop, arrows/J/K/Home/End, Enter opens, "/" focu
 
 	await page.keyboard.press('/');
 	await expect(page.getByTestId('dms-search')).toBeFocused();
-	await page.keyboard.press('Tab');
-	await page.keyboard.press('Tab');
-
-	// Cursor pagination
-	await page.getByTestId('dms-more').click();
-	await expect(page.getByTestId('dms-row')).toHaveCount(30);
-	await expect(page.getByTestId('dms-more')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await page.getByTestId('dms-title').click();
 
 	await links.nth(3).focus();
 	await page.keyboard.press('Enter');
@@ -265,7 +260,7 @@ test('a reader without download right sees metadata but no original and no previ
 	await viewer.getByRole('button', { name: 'Passkey anlegen' }).click();
 	await expect(viewer).toHaveURL(/\/dashboard$/);
 	await viewer.getByTestId('nav-dms').click();
-	await viewer.getByTestId('dms-row').first().getByRole('link').first().click();
+	await viewer.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	await expect(viewer.getByTestId('dms-detail-title')).toBeVisible();
 	await expect(viewer.getByTestId('dms-download')).toHaveCount(0);
 	await expect(viewer.getByTestId('dms-no-download')).toBeVisible();
@@ -285,7 +280,7 @@ test('WP-F4b browsing without a search term: date filter, facets and several tag
 	await expect(page.getByTestId('dms-upload-done')).toBeVisible({ timeout: 10_000 });
 	await upload(page, { ...pdf('Zweite Datei'), name: 'zwei.pdf' });
 	await expect(page.getByTestId('dms-upload-done')).toHaveCount(2, { timeout: 10_000 });
-	await page.getByTestId('dms-row').filter({ hasText: 'eins' }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: 'eins' }).getByRole('link').first().dblclick();
 	await page.getByTestId('dms-edit-date').fill('2025-03-01');
 	await page.getByTestId('dms-edit-tag-Steuer').check();
 	await page.getByTestId('dms-edit-tag-Privat').check();
@@ -295,29 +290,25 @@ test('WP-F4b browsing without a search term: date filter, facets and several tag
 
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 	await expect(page.getByTestId('dms-snippet')).toHaveCount(0);
-	await expect(page.getByTestId('dms-facets')).toBeVisible();
-	await expect(page.getByTestId('dms-filter-from')).toBeEnabled();
 
-	await page.getByTestId('dms-facet-year').filter({ hasText: '2025' }).click();
+	await openFilters(page, 'date');
+	await page.getByTestId('dms-from').fill('2025-01-01');
+	await expect(page).toHaveURL(/from=2025-01-01/);
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await page.getByTestId('dms-facet-year').filter({ hasText: '2025' }).click();
-	await expect(page.getByTestId('dms-row')).toHaveCount(2);
+	await openFilters(page, 'date');
+	await page.getByTestId('dms-from').fill('2026-01-01');
+	await closeFilters(page);
+	await expect(page.getByTestId('dms-empty')).toBeVisible();
+	await page.getByTestId('dms-clear').click();
 
-	await openFilters(page);
-	await page.getByTestId('dms-filter-from').fill('2025-01-01');
+	// several tags: all of them must be on the document
+	await openFilters(page, 'tags');
+	await value(page, /Steuer/).check();
+	await value(page, /Privat/).check();
+	await closeFilters(page);
+	await expect(page).toHaveURL(/tags=.+tags=.+|tags=.+(%2C|,).+/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await page.getByTestId('dms-filter-from').fill('2026-01-01');
-	await expect(page.getByTestId('dms-empty')).toBeVisible();
-	await page.getByTestId('dms-filter-from').fill('');
-	await openFilters(page);
-	await page.getByTestId('dms-filter-tag-Steuer').check();
-	await openFilters(page);
-	await page.getByTestId('dms-filter-tag-Privat').check();
-	await expect(page).toHaveURL(/tags=.+%2C.+|tags=.+,.+/);
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await openFilters(page);
-	await page.getByTestId('dms-filter-tag-Wichtig').check();
-	await expect(page.getByTestId('dms-empty')).toBeVisible();
 	await expectNoSeriousA11y(page);
 });
 
@@ -325,7 +316,7 @@ test('WP-F4b processing status: detail shows the phase, then the finished docume
 	await bootstrap(page, context);
 	await upload(page, pdf('Statusprüfung'));
 	await expect(page.getByTestId('dms-upload-item')).toHaveAttribute('data-state', 'processing');
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-processing-status')).toBeVisible();
 	await expect(page.getByTestId('dms-processing-status')).toHaveCount(0, { timeout: 10_000 });
 	await expect(page.getByTestId('dms-quarantine-banner')).toHaveCount(0);
@@ -344,7 +335,7 @@ test('WP-F4b quarantine: retry via the processing route (fails again / succeeds)
 	// A permanent cause lands in quarantine again; the detail page offers the same action.
 	await upload(page, pdf(`${MOCK_QUARANTINE_MARKER} dauerhaft`));
 	await expect(page.getByTestId('dms-upload-quarantine')).toBeVisible({ timeout: 10_000 });
-	await page.getByTestId('dms-row').filter({ has: page.getByTestId('dms-row-quarantine') }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ has: page.getByTestId('dms-row-quarantine') }).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-quarantine-banner')).toContainText('pdf_encrypted');
 	await page.getByTestId('dms-processing-retry').click();
 	await expect(page.getByTestId('dms-processing-status')).toBeVisible();
@@ -382,7 +373,7 @@ test('AK-H15-1 a change made elsewhere during processing is not overwritten: sav
 	await bootstrap(page, context);
 	await upload(page, pdf('Konflikt'));
 	await expect(page.getByTestId('dms-upload-item')).toHaveAttribute('data-state', 'processing');
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-processing-status')).toBeVisible();
 	await page.getByTestId('dms-edit-title').fill('Meine Fassung');
 

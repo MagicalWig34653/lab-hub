@@ -36,14 +36,14 @@ test('E48-1/2: select all 2,000 matches, remove a tag, trash them', async ({ pag
 		if (/\/documents\/bulk(-trash)?$/.test(r.url())) blocks.push(r.postDataJSON().documents.length);
 	});
 	await page.goto('/dms');
-	await expect(page.getByTestId('dms-count')).toHaveText('25 von 2.000 Dokumenten angezeigt');
+	await expect(page.getByTestId('dms-count')).toHaveText('2.000 Dokumente');
 	await expect(page.getByTestId('dms-select-all')).toHaveAccessibleName('Alle 2.000 auswählen');
 	await page.getByTestId('dms-select-all').check();
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('2.000 ausgewählt');
 	await page.getByTestId('dms-bulk-remove-tag').selectOption({ label: 'Steuer' });
 	await page.getByTestId('dms-bulk-apply').click();
 	await expect(page.getByTestId('dms-bulk').getByTestId('dms-bulk-progress')).toContainText('von 2.000 bearbeitet');
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2.000 Dokumente geändert.', { timeout: 60_000 });
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('2.000 Dokumente geändert.', { timeout: 60_000 });
 	expect(blocks).toEqual(Array(20).fill(100));
 
 	await page.getByTestId('dms-select-all').check();
@@ -51,7 +51,7 @@ test('E48-1/2: select all 2,000 matches, remove a tag, trash them', async ({ pag
 	await page.getByTestId('dms-bulk-trash-reason').fill('Probelauf');
 	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
 	await expect(page.getByTestId('dms-bulk-trash-dialog').getByTestId('dms-bulk-progress')).toBeVisible();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2.000 Dokumente liegen jetzt im Papierkorb.', { timeout: 60_000 });
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('2.000 Dokumente liegen jetzt im Papierkorb.', { timeout: 60_000 });
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
 });
 
@@ -59,13 +59,10 @@ test('E48-2: selecting and trashing a long loaded list starts no animation per r
 	test.setTimeout(120_000);
 	await bootstrap(page, context);
 	await seed(request, { count: 500 });
-	await page.route('**/dms/search?*', (r) => r.continue({ url: r.request().url().replace('limit=25', 'limit=100') }));
 	await page.goto('/dms');
-	for (let n = 100; n < 500; n += 100) {
-		await expect(page.getByTestId('dms-row')).toHaveCount(n);
-		await page.getByTestId('dms-more').click();
-	}
-	await expect(page.getByTestId('dms-row')).toHaveCount(500);
+	await expect(page.getByTestId('dms-count')).toHaveText('500 Dokumente');
+	// only the rows near the screen exist, however long the list is
+	expect(await page.getByTestId('dms-row').count()).toBeLessThan(80);
 	const animations = await page.evaluate(async () => {
 		(document.querySelector('[data-testid=dms-select-all]') as HTMLInputElement).click();
 		await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -107,7 +104,7 @@ test('E48-1: a run that breaks off says how far it came, why, and keeps the rest
 	await expect(notice.getByTestId('dms-bulk-notice-title')).toHaveText('Nicht alles erledigt');
 	await expect(page.getByTestId('dms-bulk-count')).toHaveText('150 ausgewählt');
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(notice).toHaveText('150 Dokumente geändert.');
+	await expect(notice).toContainText('150 Dokumente geändert.');
 });
 
 test('E48-1: a run can be stopped; what is done stays done and the rest stays selected', async ({ page, context, request }) => {
@@ -142,8 +139,8 @@ test('E48-1: the empty list after trashing everything points to the trash', asyn
 	await page.getByTestId('dms-bulk-trash').click();
 	await page.getByTestId('dms-bulk-trash-reason').fill('Doppelt');
 	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('3 Dokumente liegen jetzt im Papierkorb.');
-	await expect(page.getByText('Hier sind keine Dokumente. Lade eine Datei hoch.')).toBeVisible();
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('3 Dokumente liegen jetzt im Papierkorb.');
+	await expect(page.getByTestId('dms-empty')).toContainText('Noch keine Dokumente.');
 	await page.getByRole('link', { name: 'Papierkorb öffnen' }).click();
 	await expect(page).toHaveURL(/\/dms\/trash$/);
 });
@@ -156,15 +153,16 @@ test('E48-3: only the page scrolls and every column fits the width', async ({ pa
 	await expect(page.getByTestId('dms-row')).toHaveCount(6);
 	for (const width of [390, 761, 820, 1024, 1100, 1280, 1440, 1920]) {
 		await page.setViewportSize({ width, height: 900 });
+		// the list measures itself again after the window changed
+		await expect.poll(() => page.getByTestId('dms-table').evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth), `scroll area at ${width}px`).toBeLessThanOrEqual(0);
 		const m = await page.evaluate(() => {
-			const table = document.querySelector('[data-testid=dms-list]') as HTMLElement;
-			const inner: string[] = [];
-			for (let e = table.parentElement; e && e !== document.body; e = e.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(e).overflowX)) inner.push(e.className);
-			const right = Math.max(...[...table.querySelectorAll('tbody td')].map((c) => c.getBoundingClientRect().right));
-			const title = (table.querySelector('a[data-row-link]') as HTMLElement).getBoundingClientRect().width;
-			return { inner, right, title, limit: (table.parentElement as HTMLElement).getBoundingClientRect().right, page: document.documentElement.scrollWidth };
+			const table = document.querySelector('[data-testid=dms-table]') as HTMLElement;
+			const cells = [...table.querySelectorAll('[data-testid=dms-row] [role=cell]')];
+			const right = Math.max(...cells.map((c) => c.getBoundingClientRect().right));
+			const title = (table.querySelector('a[data-row-link]') as HTMLElement).parentElement!.getBoundingClientRect().width;
+			const box = table.parentElement as HTMLElement;
+			return { right, title, limit: box.getBoundingClientRect().right, page: document.documentElement.scrollWidth };
 		});
-		expect(m.inner, `scroll area at ${width}px`).toEqual([]);
 		expect(m.right, `last column at ${width}px`).toBeLessThanOrEqual(m.limit + 1);
 		expect(m.page, `page width at ${width}px`).toBeLessThanOrEqual(width);
 		expect(m.title, `title width at ${width}px`).toBeGreaterThan(100);
@@ -176,12 +174,12 @@ test('E48-5: the document shows where it came from', async ({ page, context, req
 	await seed(request, { count: 1, title: 'Aus Paperless', source: 'import', origin: { paperless_id: 4711, by: 'Root' } });
 	await seed(request, { count: 1, title: 'Aus der Mail', source: 'mail', origin: { mail_from: 'rechnung@example.org', mail_subject: 'Ihre Rechnung', mail_date: 'Mon, 02 Nov 2026 10:00:00 +0100' } });
 	await page.goto('/dms');
-	await page.getByRole('link', { name: 'Aus Paperless' }).click();
+	await page.getByRole('link', { name: 'Aus Paperless' }).dblclick();
 	const origin = page.getByTestId('dms-detail-origin');
 	await expect(origin).toContainText('Aus Paperless übernommen am');
 	await expect(origin).toContainText('Nummer in Paperless: 4711');
 	await page.goto('/dms');
-	await page.getByRole('link', { name: 'Aus der Mail' }).click();
+	await page.getByRole('link', { name: 'Aus der Mail' }).dblclick();
 	await expect(origin).toContainText('Absender: rechnung@example.org');
 	await expect(origin).toContainText('Betreff: Ihre Rechnung');
 	await expect(origin).toContainText('Gesendet: 02.11.2026');

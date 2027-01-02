@@ -102,13 +102,13 @@
 	// Breadcrumbs in the header: group (if any) and the current page.
 	const crumbGroup = $derived(groups.find((g) => g.id === activeId)?.labelKey ?? null);
 	// A long sidebar scrolls the current entry into view (it can sit below the fold, e.g. in the settings group at the end).
+	const showCurrent = () => navEl?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
 	$effect(() => {
 		void page.url.pathname;
 		void groups;
 		void open;
-		const show = () => navEl?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
 		// again once the fonts are there: a label that wraps only then moves the entry out of sight
-		void tick().then(show).then(() => document.fonts?.ready).then(show);
+		void tick().then(showCurrent).then(() => document.fonts?.ready).then(showCurrent);
 	});
 	function toggle(id: string) {
 		choices = toggleChoice(choices, id, open.has(id));
@@ -239,6 +239,7 @@
 						{/each}
 					</ul>
 				{/if}
+				{#if group.panel && (!group.labelKey || open.has(group.id))}<div class="shrink-0">{#await group.panel() then panel}<panel.default onready={() => void tick().then(showCurrent)} />{/await}</div>{/if}
 			{/each}
 		</nav>
 		<div class="grid shrink-0 gap-2 border-t p-3 lg:hidden">

@@ -65,7 +65,7 @@ final class OAuthClientScopeTests: OAuthTestBase {
         let w = try await world()
         let a = w.tenantA.lowercased(), b = try await invoiceCompany(w.alice)
         let all = try await offers(w.alice).offers
-        eq(Set(all.filter { $0.tenants.contains(a) && !$0.name.hasPrefix("tenant.") }.map(\.name)), ["account.invitation.answer", "contact.contact.read", "contact.contact.update", "dms.read", "dms.suggest", "dms.write"])
+        eq(Set(all.filter { $0.tenants.contains(a) && !$0.name.hasPrefix("tenant.") }.map(\.name)), ["account.invitation.answer", "contact.contact.read", "contact.contact.update", "dms.folders.write", "dms.read", "dms.suggest", "dms.write"])
         eq(all.filter { $0.name.hasPrefix("invoice.") }.map(\.tenants), all.filter { $0.name.hasPrefix("invoice.") }.map { _ in [b] })
         XCTAssertTrue(all.contains { $0.name == "invoice.customers.read" })
         eq(all.filter(\.instance).flatMap(\.tenants), [])
@@ -125,14 +125,14 @@ final class OAuthClientScopeTests: OAuthTestBase {
         eq(r.json["scopes"] as? [String] ?? [], ["dms.suggest"])
 
         // The same token: reading fails, proposing stays.
-        eq(try await toolNames(c.access), ["dms_suggest"])
+        eq(try await toolNames(c.access), ["dms_suggest", "dms_suggest_many"])
         let read = try await rpc(c.access, "tools/call", ["name": "dms_search", "arguments": [String: Any]()])
         let error = ((read.json["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
         eq(error?["code"] as? String, "insufficient_scope")
 
         let renewed = try await refresh(c, c.refresh)
         eq(renewed.json["scope"] as? String, "dms.suggest")
-        eq(try await toolNames(renewed.json["access_token"] as? String ?? ""), ["dms_suggest"])
+        eq(try await toolNames(renewed.json["access_token"] as? String ?? ""), ["dms_suggest", "dms_suggest_many"])
         let wider = try await form("oauth/token", ["grant_type": "refresh_token", "client_id": c.client, "scope": "dms.read",
                                                    "refresh_token": renewed.json["refresh_token"] as? String ?? ""])
         eq(wider.json["error"] as? String, "invalid_scope")
@@ -150,7 +150,7 @@ final class OAuthClientScopeTests: OAuthTestBase {
         let fresh = try await tokens(client: c.client, code: back["code"] ?? "", p)
         let renewed = try await toolNames(fresh.json["access_token"] as? String ?? "")
         XCTAssertTrue(renewed.contains("dms_search"))
-        eq(try await toolNames(c.access), ["dms_suggest"])
+        eq(try await toolNames(c.access), ["dms_suggest", "dms_suggest_many"])
         eq(try await refresh(c, c.refresh).json["scope"] as? String, "dms.suggest")
     }
 
@@ -190,6 +190,6 @@ final class OAuthClientScopeTests: OAuthTestBase {
         eq(try await withdraw(id, ["dms.suggest"], by: bob).status, .notFound)
         eq(try await call(app1, .PATCH, "api/v1/auth/oauth/grants/\(id)", json: ["withdraw_scopes": ["dms.suggest"]]).status, .unauthorized)
         eq(try await call(app1, .PATCH, "api/v1/auth/oauth/grants/\(id)", json: ["withdraw_scopes": ["dms.suggest"]], token: c.access).status, .unauthorized)
-        eq(try await toolNames(c.access), ["dms_suggest"])
+        eq(try await toolNames(c.access), ["dms_suggest", "dms_suggest_many"])
     }
 }

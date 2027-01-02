@@ -35,6 +35,19 @@ async function expectNoSeriousA11y(page: Page) {
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }
 
+async function openFilters(page: Page, category: string) {
+	await page.getByTestId('dms-filter').click();
+	await page.getByTestId(`dms-category-${category}`).click();
+}
+const closeFilters = (page: Page) => page.getByTestId('dms-show').click();
+const value = (page: Page, name: string | RegExp) => page.getByTestId('dms-values').getByRole('checkbox', { name });
+const row = (page: Page, title: string) => page.getByTestId('dms-row').filter({ hasText: title });
+async function columns(page: Page, ...keys: string[]) {
+	await page.getByTestId('dms-sort').click();
+	for (const key of keys) await page.getByTestId(`dms-column-${key}`).check();
+	await page.keyboard.press('Escape');
+}
+
 async function seedMix(request: APIRequestContext) {
 	await seed(request, { title: 'Rechnung Alpha', source: 'mail', extraction: { kind: 'invoice', amount: '119.00', due_date: '2000-01-15', reference: 'R-ALPHA' }, suggestions: 2 });
 	await seed(request, { title: 'Rechnung Beta', source: 'upload', extraction: { kind: 'invoice', amount: '450.50', due_date: '2099-01-15', reference: 'R-BETA' } });
@@ -50,85 +63,79 @@ test('totals per currency over the whole filtered set, source column and filter 
 	await expect(page.getByTestId('dms-row')).toHaveCount(5);
 
 	// two currencies are never mixed: EUR 119,00 + 450,50 + 30,00 and USD 10,00
-	const totals = page.getByTestId('dms-totals');
-	await expect(totals).toBeVisible();
-	await expect(page.locator('[data-testid=dms-total][data-currency=EUR]')).toContainText('599,50');
-	await expect(page.locator('[data-testid=dms-total][data-currency=EUR]')).toContainText('3 Dokumente');
-	await expect(page.locator('[data-testid=dms-total][data-currency=USD]')).toContainText('10,00');
-	await expect(totals).toContainText('nicht nur für die geladenen Zeilen');
+	const sums = page.getByTestId('dms-sums');
+	await expect(sums).toContainText('599,50');
+	await expect(sums).toContainText('10,00');
 	await expectNoSeriousA11y(page);
 
 	// the sum follows the filters
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await openFilters(page, 'art');
+	await value(page, /Rechnung/).check();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
-	await expect(page.locator('[data-testid=dms-total][data-currency=EUR]')).toContainText('569,50');
-	await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-filter-cur').fill('USD');
-	await page.getByTestId('dms-filter-cur').blur();
+	await expect(sums).toContainText('569,50');
+	await openFilters(page, 'cur');
+	await value(page, /USD/).check();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await expect(page.getByTestId('dms-total')).toHaveCount(1);
-	await page.getByTestId('dms-filter-reset').click();
+	await expect(sums).not.toContainText('569,50');
+	await page.getByTestId('dms-clear').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(5);
 
 	// source column and filter
-	await expect(page.getByTestId('dms-list').locator('th')).toContainText(['Art', 'Titel / Absender', 'Datum', 'Betrag', 'Fällig', 'Referenz', 'Quelle', 'Status']);
-	await expect(page.getByTestId('dms-row').filter({ hasText: 'Rechnung Alpha' }).getByTestId('dms-row-source')).toHaveText('E-Mail');
-	await expect(page.getByTestId('dms-row').filter({ hasText: 'Rechnung Dollar' }).getByTestId('dms-row-source')).toHaveText('Scanner / Teilen');
-	await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-filter-source').selectOption('mail');
+	await columns(page, 'source');
+	await expect(row(page, 'Rechnung Alpha')).toContainText('E-Mail');
+	await expect(row(page, 'Rechnung Dollar')).toContainText('Scanner / Teilen');
+	await openFilters(page, 'source');
+	await value(page, /E-Mail/).check();
+	await closeFilters(page);
 	await expect(page).toHaveURL(/source=mail/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText('Rechnung Alpha');
-	await expect(page.locator('[data-testid=dms-total][data-currency=EUR]')).toContainText('119,00');
+	await expect(sums).toContainText('119,00');
 	await page.reload();
-	await expect(page.getByTestId('dms-filter-source')).toHaveValue('mail');
+	await expect(page.getByTestId('dms-chips')).toContainText('E-Mail');
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await page.getByTestId('dms-filter-reset').click();
+	await page.getByTestId('dms-clear').click();
 
-	// a search term has no sum (full-text hits cannot be summed on the server) and says so; hits carry kind and amount
+	// a search is summed too
 	await page.getByTestId('dms-search').fill('Gamma');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await expect(page.getByTestId('dms-totals')).toHaveCount(0);
-	await expect(page.getByTestId('dms-totals-hint')).toBeVisible();
-	const hit = page.getByTestId('dms-row').filter({ hasText: 'Vertrag Gamma' });
-	await expect(hit.getByTestId('kind-badge')).toHaveText('Vertrag');
-	await expect(hit.getByTestId('dms-row-amount')).toContainText('30,00');
-	await expect(hit.getByTestId('dms-row-source')).toHaveText('Konsumordner');
+	await expect(sums).toContainText('30,00');
+	await expect(page.getByTestId('dms-row')).toContainText('Konsumordner');
 
-	// extraction filters and sorting work together with the search term (same route)
+	// extraction filters and sorting work together with the search term
 	await page.getByTestId('dms-search').fill('Rechnung');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
-	await page.getByTestId('dms-sort').selectOption('amount:desc');
+	await page.getByTestId('sort-amount').click();
 	await expect.poll(() => page.getByTestId('dms-row').locator('a[data-row-link]').allInnerTexts()).toEqual(['Rechnung Beta', 'Rechnung Alpha', 'Rechnung Dollar']);
-	await page.getByTestId('dms-filter-min').fill('100');
-	await page.getByTestId('dms-filter-min').blur();
+	await openFilters(page, 'amount');
+	await page.getByTestId('dms-min').fill('100');
+	await page.getByTestId('dms-min').blur();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	await expect(page.getByTestId('dms-list-route-hint')).toHaveCount(0);
 
 	// English
-	await page.getByTestId('dms-filter-reset').click();
 	await page.getByTestId('language-switch').first().selectOption('en');
-	await expect(page.getByTestId('dms-totals')).toContainText('Total of the filtered documents');
-	await expect(page.locator('[data-testid=dms-total][data-currency=EUR]')).toContainText('3 documents');
-	await expect(page.getByTestId('dms-list').locator('th')).toContainText(['Source']);
+	await expect(page.getByTestId('dms-count')).toContainText('documents');
+	await expect(page.getByRole('columnheader', { name: 'Origin' })).toBeVisible();
 	await expectNoSeriousA11y(page);
 });
 
-test('"only with open suggestions" is a server filter and not capped (AK-F4d)', async ({ page, context, request }) => {
+test('"with open suggestion" is a server filter, and the old link open=1 still works (AK-F4d)', async ({ page, context, request }) => {
 	await bootstrap(page, context);
 	await seedMix(request);
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(5);
-	await expect(page.getByTestId('dms-row').filter({ hasText: 'Rechnung Alpha' }).getByTestId('dms-row-suggestions')).toContainText('2 Vorschläge offen');
-	await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-filter-open').check();
-	await expect(page).toHaveURL(/open=1/);
+	await expect(row(page, 'Rechnung Alpha').getByTestId('dms-row-suggestions')).toContainText('2 Vorschläge offen');
+	await openFilters(page, 'state');
+	await value(page, /Mit offenem Vorschlag/).check();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText('Rechnung Alpha');
 	await page.reload();
-	await expect(page.getByTestId('dms-filter-open')).toBeChecked();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await page.goto('/dms?open=1');
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });
 
@@ -196,7 +203,7 @@ test('detail: facts of contract, insurance, authority, bank statement and receip
 
 	const open = async (title: string) => {
 		await page.goto('/dms');
-		await page.getByTestId('dms-row').filter({ hasText: title }).getByRole('link').first().click();
+		await row(page, title).getByRole('link').first().dblclick();
 		await expect(page.getByTestId('dms-facts')).toBeVisible();
 	};
 	const fact = (type: string) => page.locator(`[data-testid=dms-fact][data-type=${type}]`);

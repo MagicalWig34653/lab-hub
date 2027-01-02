@@ -79,7 +79,7 @@ enum DMSStats {
               (SELECT count(*) FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL
                  AND EXISTS (SELECT 1 FROM dms_suggestions g WHERE g.tenant_id = d.tenant_id AND g.document_id = d.id AND g.state = 'open'))::bigint AS open_suggestions,
               (SELECT count(*) FROM dms_documents d \(unsafeRaw: DMSDocuments.extractionJoin)
-                 WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND x.kind IS DISTINCT FROM 'contract' AND x.due_date < COALESCE(\(bind: today)::text::date, current_date))::bigint AS overdue,
+                 WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND \(unsafeRaw: DMSKinds.effective) IS DISTINCT FROM 'contract' AND x.due_date < COALESCE(\(bind: today)::text::date, current_date))::bigint AS overdue,
               (SELECT count(*) FROM dms_documents d WHERE d.tenant_id = \(bind: tenant) AND d.trashed_at IS NULL AND d.created_at >= now() - interval '7 days')::bigint AS new_last_7_days
             """).first()!
         func n(_ c: String) throws -> Int { Int(try row.decode(column: c, as: Int64.self)) }

@@ -31,7 +31,7 @@ test('AK-ST6-1 AK-ST6-2 title, brand and module headings in German and English',
 
 	const heading = page.getByRole('heading', { level: 1 });
 	const group = page.getByTestId('nav-group-dms.documents');
-	await expect(heading).toHaveText('docs');
+	await expect(heading).toHaveText('Alle Dokumente');
 	await expect(group).toHaveText('docs');
 	await expect(page).toHaveTitle('docs · LAB hub');
 	if (shots) {
@@ -41,7 +41,7 @@ test('AK-ST6-1 AK-ST6-2 title, brand and module headings in German and English',
 	}
 
 	await page.getByTestId('language-switch').first().selectOption('en');
-	await expect(heading).toHaveText('docs');
+	await expect(heading).toHaveText('All documents');
 	await expect(group).toHaveText('docs');
 	await expect(page).toHaveTitle('docs · LAB hub');
 });

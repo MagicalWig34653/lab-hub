@@ -65,7 +65,7 @@
 </script>
 
 {#if editing !== undefined}
-	<RuleEditor tenant={tenantId} rule={editing} {masters} onsaved={onSaved} oncancel={() => (editing = undefined)} />
+	<RuleEditor tenant={tenantId} rule={editing} bind:masters onsaved={onSaved} oncancel={() => (editing = undefined)} />
 {:else}
 	<PageHeader title={tx('dms.rules.title')} lead={tx('dms.rules.intro')} testid="rules-title">
 		{#snippet actions()}

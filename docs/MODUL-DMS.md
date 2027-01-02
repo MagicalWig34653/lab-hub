@@ -152,6 +152,8 @@ Formate: Beträge als Dezimalzeichenkette mit zwei Nachkommastellen (`1234.56`, 
 | `receipt` (Kassenbon) | `seller` (Händler), `date`, `amount` (Summe), `amount_tax_7`, `amount_tax_19`, `payment_method` (`cash`, `debit_card`, `credit_card`, `paypal`, `card`) |
 | `reminder` (D7) | allgemeine Fakten (Betrag, Bezug, Frist) |
 
+**Ein Feld „Art“ (Karte C7552498).** Nutzer sehen nur die Art: die neun eingebauten und ihre eigenen. Gespeichert wird `dms_documents.document_type_id` (API/MCP auch `kind_id`); `dms_document_types.counts_as` sagt, als welche eingebaute Art eine Zeile zählt. Wirksame Art = `counts_as` der gewählten Zeile, sonst die erkannte `dms_extractions.kind`; Liste, Suche, Fälligkeit, Auto-Ordner und Export rechnen damit. `POST /kinds/builtin/{kind}` legt die Zeile einer eingebauten Art bei der ersten Wahl an. Hat das Update Widersprüche gefunden (`dms_documents.kind_conflict`), zählt `GET /kind-conflicts` sie, `?kind_conflict=true` listet sie, `DELETE /kind-conflicts` hakt sie ab; eine neue Wahl erledigt den Hinweis am Dokument.
+
 Übersichtsspalten (`amount`, `currency`, `extracted_date`, `due_date`, `reference`, Filter/Sortierung der Dokumentliste) stammen je Art aus dem passenden Fakt: Betrag = Rechnung Brutto, Vertrag `recurring_amount`, Versicherung `premium`, Behörde `settlement_amount`, Kontoauszug `balance_closing`, Kassenbon Summe; Fälligkeit/Frist = Rechnung/Versicherung `due_date`, Vertrag `period_end`, Behörde die früheste von Zahlungs-, Einspruchs- und sonstiger Frist; Referenz = Rechnungs-/Vertrags-/Policennummer, Aktenzeichen, beim Kontoauszug die IBAN. Damit findet `due_to` in der Dokumentliste überfällige Fristen aller Arten. Vorschläge für den Dokumenttyp nutzen weiter `DMSExtraction.typeNames`. Qualität und Grenzen: `docs/handoff/WP-D8.md` (Entwicklungs- und Holdout-Korpus getrennt, Zahlen sind an synthetischen Texten gemessen).
 
 ### 5.3b Eigene Werte (Karte 19349F2B)
@@ -184,6 +186,15 @@ Akzeptanz: gleiche Eingabe + gleiche Regelversion = gleiche Vorschläge (determi
 - **Offene Vorschläge:** `open_suggestions` je Dokument (Zählung nur für die Seite, Index `dms_suggestions_open_document`), Filter `has_open_suggestions`.
 - **Zähler:** `GET dms/stats` (Recht `dms.document.read`): `queued`, `failed` (Quarantäne), `open_suggestions`, `overdue` (Fälligkeit vor `today`, Standard Datenbankdatum; Verträge zählen nicht), `new_last_7_days`; je Dokument einmal gezählt, Papierkorb nie.
 
+### 6.2 Seite „Alle Dokumente“ (Karte 62A39513)
+
+- **Aufbau:** links Ordner und automatische Ordner, Mitte die Liste (Monatsgruppen mit Summen, Spalten wählbar unter „Anzeige“, Sortieren über den Spaltennamen), ab 1200 px Fensterbreite rechts die Vorschau. Die Adresse trägt Ordner, Suche, Filter und Reihenfolge; alte Links (`open=1`, `due=overdue`, `kind=…`) gelten weiter.
+- **`GET dms/table`:** dieselben Filter wie Liste und Suche, dazu Ordner bzw. automatischer Ordner (`auto`, `group`), Zustand, Sortierung und `offset`/`limit` (höchstens 200). Antwort mit `total`, `all`, Summen je Währung, Monatsgruppen und den Werten je Filter mit Anzahl. Recht `dms.document.read`, immer auf die Firma begrenzt.
+- **`GET dms/table/selection`:** die Kennungen aller Treffer für „wirklich alle“; ändert sich die Menge während der Auswahl, antwortet die Blockabfrage mit 409 `selection_changed`.
+- **Sammeln:** `POST dms/documents/bulk`, `bulk-trash`, Rücknahme über `bulk-revert` und `bulk-restore`, Herunterladen als ZIP über `zip`. Rechte wie beim Einzeldokument.
+- **Kurze Wege:** Nennt das Suchwort einen Absender, eine Art oder eine Markierung, macht ein Klick daraus einen Filter. Bei automatischen Ordnern öffnet „Filter ändern“ die Filter und speichert sie zurück. Die Auswahlleiste vergibt Archivnummern für alle gewählten Dokumente (mit Rückfrage, nicht rückgängig).
+- **MCP:** `dms_list_documents` (lesen), `dms_suggest_many` (Vorschläge für mehrere Dokumente). Mit dem eigenen Recht `dms.folders.write` außerdem Ordner (`dms_create_folder`, `dms_update_folder`, `dms_delete_folder`) und automatische Ordner (`dms_save_auto_folder`, `dms_delete_auto_folder`); Ablegen bleibt ein Vorschlag, ZIP gibt es nur in der Oberfläche.
+
 ## 7. Speicherpfade und Dateinamen
 
 - **Physisch** immer inhaltsadressiert (ARCHITEKTUR 4.5), nie vom Titel abhängig.
@@ -193,10 +204,10 @@ Akzeptanz: gleiche Eingabe + gleiche Regelversion = gleiche Vorschläge (determi
 
 ### 7.1 Ordner (Karte 02AB965A)
 
-**Was Menschen sehen.** Genau eine Ablage: Ordner. Speicherpfade bleiben als übernommene Stammdaten und für Export-Dateinamen erhalten, sind aber keine zweite Ablage; die KI schlägt sie nicht mehr vor. Die Oberfläche folgt mit Karte 62A39513; bis dahin gibt es die Ordner über API und MCP.
+**Was Menschen sehen.** Genau eine Ablage: Ordner. Speicherpfade bleiben als übernommene Stammdaten und für Export-Dateinamen erhalten, sind aber keine zweite Ablage; die KI schlägt sie nicht mehr vor. In der Oberfläche stehen die Ordner links in der Seitenleiste neben „Alle Dokumente“ (Karte 62A39513, Abschnitt 6.2).
 
 - **Feste Ordner** gehören der Firma. Ein Dokument liegt in höchstens einem, ohne Ordner im Eingang. Anlegen, umbenennen, verschieben und löschen darf die Buchhaltung (`dms.folder.manage`), ablegen jeder, der Dokumente ändern darf. Löschen entfernt nie Dokumente: sie liegen danach im Eingang. Der Aufruf verlangt die Zahl, die der Mensch gesehen hat (`expected_documents`), sonst 409 `folder_count_changed`.
-- **Automatische Ordner** sind die gespeicherten Ansichten: derselbe Datenbestand (`dms_saved_views`), dieselben Filter, auf Wunsch mit Unterordnern nach Jahr, Monat, Korrespondent, Typ oder Art. Sie enthalten keine Dokumente, sondern zeigen Treffer; jedes Dokument bleibt in seinem festen Ordner. Sie bleiben persönlich, weil die Ansichten es waren. Jahr und Monat kommen aus dem Dokumentdatum, sonst aus dem erkannten Datum. Die Routen `views` bleiben für die heutige Oberfläche.
+- **Automatische Ordner** sind die gespeicherten Ansichten: derselbe Datenbestand (`dms_saved_views`), dieselben Filter, auf Wunsch mit Unterordnern nach Jahr, Monat, Korrespondent, Typ oder Art. Sie enthalten keine Dokumente, sondern zeigen Treffer; jedes Dokument bleibt in seinem festen Ordner. Sie bleiben persönlich, weil die Ansichten es waren. Jahr und Monat kommen aus dem Dokumentdatum, sonst aus dem erkannten Datum. Die Routen `views` bleiben für API-Nutzer.
 - **Ablegen** über `folder_id` bei `PATCH documents/{id}`, `documents/bulk` (`null` = Eingang) und `uploads`. Liste und Suche filtern mit `folder_id=<id>|inbox` und `subfolders=true`. Der Status eines Dokuments ändert sich dadurch nicht.
 
 **Bestand einmalig ablegen.** Vorschlag (`folder-mapping/proposal`, legt nichts an) → bearbeiten → Zahlen je Ordner (`preview`) → bestätigen (`PUT folder-mapping`, legt die Ordner an) → ablegen (`runs` mit der gesehenen Zahl) → auf Wunsch `remove-tags` → jederzeit `undo`.

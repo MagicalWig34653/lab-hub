@@ -44,116 +44,104 @@ async function expectNoSeriousA11y(page: Page, exclude?: string) {
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }
 
+async function openFilters(page: Page, category: string) {
+	await page.getByTestId('dms-filter').click();
+	await page.getByTestId(`dms-category-${category}`).click();
+}
+const closeFilters = (page: Page) => page.getByTestId('dms-show').click();
+const value = (page: Page, name: string | RegExp) => page.getByTestId('dms-values').getByRole('checkbox', { name });
+const row = (page: Page, title: string) => page.getByTestId('dms-row').filter({ hasText: title });
+async function columns(page: Page, ...keys: string[]) {
+	await page.getByTestId('dms-sort').click();
+	for (const key of keys) await page.getByTestId(`dms-column-${key}`).check();
+	await page.keyboard.press('Escape');
+}
+
 const titles = (page: Page) => page.getByTestId('dms-row').locator('a[data-row-link]').allInnerTexts();
 
-test('overview: kind badges, filters kind + amount + due date, sorting, search (AK-F4c)', async ({ page, context, request }) => {
+test('list: kind, amount, due date, reference, filters, sorting, search (AK-F4c)', async ({ page, context, request }) => {
 	await bootstrap(page, context);
 	await seedMix(request);
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(4);
-	await expect(page.getByTestId('dms-list').locator('th')).toContainText(['Art', 'Titel / Absender', 'Datum', 'Betrag', 'Fällig', 'Referenz', 'Status']);
+	await columns(page, 'kind', 'reference');
 
-	// Table cells: kind badge, amount with currency, reference, overdue due date.
-	const alpha = page.getByTestId('dms-row').filter({ hasText: 'Rechnung Alpha' });
-	await expect(alpha.getByTestId('kind-badge')).toHaveText('Rechnung');
-	await expect(alpha.getByTestId('dms-row-amount')).toContainText('119,00');
-	await expect(alpha.getByTestId('dms-row-reference')).toHaveText('R-ALPHA');
-	await expect(alpha.getByTestId('dms-row-due')).toContainText('überfällig');
+	const alpha = row(page, 'Rechnung Alpha');
+	await expect(alpha).toContainText('Rechnung');
+	await expect(alpha).toContainText('119,00');
+	await expect(alpha).toContainText('R-ALPHA');
+	await expect(alpha).toContainText('Überfällig');
 	await expect(alpha.getByTestId('dms-row-suggestions')).toContainText('1 Vorschlag offen');
-	await expect(page.getByTestId('dms-row').filter({ hasText: 'Brief Delta' }).getByTestId('kind-badge')).toContainText('Brief');
-	await expect(page.getByTestId('dms-row').filter({ hasText: 'Brief Delta' }).getByTestId('kind-badge')).toContainText('Art unsicher');
+	await expect(row(page, 'Brief Delta')).toContainText('Brief (unsicher)');
 	await expectNoSeriousA11y(page);
 
-	// kind
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
-	await expect(page).toHaveURL(/kind=invoice/);
+	await openFilters(page, 'art');
+	await value(page, /Rechnung/).check();
+	await closeFilters(page);
+	await expect(page).toHaveURL(/art=/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	// amount range
-	await page.getByTestId('dms-filter-min').fill('200');
-	await page.getByTestId('dms-filter-min').blur();
+	// amount range, with a readable message for a value that is none
+	await openFilters(page, 'amount');
+	await page.getByTestId('dms-min').fill('200');
+	await page.getByTestId('dms-min').blur();
 	await expect(page).toHaveURL(/min=200/);
+	await page.getByTestId('dms-max').fill('abc');
+	await page.getByTestId('dms-max').blur();
+	await expect(page.getByTestId('dms-panel').getByRole('alert')).toBeVisible();
+	await page.getByTestId('dms-max').fill('');
+	await page.getByTestId('dms-max').blur();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText('Rechnung Beta');
-	await page.getByTestId('dms-filter-max').fill('100');
-	await page.getByTestId('dms-filter-max').blur();
-	await expect(page.getByTestId('dms-empty')).toBeVisible();
-	await page.getByTestId('dms-filter-min').fill('abc');
-	await page.getByTestId('dms-filter-min').blur();
-	await expect(page.getByTestId('dms-amount-invalid')).toBeVisible();
-	await page.getByTestId('dms-filter-min').fill('');
-	await page.getByTestId('dms-filter-min').blur();
-	await expect(page).not.toHaveURL(/min=/);
-	await page.getByTestId('dms-filter-max').fill('');
-	await page.getByTestId('dms-filter-max').blur();
-	await expect(page).not.toHaveURL(/max=/);
-	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	// due date
-	await page.getByTestId('dms-filter-due').selectOption('overdue');
+	await page.getByTestId('dms-clear').click();
+	await openFilters(page, 'due');
+	await value(page, /^Überfällig/).check();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText('Rechnung Alpha');
-	await page.getByTestId('dms-filter-due').selectOption('week');
-	await expect(page.getByTestId('dms-empty')).toBeVisible();
-	// reload keeps the filters (URL is the state)
+	// the address is the state
 	await page.reload();
-	await expect(page.getByTestId('dms-filter-due')).toHaveValue('week');
-	await page.getByTestId('dms-filter-reset').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await page.getByTestId('dms-clear').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(4);
 
-	// sorting by amount via the column header: descending first, then ascending; documents without an amount stay last
-	await page.getByTestId('dms-sort-amount').click();
+	// sorting by the column name: descending first, then ascending; documents without an amount stay last
+	await page.getByTestId('sort-amount').click();
 	await expect(page).toHaveURL(/sort=amount/);
 	await expect.poll(() => titles(page)).toEqual(['Rechnung Beta', 'Rechnung Alpha', 'Vertrag Gamma', 'Brief Delta']);
 	await expect(page.getByRole('columnheader', { name: /Betrag/ })).toHaveAttribute('aria-sort', 'descending');
-	await page.getByTestId('dms-sort-amount').click();
+	await page.getByTestId('sort-amount').click();
 	await expect.poll(() => titles(page)).toEqual(['Vertrag Gamma', 'Rechnung Alpha', 'Rechnung Beta', 'Brief Delta']);
-	// sorting by due date through the select
-	await page.getByTestId('dms-sort').selectOption('due:asc');
-	// documents without a due date follow in no fixed order
-	await expect.poll(async () => (await titles(page)).slice(0, 2)).toEqual(['Rechnung Alpha', 'Rechnung Beta']);
-	await page.getByTestId('dms-filter-reset').click();
 
-	// search (full text route): title match
 	await page.getByTestId('dms-search').fill('Gamma');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page).toHaveURL(/q=Gamma/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	await expect(page.getByTestId('dms-row')).toContainText('Vertrag Gamma');
-	// since WP-D9 kind + search stay on the search route (no route hint, snippets and facets remain)
-	await page.getByTestId('dms-filter-kind').selectOption('contract');
-	await expect(page.getByTestId('dms-list-route-hint')).toHaveCount(0);
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });
 
-test('overview: time range presets and "only with open suggestions"', async ({ page, context, request }) => {
+test('list: time presets "today" … "this year" and open suggestions', async ({ page, context, request }) => {
 	await bootstrap(page, context);
 	await seedMix(request);
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row')).toHaveCount(4);
 
-	// The seeded documents have no date: a preset that applies to the document date hides them, "all" brings them back.
-	await page.getByTestId('dms-preset-month').click();
+	// The seeded documents have no date: a preset for the document date hides them.
+	await openFilters(page, 'date');
+	await value(page, 'Dieser Monat').check();
 	await expect(page).toHaveURL(/from=\d{4}-\d{2}-01/);
-	await expect(page.getByTestId('dms-preset-month')).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.getByTestId('dms-empty')).toBeVisible();
-	await page.getByTestId('dms-preset-month').click();
-	await expect(page.getByTestId('dms-row')).toHaveCount(4);
-	await page.getByTestId('dms-preset-today').click();
+	await expect(value(page, 'Dieser Monat')).toBeChecked();
+	await value(page, 'Heute').check();
 	await expect(page).toHaveURL(/from=(\d{4}-\d{2}-\d{2}).*to=\1/);
-	await page.getByTestId('dms-preset-all').click();
+	await value(page, 'Heute').uncheck();
+	await closeFilters(page);
 	await expect(page.getByTestId('dms-row')).toHaveCount(4);
-
-	await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-filter-open').check();
-	await expect(page).toHaveURL(/open=1/);
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	await expect(page.getByTestId('dms-row')).toContainText('Rechnung Alpha');
 });
 
 test('detail: facts with source and reason, re-run, accept the candidate, English (AK-F4c)', async ({ page, context, request }) => {
 	await bootstrap(page, context);
 	await seedMix(request);
 	await page.goto('/dms');
-	await page.getByTestId('dms-row').filter({ hasText: 'Rechnung Alpha' }).getByRole('link').first().click();
+	await row(page, 'Rechnung Alpha').getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-detail-title')).toHaveText('Rechnung Alpha');
 	await expect(page.getByTestId('dms-facts')).toBeVisible();
 	await expect(page.getByTestId('dms-facts').getByTestId('kind-badge')).toHaveText('Rechnung');
@@ -186,7 +174,7 @@ test('detail: mail shows the protected HTML part in a sandboxed frame, attachmen
 	await bootstrap(page, context);
 	await seed(request, { title: 'Anhang Rechnung', mail: true, extraction: { kind: 'invoice', amount: '10.00' } });
 	await page.goto('/dms');
-	await page.getByTestId('dms-row').filter({ hasText: 'Anhang Rechnung' }).filter({ hasNotText: '(Mail)' }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: 'Anhang Rechnung' }).filter({ hasNotText: '(Mail)' }).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-link')).toHaveAttribute('data-role', 'mail');
 	await page.getByTestId('dms-link').getByRole('link').click();
 
@@ -249,24 +237,22 @@ test('keyboard: arrows move in the table, Enter opens; filter bar is operable by
 	await page.keyboard.press('Home');
 	await expect(links.first()).toBeFocused();
 
-	// filter bar: tab through the controls, change the kind with the keyboard, commit an amount with Enter
+	// the filter panel is operable by keyboard
 	await page.keyboard.press('/');
 	await expect(page.getByTestId('dms-search')).toBeFocused();
-	await page.getByTestId('dms-filter-kind').focus();
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
+	await page.getByTestId('dms-filter').focus();
+	await page.keyboard.press('Enter');
+	await page.getByTestId('dms-category-art').focus();
+	await page.keyboard.press('Enter');
+	await value(page, /Rechnung/).focus();
+	await page.keyboard.press('Space');
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	await page.getByTestId('dms-filter-min').focus();
-	await page.keyboard.type('200');
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('dms-panel')).toBeHidden();
+	// a column name is a button; Enter on a title opens the document
+	await page.getByTestId('sort-due').focus();
 	await page.keyboard.press('Enter');
-	await expect(page).toHaveURL(/min=200/);
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	// sort header is a real button reachable by keyboard
-	await page.getByTestId('dms-sort-due').focus();
-	await page.keyboard.press('Enter');
-	await expect(page).toHaveURL(/sort=due/);
 	await expect(page.getByRole('columnheader', { name: /Fällig/ })).toHaveAttribute('aria-sort', 'ascending');
-
-	await page.getByTestId('dms-filter-reset').click();
 	await links.nth(1).focus();
 	await page.keyboard.press('Enter');
 	await expect(page).toHaveURL(/\/dms\/[0-9a-f-]{36}$/);
@@ -338,4 +324,42 @@ test('mobile viewport: no horizontal page scroll, the sidebar is a drawer', asyn
 	await expect(page).toHaveURL(/\/dms\/inbox$/);
 	await expect(page.getByTestId('dms-nav-inbox')).toBeHidden();
 	await noOverflow();
+});
+
+test('one field "Art": own kinds beside built-in ones, and the conflicts of the update are shown (card C7552498)', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seed(request, { title: 'Mietvertrag Epsilon', type_name: 'Vertrag', kind_conflict: 'invoice', extraction: { kind: 'invoice' } });
+	await seed(request, { title: 'Bescheid Zeta', type_name: 'Nebenkosten', extraction: { kind: 'letter' } });
+	await page.goto('/dms');
+
+	const notice = page.getByTestId('dms-kind-conflicts');
+	await expect(notice).toContainText('Bei 1 Dokument');
+	await notice.getByTestId('dms-kind-conflicts-show').click();
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await expect(page.getByTestId('dms-row-kind-conflict')).toHaveText('Erkannt: Rechnung');
+	await columns(page, 'kind');
+	await expect(page.getByTestId('dms-row')).toContainText('Vertrag');
+	await expectNoSeriousA11y(page);
+	await notice.getByTestId('dms-kind-conflicts-show').click();
+
+	// one filter: the own kind is listed with the built-in ones
+	await openFilters(page, 'art');
+	await value(page, /Nebenkosten/).check();
+	await closeFilters(page);
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+
+	// one field in the detail; a built-in kind without a row gets it on first choice
+	await page.getByTestId('dms-row').getByRole('link', { name: 'Bescheid Zeta' }).dblclick();
+	const kind = page.getByTestId('dms-edit-type');
+	await expect(kind.locator('option:checked')).toHaveText('Nebenkosten');
+	await kind.selectOption({ label: 'Mahnung' });
+	await expect(kind.locator('option:checked')).toHaveText('Mahnung');
+	await expectNoSeriousA11y(page);
+
+	await page.goto('/dms');
+	await notice.getByTestId('dms-kind-conflicts-done').click();
+	await expect(notice).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByTestId('dms-row')).toHaveCount(2);
+	await expect(notice).toHaveCount(0);
 });

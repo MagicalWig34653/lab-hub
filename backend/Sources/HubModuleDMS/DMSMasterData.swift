@@ -55,12 +55,18 @@ struct DMSMasterSpec: Sendable {
     /// Tabellen/Spalten, die auf die Zeile verweisen (Löschen bei Verwendung = 409).
     let usedBy: [(table: String, column: String)]
 
+    /// The same rows under a second path segment.
+    func renamed(_ other: String) -> DMSMasterSpec {
+        DMSMasterSpec(segment: other, audit: audit, table: table, permission: permission, fields: fields, usedBy: usedBy)
+    }
+
     static let templateTokens: Set<String> = ["doc_date:yyyy", "doc_date:MM", "type", "correspondent", "title", "asn"]
 
     static let all: [DMSMasterSpec] = [
         DMSMasterSpec(segment: "types", audit: "type", table: "dms_document_types", permission: "dms.master.manage", fields: [
             .init(name: "name", kind: .text(max: 100), required: true), .init(name: "code", kind: .pattern("^[a-z0-9_]{1,40}$")),
-            .init(name: "description", kind: .text(max: 1000)), .init(name: "default_retention_years", kind: .int(0...100))],
+            .init(name: "description", kind: .text(max: 1000)), .init(name: "default_retention_years", kind: .int(0...100)),
+            .init(name: "counts_as", kind: .oneOf(DocumentKind.allCases.map(\.rawValue)))],
             usedBy: [("dms_documents", "document_type_id")]),
         DMSMasterSpec(segment: "tag-groups", audit: "tag_group", table: "dms_tag_groups", permission: "dms.tag.manage", fields: [
             .init(name: "name", kind: .text(max: 100), required: true), .init(name: "exclusive", kind: .bool)],

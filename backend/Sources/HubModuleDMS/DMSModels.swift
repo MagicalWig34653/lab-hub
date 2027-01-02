@@ -47,6 +47,11 @@ struct DMSDocumentOut: Content, Sendable {
     let has_thumbnail: Bool
     var tag_ids: [UUID]?
     var fields: [String: DMSFieldValue]?
+    /// Card C7552498: the one field "Art". `kind_id` = `document_type_id`; `kind` = the built-in kind the document counts as (chosen, else detected).
+    var kind_id: UUID?
+    var kind: String?
+    /// Detected kind that disagreed with the chosen one at the update.
+    var kind_conflict: String?
     var files: [DMSFileOut]?
     /// Nur bei Upload: andere Dokumente des Mandanten mit demselben Original (Hinweis, nie Ablehnung).
     var duplicates: [UUID]?
@@ -95,7 +100,7 @@ struct DMSDocumentPatch: Decodable, Sendable {
     var reference: String?
     private(set) var present: Set<String> = []
 
-    private enum Keys: String, CodingKey { case title, doc_date, document_type_id, storage_path_id, folder_id, correspondent_id, tag_ids, fields, amount, currency, due_date, reference }
+    private enum Keys: String, CodingKey { case title, doc_date, document_type_id, kind_id, storage_path_id, folder_id, correspondent_id, tag_ids, fields, amount, currency, due_date, reference }
     /// Leere Änderung für die Massenbearbeitung (WP-PA5), danach je Feld `set`.
     init() {}
     mutating func set(document_type_id v: UUID?) { document_type_id = v; present.insert("document_type_id") }
@@ -107,7 +112,12 @@ struct DMSDocumentPatch: Decodable, Sendable {
         for key in c.allKeys { present.insert(key.rawValue) }
         title = try c.decodeIfPresent(String.self, forKey: .title)
         doc_date = try c.decodeIfPresent(String.self, forKey: .doc_date)
-        document_type_id = try c.decodeIfPresent(UUID.self, forKey: .document_type_id)
+        let typeID = try c.decodeIfPresent(UUID.self, forKey: .document_type_id), kindID = try c.decodeIfPresent(UUID.self, forKey: .kind_id)
+        if present.contains("kind_id") {
+            if present.contains("document_type_id"), typeID != kindID { throw DMSError.invalid("kind_id", "conflicting") }
+            present.remove("kind_id"); present.insert("document_type_id")
+        }
+        document_type_id = kindID ?? typeID
         storage_path_id = try c.decodeIfPresent(UUID.self, forKey: .storage_path_id)
         folder_id = try c.decodeIfPresent(UUID.self, forKey: .folder_id)
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)

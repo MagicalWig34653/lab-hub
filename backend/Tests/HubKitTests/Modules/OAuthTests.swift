@@ -110,7 +110,7 @@ final class OAuthTests: OAuthTestBase {
         XCTAssertEqual(pr.json["resource"] as? String, origin + "/mcp")
         XCTAssertEqual(pr.json["authorization_servers"] as? [String], [origin])
         XCTAssertEqual(pr.json["scopes_supported"] as? [String], [
-            "account.invitation.answer", "backup.read", "backup.run", "company.manage", "contact.contact.read", "contact.contact.update", "dms.read", "dms.suggest", "dms.write", "tenant.member.invite", "tenant.member.read",
+            "account.invitation.answer", "backup.read", "backup.run", "company.manage", "contact.contact.read", "contact.contact.update", "dms.folders.write", "dms.read", "dms.suggest", "dms.write", "tenant.member.invite", "tenant.member.read",
             "tenant.webhook.manage", "tenant.webhook.read", "user.manage", "user.read"
         ])
         let plain = try await call(app1, .GET, ".well-known/oauth-protected-resource")
@@ -158,7 +158,7 @@ final class OAuthTests: OAuthTestBase {
     func testAKOA2_fullFlowAndRefreshRotation() async throws {
         let w = try await world()
         let c = try await connect(w)
-        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search", "dms_suggest"])
+        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_documents", "dms_list_folders", "dms_list_inbox", "dms_list_kinds", "dms_search", "dms_suggest", "dms_suggest_many"])
         let search = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "dms_search", "arguments": [String: Any]()]], token: c.access)
         XCTAssertEqual((search.json["result"] as? [String: Any])?["isError"] as? Bool, false, "\(search.json)")
         // Refresh: neues Paar, das alte Refresh-Token ist verbraucht
@@ -168,7 +168,7 @@ final class OAuthTests: OAuthTestBase {
         XCTAssertNotEqual(refresh2, c.refresh)
         XCTAssertTrue(access2.hasPrefix("lho_") && refresh2.hasPrefix("lhr_"))
         XCTAssertEqual(r1.json["token_type"] as? String, "Bearer")
-        eq(try await toolNames(access2).count, 6)
+        eq(try await toolNames(access2).count, 9)
         // Wiederverwendung des alten Refresh-Tokens: abgelehnt, die ganze Freigabe fällt (auch das neue Paar)
         let reuse = try await form("oauth/token", ["grant_type": "refresh_token", "client_id": c.client, "refresh_token": c.refresh])
         XCTAssertEqual(reuse.status, .badRequest)
@@ -330,13 +330,13 @@ final class OAuthTests: OAuthTestBase {
     func testAKOA4_scopesNarrowAndAccessTokenWorksOnlyOnMCP() async throws {
         let w = try await world()
         let c = try await connect(w, scope: "dms.read")
-        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
+        eq(try await toolNames(c.access), ["dms_get_document", "dms_get_document_text", "dms_list_documents", "dms_list_folders", "dms_list_inbox", "dms_list_kinds", "dms_search"])
         let suggest = try await call(app1, .POST, "mcp", json: ["jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["name": "dms_suggest", "arguments": [String: Any]()]], token: c.access)
         let error = ((suggest.json["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
         XCTAssertEqual(error?["code"] as? String, "insufficient_scope")
         // Weniger gewählt als verlangt
         let narrower = try await connect(w, scope: "dms.read dms.suggest", chosen: ["dms.read"])
-        eq(try await toolNames(narrower.access).count, 5)
+        eq(try await toolNames(narrower.access).count, 7)
         // Das Zugriffstoken ist keine Sitzung und kein API-Token
         for path in ["api/v1/auth/session", "api/v1/auth/api-tokens", "api/v1/tenants/\(w.tenantA)/dms/share?filename=a.pdf"] {
             let r = try await call(app1, path.contains("share") ? .POST : .GET, path, token: c.access)

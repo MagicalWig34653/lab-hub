@@ -33,7 +33,7 @@ struct DMSSavedViewOut: Content, Sendable {
 
 enum DMSSavedViews {
     /// Filterschlüssel der Dokumentübersicht (PWA-URL, `contracts/openapi.yaml` DmsSavedViewFilter).
-    static let filterKeys: Set<String> = ["q", "type", "corr", "tags", "from", "to", "trash", "kind", "min", "max", "cur", "due", "sort", "order", "open", "source", "folder"]
+    static let filterKeys: Set<String> = ["q", "type", "corr", "tags", "from", "to", "trash", "kind", "min", "max", "cur", "due", "sort", "order", "open", "source", "folder", "subfolders", "tagmode", "state"]
 
     private static func out(_ r: any SQLRow) throws -> DMSSavedViewOut {
         let filter = try JSONDecoder().decode([String: String].self, from: Data(try r.decode(column: "filter", as: String.self).utf8))
@@ -72,12 +72,16 @@ enum DMSSavedViews {
 
     /// `grouped`: the body may name the subfolders (`group_by`) of an automatic folder (card 02AB965A).
     static func create(_ req: Request, grouped: Bool = false) async throws -> DMSSavedViewOut {
-        let tenant = try req.requireTenant().tenantID, user = try req.requireAuth().user.id, requestID = req.requestId
+        let tenant = try req.requireTenant().tenantID, user = try req.requireAuth().user.id
         guard let body = try? req.content.decode([String: DMSJSON].self) else { throw DMSError.invalid("body") }
+        return try await create(body, grouped: grouped, tenant: tenant, user: user, requestID: req.requestId, on: req.db)
+    }
+
+    static func create(_ body: [String: DMSJSON], grouped: Bool, tenant: UUID, user: UUID, requestID: String, on db: any Database) async throws -> DMSSavedViewOut {
         if let unknown = Set(body.keys).subtracting(grouped ? ["name", "filter", "group_by"] : ["name", "filter"]).sorted().first { throw DMSError.invalid(unknown, "unknown_field") }
         let name = try name(body["name"]), json = try filterJSON(body["filter"]), by = try DMSAutoFolders.grouping(body["group_by"])
         let id = UUID()
-        return try await dmsTransaction(req.db) { _, s in
+        return try await dmsTransaction(db) { _, s in
             do {
                 try await s.raw("""
                     INSERT INTO dms_saved_views (id, tenant_id, user_id, name, filter, group_by) VALUES (\(bind: id), \(bind: tenant), \(bind: user), \(bind: name), \(bind: json)::jsonb, \(bind: by))
@@ -117,12 +121,17 @@ struct DMSBulkEdit: Decodable, Sendable {
     var remove_tag_ids: [UUID]?
     private(set) var present: Set<String> = []
 
-    private enum Keys: String, CodingKey { case documents, document_type_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids }
+    private enum Keys: String, CodingKey { case documents, document_type_id, kind_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         for key in c.allKeys { present.insert(key.rawValue) }
         documents = try c.decode([DMSBulkTarget].self, forKey: .documents)
-        document_type_id = try c.decodeIfPresent(UUID.self, forKey: .document_type_id)
+        let typeID = try c.decodeIfPresent(UUID.self, forKey: .document_type_id), kindID = try c.decodeIfPresent(UUID.self, forKey: .kind_id)
+        if present.contains("kind_id") {
+            if present.contains("document_type_id"), typeID != kindID { throw DMSError.invalid("kind_id", "conflicting") }
+            present.remove("kind_id"); present.insert("document_type_id")
+        }
+        document_type_id = kindID ?? typeID
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)
         folder_id = try c.decodeIfPresent(UUID.self, forKey: .folder_id)
         add_tag_ids = try c.decodeIfPresent([UUID].self, forKey: .add_tag_ids)
@@ -141,7 +150,17 @@ struct DMSBulkResult: Content, Sendable {
     let status: String
     var rev: Int?
     var code: String?
+    /// Card 62A39513: the values the change replaced (`folder_id`, `kind_id`, `correspondent_id`, `tag_ids`), so it can be taken back.
+    var previous: [String: DMSJSON]?
 }
+
+/// One document and the values it gets back (`previous` of a bulk change).
+struct DMSBulkRevertTarget: Decodable, Sendable {
+    let id: UUID
+    let rev: Int
+    let previous: [String: DMSJSON]
+}
+struct DMSBulkRevert: Decodable, Sendable { var documents: [DMSBulkRevertTarget] }
 
 struct DMSBulkOut: Content, Sendable {
     let results: [DMSBulkResult]
@@ -164,6 +183,7 @@ enum DMSBulk {
         switch (e.status, e.code) {
         case (.notFound, _): return DMSBulkResult(id: id, status: "not_found")
         case (.preconditionFailed, _): return DMSBulkResult(id: id, status: "conflict")
+        case (.conflict, "conflict"): return DMSBulkResult(id: id, status: "conflict")
         case (.conflict, "document_trashed"): return DMSBulkResult(id: id, status: "trashed")
         case (.conflict, "document_linked"): return DMSBulkResult(id: id, status: "linked")
         case (.unprocessableEntity, _): return DMSBulkResult(id: id, status: "invalid", code: e.errors.first.map { "\($0.field):\($0.code)" } ?? e.code)
@@ -191,15 +211,71 @@ enum DMSBulk {
         var results: [DMSBulkResult] = []
         for target in body.documents {
             do {
+                guard let current = try await DMSDocuments.load(target.id, tenant: tenant, on: s) else { throw DMSError.notFound }
+                var previous: [String: DMSJSON] = [:]
+                func value(_ id: UUID?) -> DMSJSON { id.map { .string($0.uuidString) } ?? .null }
+                if body.present.contains("document_type_id") { previous["kind_id"] = value(current.document_type_id) }
+                if body.present.contains("correspondent_id") { previous["correspondent_id"] = value(current.correspondent_id) }
+                if body.present.contains("folder_id") { previous["folder_id"] = value(current.folder_id) }
+                if !add.isEmpty || !remove.isEmpty { previous["tag_ids"] = .array((current.tag_ids ?? []).map { value($0) }) }
                 var patch = DMSDocumentPatch()
                 if body.present.contains("document_type_id") { patch.set(document_type_id: body.document_type_id) }
                 if body.present.contains("correspondent_id") { patch.set(correspondent_id: body.correspondent_id) }
                 if body.present.contains("folder_id") { patch.set(folder_id: body.folder_id) }
                 if !add.isEmpty || !remove.isEmpty {
-                    guard let current = try await DMSDocuments.load(target.id, tenant: tenant, on: s) else { throw DMSError.notFound }
                     patch.set(tag_ids: Array(Set(current.tag_ids ?? []).union(add).subtracting(remove)))
                 }
                 let out = try await DMSDocuments.patch(target.id, tenant: tenant, actor: actor, requestID: requestID, body: patch, ifMatch: target.rev, on: db)
+                results.append(DMSBulkResult(id: target.id, status: "updated", rev: out.rev, previous: previous))
+            } catch {
+                results.append(try result(target.id, error))
+            }
+        }
+        return DMSBulkOut(results: results, updated: results.filter { $0.status == "updated" }.count)
+    }
+
+    /// Takes a bulk change back: each document gets its former values, unless somebody changed it in between (`rev`).
+    static func revert(_ body: DMSBulkRevert, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSBulkOut {
+        try checkTargets(body.documents.map { DMSBulkTarget(id: $0.id, rev: $0.rev) })
+        func id(_ value: DMSJSON, _ field: String) throws -> UUID? {
+            switch value {
+            case .null: return nil
+            case .string(let raw): if let id = UUID(uuidString: raw) { return id }
+            default: break
+            }
+            throw DMSError.invalid(field)
+        }
+        var results: [DMSBulkResult] = []
+        for target in body.documents {
+            var patch = DMSDocumentPatch()
+            for (key, value) in target.previous {
+                switch key {
+                case "kind_id": patch.set(document_type_id: try id(value, key))
+                case "correspondent_id": patch.set(correspondent_id: try id(value, key))
+                case "folder_id": patch.set(folder_id: try id(value, key))
+                case "tag_ids":
+                    guard case .array(let tags) = value else { throw DMSError.invalid(key) }
+                    patch.set(tag_ids: try tags.compactMap { try id($0, key) })
+                default: throw DMSError.invalid("previous.\(key)", "unknown_field")
+                }
+            }
+            do {
+                let out = try await DMSDocuments.patch(target.id, tenant: tenant, actor: actor, requestID: requestID, body: patch, ifMatch: target.rev, on: db)
+                results.append(DMSBulkResult(id: target.id, status: "updated", rev: out.rev))
+            } catch {
+                results.append(try result(target.id, error))
+            }
+        }
+        return DMSBulkOut(results: results, updated: results.filter { $0.status == "updated" }.count)
+    }
+
+    /// Takes "move to trash" back.
+    static func restore(_ body: DMSBulkTrash, tenant: UUID, actor: UUID, requestID: String, on db: any Database) async throws -> DMSBulkOut {
+        try checkTargets(body.documents)
+        var results: [DMSBulkResult] = []
+        for target in body.documents {
+            do {
+                let out = try await DMSDocuments.restore(target.id, tenant: tenant, actor: actor, requestID: requestID, on: db)
                 results.append(DMSBulkResult(id: target.id, status: "updated", rev: out.rev))
             } catch {
                 results.append(try result(target.id, error))

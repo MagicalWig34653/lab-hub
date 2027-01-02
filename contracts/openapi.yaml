@@ -1784,7 +1784,8 @@ paths:
         - { name: filename, in: query, schema: { type: string, maxLength: 255 } }
         - { name: title, in: query, schema: { type: string, maxLength: 300 } }
         - { name: doc_date, in: query, schema: { type: string, format: date } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
         - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
@@ -1906,13 +1907,15 @@ paths:
         - { $ref: "#/components/parameters/Count" }
         - { name: trashed, in: query, schema: { type: boolean, default: false } }
         - { name: status, in: query, schema: { type: string, enum: [processing, needs_review, archived] } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: tag_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
         - { name: asn, in: query, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: q, in: query, schema: { type: string } }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
         - { name: kind_certain, in: query, schema: { type: boolean } }
+        - { name: kind_conflict, in: query, schema: { type: boolean }, description: "true = beim Update widersprach die erkannte Art der gewaehlten" }
         - { name: currency, in: query, schema: { type: string, pattern: "^[A-Z]{3}$" } }
         - { name: amount_min, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
         - { name: amount_max, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
@@ -1984,7 +1987,8 @@ paths:
               properties:
                 title: { type: string, maxLength: 300 }
                 doc_date: { type: [string, "null"], format: date }
-                document_type_id: { type: [string, "null"], format: uuid }
+                document_type_id: { type: [string, "null"], format: uuid, description: "Alter Name von kind_id" }
+                kind_id: { type: [string, "null"], format: uuid, description: "Art des Dokuments" }
                 storage_path_id: { type: [string, "null"], format: uuid }
                 folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 correspondent_id: { type: [string, "null"], format: uuid }
@@ -2026,7 +2030,8 @@ paths:
               required: [documents]
               properties:
                 documents: { $ref: "#/components/schemas/DmsBulkTargets" }
-                document_type_id: { type: [string, "null"], format: uuid }
+                document_type_id: { type: [string, "null"], format: uuid, description: "Alter Name von kind_id" }
+                kind_id: { type: [string, "null"], format: uuid, description: "Art des Dokuments" }
                 correspondent_id: { type: [string, "null"], format: uuid }
                 folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 add_tag_ids: { type: array, items: { type: string, format: uuid } }
@@ -2065,6 +2070,180 @@ paths:
               schema: { $ref: "#/components/schemas/DmsBulkResult" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/table:
+    get:
+      operationId: getDmsTable
+      summary: Alle Dokumente als Liste - filtern, sortieren, Summen, Monatsgruppen, ab jeder Stelle lesbar (Berechtigung dms.document.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, schema: { type: string }, description: "Suchbegriff (Volltext wie dms/search)" }
+        - { name: type, in: query, schema: { type: string }, description: "Arten (IDs, Komma)" }
+        - { name: kind, in: query, schema: { type: string }, description: "erkannte Arten (Komma)" }
+        - { name: corr, in: query, schema: { type: string }, description: "Absender (Kontakt-IDs, Komma)" }
+        - { name: tags, in: query, schema: { type: string }, description: "Markierungen (IDs, Komma)" }
+        - { name: tagmode, in: query, schema: { type: string }, description: "all (Standard) oder any" }
+        - { name: source, in: query, schema: { type: string }, description: "Herkunft (Komma)" }
+        - { name: state, in: query, schema: { type: string }, description: "inbox, review, duplicate, overdue, unreadable, kind_conflict (Komma)" }
+        - { name: open, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: min, in: query, schema: { type: string } }
+        - { name: max, in: query, schema: { type: string } }
+        - { name: cur, in: query, schema: { type: string } }
+        - { name: due, in: query, schema: { type: string }, description: "overdue, due, week, month, none" }
+        - { name: folder, in: query, schema: { type: string }, description: "Ordner-ID oder inbox" }
+        - { name: subfolders, in: query, schema: { type: string }, description: "false = ohne Unterordner" }
+        - { name: trash, in: query, schema: { type: string }, description: "1 = Papierkorb" }
+        - { name: auto, in: query, schema: { type: string }, description: "ID eines automatischen Ordners; sein Filter gilt zusaetzlich" }
+        - { name: group, in: query, schema: { type: string }, description: "Unterordner des automatischen Ordners" }
+        - { name: today, in: query, schema: { type: string }, description: "Stichtag fuer Faelligkeiten (Datum der Person)" }
+        - { name: sort, in: query, schema: { type: string, enum: [title, sender, date, received, amount, due, folder, kind, source, asn, reference, relevance] } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: facets, in: query, schema: { type: boolean } }
+        - { name: groups, in: query, schema: { type: boolean }, description: "Monatsgruppen mitliefern (Sortierung date oder received)" }
+      responses:
+        "200":
+          description: Ergebnis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsTablePage" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/table/selection:
+    get:
+      operationId: getDmsTableSelection
+      summary: IDs und rev aller Treffer eines Filters fuer Massenaktionen (Berechtigung dms.document.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, schema: { type: string }, description: "Suchbegriff (Volltext wie dms/search)" }
+        - { name: type, in: query, schema: { type: string }, description: "Arten (IDs, Komma)" }
+        - { name: kind, in: query, schema: { type: string }, description: "erkannte Arten (Komma)" }
+        - { name: corr, in: query, schema: { type: string }, description: "Absender (Kontakt-IDs, Komma)" }
+        - { name: tags, in: query, schema: { type: string }, description: "Markierungen (IDs, Komma)" }
+        - { name: tagmode, in: query, schema: { type: string }, description: "all (Standard) oder any" }
+        - { name: source, in: query, schema: { type: string }, description: "Herkunft (Komma)" }
+        - { name: state, in: query, schema: { type: string }, description: "inbox, review, duplicate, overdue, unreadable, kind_conflict (Komma)" }
+        - { name: open, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: min, in: query, schema: { type: string } }
+        - { name: max, in: query, schema: { type: string } }
+        - { name: cur, in: query, schema: { type: string } }
+        - { name: due, in: query, schema: { type: string }, description: "overdue, due, week, month, none" }
+        - { name: folder, in: query, schema: { type: string }, description: "Ordner-ID oder inbox" }
+        - { name: subfolders, in: query, schema: { type: string }, description: "false = ohne Unterordner" }
+        - { name: trash, in: query, schema: { type: string }, description: "1 = Papierkorb" }
+        - { name: auto, in: query, schema: { type: string }, description: "ID eines automatischen Ordners; sein Filter gilt zusaetzlich" }
+        - { name: group, in: query, schema: { type: string }, description: "Unterordner des automatischen Ordners" }
+        - { name: today, in: query, schema: { type: string }, description: "Stichtag fuer Faelligkeiten (Datum der Person)" }
+      responses:
+        "200":
+          description: Ergebnis
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, total]
+                properties:
+                  total: { type: integer }
+                  items: { $ref: "#/components/schemas/DmsBulkSelection" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/bulk-revert:
+    post:
+      operationId: revertBulkDmsDocuments
+      summary: Massenbearbeitung zuruecknehmen - je Dokument die vorherigen Werte aus dem Ergebnis (Berechtigung dms.document.update)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [id, rev, previous]
+                    properties:
+                      id: { type: string, format: uuid }
+                      rev: { type: integer }
+                      previous: { $ref: "#/components/schemas/DmsBulkPrevious" }
+      responses:
+        "200":
+          description: Ergebnis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsBulkResult" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/bulk-restore:
+    post:
+      operationId: restoreBulkDmsDocuments
+      summary: Mehrere Dokumente aus dem Papierkorb zurueckholen (Berechtigung dms.document.trash)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents: { $ref: "#/components/schemas/DmsBulkTargets" }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Ergebnis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsBulkResult" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/zip:
+    post:
+      operationId: downloadDmsDocumentsZip
+      summary: Originale einer Auswahl als ZIP (Berechtigung dms.document.download_original), je Dokument im Audit
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, items: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: ZIP-Datei
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/views:
     get:
@@ -2727,6 +2906,131 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kinds:
+    get:
+      operationId: listDmsKinds
+      summary: Arten, neuer Name von types (Berechtigung dms.document.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Eintraege
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsKind
+      summary: "Art (neuer Name von types) anlegen (Berechtigung dms.master.manage); doppelter Name/Code 409"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsMasterInput" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMaster" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kinds/{id}:
+    patch:
+      operationId: updateDmsKind
+      summary: "Art (neuer Name von types) aendern (Berechtigung dms.master.manage); unveraenderliche Felder (code, data_type) 422"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsMasterInput" }
+      responses:
+        "200":
+          description: Aktualisiert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMaster" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDmsKind
+      summary: "Art (neuer Name von types) loeschen (Berechtigung dms.master.manage); solange etwas darauf verweist 409"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsMasterId" }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kinds/builtin/{kind}:
+    post:
+      operationId: useDmsBuiltinKind
+      summary: Zeile einer eingebauten Art holen, beim ersten Mal anlegen (Berechtigung dms.document.update)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: kind, in: path, required: true, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
+      responses:
+        "200":
+          description: Die Art
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMaster" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kind-conflicts:
+    get:
+      operationId: getDmsKindConflicts
+      summary: Anzahl der Dokumente, bei denen die erkannte Art beim Update widersprach (Berechtigung dms.document.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Anzahl
+          content:
+            application/json:
+              schema: { type: object, required: [count], properties: { count: { type: integer, minimum: 0 } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: acknowledgeDmsKindConflicts
+      summary: Hinweis auf Widersprueche erledigen (Berechtigung dms.document.update); aendert keine Art
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "204": { description: Erledigt }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/tag-groups:
     get:
       operationId: listDmsTagGroups
@@ -3072,7 +3376,8 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
         - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
         - { name: facets, in: query, schema: { type: boolean, default: false } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
         - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
@@ -3117,7 +3422,8 @@ paths:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
         - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
         - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
@@ -3678,7 +3984,7 @@ paths:
               required: [name, scopes]
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
-                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+                scopes: { type: array, minItems: 1, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, dms.folders.write, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
                 tenant_id: { type: string, format: uuid, description: "Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat" }
                 expires_in_days: { type: integer, minimum: 1, maximum: 730 }
       responses:
@@ -3849,7 +4155,8 @@ paths:
         - { name: filename, in: query, schema: { type: string, maxLength: 255 } }
         - { name: title, in: query, schema: { type: string, maxLength: 300 } }
         - { name: doc_date, in: query, schema: { type: string, format: date } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
         - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
@@ -4811,14 +5118,57 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/invoice/customers:
+    get:
+      operationId: listInvoiceCustomers
+      summary: "Liste Kunden (Berechtigungen invoice.master.read und contact.contact.read)"
+      description: "Modul invoice. Kontakte mit der Rolle Kunde, sortiert und gefiltert ueber alle; weitere Seiten mit offset. open und open_invoices brauchen invoice.payment.read (sonst 403 bzw. null). Wiederholbarer Parameter: city."
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Teil von Name, E-Mail, USt-IdNr. oder Ort" }
+        - { name: city, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: open, in: query, required: false, schema: { type: boolean }, description: "nur mit unbezahlten Rechnungen" }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [name, city, email, open] } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 }, description: "next_offset der vorigen Antwort" }
+        - { name: facets, in: query, required: false, schema: { type: boolean }, description: "true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter" }
+      responses:
+        "200":
+          description: Kunden
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more, total]
+                properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  total: { type: integer, description: "Treffer ueber alle Seiten" }
+                  next_offset: { type: integer }
+                  facets: { $ref: "#/components/schemas/TableFacets" }
+                  items: { type: array, items: { $ref: "#/components/schemas/InvoiceCustomer" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/invoice/items:
     get:
       operationId: listInvoiceItems
       summary: "Liste Artikel (Berechtigung invoice.master.read)"
-      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Hoechstens 1000 Eintraege. Filter: q (Name/Nummer), active (true|false), soweit das Feld existiert."
+      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Sortierung und Filter laufen ueber alle Artikel; weitere Seiten mit offset. Wiederholbare Parameter: unit, tax_rate."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Teil von Name, Nummer oder Beschreibung" }
+        - { name: active, in: query, required: false, schema: { type: boolean } }
+        - { name: unit, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: tax_rate, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [name, sku, unit, price, tax] } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 }, description: "next_offset der vorigen Antwort" }
+        - { name: facets, in: query, required: false, schema: { type: boolean }, description: "true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter" }
       responses:
         "200":
           description: Eintraege
@@ -4826,9 +5176,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, has_more]
+                required: [items, has_more, total]
                 properties:
                   has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  total: { type: integer, description: "Treffer ueber alle Seiten" }
+                  next_offset: { type: integer }
+                  facets: { $ref: "#/components/schemas/TableFacets" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceItem" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -5098,13 +5451,26 @@ paths:
     get:
       operationId: listInvoiceDocuments
       summary: "Liste Belege (Berechtigung invoice.document.read)"
-      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, hoechstens 1000 Eintraege, ohne Positionen/Zusatzkosten/Steuersummen. Filter: status (draft|final|cancelled), kind, contact_id."
+      description: "Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, ohne Positionen/Zusatzkosten/Steuersummen. Sortierung und Filter laufen ueber alle Belege; weitere Seiten mit offset. state, unpaid brauchen invoice.payment.read (sonst 403). Wiederholbare Parameter: kind, state, contact_id, currency."
       security: [{ bearer: [] }, { cookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: status, in: query, required: false, schema: { type: string, enum: [draft, final, cancelled] } }
-        - { name: kind, in: query, required: false, schema: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] } }
-        - { name: contact_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, required: false, schema: { type: array, items: { type: string, enum: [quote, order_confirmation, delivery_note, invoice, credit_note] } } }
+        - { name: state, in: query, required: false, schema: { type: array, items: { type: string, enum: [draft, open, overdue, paid, cancelled, final] } } }
+        - { name: contact_id, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } } }
+        - { name: currency, in: query, required: false, schema: { type: array, items: { type: string } } }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Teil von Nummer, Kunde oder Text" }
+        - { name: unpaid, in: query, required: false, schema: { type: string, enum: [open, overdue, due_soon] } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+        - { name: min, in: query, required: false, schema: { type: string }, description: "kleinster Bruttobetrag" }
+        - { name: max, in: query, required: false, schema: { type: string }, description: "groesster Bruttobetrag" }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created, date, number, kind, customer, total, state, due] } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 }, description: "next_offset der vorigen Antwort" }
+        - { name: facets, in: query, required: false, schema: { type: boolean }, description: "true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter" }
       responses:
         "200":
           description: Belege
@@ -5112,9 +5478,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, has_more]
+                required: [items, has_more, total]
                 properties:
                   has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  total: { type: integer, description: "Treffer ueber alle Seiten" }
+                  next_offset: { type: integer }
+                  facets: { $ref: "#/components/schemas/TableFacets" }
                   items: { type: array, items: { $ref: "#/components/schemas/InvoiceDocument" } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -6792,9 +7161,31 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/SessionResponse" }
   schemas:
+    InvoiceCustomer:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        city: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        vat_id: { type: [string, "null"] }
+        open_invoices: { type: [integer, "null"], description: "unbezahlte Rechnungen; null ohne invoice.payment.read" }
+    TableFacets:
+      type: object
+      description: "je Filter eine Liste aus Wert, Anzeigename und Trefferzahl"
+      additionalProperties:
+        type: array
+        items:
+          type: object
+          required: [value, label, count]
+          properties:
+            value: { type: string }
+            label: { type: string }
+            count: { type: integer }
     LimitedListHasMore:
       type: boolean
-      description: "True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege."
+      description: "True, wenn nach dieser Antwort weitere Eintraege zur Abfrage passen (ohne limit: mehr als 1000)."
     Webhook:
       type: object
       required: [id, url, event_types, active, created_at]
@@ -7242,6 +7633,7 @@ components:
             - view_name_taken
             - folder_name_taken
             - folder_count_changed
+            - selection_changed
             - folder_run_undone
             - forbidden
             - handle_taken
@@ -7434,6 +7826,9 @@ components:
         doc_date: { type: [string, "null"], format: date }
         received_at: { type: string, format: date-time }
         document_type_id: { type: [string, "null"], format: uuid }
+        kind_id: { type: [string, "null"], format: uuid, description: "Art des Dokuments (gleich document_type_id)" }
+        kind: { type: [string, "null"], description: "Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte" }
+        kind_conflict: { type: [string, "null"], description: "Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt" }
         storage_path_id: { type: [string, "null"], format: uuid }
         folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid, description: "Kontakt (Kern); ueber links kind correspondent" }
@@ -7594,6 +7989,9 @@ components:
         open: { type: string, maxLength: 500 }
         source: { type: string, maxLength: 500 }
         folder: { type: string, maxLength: 500 }
+        subfolders: { type: string, maxLength: 500 }
+        tagmode: { type: string, maxLength: 500 }
+        state: { type: string, maxLength: 500 }
     DmsSavedView:
       type: object
       required: [id, name, filter, created_at, updated_at]
@@ -7712,6 +8110,91 @@ components:
         properties:
           id: { type: string, format: uuid }
           rev: { type: integer }
+    DmsBulkPrevious:
+      type: object
+      description: Vorherige Werte der geaenderten Felder (null = war leer)
+      properties:
+        kind_id: { type: [string, "null"], format: uuid }
+        correspondent_id: { type: [string, "null"], format: uuid }
+        folder_id: { type: [string, "null"], format: uuid }
+        tag_ids: { type: array, items: { type: string, format: uuid } }
+    DmsBulkSelection:
+      type: array
+      items:
+        type: object
+        required: [id, rev]
+        properties:
+          id: { type: string, format: uuid }
+          rev: { type: integer }
+          amount: { type: [string, "null"] }
+          currency: { type: [string, "null"] }
+    DmsCurrencySum:
+      type: object
+      required: [count]
+      properties:
+        currency: { type: [string, "null"] }
+        sum: { type: [string, "null"] }
+        count: { type: integer }
+    DmsFacetValue:
+      type: object
+      required: [count]
+      properties:
+        value: { type: [string, "null"] }
+        label: { type: [string, "null"] }
+        count: { type: integer }
+    DmsTableItem:
+      type: object
+      required: [id, title, rev, status, received_at, source, tag_ids, has_thumbnail, open_suggestions, duplicate, overdue, kind_uncertain]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        rev: { type: integer }
+        status: { type: string }
+        received_at: { type: string, format: date-time }
+        kind_id: { type: [string, "null"], format: uuid }
+        kind: { type: [string, "null"] }
+        folder_id: { type: [string, "null"], format: uuid }
+        source: { type: string }
+        asn: { type: [integer, "null"] }
+        tag_ids: { type: array, items: { type: string, format: uuid } }
+        has_thumbnail: { type: boolean }
+        open_suggestions: { type: integer }
+        duplicate: { type: boolean }
+        overdue: { type: boolean }
+        kind_uncertain: { type: boolean, description: "The kind was only guessed and nobody has chosen one" }
+        detected_kind: { type: [string, "null"], description: "Recognised kind that contradicts the chosen one (state kind_conflict)" }
+        date: { type: [string, "null"] }
+        amount: { type: [string, "null"] }
+        currency: { type: [string, "null"] }
+        due_date: { type: [string, "null"] }
+        reference: { type: [string, "null"] }
+        correspondent_id: { type: [string, "null"], format: uuid }
+        correspondent: { type: [string, "null"] }
+        snippet: { type: [string, "null"] }
+    DmsTablePage:
+      type: object
+      required: [items, total, has_more, all, sums]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DmsTableItem" } }
+        total: { type: integer }
+        has_more: { type: boolean }
+        next_offset: { type: [integer, "null"] }
+        all: { type: integer, description: Anzahl ohne die gesetzten Filter }
+        sums: { type: array, items: { $ref: "#/components/schemas/DmsCurrencySum" } }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [count, sums]
+            properties:
+              key: { type: [string, "null"], description: "JJJJ-MM, null = ohne Datum" }
+              count: { type: integer }
+              sums: { type: array, items: { $ref: "#/components/schemas/DmsCurrencySum" } }
+        facets:
+          type: object
+          additionalProperties: { type: array, items: { $ref: "#/components/schemas/DmsFacetValue" } }
+        tag_values: { type: array, items: { $ref: "#/components/schemas/DmsFacetValue" } }
+        state_values: { type: array, items: { $ref: "#/components/schemas/DmsFacetValue" } }
     DmsBulkResult:
       type: object
       required: [results, updated]
@@ -7730,10 +8213,11 @@ components:
                 description: conflict = rev veraltet; trashed = liegt im Papierkorb; invalid = Aenderung passt nicht zum Dokument (code nennt Feld und Grund)
               rev: { type: integer, description: Neue rev bei updated }
               code: { type: string }
+              previous: { $ref: "#/components/schemas/DmsBulkPrevious" }
     DmsMaster:
       type: object
       required: [id, created_at]
-      description: Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, exclusive, group_id, color, template, data_type, options).
+      description: Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, counts_as, exclusive, group_id, color, template, data_type, options).
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -7752,6 +8236,9 @@ components:
         title: { type: string }
         doc_date: { type: [string, "null"], format: date }
         document_type_id: { type: [string, "null"], format: uuid }
+        kind_id: { type: [string, "null"], format: uuid, description: "Art (gleich document_type_id)" }
+        kind: { type: [string, "null"], description: "Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte" }
+        kind_conflict: { type: [string, "null"], description: "Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt" }
         storage_path_id: { type: [string, "null"], format: uuid }
         folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid }
@@ -8119,7 +8606,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         tenant_id: { type: [string, "null"], format: uuid, description: "Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden" }
-        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
+        scopes: { type: array, items: { type: string, enum: [dms.upload, dms.scan.bridge, dms.read, dms.suggest, dms.folders.write, backup.read, backup.run, company.manage, user.read, user.manage, account.invitation.answer, tenant.member.read, tenant.member.invite, tenant.webhook.read, tenant.webhook.manage, invoice.items.read, invoice.items.write, invoice.customers.read, invoice.customers.write, invoice.sender.read, invoice.sender.write, invoice.documents.read, invoice.documents.write, invoice.documents.finalize, invoice.payments.read, invoice.payments.write] } }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }

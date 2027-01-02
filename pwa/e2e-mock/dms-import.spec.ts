@@ -267,7 +267,7 @@ test('AK-PA2-2 notes of a document are visible as plain text; a document without
 		]
 	});
 	await page.goto('/dms');
-	await page.getByTestId('dms-row').filter({ hasText: 'Mit Notizen' }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: 'Mit Notizen' }).getByRole('link').first().dblclick();
 	const notes = page.getByTestId('dms-notes');
 	await expect(notes.getByRole('heading', { name: 'Notizen' })).toBeVisible();
 	await expect(notes.getByTestId('dms-note')).toHaveCount(2);
@@ -281,7 +281,7 @@ test('AK-PA2-2 notes of a document are visible as plain text; a document without
 	await expectNoSeriousA11y(page);
 
 	await page.goto('/dms');
-	await page.getByTestId('dms-row').filter({ hasText: 'Ohne Notiz' }).getByRole('link').first().click();
+	await page.getByTestId('dms-row').filter({ hasText: 'Ohne Notiz' }).getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-detail-title')).toHaveText('Ohne Notiz');
 	await page.waitForLoadState('networkidle');
 	await expect(page.getByTestId('dms-notes')).toHaveCount(0);

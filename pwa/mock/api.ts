@@ -126,6 +126,7 @@ const OWNER_PERMISSIONS = [
 	'dms.document.trash',
 	'dms.document.purge',
 	'dms.document.retention',
+	'dms.folder.manage',
 	'dms.rule.manage',
 	'dms.master.manage',
 	'dms.tag.manage',
@@ -190,7 +191,7 @@ export function createMockApi(): MockApi {
 	let invitations = new Map<string, MockInvitation>();
 	const dms = createDmsMock();
 	const docSettings = createSettingsMock((tenantId) => dms.usedBytes(tenantId));
-	const invoice = createInvoiceMock((tenantId, id) => dms.contactName(tenantId, id));
+	const invoice = createInvoiceMock((tenantId, id) => dms.contactName(tenantId, id), (tenantId) => dms.contactsOf(tenantId));
 	const apiTokens = createTokenStore();
 	// WP-AB1: one-time codes and device tokens (same rules as the backend: S256, one attempt per code, module and tenant binding).
 	let deviceCodes = new Map<string, { userId: string; tenantId: string; module: string; deviceName: string; challenge: string; redirect: string; used: boolean }>();

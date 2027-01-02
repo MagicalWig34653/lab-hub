@@ -1474,6 +1474,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alle Dokumente als Liste - filtern, sortieren, Summen, Monatsgruppen, ab jeder Stelle lesbar (Berechtigung dms.document.read) */
+        get: operations["getDmsTable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/table/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** IDs und rev aller Treffer eines Filters fuer Massenaktionen (Berechtigung dms.document.read) */
+        get: operations["getDmsTableSelection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/bulk-revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Massenbearbeitung zuruecknehmen - je Dokument die vorherigen Werte aus dem Ergebnis (Berechtigung dms.document.update) */
+        post: operations["revertBulkDmsDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/bulk-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mehrere Dokumente aus dem Papierkorb zurueckholen (Berechtigung dms.document.trash) */
+        post: operations["restoreBulkDmsDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Originale einer Auswahl als ZIP (Berechtigung dms.document.download_original), je Dokument im Audit */
+        post: operations["downloadDmsDocumentsZip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/views": {
         parameters: {
             query?: never;
@@ -1981,6 +2066,77 @@ export interface paths {
         head?: never;
         /** Dokumenttyp aendern (Berechtigung dms.master.manage); unveraenderliche Felder (code, data_type) 422 */
         patch: operations["updateDmsType"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Arten, neuer Name von types (Berechtigung dms.document.read) */
+        get: operations["listDmsKinds"];
+        put?: never;
+        /** Art (neuer Name von types) anlegen (Berechtigung dms.master.manage); doppelter Name/Code 409 */
+        post: operations["createDmsKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kinds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Art (neuer Name von types) loeschen (Berechtigung dms.master.manage); solange etwas darauf verweist 409 */
+        delete: operations["deleteDmsKind"];
+        options?: never;
+        head?: never;
+        /** Art (neuer Name von types) aendern (Berechtigung dms.master.manage); unveraenderliche Felder (code, data_type) 422 */
+        patch: operations["updateDmsKind"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kinds/builtin/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Zeile einer eingebauten Art holen, beim ersten Mal anlegen (Berechtigung dms.document.update) */
+        post: operations["useDmsBuiltinKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kind-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anzahl der Dokumente, bei denen die erkannte Art beim Update widersprach (Berechtigung dms.document.read) */
+        get: operations["getDmsKindConflicts"];
+        put?: never;
+        post?: never;
+        /** Hinweis auf Widersprueche erledigen (Berechtigung dms.document.update); aendert keine Art */
+        delete: operations["acknowledgeDmsKindConflicts"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/tenants/{tenant}/dms/tag-groups": {
@@ -3290,6 +3446,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/invoice/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liste Kunden (Berechtigungen invoice.master.read und contact.contact.read)
+         * @description Modul invoice. Kontakte mit der Rolle Kunde, sortiert und gefiltert ueber alle; weitere Seiten mit offset. open und open_invoices brauchen invoice.payment.read (sonst 403 bzw. null). Wiederholbarer Parameter: city.
+         */
+        get: operations["listInvoiceCustomers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/invoice/items": {
         parameters: {
             query?: never;
@@ -3299,7 +3475,7 @@ export interface paths {
         };
         /**
          * Liste Artikel (Berechtigung invoice.master.read)
-         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Hoechstens 1000 Eintraege. Filter: q (Name/Nummer), active (true|false), soweit das Feld existiert.
+         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Sortierung und Filter laufen ueber alle Artikel; weitere Seiten mit offset. Wiederholbare Parameter: unit, tax_rate.
          */
         get: operations["listInvoiceItems"];
         put?: never;
@@ -3504,7 +3680,7 @@ export interface paths {
         };
         /**
          * Liste Belege (Berechtigung invoice.document.read)
-         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, hoechstens 1000 Eintraege, ohne Positionen/Zusatzkosten/Steuersummen. Filter: status (draft|final|cancelled), kind, contact_id.
+         * @description Modul invoice; bei deaktiviertem Modul 404 module_disabled. Neueste zuerst, ohne Positionen/Zusatzkosten/Steuersummen. Sortierung und Filter laufen ueber alle Belege; weitere Seiten mit offset. state, unpaid brauchen invoice.payment.read (sonst 403). Wiederholbare Parameter: kind, state, contact_id, currency.
          */
         get: operations["listInvoiceDocuments"];
         put?: never;
@@ -4584,7 +4760,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description True, wenn mehr als 1000 Eintraege zur Abfrage passen. Die Antwort enthaelt hoechstens 1000 Eintraege. */
+        InvoiceCustomer: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            city?: string | null;
+            email?: string | null;
+            vat_id?: string | null;
+            /** @description unbezahlte Rechnungen; null ohne invoice.payment.read */
+            open_invoices?: number | null;
+        };
+        /** @description je Filter eine Liste aus Wert, Anzeigename und Trefferzahl */
+        TableFacets: {
+            [key: string]: {
+                value: string;
+                label: string;
+                count: number;
+            }[];
+        };
+        /** @description True, wenn nach dieser Antwort weitere Eintraege zur Abfrage passen (ohne limit: mehr als 1000). */
         LimitedListHasMore: boolean;
         Webhook: {
             /** Format: uuid */
@@ -5009,7 +5203,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "selection_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -5144,6 +5338,15 @@ export interface components {
             received_at: string;
             /** Format: uuid */
             document_type_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Art des Dokuments (gleich document_type_id)
+             */
+            kind_id?: string | null;
+            /** @description Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte */
+            kind?: string | null;
+            /** @description Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt */
+            kind_conflict?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
             /**
@@ -5352,6 +5555,9 @@ export interface components {
             open?: string;
             source?: string;
             folder?: string;
+            subfolders?: string;
+            tagmode?: string;
+            state?: string;
         };
         DmsSavedView: {
             /** Format: uuid */
@@ -5475,6 +5681,87 @@ export interface components {
             id: string;
             rev: number;
         }[];
+        /** @description Vorherige Werte der geaenderten Felder (null = war leer) */
+        DmsBulkPrevious: {
+            /** Format: uuid */
+            kind_id?: string | null;
+            /** Format: uuid */
+            correspondent_id?: string | null;
+            /** Format: uuid */
+            folder_id?: string | null;
+            tag_ids?: string[];
+        };
+        DmsBulkSelection: {
+            /** Format: uuid */
+            id: string;
+            rev: number;
+            amount?: string | null;
+            currency?: string | null;
+        }[];
+        DmsCurrencySum: {
+            currency?: string | null;
+            sum?: string | null;
+            count: number;
+        };
+        DmsFacetValue: {
+            value?: string | null;
+            label?: string | null;
+            count: number;
+        };
+        DmsTableItem: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            rev: number;
+            status: string;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: uuid */
+            kind_id?: string | null;
+            kind?: string | null;
+            /** Format: uuid */
+            folder_id?: string | null;
+            source: string;
+            asn?: number | null;
+            tag_ids: string[];
+            has_thumbnail: boolean;
+            open_suggestions: number;
+            duplicate: boolean;
+            overdue: boolean;
+            /** @description The kind was only guessed and nobody has chosen one */
+            kind_uncertain: boolean;
+            /** @description Recognised kind that contradicts the chosen one (state kind_conflict) */
+            detected_kind?: string | null;
+            date?: string | null;
+            amount?: string | null;
+            currency?: string | null;
+            due_date?: string | null;
+            reference?: string | null;
+            /** Format: uuid */
+            correspondent_id?: string | null;
+            correspondent?: string | null;
+            snippet?: string | null;
+        };
+        DmsTablePage: {
+            items: components["schemas"]["DmsTableItem"][];
+            total: number;
+            has_more: boolean;
+            next_offset?: number | null;
+            /** @description Anzahl ohne die gesetzten Filter */
+            all: number;
+            sums: components["schemas"]["DmsCurrencySum"][];
+            groups?: {
+                /** @description JJJJ-MM, null = ohne Datum */
+                key?: string | null;
+                count: number;
+                sums: components["schemas"]["DmsCurrencySum"][];
+            }[];
+            facets?: {
+                [key: string]: components["schemas"]["DmsFacetValue"][];
+            };
+            tag_values?: components["schemas"]["DmsFacetValue"][];
+            state_values?: components["schemas"]["DmsFacetValue"][];
+        };
         DmsBulkResult: {
             /** @description Anzahl geaenderter Dokumente */
             updated: number;
@@ -5489,9 +5776,10 @@ export interface components {
                 /** @description Neue rev bei updated */
                 rev?: number;
                 code?: string;
+                previous?: components["schemas"]["DmsBulkPrevious"];
             }[];
         };
-        /** @description Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, exclusive, group_id, color, template, data_type, options). */
+        /** @description Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, counts_as, exclusive, group_id, color, template, data_type, options). */
         DmsMaster: {
             /** Format: uuid */
             id: string;
@@ -5513,6 +5801,15 @@ export interface components {
             doc_date?: string | null;
             /** Format: uuid */
             document_type_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Art (gleich document_type_id)
+             */
+            kind_id?: string | null;
+            /** @description Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte */
+            kind?: string | null;
+            /** @description Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt */
+            kind_conflict?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
             /**
@@ -5965,7 +6262,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "dms.folders.write" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -10219,7 +10516,10 @@ export interface operations {
                 filename?: string;
                 title?: string;
                 doc_date?: string;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 archive?: boolean;
                 /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
                 folder_id?: string;
@@ -10392,13 +10692,18 @@ export interface operations {
                 count?: components["parameters"]["Count"];
                 trashed?: boolean;
                 status?: "processing" | "needs_review" | "archived";
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 tag_id?: string;
                 correspondent_id?: string;
                 asn?: number;
                 q?: string;
                 kind?: components["schemas"]["DmsDocumentKind"];
                 kind_certain?: boolean;
+                /** @description true = beim Update widersprach die erkannte Art der gewaehlten */
+                kind_conflict?: boolean;
                 currency?: string;
                 amount_min?: string;
                 amount_max?: string;
@@ -10495,8 +10800,16 @@ export interface operations {
                     title?: string;
                     /** Format: date */
                     doc_date?: string | null;
-                    /** Format: uuid */
+                    /**
+                     * Format: uuid
+                     * @description Alter Name von kind_id
+                     */
                     document_type_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Art des Dokuments
+                     */
+                    kind_id?: string | null;
                     /** Format: uuid */
                     storage_path_id?: string | null;
                     /**
@@ -10552,8 +10865,16 @@ export interface operations {
             content: {
                 "application/json": {
                     documents: components["schemas"]["DmsBulkTargets"];
-                    /** Format: uuid */
+                    /**
+                     * Format: uuid
+                     * @description Alter Name von kind_id
+                     */
                     document_type_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Art des Dokuments
+                     */
+                    kind_id?: string | null;
                     /** Format: uuid */
                     correspondent_id?: string | null;
                     /**
@@ -10611,6 +10932,247 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsTable: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriff (Volltext wie dms/search) */
+                q?: string;
+                /** @description Arten (IDs, Komma) */
+                type?: string;
+                /** @description erkannte Arten (Komma) */
+                kind?: string;
+                /** @description Absender (Kontakt-IDs, Komma) */
+                corr?: string;
+                /** @description Markierungen (IDs, Komma) */
+                tags?: string;
+                /** @description all (Standard) oder any */
+                tagmode?: string;
+                /** @description Herkunft (Komma) */
+                source?: string;
+                /** @description inbox, review, duplicate, overdue, unreadable, kind_conflict (Komma) */
+                state?: string;
+                open?: string;
+                from?: string;
+                to?: string;
+                min?: string;
+                max?: string;
+                cur?: string;
+                /** @description overdue, due, week, month, none */
+                due?: string;
+                /** @description Ordner-ID oder inbox */
+                folder?: string;
+                /** @description false = ohne Unterordner */
+                subfolders?: string;
+                /** @description 1 = Papierkorb */
+                trash?: string;
+                /** @description ID eines automatischen Ordners; sein Filter gilt zusaetzlich */
+                auto?: string;
+                /** @description Unterordner des automatischen Ordners */
+                group?: string;
+                /** @description Stichtag fuer Faelligkeiten (Datum der Person) */
+                today?: string;
+                sort?: "title" | "sender" | "date" | "received" | "amount" | "due" | "folder" | "kind" | "source" | "asn" | "reference" | "relevance";
+                order?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+                facets?: boolean;
+                /** @description Monatsgruppen mitliefern (Sortierung date oder received) */
+                groups?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsTablePage"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsTableSelection: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriff (Volltext wie dms/search) */
+                q?: string;
+                /** @description Arten (IDs, Komma) */
+                type?: string;
+                /** @description erkannte Arten (Komma) */
+                kind?: string;
+                /** @description Absender (Kontakt-IDs, Komma) */
+                corr?: string;
+                /** @description Markierungen (IDs, Komma) */
+                tags?: string;
+                /** @description all (Standard) oder any */
+                tagmode?: string;
+                /** @description Herkunft (Komma) */
+                source?: string;
+                /** @description inbox, review, duplicate, overdue, unreadable, kind_conflict (Komma) */
+                state?: string;
+                open?: string;
+                from?: string;
+                to?: string;
+                min?: string;
+                max?: string;
+                cur?: string;
+                /** @description overdue, due, week, month, none */
+                due?: string;
+                /** @description Ordner-ID oder inbox */
+                folder?: string;
+                /** @description false = ohne Unterordner */
+                subfolders?: string;
+                /** @description 1 = Papierkorb */
+                trash?: string;
+                /** @description ID eines automatischen Ordners; sein Filter gilt zusaetzlich */
+                auto?: string;
+                /** @description Unterordner des automatischen Ordners */
+                group?: string;
+                /** @description Stichtag fuer Faelligkeiten (Datum der Person) */
+                today?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        items: components["schemas"]["DmsBulkSelection"];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    revertBulkDmsDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documents: {
+                        /** Format: uuid */
+                        id: string;
+                        rev: number;
+                        previous: components["schemas"]["DmsBulkPrevious"];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsBulkResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    restoreBulkDmsDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documents: components["schemas"]["DmsBulkTargets"];
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsBulkResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    downloadDmsDocumentsZip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description ZIP-Datei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };
@@ -11664,6 +12226,206 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listDmsKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eintraege */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
+                        items: components["schemas"]["DmsMaster"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDmsKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsMasterInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMaster"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["DmsMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    updateDmsKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["DmsMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsMasterInput"];
+            };
+        };
+        responses: {
+            /** @description Aktualisiert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMaster"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    useDmsBuiltinKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                kind: components["schemas"]["DmsDocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Art */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMaster"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsKindConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Anzahl */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    acknowledgeDmsKindConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erledigt */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     listDmsTagGroups: {
         parameters: {
             query?: never;
@@ -12157,7 +12919,10 @@ export interface operations {
                 /** @description false schaltet den Tippfehler-Fallback ab */
                 fuzzy?: boolean;
                 facets?: boolean;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
                 /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
@@ -12217,7 +12982,10 @@ export interface operations {
                 q?: string;
                 /** @description false schaltet den Tippfehler-Fallback ab */
                 fuzzy?: boolean;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
                 /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
@@ -13042,7 +13810,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "dms.folders.write" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat
@@ -13270,7 +14038,10 @@ export interface operations {
                 filename?: string;
                 title?: string;
                 doc_date?: string;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 archive?: boolean;
                 /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
                 folder_id?: string;
@@ -14643,9 +15414,69 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listInvoiceCustomers: {
+        parameters: {
+            query?: {
+                /** @description Teil von Name, E-Mail, USt-IdNr. oder Ort */
+                q?: string;
+                city?: string[];
+                /** @description nur mit unbezahlten Rechnungen */
+                open?: boolean;
+                sort?: "name" | "city" | "email" | "open";
+                order?: "asc" | "desc";
+                limit?: number;
+                /** @description next_offset der vorigen Antwort */
+                offset?: number;
+                /** @description true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter */
+                facets?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kunden */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
+                        /** @description Treffer ueber alle Seiten */
+                        total: number;
+                        next_offset?: number;
+                        facets?: components["schemas"]["TableFacets"];
+                        items: components["schemas"]["InvoiceCustomer"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
     listInvoiceItems: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Teil von Name, Nummer oder Beschreibung */
+                q?: string;
+                active?: boolean;
+                unit?: string[];
+                tax_rate?: string[];
+                sort?: "name" | "sku" | "unit" | "price" | "tax";
+                order?: "asc" | "desc";
+                limit?: number;
+                /** @description next_offset der vorigen Antwort */
+                offset?: number;
+                /** @description true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter */
+                facets?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
@@ -14663,6 +15494,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         has_more: components["schemas"]["LimitedListHasMore"];
+                        /** @description Treffer ueber alle Seiten */
+                        total: number;
+                        next_offset?: number;
+                        facets?: components["schemas"]["TableFacets"];
                         items: components["schemas"]["InvoiceItem"][];
                     };
                 };
@@ -15063,8 +15898,26 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "draft" | "final" | "cancelled";
-                kind?: "quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note";
-                contact_id?: string;
+                kind?: ("quote" | "order_confirmation" | "delivery_note" | "invoice" | "credit_note")[];
+                state?: ("draft" | "open" | "overdue" | "paid" | "cancelled" | "final")[];
+                contact_id?: string[];
+                currency?: string[];
+                /** @description Teil von Nummer, Kunde oder Text */
+                q?: string;
+                unpaid?: "open" | "overdue" | "due_soon";
+                from?: string;
+                to?: string;
+                /** @description kleinster Bruttobetrag */
+                min?: string;
+                /** @description groesster Bruttobetrag */
+                max?: string;
+                sort?: "created" | "date" | "number" | "kind" | "customer" | "total" | "state" | "due";
+                order?: "asc" | "desc";
+                limit?: number;
+                /** @description next_offset der vorigen Antwort */
+                offset?: number;
+                /** @description true: Trefferzahl je Filterwert mitliefern; ein Wert zaehlt ohne den eigenen Filter */
+                facets?: boolean;
             };
             header?: never;
             path: {
@@ -15083,6 +15936,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         has_more: components["schemas"]["LimitedListHasMore"];
+                        /** @description Treffer ueber alle Seiten */
+                        total: number;
+                        next_offset?: number;
+                        facets?: components["schemas"]["TableFacets"];
                         items: components["schemas"]["InvoiceDocument"][];
                     };
                 };

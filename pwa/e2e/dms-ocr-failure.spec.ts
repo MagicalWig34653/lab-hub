@@ -76,7 +76,7 @@ test('H17: final OCR failure is visible and restartable, the retry stays consist
 	await login(page, context);
 
 	// Tenant and module are set up; the overview is empty.
-	await page.goto('/dms');
+	await page.goto('/dms?add=1');
 	await expect(page.getByTestId('dms-empty')).toBeVisible();
 
 	// ---- A. Regular final failure (handler: permanent) -------------------------------------------------------------
@@ -90,7 +90,7 @@ test('H17: final OCR failure is visible and restartable, the retry stays consist
 
 	// Detail page: banner with the error code and the retry button; retry runs through the worker and fails again (consistent repeat).
 	await page.goto('/dms');
-	await page.getByTestId('dms-row').first().getByRole('link').first().click();
+	await page.getByTestId('dms-row').first().getByRole('link').first().dblclick();
 	await expect(page.getByTestId('dms-quarantine-banner')).toContainText('input_invalid');
 	await page.getByTestId('dms-processing-retry').click();
 	await expect(page.getByTestId('dms-quarantine-banner')).toContainText('input_invalid', { timeout: 60_000 });
@@ -102,7 +102,7 @@ test('H17: final OCR failure is visible and restartable, the retry stays consist
 
 	// ---- B. Crash-loop quarantine of the job (core path, lease expired maxAttempts times) --------------------------------
 	// No worker is running: the job of the second document stays queued. Controlled time: lease already expired, attempts = maxAttempts (3).
-	await page.goto('/dms');
+	await page.goto('/dms?add=1');
 	const pdfB = textPdf(['Absturzschleife Quartalsabrechnung Wasserzaehler', 'Rechnungsnummer 2026-0815 Herbstmesse Bremen']);
 	await page.getByTestId('dms-file-input').setInputFiles({ name: 'absturz.pdf', mimeType: 'application/pdf', buffer: pdfB });
 	await expect(page.getByTestId('dms-upload-item').first()).toHaveAttribute('data-state', /processing|done/, { timeout: 30_000 });

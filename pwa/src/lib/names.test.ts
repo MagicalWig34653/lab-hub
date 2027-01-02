@@ -19,7 +19,7 @@ describe('WP-ST6 product and module names', () => {
 		expect(dmsManifest.key).toBe('dms');
 		expect(dmsManifest.routePrefix).toBe('/dms');
 		for (const messages of [dmsManifest.messages.de, dmsManifest.messages.en]) {
-			expect([messages['nav.dms'], messages['dms.title'], messages['dms.nav.group.documents']]).toEqual(['docs', 'docs', 'docs']);
+			expect([messages['nav.dms'], messages['dms.nav.group.documents']]).toEqual(['docs', 'docs']);
 		}
 	});
 });

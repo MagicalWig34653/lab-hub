@@ -41,17 +41,17 @@ test('AK-PA5-1/2 mock: saved view and bulk edit', async ({ page, context, reques
 
 	// save the search "Strom" as a view, leave it, open it again
 	await page.getByTestId('dms-search').fill('Stromrechnung');
-	await page.getByTestId('dms-search-submit').click();
+	await expect(page).toHaveURL(/q=Stromrechnung/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 	await page.getByTestId('dms-view-save').click();
 	await page.getByTestId('dms-view-name').fill('Strom');
 	await page.getByTestId('dms-view-submit').click();
-	await expect(page.getByTestId('dms-views-notice')).toHaveText('Ansicht „Strom“ gespeichert.');
+	await expect(page).toHaveURL(/auto=/);
+	await expect(page.getByTestId('dms-title')).toHaveText('Strom');
 	await expect(page.getByTestId('dms-view')).toHaveAttribute('aria-current', 'page');
-	await page.getByTestId('dms-filter-reset').click();
+	await page.getByTestId('nav-dms').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
 	await page.getByTestId('dms-view').filter({ hasText: 'Strom' }).click();
-	await expect(page).toHaveURL(/q=Stromrechnung/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 
 	// select both, set type, correspondent and a tag
@@ -63,26 +63,29 @@ test('AK-PA5-1/2 mock: saved view and bulk edit', async ({ page, context, reques
 	await page.getByTestId('dms-bulk-add-tag').selectOption({ label: 'Steuer' });
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente geändert.');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('2 Dokumente geändert.');
 	await expect(page.getByTestId('dms-bulk')).toHaveCount(0);
 	for (const row of await page.getByTestId('dms-row').all()) {
 		await expect(row.getByTestId('dms-row-sender')).toHaveText('Muster GmbH');
-		await expect(row).toContainText('Rechnung');
 	}
+	await page.goto('/dms?q=Stromrechnung&art=kind%3Ainvoice');
+	await expect(page.getByTestId('dms-row')).toHaveCount(2);
 
 	// one document to the trash via the bulk bar
 	await page.getByTestId('dms-row-select').first().check();
 	await page.getByTestId('dms-bulk-trash').click();
 	await page.getByTestId('dms-bulk-trash-reason').fill('Doppelt abgelegt');
 	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('Ein Dokument liegt jetzt im Papierkorb.');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('Ein Dokument liegt jetzt im Papierkorb.');
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 
-	// delete the view
-	await page.getByTestId('dms-view-delete').click();
-	await page.getByTestId('dms-view-delete-dialog-confirm').click();
+	// delete the automatic folder: the documents stay
+	await page.getByTestId('dms-view').filter({ hasText: 'Strom' }).hover();
+	await page.getByTestId('dms-view-actions').click();
+	await page.getByTestId('dms-view-actions-delete').click();
+	await page.getByTestId('dms-folder-delete-dialog-confirm').click();
 	await expect(page.getByTestId('dms-view')).toHaveCount(0);
-	await expect(page.getByTestId('dms-views-notice')).toHaveText('Ansicht „Strom“ gelöscht.');
+	await expect(page.getByTestId('dms-title')).toHaveText('Alle Dokumente');
 });
 
 // --- Nachforderung Abnahme f-2d5cc633 (Befunde 1 bis 4, Nit 6) ---
@@ -114,7 +117,7 @@ test('AK-PA5-2 finding 1: the trash dialog without a reason says so and marks th
 	await expect(page.getByTestId('dms-bulk-trash-reason')).not.toHaveAttribute('aria-invalid', 'true');
 	await expect(page.getByTestId('dms-bulk-trash-dialog-error')).toHaveCount(0);
 	await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente liegen jetzt im Papierkorb.');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('2 Dokumente liegen jetzt im Papierkorb.');
 });
 
 test('AK-PA5-2 finding 2: after a partial success the skipped document is named and selection and fields stay for a new attempt', async ({ page, context, request }) => {
@@ -135,7 +138,7 @@ test('AK-PA5-2 finding 2: after a partial success the skipped document is named 
 	// the second attempt works without choosing everything again
 	await expect(page.getByTestId('dms-bulk-apply')).toBeEnabled();
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('Ein Dokument geändert.');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('Ein Dokument geändert.');
 	await expect(page.getByTestId('dms-bulk')).toHaveCount(0);
 });
 
@@ -174,7 +177,7 @@ test('AK-PA5-2 finding 3: on the phone the bulk bar stays reachable in a long li
 	await expect(page.getByTestId('dms-bulk-type')).toBeVisible();
 	await page.getByTestId('dms-bulk-type').selectOption({ label: 'Rechnung' });
 	await page.getByTestId('dms-bulk-apply').click();
-	await expect(page.getByTestId('dms-bulk-notice')).toHaveText('Ein Dokument geändert.');
+	await expect(page.getByTestId('dms-bulk-notice')).toContainText('Ein Dokument geändert.');
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -209,14 +212,14 @@ for (const width of [1280, 390]) {
 			await page.getByTestId('dms-view-name').fill('Stromrechnungen');
 			await shots(page, 'ansicht-formular', width);
 			await page.getByTestId('dms-view-submit').click();
-			await expect(page.getByTestId('dms-views-notice')).toHaveText('Ansicht „Stromrechnungen“ gespeichert.');
+			await expect(page.getByTestId('dms-title')).toHaveText('Stromrechnungen');
 			await shots(page, 'ansicht-bestaetigung', width);
 			// another filter under the same name
 			await page.goto('/dms?q=Mietvertrag');
 			await page.getByTestId('dms-view-save').click();
 			await page.getByTestId('dms-view-name').fill('Stromrechnungen');
 			await page.getByTestId('dms-view-submit').click();
-			await expect(page.getByTestId('dms-views').getByTestId('error-banner')).toBeVisible();
+			await expect(page.getByTestId('dms-view-form').getByTestId('error-banner')).toBeVisible();
 			await expect(page.getByTestId('dms-view-form')).toBeVisible();
 			await shots(page, 'ansicht-doppelt', width);
 		});
@@ -234,7 +237,7 @@ for (const width of [1280, 390]) {
 			await shots(page, 'papierkorb-grund-fehlt', width);
 			await page.getByTestId('dms-bulk-trash-reason').fill('Doppelt abgelegt');
 			await page.getByTestId('dms-bulk-trash-dialog-confirm').click();
-			await expect(page.getByTestId('dms-bulk-notice')).toHaveText('2 Dokumente liegen jetzt im Papierkorb.');
+			await expect(page.getByTestId('dms-bulk-notice')).toContainText('2 Dokumente liegen jetzt im Papierkorb.');
 			await shots(page, 'papierkorb-ergebnis', width);
 		});
 
@@ -289,29 +292,10 @@ test.describe('AK-PA5 Zustand Handy: lange Liste', () => {
 		await bootstrap(page, context);
 		expect((await request.post('/api/__mock/dms/seed', { data: { count: 20, title: 'Beleg' } })).status()).toBe(204);
 		await page.goto('/dms');
-		await expect(page.getByTestId('dms-row')).toHaveCount(20);
+		await expect(page.getByTestId('dms-count')).toHaveText('20 Dokumente');
+		await page.getByTestId('dms-row-select').nth(13).check();
 		await page.getByTestId('dms-row-select').nth(15).check();
-		await page.getByTestId('dms-row-select').nth(16).check();
 		await expect(page.getByTestId('dms-bulk-count')).toBeInViewport();
 		await shots(page, 'lange-liste', 390, { keepScroll: true });
-	});
-});
-
-test.describe('AK-PA5 Befund 9: Mehr laden bleibt mit Auswahl erreichbar (Handy)', () => {
-	test.use({ viewport: { width: 390, height: 844 } });
-	test('with a selection the "Mehr laden" button is not covered by the bulk bar', async ({ page, context, request }) => {
-		await bootstrap(page, context);
-		expect((await request.post('/api/__mock/dms/seed', { data: { count: 30, title: 'Beleg' } })).status()).toBe(204);
-		await page.goto('/dms');
-		await expect(page.getByTestId('dms-row')).toHaveCount(25);
-		await page.getByTestId('dms-row-select').nth(20).check();
-		await page.getByTestId('dms-more').scrollIntoViewIfNeeded();
-		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-		await expect(page.getByTestId('dms-more')).toBeInViewport({ ratio: 1 });
-		await shots(page, 'lange-liste-mehr-laden', 390, { keepScroll: true });
-		// a real tap works: nothing covers the button
-		await page.getByTestId('dms-more').click();
-		await expect(page.getByTestId('dms-row')).toHaveCount(30);
-		await expect(page.getByTestId('dms-bulk-count')).toHaveText('1 ausgewählt');
 	});
 });

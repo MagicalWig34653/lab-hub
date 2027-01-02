@@ -14,6 +14,10 @@ struct DMSSearchHit: Content, Sendable {
     let title: String
     let doc_date: String?
     let document_type_id: UUID?
+    /// Card C7552498: the new name of `document_type_id`.
+    let kind_id: UUID?
+    let kind: String?
+    let kind_conflict: String?
     let storage_path_id: UUID?
     let folder_id: UUID?
     let correspondent_id: UUID?
@@ -114,7 +118,7 @@ enum DMSSearch {
             guard let id = UUID(uuidString: s) else { throw DMSError.invalid(name) }
             return id
         }
-        p.typeID = try uuid("document_type_id")
+        p.typeID = try DMSKinds.merged(try uuid("kind_id"), try uuid("document_type_id"))
         p.storagePathID = try uuid("storage_path_id")
         p.correspondentID = try uuid("correspondent_id")
         if let s: String = req.query["tag_id"] {
@@ -220,7 +224,8 @@ enum DMSSearch {
             let rows = try await s.raw("""
                 WITH hits AS (\(hits)),
                 \(pageSQL)
-                SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id, d.folder_id,
+                SELECT d.id, d.title, d.doc_date::text AS doc_date, d.document_type_id, d.storage_path_id, d.folder_id, d.kind_conflict,
+                  (SELECT ot.counts_as FROM dms_document_types ot WHERE ot.tenant_id = d.tenant_id AND ot.id = d.document_type_id) AS counts_as,
                   (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
                      AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
                   d.asn, d.status, d.created_at, d.rev, d.source,
@@ -237,14 +242,16 @@ enum DMSSearch {
             let hitsOut = try rows.map { r -> DMSSearchHit in
                 let id = try r.decode(column: "id", as: UUID.self)
                 scoreText[id] = try r.decode(column: "score_text", as: String.self)
+                let extraction = try DMSDocuments.extractionSummary(r)
                 return DMSSearchHit(
                     id: id, title: try r.decode(column: "title", as: String.self), doc_date: try r.decode(column: "doc_date", as: String?.self),
-                    document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
+                    document_type_id: try r.decode(column: "document_type_id", as: UUID?.self), kind_id: try r.decode(column: "document_type_id", as: UUID?.self),
+                    kind: try DMSDocuments.shownKind(r, detected: extraction?.kind), kind_conflict: try r.decode(column: "kind_conflict", as: String?.self), storage_path_id: try r.decode(column: "storage_path_id", as: UUID?.self),
                     folder_id: try r.decode(column: "folder_id", as: UUID?.self), correspondent_id: try r.decode(column: "correspondent_id", as: UUID?.self), asn: try r.decode(column: "asn", as: Int64?.self),
                     status: try r.decode(column: "status", as: String.self), created_at: iso(try r.decode(column: "created_at", as: Date.self)),
                     rev: Int(try r.decode(column: "rev", as: Int32.self)), score: try r.decode(column: "score", as: Double.self), snippet: try r.decode(column: "snippet", as: String?.self),
                     source: try r.decode(column: "source", as: String.self), open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self),
-                    extraction: try DMSDocuments.extractionSummary(r))
+                    extraction: extraction)
             }
             let page = HubPage(fetched: hitsOut, limit: p.page.limit, cursorOf: { PageCursor(createdAt: scoreText[$0.id] ?? "0", id: $0.id) })
 
