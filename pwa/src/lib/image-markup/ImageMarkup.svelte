@@ -17,7 +17,6 @@
 </script>
 
 <script lang="ts">
-	import { tick } from 'svelte';
 	import { boxOf, cornerPoint, CORNERS, counts, MIN_CROP, moveCorner, paint, type Corner, type Mark, type Markup, type Point, type Tool } from './markup';
 
 	/**
@@ -131,6 +130,9 @@
 	// --- keyboard: the arrow keys move a cross, Enter begins and ends ---
 	let cursor = $state.raw<Point | null>(null);
 	let cross = $state<HTMLElement | null>(null);
+	$effect(() => {
+		if (cursor) cross?.scrollIntoView({ block: 'nearest' });
+	});
 	const STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 	function moved(from: Point, event: KeyboardEvent): Point | null {
 		const step = STEPS[event.key];
@@ -150,7 +152,6 @@
 			event.preventDefault();
 			cursor = next;
 			go(next);
-			void tick().then(() => cross?.scrollIntoView({ block: 'nearest' }));
 		} else if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
 			cursor = here;
