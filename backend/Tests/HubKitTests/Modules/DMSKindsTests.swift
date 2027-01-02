@@ -66,7 +66,7 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         _ = try await document(w, "pay", type: t("Lohnabrechnung"), detected: "other")
         _ = try await document(w, "notype", detected: "reminder")
         // A filed credit note lies with the outgoing invoices and stays a credit note.
-        _ = try await document(w, "credit", type: t("Rechnungen"), detected: "credit_note")
+        let credit = try await document(w, "credit", type: t("Rechnungen"), detected: "credit_note")
         let before = try await scalar(Self.state, as: String.self)
 
         // Back to the schema before the update, then the migration runs on this stock.
@@ -94,6 +94,8 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         try await aEq(try await titles(w, "kind_conflict=true"), ["clash"])
 
         try await aEq(try await titles(w, "kind=credit_note"), ["credit"])
+        let shown = try await call(app2, .GET, api(w) + "/documents/\(credit)", token: w.alice.token)
+        XCTAssertEqual(shown.json["kind"] as? String, "credit_note", "the answer names the same kind the filter uses")
 
         // Acknowledging ends the notice, nothing else changes.
         r = try await call(app1, .DELETE, api(w) + "/kind-conflicts", token: w.alice.token)

@@ -54,7 +54,10 @@ enum DMSDocuments {
             open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self))
         out.extraction = try extractionSummary(r)
         out.kind_id = out.document_type_id
-        out.kind = try r.decode(column: "counts_as", as: String?.self) ?? out.extraction?.kind
+        // Same rule as `DMSKinds.effective`: a credit note filed with the invoices stays a credit note.
+        let countsAs = try r.decode(column: "counts_as", as: String?.self)
+        let keepsDetected = countsAs == "invoice" && out.extraction?.kind == "credit_note"
+        out.kind = keepsDetected ? out.extraction?.kind : countsAs ?? out.extraction?.kind
         out.kind_conflict = try r.decode(column: "kind_conflict", as: String?.self)
         return out
     }
