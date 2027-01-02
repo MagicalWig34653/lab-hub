@@ -220,7 +220,7 @@
 		{#if isOpen(job) && job.state !== 'uploading'}
 			<!-- apart from the page commands: cancelling throws the pages away -->
 			<div class="mt-6 flex justify-end border-t pt-3">
-				<Button type="button" variant="ghost" class="text-destructive hover:text-destructive" disabled={busy || !actions?.cancel} onclick={() => (confirmCancel = true)} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
+				<Button type="button" variant="ghost" class="text-destructive" disabled={busy || !actions?.cancel} onclick={() => (confirmCancel = true)} data-testid="scan-cancel">{tx('dms.scan.cancel')}</Button>
 			</div>
 		{/if}
 	</section>

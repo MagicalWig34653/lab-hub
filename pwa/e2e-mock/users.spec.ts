@@ -271,8 +271,22 @@ test('refusals and failures name their reason', async ({ page, browser }) => {
 
 	await page.goto('/settings/users');
 	await act(page, 'Paula Muster', 'block');
-	await page.getByTestId('user-dialog-confirm').click();
+	// A red button keeps its warning colour under the pointer (card 6B529634).
+	const confirm = page.getByTestId('user-dialog-confirm');
+	const colour = () => confirm.evaluate((el) => getComputedStyle(el).color);
+	for (const mode of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: mode });
+		await page.mouse.move(0, 0);
+		await page.waitForTimeout(400);
+		const resting = await colour();
+		await confirm.hover();
+		await page.waitForTimeout(400);
+		expect.soft(await colour(), `hover, ${mode}`).toBe(resting);
+	}
+	await page.emulateMedia({ colorScheme: 'light' });
+	await confirm.click();
 	await expect(page.getByTestId('user-dialog-error')).toContainText('letzte Inhaber einer Firma');
+	await expect(page.getByTestId('user-dialog-error')).toContainText('Das kann nur diese Person selbst unter „Mitglieder“ ändern. Hat sie ihr Gerät verloren, nutze „Überall abmelden“ oder einen neuen Anmelde-Link.');
 	await pictures(page, '13-letzter-inhaber');
 	await page.getByTestId('user-dialog-cancel').click();
 

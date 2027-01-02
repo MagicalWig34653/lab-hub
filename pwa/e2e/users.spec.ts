@@ -122,6 +122,7 @@ test('the operator adds Paula, she founds her own company and invites him with h
 	await lino.getByTestId('user-actions-block').click();
 	await lino.getByTestId('user-dialog-confirm').click();
 	await expect(lino.getByTestId('user-dialog-error')).toContainText('der letzte Inhaber von Muster Werkstatt');
+	await expect(lino.getByTestId('user-dialog-error')).toContainText('Das kann nur diese Person selbst unter „Mitglieder“ ändern.');
 	await shot(lino, '7-letzter-inhaber-bleibt');
 	await lino.getByTestId('user-dialog-cancel').click();
 

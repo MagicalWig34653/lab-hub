@@ -128,7 +128,7 @@ public enum ProblemCatalog {
         "last_owner": "Der letzte Owner eines Mandanten kann nicht herabgestuft oder entfernt werden.",
         "last_operator": "Mindestens ein Betreiber muss bleiben.",
         "own_account": "Das eigene Konto lässt sich hier nicht sperren, löschen oder herabstufen.",
-        "user_last_owner": "Diese Person ist der einzige Inhaber einer Firma. Zuerst muss dort jemand anderes Inhaber werden.",
+        "user_last_owner": "Diese Person ist der einzige Inhaber einer Firma. Zuerst muss dort jemand anderes Inhaber werden. Das kann nur diese Person selbst unter „Mitglieder“ ändern.",
         "account_pending": "Diese Person hat ihre Anmeldung noch nicht eingerichtet.",
         "account_disabled": "Dieses Konto ist gesperrt. Zuerst muss es entsperrt werden.",
         "already_member": "Dieses Konto gehört schon zur Firma.",
