@@ -29,6 +29,8 @@ interface Source {
 	last_status: 'ok' | 'error' | null;
 	last_error: string | null;
 	last_stats: Record<string, number> | null;
+	/** A rule was saved and its first run is still to come. */
+	ruleWaiting: boolean;
 	created_at: string;
 	updated_at: string;
 }
@@ -50,10 +52,16 @@ function publicSource(s: Source) {
 		last_status: s.last_status,
 		last_error: s.last_error,
 		last_stats: s.last_stats,
+		rule_waiting: s.ruleWaiting,
 		created_at: s.created_at,
 		updated_at: s.updated_at
 	};
 }
+
+const waits = (body: Record<string, unknown>) => {
+	const rule = (body.config as { body_rule?: { conditions: unknown[] } | null }).body_rule;
+	return !!rule?.conditions.length && body.include_existing_mails !== true;
+};
 
 /** Error code a mail source or a folder source runs into with its current configuration, or null. */
 function failure(s: Source): string | null {
@@ -143,6 +151,7 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 			last_status: null,
 			last_error: null,
 			last_stats: null,
+			ruleWaiting: waits(body),
 			created_at: now,
 			updated_at: now
 		};
@@ -200,7 +209,11 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 			}
 			if ('enabled' in body && typeof body.enabled !== 'boolean') return validation('enabled', 'invalid');
 			if (typeof body.name === 'string') s.name = body.name.trim();
-			if ('config' in body) s.config = normalize(s.kind, body.config as Record<string, unknown>);
+			if ('config' in body) {
+				const before = JSON.stringify(s.config.body_rule);
+				s.config = normalize(s.kind, body.config as Record<string, unknown>);
+				if (body.include_existing_mails === true || JSON.stringify(s.config.body_rule) !== before) s.ruleWaiting = waits(body);
+			}
 			if (typeof body.enabled === 'boolean') s.enabled = body.enabled;
 			s.updated_at = new Date().toISOString();
 			return ctx.send(200, publicSource(s)), true;
@@ -220,6 +233,7 @@ export function handleSources(d: TenantData, ctx: DmsContext): boolean {
 		s.last_run_at = new Date().toISOString();
 		s.last_status = code ? 'error' : 'ok';
 		s.last_error = code;
+		if (!code) s.ruleWaiting = false;
 		s.last_stats = code ? null : s.kind === 'mail' ? { messages: 3, ingested: 2, duplicates: 1, skipped: 0, failed: 0 } : { files: 1, ingested: 1, duplicates: 0, waiting: 0, failed: 0 };
 		return ctx.send(202, publicSource(s)), true;
 	}

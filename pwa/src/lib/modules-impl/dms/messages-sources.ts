@@ -305,7 +305,8 @@ export const sourcesDe: Record<string, string> = {
 	'dms.mailbox.problem.noDate': 'Bitte ein Datum bei „Nur Mails ab“ wählen.',
 	'dms.mailbox.problem.noTarget': 'Bitte einen Zielordner zum Verschieben wählen.',
 	'dms.mailbox.fieldError.folderTwice': 'Ein Ordner steht doppelt in der Liste.',
-	'dms.mailbox.fieldError.condition': 'Eine Bedingung ist leer oder zu lang.'
+	'dms.mailbox.fieldError.condition': 'Eine Bedingung ist leer oder zu lang.',
+	'dms.sources.rule.waiting': 'Der erste Abruf steht noch aus. Mails, die bis dahin schon passen, bleiben draußen.'
 };
 
 export const sourcesEn: Record<string, string> = {
@@ -614,5 +615,6 @@ export const sourcesEn: Record<string, string> = {
 	'dms.mailbox.problem.noDate': 'Please choose a date for “Only mails from”.',
 	'dms.mailbox.problem.noTarget': 'Please choose a folder to move to.',
 	'dms.mailbox.fieldError.folderTwice': 'A folder is in the list twice.',
-	'dms.mailbox.fieldError.condition': 'A condition is empty or too long.'
+	'dms.mailbox.fieldError.condition': 'A condition is empty or too long.',
+	'dms.sources.rule.waiting': 'The first fetch is still to come. Mails that match by then stay out.'
 };

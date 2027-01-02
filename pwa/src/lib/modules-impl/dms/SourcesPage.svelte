@@ -157,6 +157,7 @@
 								<ServerPath label={tx('dms.serverPath.consume')} path={folderPath(source)} />
 							{:else}
 								<p class="text-muted-foreground text-xs break-all" data-testid="source-summary">{tx('dms.mailbox.userOn', { user: mailboxFromSource(source).username, host: mailboxFromSource(source).host })}</p>
+								{#if source.rule_waiting}<p class="mt-1 text-sm" data-testid="source-rule-waiting">{tx('dms.sources.rule.waiting')}</p>{/if}
 							{/if}
 							<p class="mt-1 text-sm" data-testid="source-enabled-state">{tx(source.enabled ? 'dms.sources.enabled' : 'dms.sources.disabled')}</p>
 						</div>
