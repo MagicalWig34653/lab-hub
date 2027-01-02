@@ -35,7 +35,7 @@ enum DMSAutoFolders {
         case "year": return "to_char(\(date), 'YYYY')"
         case "month": return "to_char(\(date), 'YYYY-MM')"
         case "type": return "d.document_type_id::text"
-        case "kind": return "x.kind"
+        case "kind": return DMSKinds.effective
         default: return """
             (SELECT l.to_id::text FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
                AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1)

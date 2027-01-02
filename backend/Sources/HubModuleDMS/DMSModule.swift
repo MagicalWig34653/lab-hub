@@ -66,7 +66,7 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.settings.read", roles: [.accountant]), PermissionDefinition("dms.settings.manage")] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
     }
 
-    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CreateDMSFolders(), CreateDMSContactSuggestionErasure(), CreateDMSMailBodyRules(), CorrectDMSFilingKind(), CreateDMSRuleSuggestionErasure()] }
+    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CreateDMSFolders(), CreateDMSContactSuggestionErasure(), CreateDMSMailBodyRules(), CorrectDMSFilingKind(), CreateDMSKinds(), CreateDMSRuleSuggestionErasure()] }
     /// WP-H12 (Codex-Befund 10): Ein abgeschaltetes DMS beendet die Job-Kette jeder Quelle (die Läufe enden ohne Folgejob). Beim Wiedereinschalten wird die
     /// Kette für jede aktive Quelle neu angestoßen; `DMSSources.schedule` legt nur dann einen Job an, wenn kein queued/running Job existiert (idempotent).
     public func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {
@@ -101,11 +101,16 @@ public struct DMSModule: HubModule {
                 guard ["processing", "needs_review", "archived"].contains(status) else { throw DMSError.invalid("status") }
                 filter.status = status
             }
-            for (name, keyPath) in [("document_type_id", \DMSDocuments.Filter.typeID), ("tag_id", \.tagID), ("correspondent_id", \.correspondentID)] {
+            for (name, keyPath) in [("tag_id", \DMSDocuments.Filter.tagID), ("correspondent_id", \.correspondentID)] {
                 if let raw: String = req.query[name] {
                     guard let id = UUID(uuidString: raw) else { throw DMSError.invalid(name) }
                     filter[keyPath: keyPath] = id
                 }
+            }
+            filter.typeID = try DMSKinds.queryID(req)
+            if let raw: String = req.query["kind_conflict"] {
+                guard raw == "true" || raw == "false" else { throw DMSError.invalid("kind_conflict") }
+                filter.kindConflict = raw == "true"
             }
             if let raw: String = req.query["asn"] {
                 guard let asn = Int64(raw), asn > 0 else { throw DMSError.invalid("asn") }
@@ -296,7 +301,26 @@ public struct DMSModule: HubModule {
         }
 
         // Stammdaten: Lesen mit dms.document.read, Ändern mit dms.tag.manage bzw. dms.master.manage
-        for spec in DMSMasterSpec.all {
+        routes.on(.POST, "kinds", "builtin", ":kind", permission: "dms.document.update") { req in
+            guard let kind = req.parameters.get("kind").flatMap(DocumentKind.init(rawValue:)) else { throw DMSError.invalid("kind") }
+            let tenant = try req.requireTenant().tenantID, actor = try req.requireAuth().user.id, requestID = req.requestId
+            let row = try await dmsTransaction(req.db) { _, s in
+                let id = try await DMSKinds.ensure(kind, tenant: tenant, actor: actor, requestID: requestID, on: s)
+                return try await DMSMasterSpec.all.first { $0.segment == "types" }!.row(id, tenant: tenant, on: s)
+            }
+            guard let row else { throw DMSError.notFound }
+            return DMSMasterSpec.jsonResponse(row, status: .ok)
+        }
+        routes.on(.GET, "kind-conflicts", permission: "dms.document.read") { req in
+            try dmsJSON(try await DMSKinds.conflicts(tenant: try req.requireTenant().tenantID, on: try sql(req.db)))
+        }
+        routes.on(.DELETE, "kind-conflicts", permission: "dms.document.update") { req in
+            try await DMSKinds.acknowledge(tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db)
+            return Response(status: .noContent)
+        }
+
+        // Card C7552498: `kinds` is the new name of `types`, both work during the transition.
+        for spec in DMSMasterSpec.all + DMSMasterSpec.all.filter({ $0.segment == "types" }).map({ $0.renamed("kinds") }) {
             routes.on(.GET, PathComponent(stringLiteral: spec.segment), permission: "dms.document.read") { req in
                 try await spec.list(tenant: try req.requireTenant().tenantID, on: try sql(req.db))
             }

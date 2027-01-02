@@ -4,7 +4,7 @@
 	import { KIND_LABEL } from './overview';
 
 	/** Badge for the document kind of the extractor. An uncertain kind (score below the certainty threshold) gets a "?" and a spoken hint. */
-	let { kind, certain = true }: { kind: DmsDocumentKind; certain?: boolean } = $props();
+	let { kind, certain = true, label }: { kind?: DmsDocumentKind; certain?: boolean; /** Name of the chosen kind; without it the detected one shows. */ label?: string } = $props();
 </script>
 
 <span
@@ -12,5 +12,5 @@
 	data-testid="kind-badge"
 	data-kind={kind}
 >
-	{tx(KIND_LABEL[kind])}{#if !certain}<span aria-hidden="true">?</span><span class="sr-only"> ({tx('dms.kind.uncertain')})</span>{/if}
+	{label ?? (kind ? tx(KIND_LABEL[kind]) : '')}{#if !label && !certain}<span aria-hidden="true">?</span><span class="sr-only"> ({tx('dms.kind.uncertain')})</span>{/if}
 </span>

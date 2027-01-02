@@ -1983,6 +1983,77 @@ export interface paths {
         patch: operations["updateDmsType"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Arten, neuer Name von types (Berechtigung dms.document.read) */
+        get: operations["listDmsKinds"];
+        put?: never;
+        /** Art (neuer Name von types) anlegen (Berechtigung dms.master.manage); doppelter Name/Code 409 */
+        post: operations["createDmsKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kinds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Art (neuer Name von types) loeschen (Berechtigung dms.master.manage); solange etwas darauf verweist 409 */
+        delete: operations["deleteDmsKind"];
+        options?: never;
+        head?: never;
+        /** Art (neuer Name von types) aendern (Berechtigung dms.master.manage); unveraenderliche Felder (code, data_type) 422 */
+        patch: operations["updateDmsKind"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kinds/builtin/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Zeile einer eingebauten Art holen, beim ersten Mal anlegen (Berechtigung dms.document.update) */
+        post: operations["useDmsBuiltinKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/kind-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anzahl der Dokumente, bei denen die erkannte Art beim Update widersprach (Berechtigung dms.document.read) */
+        get: operations["getDmsKindConflicts"];
+        put?: never;
+        post?: never;
+        /** Hinweis auf Widersprueche erledigen (Berechtigung dms.document.update); aendert keine Art */
+        delete: operations["acknowledgeDmsKindConflicts"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/tag-groups": {
         parameters: {
             query?: never;
@@ -5144,6 +5215,15 @@ export interface components {
             received_at: string;
             /** Format: uuid */
             document_type_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Art des Dokuments (gleich document_type_id)
+             */
+            kind_id?: string | null;
+            /** @description Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte */
+            kind?: string | null;
+            /** @description Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt */
+            kind_conflict?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
             /**
@@ -5479,7 +5559,7 @@ export interface components {
                 code?: string;
             }[];
         };
-        /** @description Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, exclusive, group_id, color, template, data_type, options). */
+        /** @description Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, counts_as, exclusive, group_id, color, template, data_type, options). */
         DmsMaster: {
             /** Format: uuid */
             id: string;
@@ -5501,6 +5581,15 @@ export interface components {
             doc_date?: string | null;
             /** Format: uuid */
             document_type_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Art (gleich document_type_id)
+             */
+            kind_id?: string | null;
+            /** @description Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte */
+            kind?: string | null;
+            /** @description Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt */
+            kind_conflict?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
             /**
@@ -10207,7 +10296,10 @@ export interface operations {
                 filename?: string;
                 title?: string;
                 doc_date?: string;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 archive?: boolean;
                 /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
                 folder_id?: string;
@@ -10380,13 +10472,18 @@ export interface operations {
                 count?: components["parameters"]["Count"];
                 trashed?: boolean;
                 status?: "processing" | "needs_review" | "archived";
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 tag_id?: string;
                 correspondent_id?: string;
                 asn?: number;
                 q?: string;
                 kind?: components["schemas"]["DmsDocumentKind"];
                 kind_certain?: boolean;
+                /** @description true = beim Update widersprach die erkannte Art der gewaehlten */
+                kind_conflict?: boolean;
                 currency?: string;
                 amount_min?: string;
                 amount_max?: string;
@@ -10483,8 +10580,16 @@ export interface operations {
                     title?: string;
                     /** Format: date */
                     doc_date?: string | null;
-                    /** Format: uuid */
+                    /**
+                     * Format: uuid
+                     * @description Alter Name von kind_id
+                     */
                     document_type_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Art des Dokuments
+                     */
+                    kind_id?: string | null;
                     /** Format: uuid */
                     storage_path_id?: string | null;
                     /**
@@ -10533,8 +10638,16 @@ export interface operations {
             content: {
                 "application/json": {
                     documents: components["schemas"]["DmsBulkTargets"];
-                    /** Format: uuid */
+                    /**
+                     * Format: uuid
+                     * @description Alter Name von kind_id
+                     */
                     document_type_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Art des Dokuments
+                     */
+                    kind_id?: string | null;
                     /** Format: uuid */
                     correspondent_id?: string | null;
                     /**
@@ -11645,6 +11758,206 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    listDmsKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eintraege */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: components["schemas"]["LimitedListHasMore"];
+                        items: components["schemas"]["DmsMaster"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    createDmsKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsMasterInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMaster"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteDmsKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["DmsMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geloescht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    updateDmsKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                id: components["parameters"]["DmsMasterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsMasterInput"];
+            };
+        };
+        responses: {
+            /** @description Aktualisiert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMaster"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    useDmsBuiltinKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                kind: components["schemas"]["DmsDocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Art */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMaster"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsKindConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Anzahl */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    acknowledgeDmsKindConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erledigt */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
     listDmsTagGroups: {
         parameters: {
             query?: never;
@@ -12138,7 +12451,10 @@ export interface operations {
                 /** @description false schaltet den Tippfehler-Fallback ab */
                 fuzzy?: boolean;
                 facets?: boolean;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
                 /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
@@ -12198,7 +12514,10 @@ export interface operations {
                 q?: string;
                 /** @description false schaltet den Tippfehler-Fallback ab */
                 fuzzy?: boolean;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 storage_path_id?: string;
                 correspondent_id?: string;
                 /** @description Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen */
@@ -13251,7 +13570,10 @@ export interface operations {
                 filename?: string;
                 title?: string;
                 doc_date?: string;
+                /** @description Alter Name von kind_id (Uebergangszeit) */
                 document_type_id?: string;
+                /** @description Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422 */
+                kind_id?: string;
                 archive?: boolean;
                 /** @description Ordner; ohne Angabe liegt das Dokument im Eingang */
                 folder_id?: string;

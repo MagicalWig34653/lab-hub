@@ -1,7 +1,7 @@
 import { contactApi, dmsAdminApi, dmsApi, type DmsMaster } from '#lib/api/client';
 
 export interface Masters {
-	types: { id: string; name: string }[];
+	types: { id: string; name: string; code?: string }[];
 	tags: { id: string; name: string }[];
 	fields: DmsMaster[];
 	paths: { id: string; name: string }[];
@@ -29,7 +29,7 @@ export async function loadMasters(tenant: string): Promise<Masters> {
 		safe(dmsApi.folders(tenant))
 	]);
 	const named = (list: DmsMaster[]) => list.map((x) => ({ id: x.id, name: x.name ?? '' }));
-	return { types: named(types), tags: named(tags), fields, paths: named(paths), folders: folderPaths(folders), contacts: contacts.map((c) => ({ id: c.id, name: c.display_name })) };
+	return { types: types.map((x) => ({ id: x.id, name: x.name ?? '', code: typeof x.code === 'string' ? x.code : undefined })), tags: named(tags), fields, paths: named(paths), folders: folderPaths(folders), contacts: contacts.map((c) => ({ id: c.id, name: c.display_name })) };
 }
 
 /** The server lists a folder after its parent, so one pass is enough. */

@@ -150,6 +150,8 @@ export interface OverviewFilters {
 	/** Only documents with open suggestions (server filter `has_open_suggestions`). */
 	open: boolean;
 	source: DmsDocumentSource | '';
+	/** Only documents whose detected kind disagreed with the chosen one at the update. */
+	conflict: boolean;
 }
 
 const SORTS: SortKey[] = ['received', 'date', 'amount', 'due'];
@@ -186,6 +188,7 @@ export function parseFilters(sp: URLSearchParams): OverviewFilters {
 		sort,
 		order,
 		open: sp.get('open') === '1',
+		conflict: sp.get('conflict') === '1',
 		source: (SOURCES as string[]).includes(sp.get('source') ?? '') ? (sp.get('source') as DmsDocumentSource) : ''
 	};
 }
@@ -195,7 +198,7 @@ export function parseFilters(sp: URLSearchParams): OverviewFilters {
  * (`GET …/documents?trashed=true`); everything else runs on the search route (snippets, facets, several tags, document date).
  */
 export function usesListRoute(f: OverviewFilters): boolean {
-	return f.trash;
+	return f.trash || f.conflict;
 }
 
 export function extendedActive(f: OverviewFilters): boolean {
@@ -203,7 +206,7 @@ export function extendedActive(f: OverviewFilters): boolean {
 }
 
 export function hasAnyFilter(f: OverviewFilters): boolean {
-	return Boolean(f.q || f.type || f.corr || f.tags.length || f.from || f.to || f.trash || f.open) || extendedActive(f);
+	return Boolean(f.q || f.type || f.corr || f.tags.length || f.from || f.to || f.trash || f.open || f.conflict) || extendedActive(f);
 }
 
 // --- calendar helpers on `yyyy-MM-dd` strings (no time zone arithmetic beyond UTC date math) ---
@@ -267,6 +270,7 @@ export function toListQuery(f: OverviewFilters, today: string, cursor: string | 
 		...dueRange(f.due, today),
 		source: f.source || undefined,
 		has_open_suggestions: f.open ? true : undefined,
+		kind_conflict: f.conflict ? true : undefined,
 		sort: apiSort[f.sort],
 		order: f.order
 	};

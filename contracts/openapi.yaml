@@ -1784,7 +1784,8 @@ paths:
         - { name: filename, in: query, schema: { type: string, maxLength: 255 } }
         - { name: title, in: query, schema: { type: string, maxLength: 300 } }
         - { name: doc_date, in: query, schema: { type: string, format: date } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
         - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
@@ -1906,13 +1907,15 @@ paths:
         - { $ref: "#/components/parameters/Count" }
         - { name: trashed, in: query, schema: { type: boolean, default: false } }
         - { name: status, in: query, schema: { type: string, enum: [processing, needs_review, archived] } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: tag_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
         - { name: asn, in: query, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: q, in: query, schema: { type: string } }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
         - { name: kind_certain, in: query, schema: { type: boolean } }
+        - { name: kind_conflict, in: query, schema: { type: boolean }, description: "true = beim Update widersprach die erkannte Art der gewaehlten" }
         - { name: currency, in: query, schema: { type: string, pattern: "^[A-Z]{3}$" } }
         - { name: amount_min, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
         - { name: amount_max, in: query, schema: { type: string, pattern: "^-?[0-9]{1,13}(\\.[0-9]{1,2})?$" } }
@@ -1981,7 +1984,8 @@ paths:
               properties:
                 title: { type: string, maxLength: 300 }
                 doc_date: { type: [string, "null"], format: date }
-                document_type_id: { type: [string, "null"], format: uuid }
+                document_type_id: { type: [string, "null"], format: uuid, description: "Alter Name von kind_id" }
+                kind_id: { type: [string, "null"], format: uuid, description: "Art des Dokuments" }
                 storage_path_id: { type: [string, "null"], format: uuid }
                 folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 correspondent_id: { type: [string, "null"], format: uuid }
@@ -2019,7 +2023,8 @@ paths:
               required: [documents]
               properties:
                 documents: { $ref: "#/components/schemas/DmsBulkTargets" }
-                document_type_id: { type: [string, "null"], format: uuid }
+                document_type_id: { type: [string, "null"], format: uuid, description: "Alter Name von kind_id" }
+                kind_id: { type: [string, "null"], format: uuid, description: "Art des Dokuments" }
                 correspondent_id: { type: [string, "null"], format: uuid }
                 folder_id: { type: [string, "null"], format: uuid, description: "null = Eingang" }
                 add_tag_ids: { type: array, items: { type: string, format: uuid } }
@@ -2720,6 +2725,131 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kinds:
+    get:
+      operationId: listDmsKinds
+      summary: Arten, neuer Name von types (Berechtigung dms.document.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Eintraege
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  has_more: { $ref: "#/components/schemas/LimitedListHasMore" }
+                  items: { type: array, items: { $ref: "#/components/schemas/DmsMaster" } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createDmsKind
+      summary: "Art (neuer Name von types) anlegen (Berechtigung dms.master.manage); doppelter Name/Code 409"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsMasterInput" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMaster" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kinds/{id}:
+    patch:
+      operationId: updateDmsKind
+      summary: "Art (neuer Name von types) aendern (Berechtigung dms.master.manage); unveraenderliche Felder (code, data_type) 422"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsMasterId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DmsMasterInput" }
+      responses:
+        "200":
+          description: Aktualisiert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMaster" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDmsKind
+      summary: "Art (neuer Name von types) loeschen (Berechtigung dms.master.manage); solange etwas darauf verweist 409"
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DmsMasterId" }
+      responses:
+        "204": { description: Geloescht }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kinds/builtin/{kind}:
+    post:
+      operationId: useDmsBuiltinKind
+      summary: Zeile einer eingebauten Art holen, beim ersten Mal anlegen (Berechtigung dms.document.update)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: kind, in: path, required: true, schema: { $ref: "#/components/schemas/DmsDocumentKind" } }
+      responses:
+        "200":
+          description: Die Art
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DmsMaster" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/kind-conflicts:
+    get:
+      operationId: getDmsKindConflicts
+      summary: Anzahl der Dokumente, bei denen die erkannte Art beim Update widersprach (Berechtigung dms.document.read)
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "200":
+          description: Anzahl
+          content:
+            application/json:
+              schema: { type: object, required: [count], properties: { count: { type: integer, minimum: 0 } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: acknowledgeDmsKindConflicts
+      summary: Hinweis auf Widersprueche erledigen (Berechtigung dms.document.update); aendert keine Art
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      responses:
+        "204": { description: Erledigt }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/tag-groups:
     get:
       operationId: listDmsTagGroups
@@ -3065,7 +3195,8 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
         - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
         - { name: facets, in: query, schema: { type: boolean, default: false } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
         - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
@@ -3110,7 +3241,8 @@ paths:
         - { $ref: "#/components/parameters/Tenant" }
         - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Suchbegriff; leer oder weggelassen = Durchsuchen ohne Suchbegriff" }
         - { name: fuzzy, in: query, schema: { type: boolean, default: true }, description: "false schaltet den Tippfehler-Fallback ab" }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: storage_path_id, in: query, schema: { type: string, format: uuid } }
         - { name: correspondent_id, in: query, schema: { type: string, format: uuid } }
         - { name: tag_id, in: query, schema: { type: string }, description: "Eine oder mehrere Tag-IDs, durch Komma getrennt; alle muessen zutreffen" }
@@ -3842,7 +3974,8 @@ paths:
         - { name: filename, in: query, schema: { type: string, maxLength: 255 } }
         - { name: title, in: query, schema: { type: string, maxLength: 300 } }
         - { name: doc_date, in: query, schema: { type: string, format: date } }
-        - { name: document_type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: document_type_id, in: query, schema: { type: string, format: uuid }, description: "Alter Name von kind_id (Uebergangszeit)" }
+        - { name: kind_id, in: query, schema: { type: string, format: uuid }, description: "Art des Dokuments; zwei verschiedene Werte in kind_id und document_type_id = 422" }
         - { name: archive, in: query, schema: { type: boolean, default: false } }
         - { name: folder_id, in: query, schema: { type: string, format: uuid }, description: "Ordner; ohne Angabe liegt das Dokument im Eingang" }
       requestBody:
@@ -7427,6 +7560,9 @@ components:
         doc_date: { type: [string, "null"], format: date }
         received_at: { type: string, format: date-time }
         document_type_id: { type: [string, "null"], format: uuid }
+        kind_id: { type: [string, "null"], format: uuid, description: "Art des Dokuments (gleich document_type_id)" }
+        kind: { type: [string, "null"], description: "Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte" }
+        kind_conflict: { type: [string, "null"], description: "Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt" }
         storage_path_id: { type: [string, "null"], format: uuid }
         folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid, description: "Kontakt (Kern); ueber links kind correspondent" }
@@ -7715,7 +7851,7 @@ components:
     DmsMaster:
       type: object
       required: [id, created_at]
-      description: Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, exclusive, group_id, color, template, data_type, options).
+      description: Stammdatenzeile; Felder je Ressource (name, code, description, default_retention_years, counts_as, exclusive, group_id, color, template, data_type, options).
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -7734,6 +7870,9 @@ components:
         title: { type: string }
         doc_date: { type: [string, "null"], format: date }
         document_type_id: { type: [string, "null"], format: uuid }
+        kind_id: { type: [string, "null"], format: uuid, description: "Art (gleich document_type_id)" }
+        kind: { type: [string, "null"], description: "Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte" }
+        kind_conflict: { type: [string, "null"], description: "Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt" }
         storage_path_id: { type: [string, "null"], format: uuid }
         folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid }

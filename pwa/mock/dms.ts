@@ -45,6 +45,8 @@ export interface MockDoc {
 	doc_date: string | null;
 	received_at: string;
 	document_type_id: string | null;
+	/** Card C7552498: detected kind that disagreed with the chosen one when the two fields became one. */
+	kind_conflict?: string | null;
 	correspondent_id: string | null;
 	asn: number | null;
 	status: 'processing' | 'needs_review' | 'archived';
@@ -178,6 +180,12 @@ function snippet(text: string, tokens: string[]): string | null {
 	return out;
 }
 
+/** Card C7552498: own kinds named like a built-in one count as it (the backend stores this as counts_as). */
+const BUILTIN_NAMES: Record<string, string> = {
+	invoice: 'Rechnung', credit_note: 'Gutschrift', receipt: 'Beleg', contract: 'Vertrag', letter: 'Brief', bank_statement: 'Kontoauszug',
+	insurance: 'Versicherung', tax_notice: 'Steuerbescheid', reminder: 'Mahnung', other: 'Sonstiges'
+};
+
 export function createDmsMock() {
 	let data = new Map<string, TenantData>();
 
@@ -231,6 +239,14 @@ export function createDmsMock() {
 		return `<svg xmlns="http://www.w3.org/2000/svg" width="283" height="400" viewBox="0 0 283 400"><rect width="283" height="400" fill="#fff"/><rect x="24" y="28" width="150" height="44" rx="4" fill="hsl(${hue} 55% 45%)"/><rect x="190" y="34" width="69" height="12" rx="2" fill="#9aa0a6"/>${lines}</svg>`;
 	}
 
+	/** The one kind of a document: what the chosen kind counts as, otherwise the detected one. */
+	function effectiveKind(d: TenantData, doc: MockDoc): string | null {
+		const name = d.types.find((t) => t.id === doc.document_type_id)?.name;
+		const chosen = name === undefined ? null : (Object.keys(BUILTIN_NAMES).find((k) => BUILTIN_NAMES[k] === name) ?? 'other');
+		if (chosen === 'invoice' && doc.extraction?.kind === 'credit_note') return 'credit_note';
+		return chosen ?? doc.extraction?.kind ?? null;
+	}
+
 	function openSuggestions(d: TenantData, documentId: string): number {
 		return d.admin.suggestions.filter((x) => x.document_id === documentId && x.state === 'open').length;
 	}
@@ -243,6 +259,9 @@ export function createDmsMock() {
 			doc_date: doc.doc_date,
 			received_at: doc.received_at,
 			document_type_id: doc.document_type_id,
+			kind_id: doc.document_type_id,
+			kind: effectiveKind(d, doc),
+			kind_conflict: doc.kind_conflict ?? null,
 			storage_path_id: doc.storage_path_id,
 			correspondent_id: doc.correspondent_id,
 			asn: doc.asn,
@@ -394,7 +413,9 @@ export function createDmsMock() {
 		const source = ctx.query.get('source');
 		if (source && !['upload', 'mail', 'folder', 'share', 'import', 'api', 'unknown'].includes(source)) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig: source');
 		const open = ctx.query.get('has_open_suggestions');
-		return list.filter((x) => (!source || x.source === source) && (open === null || open === '' || (openSuggestions(d, x.id) > 0) === (open === 'true')));
+		const kind = ctx.query.get('kind');
+		const conflict = ctx.query.get('kind_conflict') === 'true';
+		return list.filter((x) => (!kind || effectiveKind(d, x) === kind) && (!conflict || !!x.kind_conflict) && (!source || x.source === source) && (open === null || open === '' || (openSuggestions(d, x.id) > 0) === (open === 'true')));
 	}
 
 	/** Sum per currency of the filtered set (decimal strings from integer cents; amount without currency = `null` group). */
@@ -436,12 +457,11 @@ export function createDmsMock() {
 		for (const k of ['amount_min', 'amount_max']) if (get(k) && !/^-?\d{1,13}(\.\d{1,2})?$/.test(get(k))) ctx.fail(422, 'validation_failed', `Eingabe ungueltig: ${k}`);
 		const min = cents(get('amount_min') || null);
 		const max = cents(get('amount_max') || null);
-		const keys = ['kind', 'kind_certain', 'currency', 'amount_min', 'amount_max', 'extracted_from', 'extracted_to', 'due_from', 'due_to', 'reference'];
+		const keys = ['kind_certain', 'currency', 'amount_min', 'amount_max', 'extracted_from', 'extracted_to', 'due_from', 'due_to', 'reference'];
 		if (!keys.some(get)) return list;
 		return list.filter((x) => {
 			const e = x.extraction;
 			if (!e || x.status === 'processing' || x.quarantined) return false;
-			if (get('kind') && e.kind !== get('kind')) return false;
 			if (get('kind_certain') && String(e.kind_certain) !== get('kind_certain')) return false;
 			if (get('currency') && e.currency !== get('currency')) return false;
 			const amount = cents(e.amount);
@@ -558,6 +578,25 @@ export function createDmsMock() {
 		if (handleSources(d, ctx)) return true;
 		if (handleImports(d, ctx)) return true;
 
+		// Card C7552498: built-in kinds get their row on first choice; conflicts of the update are counted and acknowledged.
+		if (m === 'POST' && resource === 'kinds' && id === 'builtin' && action) {
+			need(ctx, 'dms.document.update');
+			const name = BUILTIN_NAMES[action];
+			if (!name) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			let row = d.types.find((t) => t.name === name);
+			if (!row) d.types.push((row = { id: randomUUID(), name }));
+			return ctx.send(200, row), true;
+		}
+		if (resource === 'kind-conflicts') {
+			need(ctx, m === 'DELETE' ? 'dms.document.update' : 'dms.document.read');
+			const open = d.docs.filter((x) => x.kind_conflict && !x.trashed_at);
+			if (m === 'GET') return ctx.send(200, { count: open.length }), true;
+			if (m === 'DELETE') {
+				for (const doc of d.docs) doc.kind_conflict = null;
+				return ctx.send(204), true;
+			}
+		}
+
 		if (m === 'POST' && resource === 'uploads') return upload(d, ctx), true;
 		if (m === 'GET' && resource === 'stats' && !id) return need(ctx, 'dms.document.read'), ctx.send(200, stats(d, ctx)), true;
 		if (m === 'GET' && resource === 'search' && id === 'selection')
@@ -602,7 +641,10 @@ export function createDmsMock() {
 					doc.trashed_at = new Date().toISOString();
 					doc.trash_reason = reason;
 				} else {
-					if ('document_type_id' in ctx.json) doc.document_type_id = (ctx.json.document_type_id as string | null) ?? null;
+					if ('document_type_id' in ctx.json) {
+						doc.document_type_id = (ctx.json.document_type_id as string | null) ?? null;
+						doc.kind_conflict = null;
+					}
 					if ('correspondent_id' in ctx.json) doc.correspondent_id = (ctx.json.correspondent_id as string | null) ?? null;
 					doc.tag_ids = [...new Set([...doc.tag_ids, ...add])].filter((tag) => !remove.includes(tag));
 				}
@@ -706,7 +748,10 @@ export function createDmsMock() {
 					doc.title = b.title;
 				}
 				if ('doc_date' in b) doc.doc_date = (b.doc_date as string | null) ?? null;
-				if ('document_type_id' in b) doc.document_type_id = (b.document_type_id as string | null) ?? null;
+				if ('document_type_id' in b) {
+					doc.document_type_id = (b.document_type_id as string | null) ?? null;
+					doc.kind_conflict = null;
+				}
 				if ('correspondent_id' in b) doc.correspondent_id = (b.correspondent_id as string | null) ?? null;
 				if (Array.isArray(b.tag_ids)) doc.tag_ids = b.tag_ids.map(String);
 				if (b.fields && typeof b.fields === 'object') {
@@ -772,11 +817,13 @@ export function createDmsMock() {
 	function seed(
 		tenantId: string,
 		count: number,
-		options: { expire_exports?: boolean; tag_name?: string; status?: MockDoc['status']; origin?: Record<string, unknown>; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
+		options: { expire_exports?: boolean; tag_name?: string; status?: MockDoc['status']; origin?: Record<string, unknown>; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; kind_conflict?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
 	) {
 		const d = tenantData(tenantId);
 		// WP-PA7: the retention period of the finished exports has passed (the hub removed the ZIP).
 		if (options.expire_exports) for (const job of d.admin.exports) job.expiredAt = new Date().toISOString();
+		// an unknown name is an own kind of the user
+		if (options.type_name && !d.types.some((t) => t.name === options.type_name)) d.types.push({ id: randomUUID(), name: options.type_name });
 		const base = (i: number, title: string, extra: Partial<MockDoc> = {}): MockDoc => {
 			const at = new Date(Date.now() - i * 1000 - (options.created_days_ago ?? 0) * 86400000).toISOString();
 			const ex = options.extraction;
@@ -786,6 +833,7 @@ export function createDmsMock() {
 				doc_date: options.doc_date ?? null,
 				received_at: at,
 				document_type_id: options.type_name ? (d.types.find((t) => t.name === options.type_name)?.id ?? null) : null,
+				kind_conflict: options.kind_conflict ?? null,
 				correspondent_id: null,
 				asn: null,
 				status: options.status ?? 'needs_review',

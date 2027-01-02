@@ -589,8 +589,10 @@ final class DMSTests: DMSTestBase {
             "GET auto-folders": .ok, "POST auto-folders": .created, "PATCH auto-folders/{folder}": .ok, "DELETE auto-folders/{folder}": .noContent,
             "GET auto-folders/{folder}/groups": .ok, "GET auto-folders/{folder}/documents": .ok,
             "GET folder-mapping": .ok, "PUT folder-mapping": .ok, "GET folder-mapping/proposal": .ok, "POST folder-mapping/preview": .ok, "GET folder-mapping/runs": .ok,
-            "POST folder-mapping/runs": .conflict, "POST folder-mapping/runs/{run}/remove-tags": .ok, "POST folder-mapping/runs/{run}/undo": .ok]
-        let masters = ["types", "tag-groups", "tags", "storage-paths", "custom-fields"]
+            "POST folder-mapping/runs": .conflict, "POST folder-mapping/runs/{run}/remove-tags": .ok, "POST folder-mapping/runs/{run}/undo": .ok,
+            // card C7552498: one field "Art"
+            "POST kinds/builtin/{kind}": .ok, "GET kind-conflicts": .ok, "DELETE kind-conflicts": .noContent]
+        let masters = ["types", "kinds", "tag-groups", "tags", "storage-paths", "custom-fields"]
         var expectedAll = expected
         for m in masters { expectedAll["GET \(m)"] = .ok; expectedAll["POST \(m)"] = .created; expectedAll["PATCH \(m)/{id}"] = .ok; expectedAll["DELETE \(m)/{id}"] = .noContent }
         let routes = app1.moduleRoutes.filter { $0.module == "dms" }
@@ -638,7 +640,7 @@ final class DMSTests: DMSTestBase {
                 try await db.raw("INSERT INTO dms_documents (id, tenant_id, title, trashed_at, trash_reason) VALUES (\(bind: trashedID), \(bind: tenant), 'Papierkorb', now(), 'Probe')").run()
                 let segment = route.path.split(separator: "/").dropFirst(5).first.map(String.init) ?? ""
                 if masters.contains(segment) {
-                    let table = ["types": "dms_document_types", "tag-groups": "dms_tag_groups", "tags": "dms_tags", "storage-paths": "dms_storage_paths", "custom-fields": "dms_custom_fields"][segment]!
+                    let table = ["types": "dms_document_types", "kinds": "dms_document_types", "tag-groups": "dms_tag_groups", "tags": "dms_tags", "storage-paths": "dms_storage_paths", "custom-fields": "dms_custom_fields"][segment]!
                     let extra = segment == "storage-paths" ? ", template" : segment == "custom-fields" ? ", code, data_type" : ""
                     let vals = segment == "storage-paths" ? ", '{title}'" : segment == "custom-fields" ? ", 'probe_\(cells)', 'string'" : ""
                     let insert = "INSERT INTO \(table) (id, tenant_id, name\(extra)) VALUES ('\(typeID)', '\(w.tenantA)', 'Probe \(cells)'\(vals))"
@@ -687,11 +689,14 @@ final class DMSTests: DMSTestBase {
                 }
                 let isTrash = route.path.hasSuffix("/restore")
                 let target = route.path.hasSuffix("/documents/{document}/file") ? fileDoc : (isTrash ? trashedID : docID).uuidString
-                var path = String(route.path.dropFirst()).replacingOccurrences(of: "{tenant}", with: w.tenantA).replacingOccurrences(of: "{document}", with: target)
-                    .replacingOccurrences(of: "{id}", with: typeID.uuidString).replacingOccurrences(of: "{run}", with: runID.uuidString).replacingOccurrences(of: "{export}", with: exportID.uuidString)
-                    .replacingOccurrences(of: "{rule}", with: ruleID.uuidString).replacingOccurrences(of: "{source}", with: sourceID.uuidString).replacingOccurrences(of: "{import}", with: importID.uuidString)
-                    .replacingOccurrences(of: "{suggestion}", with: suggestionID.uuidString).replacingOccurrences(of: "{duplicate}", with: duplicateID.uuidString)
-                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{view}", with: UUID().uuidString).replacingOccurrences(of: "{folder}", with: folderID.uuidString)
+                var path = String(route.path.dropFirst())
+                let values: [String: String] = [
+                    "tenant": w.tenantA, "document": target, "id": typeID.uuidString, "run": runID.uuidString, "export": exportID.uuidString,
+                    "rule": ruleID.uuidString, "source": sourceID.uuidString, "import": importID.uuidString, "suggestion": suggestionID.uuidString,
+                    "duplicate": duplicateID.uuidString, "job": scanJob.uuidString, "view": UUID().uuidString, "folder": folderID.uuidString,
+                    "kind": "invoice",
+                ]
+                for (name, value) in values { path = path.replacingOccurrences(of: "{\(name)}", with: value) }
                 var body: Data?
                 var headers: [String: String] = [:]
                 switch key {
@@ -716,7 +721,7 @@ final class DMSTests: DMSTestBase {
                 case "POST folders": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "PUT folder-mapping", "POST folder-mapping/preview": body = Data("{}".utf8); headers["Content-Type"] = "application/json"
                 case "POST folder-mapping/runs": body = Data(#"{"expected_documents":1}"#.utf8); headers["Content-Type"] = "application/json"
-                case "POST types": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST types", "POST kinds": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tag-groups": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tags": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST storage-paths": body = Data(#"{"name":"Neu \#(cells)","template":"{doc_date:yyyy}/{title}"}"#.utf8); headers["Content-Type"] = "application/json"

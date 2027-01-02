@@ -68,10 +68,7 @@ struct DMSUploadParams: Sendable {
             title = stem.trimmingCharacters(in: .whitespaces).isEmpty ? "Dokument" : String(stem.prefix(300))
         }
         if let d: String = req.query["doc_date"] { docDate = try DMSError.date(d, "doc_date") } else { docDate = nil }
-        if let t: String = req.query["document_type_id"] {
-            guard let id = UUID(uuidString: t) else { throw DMSError.invalid("document_type_id") }
-            typeID = id
-        } else { typeID = nil }
+        typeID = try DMSKinds.queryID(req)
         if let f: String = req.query["folder_id"] {
             guard let id = UUID(uuidString: f) else { throw DMSError.invalid("folder_id") }
             folderID = id

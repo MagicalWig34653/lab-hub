@@ -117,12 +117,17 @@ struct DMSBulkEdit: Decodable, Sendable {
     var remove_tag_ids: [UUID]?
     private(set) var present: Set<String> = []
 
-    private enum Keys: String, CodingKey { case documents, document_type_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids }
+    private enum Keys: String, CodingKey { case documents, document_type_id, kind_id, correspondent_id, folder_id, add_tag_ids, remove_tag_ids }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         for key in c.allKeys { present.insert(key.rawValue) }
         documents = try c.decode([DMSBulkTarget].self, forKey: .documents)
-        document_type_id = try c.decodeIfPresent(UUID.self, forKey: .document_type_id)
+        let typeID = try c.decodeIfPresent(UUID.self, forKey: .document_type_id), kindID = try c.decodeIfPresent(UUID.self, forKey: .kind_id)
+        if present.contains("kind_id") {
+            if present.contains("document_type_id"), typeID != kindID { throw DMSError.invalid("kind_id", "conflicting") }
+            present.remove("kind_id"); present.insert("document_type_id")
+        }
+        document_type_id = kindID ?? typeID
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)
         folder_id = try c.decodeIfPresent(UUID.self, forKey: .folder_id)
         add_tag_ids = try c.decodeIfPresent([UUID].self, forKey: .add_tag_ids)

@@ -6,6 +6,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import { formatNumber } from '#lib/format';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
+	import KindSelect from './KindSelect.svelte';
 	import type { Masters } from './masters';
 	import { BULK_BLOCK, bulkOutcome, bulkPayload, runInBlocks, skippedSummary, type BulkChoice } from './views';
 
@@ -17,7 +18,7 @@
 	let {
 		tenant,
 		selected,
-		masters,
+		masters = $bindable(),
 		canTrash,
 		ondone,
 		onclear,
@@ -159,11 +160,8 @@
 	<div id="dms-bulk-fields" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 {fieldsOpen ? '' : 'max-sm:hidden'}">
 		<label class="text-xs">
 			<span class="mb-1 block font-medium">{tx('dms.bulk.type')}</span>
-			<select class={selectClass} bind:value={choice.type} data-testid="dms-bulk-type">
-				<option value="keep">{tx('dms.bulk.keep')}</option>
-				<option value="clear">{tx('dms.bulk.clear')}</option>
-				{#each masters.types as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-			</select>
+			<KindSelect {tenant} bind:rows={masters.types} bind:value={choice.type} class={selectClass} testid="dms-bulk-type"
+				fixed={[{ value: 'keep', label: tx('dms.bulk.keep') }, { value: 'clear', label: tx('dms.bulk.clear') }]} />
 		</label>
 		<label class="text-xs">
 			<span class="mb-1 block font-medium">{tx('dms.bulk.correspondent')}</span>

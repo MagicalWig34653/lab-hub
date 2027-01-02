@@ -36,6 +36,23 @@ healthy() { # WHAT
   fail "$1: /ready"; diag
 }
 # Card 244456DD: /tmp is writable in every read-only service and the backup copy arrives on an SFTP server.
+# Card C7552498: invented document types and documents of the old installation; one document contradicts its type.
+T=11111111-1111-1111-1111-111111111111
+stock_create() {
+  sql "insert into tenants (id, name) values ('$T', 'Invented Ltd');
+    insert into dms_document_types (tenant_id, name) values ('$T', 'Rechnungen'), ('$T', 'Mietvertrag Garage');
+    insert into dms_documents (tenant_id, title, document_type_id) select '$T', v.title, t.id from (values ('agree', 'Rechnungen'), ('clash', 'Rechnungen'), ('garage', 'Mietvertrag Garage')) v (title, type)
+      join dms_document_types t on t.tenant_id = '$T' and t.name = v.type;
+    insert into dms_extractions (document_id, tenant_id, extractor_version, text_sha256, kind, kind_score, kind_certain, kind_reasons, scores, facts)
+      select id, tenant_id, 1, repeat('a', 64), case title when 'agree' then 'invoice' else 'contract' end, 0.9, true, '[]', '[]', '[]' from dms_documents where tenant_id = '$T'"
+}
+stock_state() { sql "select string_agg(d.title || '=' || t.name, ',' order by d.title) from dms_documents d join dms_document_types t on t.id = d.document_type_id where d.tenant_id = '$T'"; }
+stock() { [ "$(stock_state)" = 'agree=Rechnungen,clash=Rechnungen,garage=Mietvertrag Garage' ] && ok "types and assignments are there ($1)" || fail "types or assignments ($1): $(stock_state)"; }
+# What the update adds: the kind every type counts as and the contradiction it found.
+one_field() {
+  local got; got="$(sql "select string_agg(name || ':' || counts_as, ',' order by name) from dms_document_types where tenant_id = '$T'")/$(sql "select string_agg(title || ':' || kind_conflict, ',' order by title) from dms_documents where tenant_id = '$T' and kind_conflict is not null")"
+  [ "$got" = 'Mietvertrag Garage:contract,Rechnungen:invoice/clash:contract' ] && ok "one kind field ($1): $got" || fail "one kind field ($1): $got"
+}
 backup_copy() { run "$REPO/scripts/swarm-backup-copy-check.sh"; sed -n '/^\[backup-copy\]/s/^/     /p' /tmp/last.log; }
 marker() { [ "$(sql 'select v from smoke_marker')" = kept ] && ok "data is there ($1)" || fail "data lost ($1)"; }
 
@@ -69,6 +86,9 @@ git -C "$D" reset -q --hard "$OLD_DEPLOY"
 run deploy/swarm/setup.sh --non-interactive --tag "$OLD_TAG"
 healthy "old installation"
 sql "create table smoke_marker(v text); insert into smoke_marker values ('kept')"
+stock_create
+run deploy/backup.sh
+old_backup="$(find "$HOME/labhub-backups" -mindepth 1 -maxdepth 1 | sort | tail -n 1)"
 run git pull --ff-only
 run deploy/swarm/update.sh --yes
 healthy "after the update to the published version"
@@ -81,6 +101,8 @@ run deploy/swarm/update.sh --tag "$TAG" --yes
 healthy "after the update to the image under test"
 [ "$(image_tag backend)" = "$TAG" ] && ok "image under test is running" || fail "image $(image_tag backend)"
 marker "after the second update"
+stock "after the update"
+one_field "after the update"
 backup_copy
 
 say "== 4. Rollback"
@@ -88,8 +110,20 @@ run deploy/swarm/update.sh --rollback --yes
 healthy "after the rollback"
 [ "$(image_tag backend)$(image_tag worker)" = "$published$published-worker" ] && ok "back on $published" || fail "image $(image_tag backend)"
 marker "after the rollback"
+stock "after the rollback"
 backup_copy
 run deploy/swarm/settings.sh --check
+
+say "== 5. Restore the backup of the old installation into the image under test"
+run deploy/swarm/update.sh --tag "$TAG" --yes
+healthy "updated again"
+sql "update dms_document_types set name = 'Changed after the backup' where tenant_id = '$T' and name = 'Rechnungen'"
+run deploy/swarm/restore.sh "$old_backup" --yes
+healthy "after the restore"
+[ "$(image_tag backend)" = "$TAG" ] && ok "image under test is running" || fail "image $(image_tag backend)"
+marker "after the restore"
+stock "after the restore"
+one_field "after the restore"
 
 [ "$fails" = 0 ] || { say "$fails failures"; exit 1; }
 say "all green"

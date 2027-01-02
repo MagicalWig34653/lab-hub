@@ -16,7 +16,8 @@ enum DMSDocuments {
     static let correspondentKind = "correspondent"
 
     private static let columns = """
-        d.id, d.title, d.doc_date::text AS doc_date, d.received_at, d.document_type_id, d.storage_path_id, d.folder_id,
+        d.id, d.title, d.doc_date::text AS doc_date, d.received_at, d.document_type_id, d.storage_path_id, d.folder_id, d.kind_conflict,
+        (SELECT ot.counts_as FROM dms_document_types ot WHERE ot.tenant_id = d.tenant_id AND ot.id = d.document_type_id) AS counts_as,
         (SELECT l.to_id FROM links l WHERE l.tenant_id = d.tenant_id AND l.from_type = 'dms.document' AND l.from_id = d.id AND l.to_type = 'contact'
            AND l.kind = 'correspondent' AND l.removed_at IS NULL ORDER BY l.created_at, l.id LIMIT 1) AS correspondent_id,
         d.asn, d.status, d.trashed_at, d.trash_reason, d.created_by, d.created_at, d.updated_at, d.rev, d.source,
@@ -40,6 +41,14 @@ enum DMSDocuments {
                                 updated_at: iso(try r.decode(column: "x_updated", as: Date.self)))
     }
 
+    /// Same rule as `DMSKinds.effective`: the chosen kind counts, a credit note filed with the invoices stays a credit note.
+    /// List, detail and search answer with this value; the row carries the column `counts_as`.
+    static func shownKind(_ r: any SQLRow, detected: String?) throws -> String? {
+        let countsAs = try r.decode(column: "counts_as", as: String?.self)
+        if countsAs == "invoice", detected == "credit_note" { return detected }
+        return countsAs ?? detected
+    }
+
     private static func summary(_ r: any SQLRow) throws -> DMSDocumentOut {
         var out = DMSDocumentOut(
             id: try r.decode(column: "id", as: UUID.self), title: try r.decode(column: "title", as: String.self),
@@ -52,6 +61,9 @@ enum DMSDocuments {
             rev: Int(try r.decode(column: "rev", as: Int32.self)), source: try r.decode(column: "source", as: String.self),
             open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self))
         out.extraction = try extractionSummary(r)
+        out.kind_id = out.document_type_id
+        out.kind = try shownKind(r, detected: out.extraction?.kind)
+        out.kind_conflict = try r.decode(column: "kind_conflict", as: String?.self)
         return out
     }
 
@@ -105,6 +117,8 @@ enum DMSDocuments {
         // WP-D7: Extraktion (Art und Fakten), Sortierung
         var kind: String?
         var kindCertain: Bool?
+        /// Card C7552498: documents whose detected kind disagreed with the chosen one at the update.
+        var kindConflict: Bool?
         var currency: String?
         var amountMin: String?, amountMax: String?
         var extractedFrom: String?, extractedTo: String?
@@ -134,8 +148,9 @@ enum DMSDocuments {
     static func extractionConditions(_ f: Filter) -> SQLQueryString {
         let folder = f.folder?.condition ?? ""
         return """
-        AND (\(bind: f.kind)::text IS NULL OR x.kind = \(bind: f.kind)::text)
-        AND (\(bind: f.kindCertain)::boolean IS NULL OR x.kind_certain = \(bind: f.kindCertain)::boolean)
+        AND (\(bind: f.kind)::text IS NULL OR \(unsafeRaw: DMSKinds.effective) = \(bind: f.kind)::text)
+        AND (\(bind: f.kindCertain)::boolean IS NULL OR (\(unsafeRaw: DMSKinds.certain)) = \(bind: f.kindCertain)::boolean)
+        AND (\(bind: f.kindConflict)::boolean IS NULL OR (d.kind_conflict IS NOT NULL) = \(bind: f.kindConflict)::boolean)
         AND (\(bind: f.currency)::text IS NULL OR x.currency = \(bind: f.currency)::text)
         AND (\(bind: f.amountMin)::text IS NULL OR x.amount >= \(bind: f.amountMin)::text::numeric)
         AND (\(bind: f.amountMax)::text IS NULL OR x.amount <= \(bind: f.amountMax)::text::numeric)
