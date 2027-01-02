@@ -101,9 +101,10 @@
 			return;
 		}
 		const box = opener.getBoundingClientRect();
-		const width = dialog.offsetWidth;
-		dialog.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - width - 8))}px`;
-		dialog.style.top = `${Math.max(8, Math.min(box.bottom + 6, window.innerHeight - dialog.offsetHeight - 8))}px`;
+		// without the scrollbar: innerWidth would put the panel underneath it
+		const { clientWidth, clientHeight } = document.documentElement;
+		dialog.style.left = `${Math.max(8, Math.min(box.left, clientWidth - dialog.offsetWidth - 8))}px`;
+		dialog.style.top = `${Math.max(8, Math.min(box.bottom + 6, clientHeight - dialog.offsetHeight - 8))}px`;
 	}
 
 	// The content is rendered after `showModal` and differs per category: place again whenever the size changes,
