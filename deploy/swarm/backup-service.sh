@@ -83,14 +83,16 @@ clock_ok() {
 }
 remove() { rm -rf "${DIR:?}/$1" "${DIR:?}/$1.without"; say "removed: $1${2:+ ($2)}"; }
 # With a repository: once a copy has arrived, only the newest backup stays, and beside it the last copied one while the newest
-# is not copied yet. Before the first copy nothing changes. Never while a copy runs.
+# is not copied yet. Before the first copy the configured number stays. Never while a copy runs.
 tidy() {
   if [ "$ONE" != 1 ]; then prune "$STAMP" "$KEEP"; return; fi
   [ "${BACKUP_USE_SETTINGS:-0}" = 1 ] && clock_ok || return 0
   local state copied busy newest
   state="$(lh_sql "$DB_NAME" "SELECT coalesce(upload_running_since > now() - interval '2 minutes', false)::int, coalesce(CASE WHEN upload_revision = s.revision THEN upload_name END, '-') FROM backup_status, backup_settings s" 2>/dev/null | tr '|' ' ')"
   read -r busy copied <<< "$state"
-  if [ "${busy:-1}" != 0 ] || [ "$copied" = - ]; then return 0; fi
+  [ "${busy:-1}" = 0 ] || return 0
+  # Without any copy for this target the number on the server stays bounded as before.
+  if [ "$copied" = - ]; then prune "$STAMP" "$KEEP"; return; fi
   newest="$(list "$STAMP" | tail -n 1)"
   list "$STAMP" | while IFS= read -r old; do
     [ "$old" = "$newest" ] || [ "$old" = "$copied" ] || remove "$old"

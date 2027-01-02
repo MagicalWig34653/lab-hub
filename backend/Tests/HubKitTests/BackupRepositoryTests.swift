@@ -287,11 +287,13 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
     private func restoresOnAnEmptyServer(_ target: Target) async throws {
         let password = try await activate(target)
         let name = "2026-12-20_101010"
+        try await db.raw("UPDATE backup_settings SET retention = 'staged'").run()
         let objects = directory.appendingPathComponent("store/ab")
         try FileManager.default.createDirectory(at: objects, withIntermediateDirectories: true)
         try Data("a stored document".utf8).write(to: objects.appendingPathComponent("one"))
         try await script("backup.sh", ["--out", directory.appendingPathComponent(name).path, "--objects", directory.appendingPathComponent("store").path],
                          ["LH_DUMP_UNCOMPRESSED": "1"])
+        let original = try await scalar("SELECT installation_id::text AS v FROM backup_settings", as: String.self)
         try await db.raw("UPDATE backup_status SET latest_name = \(bind: name), last_success_at = now()").run()
         let outcome = try await uploader().runOnce()
         XCTAssertEqual(outcome, .uploaded(name))
@@ -320,6 +322,9 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
         try Data("""
             . "$1"; lh_db_init
             [ "$(lh_sql \(database) "SELECT count(*) FROM users")" = 1 ] && [ "$(lh_sql \(database) "SELECT repository_confirmed_at IS NOT NULL FROM backup_settings")" = t ]
+
+            # A restored copy is not allowed to remove anything, and what it saves is not mixed with the original.
+            [ "$(lh_sql \(database) "SELECT retention || ' ' || (installation_id <> '\(original)')::text FROM backup_settings")" = "never true" ]
 
             """.utf8).write(to: check)
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
@@ -399,6 +404,25 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
         XCTAssertEqual(outcome, .failed("clock"))
         let count = try await snapshots(target, password).count
         XCTAssertEqual(count, 6, "nothing added, nothing removed")
+    }
+
+    func testAClockFarAheadStopsRemovingUntilItIsConfirmedAgain() async throws {
+        let target = try s3()
+        let password = try await activate(target)
+        try await api(.PUT, "/settings", stagedBody(target))
+        // Only old copies at the target: to the uploader the time has jumped far ahead of them.
+        try await restic(target, password, ["init"])
+        try await seedHistory(target, password)
+        let outcome = try await uploader().runOnce()
+        XCTAssertEqual(outcome, .uploaded(Self.name))
+        let count = try await snapshots(target, password).count
+        XCTAssertEqual(count, 5, "the new copy is added, none is removed")
+        let settings = try await api(.GET, "/settings")
+        XCTAssertEqual((settings.json["retention"] as? [String: Any])?["mode"] as? String, "never", "\(settings.json)")
+        let reason = try await scalar("SELECT retention_failure AS v FROM backup_status", as: String.self)
+        XCTAssertEqual(reason, "clock")
+        let logged = try await scalar("SELECT count(*) AS v FROM audit_log WHERE action = 'backup.retention.suspend'", as: Int.self)
+        XCTAssertEqual(logged, 1)
     }
 
     // MARK: faults

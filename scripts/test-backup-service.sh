@@ -150,6 +150,14 @@ copied
 out="$(app 2>&1)" || { bad "clean up"; echo "$out"; }
 [ "$(count)" = 1 ] && [ "$(newest)" = "$(psql_db 'select latest_name from backup_status')" ] && ok "switch from many to one: only the copied one stays" || { bad "switch to one: $(verified)"; echo "$out"; }
 
+psql_db "update backup_status set upload_name = null"
+again; out="$(app -e BACKUP_KEEP=2 2>&1)" || { bad "run without a copy"; echo "$out"; }
+again; out="$(app -e BACKUP_KEEP=2 2>&1)" || { bad "second run without a copy"; echo "$out"; }
+[ "$(count)" = 2 ] && ok "no copy arrives: the backups on the server stay at the number kept" || { bad "without a copy: $(verified)"; echo "$out"; }
+again; out="$(app 2>&1)" || { bad "run before the switch"; echo "$out"; }
+copied
+out="$(app 2>&1)" || { bad "clean up again"; echo "$out"; }
+
 # Before the next backup the old one goes, but only with the answer that its copy is at the target.
 old="$(newest)"; again
 ( for _ in $(seq 60); do psql_db "update backup_status set released_at = now() where release_requested_at > coalesce(released_at, '-infinity')" >/dev/null 2>&1; sleep 1; done ) &

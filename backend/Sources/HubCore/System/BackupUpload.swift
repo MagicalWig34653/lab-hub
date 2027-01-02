@@ -118,7 +118,9 @@ struct BackupUploader: Sendable {
         let (_, hostKey) = try await repository.session { restic in
             try await restic.create(timeout: targetTimeout)
             try await restic.unlock(timeout: targetTimeout)
-            try await checkClock(restic.snapshots(of: tag, timeout: targetTimeout))
+            let existing = try await restic.snapshots(of: tag, timeout: targetTimeout)
+            try await checkClock(existing)
+            try await suspendRetentionAfterAJump(existing, settings)
             try await restic.run(["backup", "--quiet", "--host", tag, "--tag", tag, "--group-by", "host,tags", folder.path], timeout: transferTimeout)
         }
         try await remember(hostKey, settings)
@@ -131,6 +133,19 @@ struct BackupUploader: Sendable {
         if let newest = snapshots.compactMap(\.date).max(), newest > now.addingTimeInterval(300) {
             throw BackupUploadFailure(code: "clock", detail: "the clock is behind the newest copy at the target")
         }
+    }
+
+    /// Retention counts from the newest copy, so a clock that runs far ahead would make every earlier one look old. A gap that
+    /// long before a new copy therefore stops removing until the operator looks at the count and confirms again. Written before
+    /// the copy, so an abort in between changes nothing.
+    private func suspendRetentionAfterAJump(_ snapshots: [ResticSnapshot], _ settings: BackupSettings) async throws {
+        guard settings.retention.mode == "staged", let newest = snapshots.compactMap(\.date).max() else { return }
+        let normal = max(7, settings.retention.keep_all_days) * 86_400
+        guard Date().timeIntervalSince(newest) > Double(max(normal, 3 * (settings.intervalHours ?? 24) * 3600)) else { return }
+        logger.warning("Long gap since the newest copy at the target: retention is switched off until it is confirmed again")
+        try await db.raw("UPDATE backup_settings SET retention = 'never'").run()
+        try await db.raw("UPDATE backup_status SET retention_failure = 'clock'").run()
+        try await AuditLog.record(AuditEvent(action: "backup.retention.suspend", subjectType: "backup"), on: db)
     }
 
     /// Trust on first use: the server key of the first successful login is required from then on.

@@ -183,7 +183,12 @@ des Dienstes.
 - Aufbewahrung am Ziel: Vorgabe **nie löschen**. Gestaffelt (alles der letzten Tage, dann eine pro Tag, dann eine pro Monat) nur
   nach Bestätigung (`POST retention/preview` nennt vorher die Zahl). Entfernt wird nur, was diese Installation angelegt hat;
   jede Entfernung steht im Protokoll (`backup.copy.remove`).
-- Geht die Uhr hinter der neuesten Sicherung nach, wird nichts gesichert, kopiert oder gelöscht.
+- Geht die Uhr hinter der neuesten Sicherung nach, wird nichts gesichert, kopiert oder gelöscht. Liegt die neueste Kopie am Ziel
+  ungewöhnlich lange zurück (länger als „alles behalten“, mindestens 7 Tage; auch bei vorgehender Uhr oder langer Pause), schaltet
+  sich die Aufbewahrung auf „nie löschen“, bis sie neu bestätigt wird.
+- Nach dem Zurückspielen steht die Aufbewahrung ebenfalls auf „nie löschen“, und die Installation bekommt eine neue Kennung: eine
+  zweite Installation aus derselben Sicherung löscht nichts. Frühere Stände bleiben unter der alten Kennung liegen.
+- Solange noch keine Kopie angekommen ist, bleiben auf dem Server höchstens so viele Sicherungen wie eingestellt.
 - Wer die Zugangsdaten des Ziels hat, kann das Repository löschen. Dagegen helfen Schnappschüsse der Storage Box bzw.
   Versionierung oder Object Lock beim S3-Anbieter.
 - **Zurückholen ohne laufende Anwendung:**

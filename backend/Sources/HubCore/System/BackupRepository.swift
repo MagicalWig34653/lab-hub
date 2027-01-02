@@ -174,7 +174,7 @@ struct ResticSession: Sendable {
 
     /// What `forget` would keep and remove.
     func preview(of tag: String, _ retention: BackupRetention, timeout: TimeInterval) async throws -> (keep: [ResticSnapshot], remove: [ResticSnapshot]) {
-        let out = try await run(forgetArguments(tag, retention) + ["--dry-run"], timeout: timeout).out
+        let out = try await run(forgetArguments(tag, retention) + ["--dry-run", "--no-lock"], timeout: timeout).out
         let line = out.split(separator: "\n").first { $0.hasPrefix("[") }.map(String.init) ?? "[]"
         let groups = try JSONDecoder().decode([ForgetGroup].self, from: Data(line.utf8))
         return (groups.flatMap { $0.keep ?? [] }, groups.flatMap { $0.remove ?? [] })

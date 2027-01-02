@@ -148,6 +148,13 @@ db_tables="$(lh_sql "$TARGET_DB" "SELECT count(*) FROM pg_class c JOIN pg_namesp
 { [ "$dump_tables" -gt 0 ] && [ "$dump_tables" -le "$db_tables" ]; } || lh_die "Tabellenzahl passt nicht zum Dump (Dump $dump_tables, Datenbank $db_tables)"
 lh_info "Datenbank geprüft: $db_tables Tabellen (Dump: $dump_tables mit Daten)"
 
+# A restored database may be a second installation (test server, move): it removes nothing at the backup target until the
+# operator confirms that again, and its copies are not mixed with those of the original.
+if [ "$VERIFY" -eq 0 ] && [ "$(lh_sql "$TARGET_DB" "SELECT count(*) FROM information_schema.columns WHERE table_name = 'backup_settings' AND column_name = 'installation_id'")" = 1 ]; then
+  lh_sql "$TARGET_DB" "UPDATE backup_settings SET retention = 'never', installation_id = gen_random_uuid()" > /dev/null
+  lh_info "Am Sicherungsziel wird nach dem Zurückspielen nichts gelöscht, bis die Aufbewahrung neu bestätigt ist."
+fi
+
 if [ "$VERIFY" -eq 1 ]; then
   lh_info "VERIFY OK: Test-Restore und Hash-Vergleich bestanden (Wegwerf-Datenbank wird entfernt)"
 else
