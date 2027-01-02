@@ -102,6 +102,22 @@ jobs:
           name: review-pictures-mail-rules
           path: ${{ runner.temp }}/shots-mail-rules/*.png
           retention-days: 3
+      - name: E2E consume folder permissions (card 41210BBA)
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          E2E_APP_BIN: ${{ runner.temp }}/App
+          E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-folder
+        run: E2E_FOLDER=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/dms-folder.spec.ts scripts/e2e-dms-ocr-failure.sh
+      - name: Keep the consume folder pictures for review
+        if: success() || failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-pictures-folder
+          path: ${{ runner.temp }}/shots-folder/*.png
+          retention-days: 3
       - name: E2E stalled mail source (card DA824314)
         if: success() || failure()
         timeout-minutes: 10

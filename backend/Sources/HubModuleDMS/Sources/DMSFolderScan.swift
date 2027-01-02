@@ -18,7 +18,7 @@ import HubCore
 /// source at one blocked thread, whatever the number of later runs; it only guards resources, nothing depends on it. `before` is the test seam.
 struct DMSFolderIO: Sendable {
     var timeout: Duration = .seconds(60)
-    var before: @Sendable (_ operation: String) -> Void = { _ in }
+    var before: @Sendable (_ operation: String) throws -> Void = { _ in }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var queues: [UUID: DispatchQueue] = [:]
@@ -40,7 +40,7 @@ struct DMSFolderIO: Sendable {
                 pending.attach(continuation)
                 Self.queue(source).async {
                     guard pending.isOpen else { return }   // given up while waiting behind a hung call: never run it late
-                    before(operation)
+                    do { try before(operation) } catch { pending.finish(.failure(error)); return }
                     guard pending.isOpen else { return }
                     pending.finish(Result { try work() })
                 }
