@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 import { textPdf } from './scan-pdf';
 
-// Card 425B1632: a ZIP export whose job failed for good must show "failed" with a reason. Real backend, Postgres and worker, no mocks.
+// Card 425B1632: a ZIP export or integrity run whose job failed for good must say so. Real backend, Postgres and worker, no mocks.
 // A: the file storage of the worker is gone (S3 endpoint nobody listens on). B: the job crashed three times and the export hangs in "running".
 // Run: E2E_SPEC=e2e/dms-export-failure.spec.ts scripts/e2e-dms-ocr-failure.sh. E2E_SCREENSHOT_DIR saves pictures.
 const execFileAsync = promisify(execFile);
@@ -35,7 +35,7 @@ function startWorker() {
 		S3_ACCESS_KEY: 'e2e',
 		S3_SECRET_KEY: 'e2e-not-a-secret'
 	};
-	worker = spawn(appBin!, ['worker', '--kinds', 'dms.export', '--poll-ms', '300'], { env: { ...process.env, ...broken }, stdio: ['ignore', log, log] });
+	worker = spawn(appBin!, ['worker', '--kinds', 'dms.export,dms.verify', '--poll-ms', '300'], { env: { ...process.env, ...broken }, stdio: ['ignore', log, log] });
 }
 test.afterAll(() => {
 	worker?.kill('SIGTERM');
@@ -60,7 +60,13 @@ test('an export that fails for good says so, with the reason (storage gone, cras
 	await expect(page.getByTestId('dms-upload-item').first()).toHaveAttribute('data-state', /processing|done/, { timeout: 30_000 });
 
 	// B first (no worker yet): three crashed attempts, the export row says "running" for ever.
+	await page.getByTestId('dms-nav-integrity').click();
+	await page.getByTestId('integrity-start').click();
+	await expect(page.getByTestId('integrity-run')).toHaveAttribute('data-state', 'queued');
+	await sql("UPDATE jobs SET state = 'running', attempts = 3, lease_owner = 'crashed', lease_until = now() - interval '1 second' WHERE kind = 'dms.verify'");
 	await page.getByTestId('dms-nav-exports').click();
+	await expect(page.getByTestId('exports-empty')).toBeVisible();
+	if (shots) await page.screenshot({ path: `${shots}/exports-empty.png`, animations: 'disabled' });
 	await page.getByTestId('export-start').click();
 	await expect(page.getByTestId('export-row')).toHaveCount(1);
 	await sql("UPDATE jobs SET state = 'running', attempts = 3, lease_owner = 'crashed', lease_until = now() - interval '1 second' WHERE kind = 'dms.export'");
@@ -79,8 +85,8 @@ test('an export that fails for good says so, with the reason (storage gone, cras
 	await expect(page.getByTestId('export-error').last()).toContainText('Der Export wurde mehrfach abgebrochen.');
 	expect(await sql("SELECT count(*) FROM jobs WHERE kind = 'dms.export' AND state = 'failed_permanent' AND attempts = 3")).toBe('2');
 
-	if (!shots) return;
-	for (const [width, height, device] of [[1280, 800, 'desktop'], [390, 844, 'phone']] as const) {
+	const sizes = [[1280, 800, 'desktop'], [820, 1180, 'tablet'], [390, 844, 'phone']] as const;
+	for (const [width, height, device] of shots ? sizes : []) {
 		for (const scheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width, height });
 			await page.emulateMedia({ colorScheme: scheme });
@@ -89,4 +95,14 @@ test('an export that fails for good says so, with the reason (storage gone, cras
 			await page.screenshot({ path: `${shots}/exports-failed-${device}-${scheme}.png`, fullPage: true, animations: 'disabled' });
 		}
 	}
+
+	// The integrity run of the crash loop is closed too.
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.emulateMedia({ colorScheme: 'light' });
+	await page.getByTestId('dms-nav-integrity').click();
+	await expect(page.getByTestId('integrity-run')).toHaveAttribute('data-state', 'error');
+	await page.getByTestId('integrity-show').click();
+	await expect(page.getByTestId('integrity-failed')).toContainText('konnte nicht abgeschlossen werden');
+	await expect(page.getByTestId('integrity-failed')).not.toContainText('run_aborted');
+	if (shots) await page.screenshot({ path: `${shots}/integrity-aborted-desktop-light.png`, fullPage: true, animations: 'disabled' });
 });
