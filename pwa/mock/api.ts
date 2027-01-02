@@ -126,6 +126,7 @@ const OWNER_PERMISSIONS = [
 	'dms.document.trash',
 	'dms.document.purge',
 	'dms.document.retention',
+	'dms.folder.manage',
 	'dms.rule.manage',
 	'dms.master.manage',
 	'dms.tag.manage',

@@ -24,6 +24,8 @@ export interface NavGroupDef {
 	labelKey: string;
 	items: NavItemDef[];
 	defaultOpen?: boolean;
+	/** Entries that come from data (folders of the documents), below the fixed links. */
+	panel?: () => Promise<{ default: Component<{ onready?: () => void }> }>;
 }
 
 /**

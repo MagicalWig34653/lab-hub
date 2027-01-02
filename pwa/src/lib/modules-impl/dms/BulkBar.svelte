@@ -5,6 +5,8 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { formatNumber } from '#lib/format';
+	import { workspace } from '#lib/workspace.svelte';
+	import { folders } from './folders.svelte';
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import KindSelect from './KindSelect.svelte';
 	import type { Masters } from './masters';
@@ -29,13 +31,15 @@
 		masters: Masters;
 		canTrash: boolean;
 		/** Called after a run with the documents that were not changed (they stay selected) and a message for the status line. */
-		ondone: (left: string[], message: string) => void;
+		ondone: (left: string[], message: string, undo?: () => Promise<DmsBulkResult>) => void;
 		onclear: () => void;
 		/** A run is under way: the selection must not change until it is over. */
 		running?: boolean;
 	} = $props();
 
-	let choice = $state<BulkChoice>({ type: 'keep', corr: 'keep', addTag: '', removeTag: '' });
+	const unchanged: BulkChoice = { type: 'keep', corr: 'keep', addTag: '', removeTag: '', folder: 'keep' };
+	let choice = $state<BulkChoice>({ ...unchanged });
+	let downloading = $state(false);
 	let busy = $state(false);
 	/** Documents already processed and all documents of the current run. */
 	let progress = $state<{ done: number; total: number } | null>(null);
@@ -97,7 +101,7 @@
 			// after a partial success the inputs stay as they are, so a new attempt needs no re-entering
 			if (left.length === 0) complete();
 			trashOpen = false;
-			ondone(left, message(result, kind, targets, error, !error && rest.length > 0));
+			ondone(left, message(result, kind, targets, error, !error && rest.length > 0), undoOf(kind, result));
 			return null;
 		} finally {
 			busy = running = false;
@@ -105,11 +109,44 @@
 		}
 	}
 
+	/** Takes a finished run back: the old values of the edit, or the documents out of the trash. */
+	function undoOf(kind: 'edit' | 'trash', result: DmsBulkResult): (() => Promise<DmsBulkResult>) | undefined {
+		const changed = result.results.filter((r) => r.status === 'updated' && r.rev !== undefined);
+		if (!changed.length) return undefined;
+		return async () => {
+			const targets = changed.map((r) => ({ id: r.id, rev: r.rev as number, previous: r.previous ?? {} }));
+			const { result, error } = await runInBlocks(
+				targets,
+				(block) => (kind === 'trash' ? dmsApi.bulkRestore(tenant, block.map(({ id, rev }) => ({ id, rev }))) : dmsApi.bulkRevert(tenant, block)),
+				() => undefined
+			);
+			if (error && !result.results.length) throw error;
+			return result;
+		};
+	}
+
+	async function download() {
+		downloading = true;
+		error = null;
+		try {
+			const url = URL.createObjectURL(await dmsApi.zip(tenant, selected.map((s) => s.id)));
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = 'documents.zip';
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(url), 10_000);
+		} catch (e) {
+			error = errorMessage(e);
+		} finally {
+			downloading = false;
+		}
+	}
+
 	async function apply() {
 		const changes = payload;
 		if (!changes) return;
 		error = null;
-		error = await run('edit', (block) => dmsApi.bulkEdit(tenant, block, changes), () => (choice = { type: 'keep', corr: 'keep', addTag: '', removeTag: '' }));
+		error = await run('edit', (block) => dmsApi.bulkEdit(tenant, block, changes), () => (choice = { ...unchanged }));
 	}
 
 	async function trash() {
@@ -157,7 +194,15 @@
 		</Button>
 		<Button type="button" variant="ghost" size="sm" class="ml-auto" disabled={busy} onclick={onclear} data-testid="dms-bulk-clear">{tx('dms.bulk.deselect')}</Button>
 	</div>
-	<div id="dms-bulk-fields" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 {fieldsOpen ? '' : 'max-sm:hidden'}">
+	<div id="dms-bulk-fields" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 {fieldsOpen ? '' : 'max-sm:hidden'}">
+		<label class="text-xs">
+			<span class="mb-1 block font-medium">{tx('dms.all.bulkFolder')}</span>
+			<select class={selectClass} bind:value={choice.folder} data-testid="dms-bulk-folder">
+				<option value="keep">{tx('dms.bulk.keep')}</option>
+				<option value="clear">{tx('dms.all.bulkInbox')}</option>
+				{#each folders.flat() as { folder, depth } (folder.id)}<option value={folder.id}>{'\u00a0\u00a0'.repeat(depth)}{folder.name}</option>{/each}
+			</select>
+		</label>
 		<label class="text-xs">
 			<span class="mb-1 block font-medium">{tx('dms.bulk.type')}</span>
 			<KindSelect {tenant} bind:rows={masters.types} bind:value={choice.type} class={selectClass} testid="dms-bulk-type"
@@ -192,6 +237,9 @@
 			<Button type="button" variant="outline" class="text-destructive" disabled={busy} onclick={() => ((trashOpen = true), (trashError = null))} data-testid="dms-bulk-trash">
 				{tx('dms.bulk.trash')}
 			</Button>
+		{/if}
+		{#if workspace.can('dms.document.download_original')}
+			<Button type="button" variant="outline" working={downloading} disabled={busy || downloading} onclick={download} data-testid="dms-bulk-download">{tx('dms.all.download')}</Button>
 		{/if}
 		{#if !payload}<span class="text-muted-foreground text-xs">{tx('dms.bulk.hint')}</span>{/if}
 	</div>

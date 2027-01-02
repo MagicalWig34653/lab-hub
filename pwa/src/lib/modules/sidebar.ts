@@ -21,6 +21,7 @@ export interface SidebarGroup {
 	labelKey: string | null;
 	items: SidebarItem[];
 	defaultOpen: boolean;
+	panel?: () => Promise<{ default: Component<{ onready?: () => void }> }>;
 	/** Core group whose toggle button carries a fixed test id (e.g. settings). */
 	toggleTestId?: string;
 }
@@ -77,7 +78,7 @@ export function buildSidebar(opts: {
 			const items = def.items
 				.filter((i) => isUnderPrefix(i.path, manifest.routePrefix) && (!i.permission || can(i.permission)))
 				.map((i): SidebarItem => ({ id: `${manifest.key}.${i.id}`, path: i.path, labelKey: i.labelKey, icon: i.icon ?? manifest.icon, testId: i.testId ?? `${manifest.key}-nav-${i.id}`, matches: i.matches, exact: i.exact }));
-			if (items.length > 0) groups.push({ id: `${manifest.key}.${def.id}`, labelKey: def.labelKey, items, defaultOpen: def.defaultOpen ?? true });
+			if (items.length > 0) groups.push({ id: `${manifest.key}.${def.id}`, labelKey: def.labelKey, items, defaultOpen: def.defaultOpen ?? true, panel: def.panel });
 		}
 	}
 	const settingsItems = core.settings.items;

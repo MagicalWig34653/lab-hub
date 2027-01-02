@@ -2,6 +2,7 @@
 	import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
 	import ListFilter from '@lucide/svelte/icons/list-filter';
 	import X from '@lucide/svelte/icons/x';
+	import type { Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { formatDate, formatMoney } from '#lib/format';
@@ -24,6 +25,7 @@
 		resultLabel,
 		extraChips = [],
 		tableCards = false,
+		display,
 		testid
 	}: {
 		params: Params;
@@ -39,6 +41,8 @@
 		extraChips?: Chip[];
 		/** Tables with `table-cards` lose their column names below 761 px, card lists below `sm`. */
 		tableCards?: boolean;
+		/** More settings under "Anzeige" (columns); with it the button shows at every width. */
+		display?: Snippet;
 		testid: string;
 	} = $props();
 
@@ -102,6 +106,15 @@
 		dialog.style.top = `${Math.max(8, Math.min(box.bottom + 6, window.innerHeight - dialog.offsetHeight - 8))}px`;
 	}
 
+	// The content is rendered after `showModal` and differs per category: place again whenever the size changes,
+	// otherwise the buttons at the bottom end up below the screen when the toolbar sits low on the page.
+	$effect(() => {
+		if (!dialog) return;
+		const sized = new ResizeObserver(place);
+		sized.observe(dialog);
+		return () => sized.disconnect();
+	});
+
 	function close() {
 		dialog?.close();
 	}
@@ -137,7 +150,7 @@
 			{#if filterCount}<span class="bg-ui-accent-soft text-ui-accent-ink rounded-full px-2 text-xs font-semibold" aria-label={tx('table.filterActive', { count: filterCount })}>{filterCount}</span>{/if}
 		</Button>
 	{/if}
-	<Button type="button" variant="outline" class="min-h-11 {tableCards ? 'min-[761px]:hidden' : 'sm:hidden'}" aria-haspopup="dialog" onclick={(e: MouseEvent) => show('sort', e.currentTarget as HTMLButtonElement)} data-testid={`${testid}-sort`}>
+	<Button type="button" variant="outline" class="min-h-11 {display ? '' : tableCards ? 'min-[761px]:hidden' : 'sm:hidden'}" aria-haspopup="dialog" onclick={(e: MouseEvent) => show('sort', e.currentTarget as HTMLButtonElement)} data-testid={`${testid}-sort`}>
 		<ArrowDownUp class="size-4" aria-hidden="true" />
 		{tx('table.display')}
 	</Button>
@@ -189,6 +202,7 @@
 					{tx('table.descending')}
 				</label>
 			</div>
+			{#if display}<div class="mt-2 border-t pt-2">{@render display()}</div>{/if}
 			<div class="flex justify-end px-2 pt-2"><Button type="button" class="min-h-11" onclick={close}>{tx('table.done')}</Button></div>
 		</div>
 	{:else if open === 'filter' && category}
@@ -236,6 +250,12 @@
 						</div>
 						<fieldset class="mt-2">
 							<legend class="sr-only">{c.label}</legend>
+							{#each c.presets ?? [] as preset (preset.label)}
+								<label class={row}>
+									<input type="checkbox" class="accent-ui-accent size-5" checked={params.get(c.from) === preset.from && params.get(c.to) === preset.to} onchange={(e) => onchange(e.currentTarget.checked ? { [c.from]: preset.from, [c.to]: preset.to } : { [c.from]: null, [c.to]: null })} />
+									<span class="flex-1">{preset.label}</span>
+								</label>
+							{/each}
 							{#each c.years as option (option.value)}
 								<label class={row}>
 									<input type="checkbox" class="accent-ui-accent size-5" checked={params.get(c.from) === `${option.value}-01-01` && params.get(c.to) === `${option.value}-12-31`} onchange={(e) => years(c, option.value, e.currentTarget.checked)} />

@@ -39,7 +39,7 @@ describe('WP-F4 i18n de/en completeness for the DMS module', () => {
 		for (const file of files) {
 			for (const m of readFileSync(file, 'utf8').matchAll(/'(dms\.[A-Za-z0-9_.]+)'/g)) {
 				// Permission names (dms.document.read …) are not texts.
-				if (!m[1].startsWith('dms.document.')) used.add(m[1]);
+				if (!/^dms\.(document|folder)\./.test(m[1])) used.add(m[1]);
 			}
 		}
 		expect(used.size).toBeGreaterThan(200);

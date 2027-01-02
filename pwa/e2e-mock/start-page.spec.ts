@@ -130,7 +130,7 @@ test('quick actions, open items and both cards, each one click away', async ({ p
 
 	await page.goto('/dashboard');
 	await page.getByTestId('quick-upload').click();
-	await expect(page).toHaveURL(/\/dms$/);
+	await expect(page).toHaveURL(/\/dms\?add=1$/);
 	await expect(page.getByTestId('dms-upload')).toBeInViewport();
 });
 

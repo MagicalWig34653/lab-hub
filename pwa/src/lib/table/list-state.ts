@@ -11,7 +11,7 @@ export type Category =
 	/** `single`: ticking one value replaces the other (yes/no questions). */
 	| { type: 'options'; key: string; label: string; options: Option[]; single?: boolean }
 	/** A period: two dates plus the years that occur. */
-	| { type: 'dates'; key: string; label: string; from: string; to: string; years: Option[] }
+	| { type: 'dates'; key: string; label: string; from: string; to: string; years: Option[]; presets?: { label: string; from: string; to: string }[] }
 	| { type: 'amount'; key: string; label: string; min: string; max: string };
 
 export interface SortChoice {

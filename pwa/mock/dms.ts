@@ -3,6 +3,7 @@ import { handleTakeover } from './takeover.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { handleAdmin, newAdminState, onUploaded, type AdminState } from './dms-admin.ts';
 import { handleImports, type ImportRun, type MockNote } from './dms-import.ts';
+import { folderTree, hits, matches, newFolder, subtree, tableAnswer, type ListEntry, type MockFolder } from './dms-list.ts';
 import { handleSources } from './dms-sources.ts';
 
 /**
@@ -69,6 +70,8 @@ export interface MockDoc {
 	source: string;
 	/** Further details of the contract's `DmsOrigin` (Paperless number, mail head lines, person). */
 	origin?: Record<string, unknown>;
+	/** Card 62A39513: the folder, empty = inbox. */
+	folder_id?: string | null;
 	/** Filed for a finished invoice: id of the invoice. */
 	invoiceId?: string;
 	/** Recognition result (WP-D7 shape); visible once processing is done. */
@@ -159,8 +162,9 @@ export interface TenantData {
 	uploads: Map<string, { hash: string; body: unknown }>;
 	interrupted: Set<string>;
 	nextAsn: number;
-	/** WP-PA5: saved views (the mock has one user per tenant). */
-	views: { id: string; name: string; filter: Record<string, string>; created_at: string; updated_at: string }[];
+	/** WP-PA5: saved views (the mock has one user per tenant); with `group_by` an automatic folder. */
+	views: { id: string; name: string; filter: Record<string, string>; group_by?: string | null; created_at: string; updated_at: string }[];
+	folders: MockFolder[];
 }
 
 function detectMime(b: Buffer): string | null {
@@ -215,7 +219,8 @@ export function createDmsMock() {
 				uploads: new Map(),
 				interrupted: new Set(),
 				nextAsn: 1,
-				views: []
+				views: [],
+				folders: []
 			};
 			data.set(tenantId, d);
 		}
@@ -262,6 +267,7 @@ export function createDmsMock() {
 			kind: effectiveKind(d, doc),
 			kind_conflict: doc.kind_conflict ?? null,
 			storage_path_id: doc.storage_path_id,
+			folder_id: doc.folder_id ?? null,
 			correspondent_id: doc.correspondent_id,
 			asn: doc.asn,
 			status: doc.status,
@@ -407,6 +413,129 @@ export function createDmsMock() {
 		};
 	}
 
+	/** Card 62A39513: every document as the list sees it. */
+	function entries(d: TenantData, today: string): ListEntry[] {
+		return d.docs.map((doc) => {
+			settle(doc);
+			const ex = doc.extraction && doc.status !== 'processing' && !doc.quarantined ? doc.extraction : null;
+			const type = d.types.find((t) => t.id === doc.document_type_id);
+			const kind = effectiveKind(d, doc);
+			const correspondent = d.contacts.find((c) => c.id === doc.correspondent_id);
+			return {
+				id: doc.id,
+				title: doc.title,
+				rev: doc.rev,
+				status: doc.quarantined ? 'quarantine' : doc.status,
+				received_at: doc.received_at,
+				kind_id: doc.document_type_id,
+				kind,
+				kind_label: type?.name ?? (kind ? `kind:${kind}` : null),
+				folder_id: doc.folder_id ?? null,
+				folder: d.folders.find((f) => f.id === doc.folder_id)?.name ?? '',
+				source: doc.source,
+				asn: doc.asn,
+				tag_ids: doc.tag_ids,
+				has_thumbnail: hasThumbnail(doc),
+				open_suggestions: openSuggestions(d, doc.id),
+				duplicate: d.docs.some((x) => x !== doc && !x.trashed_at && x.file.sha256 === doc.file.sha256),
+				overdue: !!ex?.due_date && ex.due_date < today,
+				kind_uncertain: !doc.document_type_id && ex?.kind_certain === false,
+				detected_kind: doc.kind_conflict ?? null,
+				kind_conflict: !!doc.kind_conflict,
+				date: doc.doc_date ?? ex?.extracted_date ?? null,
+				amount: ex?.amount ?? null,
+				currency: ex?.currency ?? null,
+				due_date: ex?.due_date ?? null,
+				reference: ex?.reference ?? null,
+				correspondent_id: doc.correspondent_id,
+				correspondent: correspondent?.name ?? null,
+				text: doc.status === 'processing' || doc.quarantined ? '' : doc.text,
+				trashed: !!doc.trashed_at
+			};
+		});
+	}
+
+	const todayOf = (ctx: DmsContext) => ctx.query.get('today') || new Date().toISOString().slice(0, 10);
+
+	function automaticOf(d: TenantData, ctx: DmsContext, id: string | null, today: string) {
+		if (!id) return null;
+		const view = d.views.find((v) => v.id === id);
+		if (!view) ctx.fail(404, 'not_found', 'Nicht gefunden');
+		const group = ctx.query.get('group');
+		return (e: ListEntry) => matches(e, view.filter, d.folders, today) && (!group || groupKey(d, e, view.group_by) === group);
+	}
+
+	function groupKey(d: TenantData, e: ListEntry, by: string | null | undefined): string {
+		const key = by === 'year' ? e.date?.slice(0, 4) : by === 'month' ? e.date?.slice(0, 7) : by === 'correspondent' ? e.correspondent_id : by === 'kind' ? e.kind : e.kind_id;
+		void d;
+		return key ?? 'none';
+	}
+
+	function list(d: TenantData, ctx: DmsContext, selection: boolean) {
+		const today = todayOf(ctx);
+		const automatic = automaticOf(d, ctx, ctx.query.get('auto'), today);
+		const all = entries(d, today);
+		if (!selection) return tableAnswer(all, ctx.query, d.folders, automatic, (id) => d.tags.find((t) => t.id === id)?.name ?? '', snippet);
+		const found = hits(all, ctx.query, d.folders, automatic).found;
+		return { items: found.map(({ id, rev, title }) => ({ id, rev, title })), total: found.length };
+	}
+
+	/** Folders and automatic folders; `false` = not one of these routes. */
+	function folderRoutes(d: TenantData, ctx: DmsContext): boolean {
+		const [, resource, id, action] = ctx.parts;
+		const m = ctx.method;
+		if (resource === 'folders') {
+			need(ctx, m === 'GET' ? 'dms.document.read' : 'dms.folder.manage');
+			if (m === 'GET' && !id) return ctx.send(200, folderTree(d.folders, d.docs)), true;
+			const folder = d.folders.find((f) => f.id === id);
+			if (id && !folder) ctx.fail(404, 'not_found', 'Nicht gefunden');
+			if (m === 'DELETE' && folder) {
+				const below = subtree(d.folders, folder.id);
+				const inside = d.docs.filter((x) => !x.trashed_at && x.folder_id && below.has(x.folder_id));
+				if (Number(ctx.query.get('expected_documents')) !== inside.length) ctx.fail(409, 'folder_count_changed', 'Anzahl geaendert');
+				for (const doc of d.docs) if (doc.folder_id && below.has(doc.folder_id)) doc.folder_id = null;
+				d.folders = d.folders.filter((f) => !below.has(f.id));
+				return ctx.send(204), true;
+			}
+			const name = String(ctx.json.name ?? folder?.name ?? '').trim();
+			const parent = (ctx.json.parent_id ?? folder?.parent_id ?? null) as string | null;
+			if (!name) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+			if (d.folders.some((f) => f !== folder && f.parent_id === parent && f.name.toLowerCase() === name.toLowerCase())) ctx.fail(409, 'folder_name_taken', 'Name vergeben');
+			const saved = folder ?? newFolder(name, parent);
+			Object.assign(saved, { name, parent_id: parent });
+			if (!folder) d.folders.push(saved);
+			return ctx.send(folder ? 200 : 201, folderTree(d.folders, d.docs).items.find((f) => f.id === saved.id)), true;
+		}
+		if (resource !== 'auto-folders') return false;
+		need(ctx, 'dms.document.read');
+		if (m === 'GET' && !id) return ctx.send(200, { items: [...d.views].sort((a, b) => a.name.localeCompare(b.name)) }), true;
+		if (m === 'POST' && !id) return saveView(d, ctx), true;
+		const view = d.views.find((v) => v.id === id);
+		if (!view) ctx.fail(404, 'not_found', 'Nicht gefunden');
+		if (m === 'DELETE') return d.views.splice(d.views.indexOf(view), 1), ctx.send(204), true;
+		if (m === 'PATCH') return Object.assign(view, ctx.json, { updated_at: new Date().toISOString() }), ctx.send(200, view), true;
+		if (m === 'GET' && action === 'groups') {
+			const today = todayOf(ctx);
+			const inside = entries(d, today).filter((e) => matches(e, view.filter, d.folders, today));
+			const counts = new Map<string, number>();
+			if (view.group_by) for (const e of inside) counts.set(groupKey(d, e, view.group_by), (counts.get(groupKey(d, e, view.group_by)) ?? 0) + 1);
+			const name = (key: string) => d.contacts.find((c) => c.id === key)?.name ?? d.types.find((t) => t.id === key)?.name;
+			const items = [...counts].sort(([a], [b]) => (a === 'none' ? 1 : b === 'none' ? -1 : b.localeCompare(a))).map(([key, documents]) => ({ key, ...(name(key) ? { name: name(key) } : {}), documents }));
+			return ctx.send(200, { documents: inside.length, items }), true;
+		}
+		return false;
+	}
+
+	function saveView(d: TenantData, ctx: DmsContext) {
+		const name = String(ctx.json.name ?? '').trim();
+		if (!name || name.length > 100) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
+		if (d.views.some((v) => v.name.toLowerCase() === name.toLowerCase())) ctx.fail(409, 'view_name_taken', 'Name vergeben');
+		const now = new Date().toISOString();
+		const view = { id: randomUUID(), name, filter: (ctx.json.filter ?? {}) as Record<string, string>, group_by: (ctx.json.group_by as string | undefined) ?? null, created_at: now, updated_at: now };
+		d.views.push(view);
+		ctx.send(201, view);
+	}
+
 	/** WP-D9 filters shared by list and search: `source` (validated) and `has_open_suggestions`. */
 	function docFilter(d: TenantData, list: MockDoc[], ctx: DmsContext): MockDoc[] {
 		const source = ctx.query.get('source');
@@ -536,6 +665,7 @@ export function createDmsMock() {
 		const now = new Date().toISOString();
 		const doc: MockDoc = {
 			id: randomUUID(),
+			folder_id: ctx.query.get('folder_id'),
 			title: ctx.query.get('title') ?? name.replace(/\.[^.]+$/, ''),
 			doc_date: null,
 			received_at: now,
@@ -602,19 +732,40 @@ export function createDmsMock() {
 			return need(ctx, 'dms.document.read'), ctx.send(200, { items: searchMatches(d, ctx).sorted.map(({ id, rev, title }) => ({ id, rev, title })) }), true;
 		if (m === 'GET' && resource === 'search') return need(ctx, 'dms.document.read'), ctx.send(200, search(d, ctx)), true;
 
+		if (folderRoutes(d, ctx)) return true;
+		if (m === 'GET' && resource === 'table') return need(ctx, 'dms.document.read'), ctx.send(200, list(d, ctx, id === 'selection')), true;
+		if (m === 'POST' && resource === 'documents' && (id === 'bulk-revert' || id === 'bulk-restore')) {
+			need(ctx, id === 'bulk-revert' ? 'dms.document.update' : 'dms.document.trash');
+			const targets = (ctx.json.documents ?? []) as { id: string; rev: number; previous?: Record<string, unknown> }[];
+			const results = targets.map((t) => {
+				const doc = d.docs.find((x) => x.id === t.id);
+				if (!doc) return { id: t.id, status: 'not_found' };
+				if (doc.rev !== t.rev) return { id: t.id, status: 'conflict' };
+				if (id === 'bulk-restore') {
+					doc.trashed_at = null;
+					doc.trash_reason = null;
+				} else {
+					const p = t.previous ?? {};
+					if ('kind_id' in p) doc.document_type_id = p.kind_id as string | null;
+					if ('correspondent_id' in p) doc.correspondent_id = p.correspondent_id as string | null;
+					if ('folder_id' in p) doc.folder_id = p.folder_id as string | null;
+					if ('tag_ids' in p) doc.tag_ids = p.tag_ids as string[];
+				}
+				doc.rev += 1;
+				return { id: t.id, status: 'updated', rev: doc.rev };
+			});
+			return ctx.send(200, { results, updated: results.filter((r) => r.status === 'updated').length }), true;
+		}
+		if (m === 'POST' && resource === 'documents' && id === 'zip') {
+			need(ctx, 'dms.document.read');
+			return ctx.sendRaw(200, Buffer.from('PK\u0005\u0006' + '\u0000'.repeat(18), 'latin1'), { 'content-type': 'application/zip' }), true;
+		}
+
 		// WP-PA5: saved views and bulk editing (same rules as the backend: rev per document, one result each)
 		if (resource === 'views') {
 			need(ctx, 'dms.document.read');
 			if (m === 'GET' && !id) return ctx.send(200, { items: [...d.views].sort((a, b) => a.name.localeCompare(b.name)) }), true;
-			if (m === 'POST' && !id) {
-				const name = String(ctx.json.name ?? '').trim();
-				if (!name || name.length > 100) ctx.fail(422, 'validation_failed', 'Eingabe ungueltig');
-				if (d.views.some((v) => v.name.toLowerCase() === name.toLowerCase())) ctx.fail(409, 'view_name_taken', 'Name vergeben');
-				const now = new Date().toISOString();
-				const view = { id: randomUUID(), name, filter: (ctx.json.filter ?? {}) as Record<string, string>, created_at: now, updated_at: now };
-				d.views.push(view);
-				return ctx.send(201, view), true;
-			}
+			if (m === 'POST' && !id) return saveView(d, ctx), true;
 			if (m === 'DELETE' && id) {
 				const index = d.views.findIndex((v) => v.id === id);
 				if (index < 0) ctx.fail(404, 'not_found', 'Nicht gefunden');
@@ -636,6 +787,11 @@ export function createDmsMock() {
 				if (doc.trashed_at) return { id: t.id, status: 'trashed' };
 				if (id === 'bulk-trash' && doc.invoiceId) return { id: t.id, status: 'linked' };
 				if (doc.rev !== t.rev) return { id: t.id, status: 'conflict' };
+				const previous: Record<string, unknown> = {};
+				if ('document_type_id' in ctx.json) previous.kind_id = doc.document_type_id;
+				if ('correspondent_id' in ctx.json) previous.correspondent_id = doc.correspondent_id;
+				if ('folder_id' in ctx.json) previous.folder_id = doc.folder_id ?? null;
+				if (add.length || remove.length) previous.tag_ids = [...doc.tag_ids];
 				if (id === 'bulk-trash') {
 					doc.trashed_at = new Date().toISOString();
 					doc.trash_reason = reason;
@@ -645,11 +801,12 @@ export function createDmsMock() {
 						doc.kind_conflict = null;
 					}
 					if ('correspondent_id' in ctx.json) doc.correspondent_id = (ctx.json.correspondent_id as string | null) ?? null;
+					if ('folder_id' in ctx.json) doc.folder_id = (ctx.json.folder_id as string | null) ?? null;
 					doc.tag_ids = [...new Set([...doc.tag_ids, ...add])].filter((tag) => !remove.includes(tag));
 				}
 				doc.rev += 1;
 				doc.updated_at = new Date().toISOString();
-				return { id: t.id, status: 'updated', rev: doc.rev };
+				return { id: t.id, status: 'updated', rev: doc.rev, ...(id === 'bulk' ? { previous } : {}) };
 			});
 			return ctx.send(200, { results, updated: results.filter((r) => r.status === 'updated').length }), true;
 		}
@@ -816,7 +973,7 @@ export function createDmsMock() {
 	function seed(
 		tenantId: string,
 		count: number,
-		options: { expire_exports?: boolean; tag_name?: string; status?: MockDoc['status']; origin?: Record<string, unknown>; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; kind_conflict?: string; source?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
+		options: { expire_exports?: boolean; tag_name?: string; status?: MockDoc['status']; origin?: Record<string, unknown>; trashed?: boolean; doc_date?: string; title?: string; tamper?: boolean; extraction?: SeedExtraction; suggest?: boolean; mail?: boolean; type_name?: string; kind_conflict?: string; source?: string; folder?: string; contact?: string; suggestions?: number; created_days_ago?: number; notes?: Omit<MockNote, 'id' | 'created_at'>[] } = {}
 	) {
 		const d = tenantData(tenantId);
 		// WP-PA7: the retention period of the finished exports has passed (the hub removed the ZIP).
@@ -833,7 +990,8 @@ export function createDmsMock() {
 				received_at: at,
 				document_type_id: options.type_name ? (d.types.find((t) => t.name === options.type_name)?.id ?? null) : null,
 				kind_conflict: options.kind_conflict ?? null,
-				correspondent_id: null,
+				correspondent_id: options.contact ? (d.contacts.find((c) => c.name === options.contact) ?? d.contacts[d.contacts.push(mockContact(options.contact, { is_correspondent: true })) - 1]).id : null,
+				folder_id: options.folder ? folderPath(d, options.folder) : null,
 				asn: null,
 				status: options.status ?? 'needs_review',
 				trashed_at: options.trashed ? at : null,
@@ -912,6 +1070,17 @@ export function createDmsMock() {
 				});
 			}
 		}
+	}
+
+	/** Id of the folder at `a/b/c`, created as far as missing. */
+	function folderPath(d: TenantData, path: string): string {
+		let parent: string | null = null;
+		for (const name of path.split('/')) {
+			let folder: MockFolder | undefined = d.folders.find((f) => f.parent_id === parent && f.name === name);
+			if (!folder) d.folders.push((folder = newFolder(name, parent)));
+			parent = folder.id;
+		}
+		return parent!;
 	}
 
 	/** Name of a contact of the tenant (the invoice mock shows suppliers of foreign orders by name). */

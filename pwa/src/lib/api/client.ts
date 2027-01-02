@@ -31,10 +31,15 @@ export type DmsFolder = Schemas['DmsFolder'];
 export type DmsSavedViewFilter = Schemas['DmsSavedViewFilter'];
 export type DmsBulkResult = Schemas['DmsBulkResult'];
 export type DmsBulkTarget = { id: string; rev: number };
+export type DmsTablePage = Schemas['DmsTablePage'];
+export type DmsTableItem = Schemas['DmsTableItem'];
+export type DmsBulkPrevious = Schemas['DmsBulkPrevious'];
+export type DmsAutoFolder = Schemas['DmsAutoFolder'];
 export type DmsSelectionItem = Schemas['DmsSelectionItem'];
 export type DmsOrigin = Schemas['DmsOrigin'];
 /** Changes of a bulk edit: `null` clears type or correspondent; tags are added or removed (WP-PA5). */
 export interface DmsBulkChanges {
+	folder_id?: string | null;
 	document_type_id?: string | null;
 	correspondent_id?: string | null;
 	add_tag_ids?: string[];
@@ -134,7 +139,7 @@ export function setSessionEndedHandler(handler: (() => void) | null): void {
 	sessionEndedHandler = handler;
 }
 
-async function request<T>(method: Method, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+async function request<T>(method: Method, path: string, body?: unknown, extraHeaders: Record<string, string> = {}, as: 'json' | 'blob' = 'json'): Promise<T> {
 	const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', ...extraHeaders };
 	// a file goes as it is; the caller names its type where the server checks it
 	const file = body instanceof Blob;
@@ -160,6 +165,7 @@ async function request<T>(method: Method, path: string, body?: unknown, extraHea
 		}
 		throw error;
 	}
+	if (as === 'blob') return (await response.blob()) as T;
 	const text = await response.text();
 	return (text ? JSON.parse(text) : undefined) as T;
 }
@@ -383,6 +389,8 @@ export interface SearchQuery {
 export interface UploadOptions {
 	filename: string;
 	idempotencyKey: string;
+	/** Folder the document goes into. */
+	folder?: string;
 	onProgress?: (fraction: number) => void;
 	signal?: AbortSignal;
 }
@@ -394,7 +402,7 @@ export interface UploadOptions {
 function uploadFile(tenant: string, file: Blob, options: UploadOptions): Promise<DmsDocument> {
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
-		xhr.open('POST', withQuery(`${BASE}/tenants/${tenant}/dms/uploads`, { filename: options.filename }));
+		xhr.open('POST', withQuery(`${BASE}/tenants/${tenant}/dms/uploads`, { filename: options.filename, folder_id: options.folder }));
 		xhr.withCredentials = true;
 		xhr.setRequestHeader('Accept', 'application/json, application/problem+json');
 		xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -457,8 +465,29 @@ export const dmsApi = {
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk`, { documents, ...changes }),
 	bulkTrash: (tenant: string, documents: DmsBulkTarget[], reason: string) =>
 		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk-trash`, { documents, reason }),
+	/** "All documents" (card 62A39513): filtered and sorted by the server, readable from any position. */
+	table: (tenant: string, query: URLSearchParams) => tableRequest<DmsTablePage>(`/tenants/${tenant}/dms/table`, query),
+	/** Every match of the list as a bulk target. */
+	tableSelection: (tenant: string, query: URLSearchParams) =>
+		tableRequest<{ items: DmsSelectionItem[]; total: number }>(`/tenants/${tenant}/dms/table/selection`, query),
+	bulkRevert: (tenant: string, documents: (DmsBulkTarget & { previous: DmsBulkPrevious })[]) =>
+		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk-revert`, { documents }),
+	bulkRestore: (tenant: string, documents: DmsBulkTarget[]) =>
+		request<DmsBulkResult>('POST', `/tenants/${tenant}/dms/documents/bulk-restore`, { documents }),
+	/** The originals of a selection as one ZIP file. */
+	zip: (tenant: string, ids: string[]) => request<Blob>('POST', `/tenants/${tenant}/dms/documents/zip`, { ids }, {}, 'blob'),
 	/** Folder tree of the company, parents first. */
-	folders: (tenant: string) => request<{ items: DmsFolder[] }>('GET', `/tenants/${tenant}/dms/folders`),
+	folders: (tenant: string) => request<{ items: DmsFolder[]; inbox: number }>('GET', `/tenants/${tenant}/dms/folders`),
+	createFolder: (tenant: string, name: string, parent: string | null) => request<DmsFolder>('POST', `/tenants/${tenant}/dms/folders`, { name, parent_id: parent }),
+	renameFolder: (tenant: string, id: string, name: string) => request<DmsFolder>('PATCH', `/tenants/${tenant}/dms/folders/${id}`, { name }),
+	deleteFolder: (tenant: string, id: string, expected: number) => request<unknown>('DELETE', `/tenants/${tenant}/dms/folders/${id}?expected_documents=${expected}`),
+	autoFolders: (tenant: string) => request<{ items: DmsAutoFolder[] }>('GET', `/tenants/${tenant}/dms/auto-folders`),
+	createAutoFolder: (tenant: string, name: string, filter: Record<string, string>, groupBy: string | null) =>
+		request<DmsAutoFolder>('POST', `/tenants/${tenant}/dms/auto-folders`, { name, filter, ...(groupBy ? { group_by: groupBy } : {}) }),
+	updateAutoFolder: (tenant: string, id: string, changes: Record<string, unknown>) => request<DmsAutoFolder>('PATCH', `/tenants/${tenant}/dms/auto-folders/${id}`, changes),
+	deleteAutoFolder: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/auto-folders/${id}`),
+	autoFolderGroups: (tenant: string, id: string, today: string) =>
+		request<{ items: { key: string; name?: string | null; documents: number }[] }>('GET', `/tenants/${tenant}/dms/auto-folders/${id}/groups?today=${today}`),
 	/** WP-PA5: saved views of the signed-in user. */
 	views: (tenant: string) => request<{ items: DmsSavedView[] }>('GET', `/tenants/${tenant}/dms/views`),
 	createView: (tenant: string, name: string, filter: DmsSavedViewFilter) =>

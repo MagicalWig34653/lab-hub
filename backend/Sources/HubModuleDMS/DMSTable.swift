@@ -272,6 +272,7 @@ enum DMSTable {
               'duplicate', (SELECT \(unsafeRaw: duplicate) FROM (SELECT r.id, r.tenant_id) d)
             ) || (SELECT jsonb_build_object('date', COALESCE(r.doc_date, x.extracted_date), 'amount', x.amount::text, 'currency', x.currency, 'due_date', x.due_date,
               'reference', x.reference, 'overdue', \(overdue(today)),
+              'kind_uncertain', r.document_type_id IS NULL AND COALESCE(NOT x.kind_certain, false), 'detected_kind', r.kind_conflict,
               'kind', COALESCE((SELECT CASE WHEN ot.counts_as = 'invoice' AND x.kind = 'credit_note' THEN x.kind ELSE ot.counts_as END FROM dms_document_types ot
                  WHERE ot.tenant_id = r.tenant_id AND ot.id = r.document_type_id), x.kind),
               'correspondent_id', upper(co.id::text), 'correspondent', co.display_name)

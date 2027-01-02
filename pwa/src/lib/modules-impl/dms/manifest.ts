@@ -2,6 +2,7 @@ import FileText from '@lucide/svelte/icons/file-text';
 import type { ModuleManifest } from '#lib/modules/manifest';
 import { adminDe, adminEn } from './messages-admin';
 import { importDe, importEn } from './messages-import';
+import { listDe, listEn } from './messages-list';
 import { overviewDe, overviewEn } from './messages-overview';
 import { scanDe, scanEn } from './messages-scan';
 import { sourcesDe, sourcesEn } from './messages-sources';
@@ -17,7 +18,6 @@ export const dmsManifest: ModuleManifest = {
 		de: {
 			'nav.dms': 'docs',
 			'nav.dms.about': 'Dokumente ablegen, durchsuchen und wiederfinden. Im Menü unter „docs“.',
-			'dms.title': 'docs',
 			'dms.noPermission': 'Für die Dokumente fehlt die Berechtigung.',
 
 			'dms.upload.title': 'Hochladen',
@@ -38,30 +38,14 @@ export const dmsManifest: ModuleManifest = {
 			'dms.upload.retry': 'Erneut versuchen',
 			'dms.upload.dismiss': 'Entfernen',
 
-			'dms.list.title': 'Dokumentenliste',
-			'dms.list.count': '{count} von {total} Dokumenten angezeigt',
-			'dms.list.countHits': '{count} von {total} Treffern angezeigt',
-			'dms.list.countTrash': '{count} von {total} Dokumenten im Papierkorb angezeigt',
 			'dms.list.empty': 'Hier sind keine Dokumente. Lade eine Datei hoch.',
-			'dms.list.openTrash': 'Papierkorb öffnen',
-			'dms.list.noHits': 'Keine Treffer für „{query}“.',
 			'dms.list.trashEmpty': 'Der Papierkorb ist leer.',
 			'dms.list.more': 'Mehr laden',
 
-			'dms.search.label': 'Dokumente durchsuchen',
-			'dms.search.placeholder': 'Suchen in Titel und Text …',
-			'dms.search.submit': 'Suchen',
-			'dms.search.shortcuts': 'Tastatur: „/“ springt zur Suche, Pfeiltasten (oder J/K) wechseln in der Liste, Enter öffnet.',
 
 			'dms.filter.all': 'Alle',
 			'dms.filter.dateFrom': 'Datum von',
 			'dms.filter.dateTo': 'Datum bis',
-			'dms.filter.trash': 'Papierkorb anzeigen',
-			'dms.filter.reset': 'Filter zurücksetzen',
-			'dms.facet.type': 'Art',
-			'dms.facet.correspondent': 'Korrespondent',
-			'dms.facet.tag': 'Tags',
-			'dms.facet.year': 'Jahr',
 
 			'dms.field.title': 'Titel',
 			'dms.field.date': 'Datum',
@@ -117,12 +101,12 @@ export const dmsManifest: ModuleManifest = {
 			...sourcesDe,
 			...overviewDe,
 			...importDe,
-			...scanDe
+			...scanDe,
+			...listDe
 		},
 		en: {
 			'nav.dms': 'docs',
 			'nav.dms.about': 'Store documents, search them and find them again. In the menu under “docs”.',
-			'dms.title': 'docs',
 			'dms.noPermission': 'You lack the permission to view documents.',
 
 			'dms.upload.title': 'Upload',
@@ -143,30 +127,14 @@ export const dmsManifest: ModuleManifest = {
 			'dms.upload.retry': 'Try again',
 			'dms.upload.dismiss': 'Remove',
 
-			'dms.list.title': 'Document list',
-			'dms.list.count': '{count} of {total} documents shown',
-			'dms.list.countHits': '{count} of {total} hits shown',
-			'dms.list.countTrash': '{count} of {total} documents in the trash shown',
 			'dms.list.empty': 'There are no documents here. Upload a file.',
-			'dms.list.openTrash': 'Open trash',
-			'dms.list.noHits': 'No hits for “{query}”.',
 			'dms.list.trashEmpty': 'The trash is empty.',
 			'dms.list.more': 'Load more',
 
-			'dms.search.label': 'Search documents',
-			'dms.search.placeholder': 'Search title and text …',
-			'dms.search.submit': 'Search',
-			'dms.search.shortcuts': 'Keyboard: “/” jumps to search, arrow keys (or J/K) move in the list, Enter opens.',
 
 			'dms.filter.all': 'All',
 			'dms.filter.dateFrom': 'Date from',
 			'dms.filter.dateTo': 'Date to',
-			'dms.filter.trash': 'Show trash',
-			'dms.filter.reset': 'Reset filters',
-			'dms.facet.type': 'Kind',
-			'dms.facet.correspondent': 'Correspondent',
-			'dms.facet.tag': 'Tags',
-			'dms.facet.year': 'Year',
 
 			'dms.field.title': 'Title',
 			'dms.field.date': 'Date',
@@ -222,7 +190,8 @@ export const dmsManifest: ModuleManifest = {
 			...sourcesEn,
 			...overviewEn,
 			...importEn,
-			...scanEn
+			...scanEn,
+			...listEn
 		}
 	}
 };

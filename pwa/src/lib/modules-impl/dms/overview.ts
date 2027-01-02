@@ -1,4 +1,4 @@
-import type { DocumentListQuery, DmsDocumentKind, DmsDocumentSource, SearchQuery } from '#lib/api/client';
+import type { DmsDocumentKind, DmsDocumentSource } from '#lib/api/client';
 import { formatDate } from '#lib/format';
 import type { Locale } from '#lib/i18n/index.svelte';
 import { formatMoney } from '#lib/format';
@@ -124,90 +124,6 @@ export const SOURCE_LABEL = {
 	record: 'dms.source.record',
 	unknown: 'dms.source.unknown'
 } as const satisfies Record<DmsDocumentSource, string>;
-export const SOURCES = Object.keys(SOURCE_LABEL) as DmsDocumentSource[];
-
-export type SortKey = 'received' | 'date' | 'amount' | 'due';
-export type SortOrder = 'asc' | 'desc';
-export type DueFilter = '' | 'overdue' | 'week' | 'due';
-export type DatePreset = 'today' | 'week' | 'month' | 'year';
-
-export interface OverviewFilters {
-	q: string;
-	type: string;
-	corr: string;
-	tags: string[];
-	from: string;
-	to: string;
-	trash: boolean;
-	kind: DmsDocumentKind | '';
-	/** Amount range as validated decimal strings (empty = none). */
-	min: string;
-	max: string;
-	cur: string;
-	due: DueFilter;
-	sort: SortKey;
-	order: SortOrder;
-	/** Only documents with open suggestions (server filter `has_open_suggestions`). */
-	open: boolean;
-	source: DmsDocumentSource | '';
-	/** Only documents whose detected kind disagreed with the chosen one at the update. */
-	conflict: boolean;
-}
-
-const SORTS: SortKey[] = ['received', 'date', 'amount', 'due'];
-const DUES: DueFilter[] = ['overdue', 'week', 'due'];
-
-export const defaultOrder = (sort: SortKey): SortOrder => (sort === 'due' ? 'asc' : 'desc');
-
-/** Accepts `1234.5`, `1.234,56`-free input: digits with an optional comma or point and at most two decimals. Returns the contract form or null. */
-export function normalizeAmount(text: string): string | null {
-	const t = text.trim().replace(',', '.');
-	return /^-?\d{1,13}(\.\d{1,2})?$/.test(t) ? t : null;
-}
-
-/** Reads the filters from the URL (the URL is the state: reload, back button, bookmark). Unknown or invalid values are dropped. */
-export function parseFilters(sp: URLSearchParams): OverviewFilters {
-	const kind = sp.get('kind') ?? '';
-	const sort = (SORTS as string[]).includes(sp.get('sort') ?? '') ? (sp.get('sort') as SortKey) : 'received';
-	const order = sp.get('order') === 'asc' || sp.get('order') === 'desc' ? (sp.get('order') as SortOrder) : defaultOrder(sort);
-	const due = (DUES as string[]).includes(sp.get('due') ?? '') ? (sp.get('due') as DueFilter) : '';
-	const cur = (sp.get('cur') ?? '').toUpperCase();
-	return {
-		q: sp.get('q') ?? '',
-		type: sp.get('type') ?? '',
-		corr: sp.get('corr') ?? '',
-		tags: (sp.get('tags') ?? '').split(',').filter(Boolean),
-		from: sp.get('from') ?? '',
-		to: sp.get('to') ?? '',
-		trash: sp.get('trash') === '1',
-		kind: (KINDS as string[]).includes(kind) ? (kind as DmsDocumentKind) : '',
-		min: normalizeAmount(sp.get('min') ?? '') ?? '',
-		max: normalizeAmount(sp.get('max') ?? '') ?? '',
-		cur: /^[A-Z]{3}$/.test(cur) ? cur : '',
-		due,
-		sort,
-		order,
-		open: sp.get('open') === '1',
-		conflict: sp.get('conflict') === '1',
-		source: (SOURCES as string[]).includes(sp.get('source') ?? '') ? (sp.get('source') as DmsDocumentSource) : ''
-	};
-}
-
-/**
- * Since WP-D9 the search route takes the same filters and sorting as the list. Only the trash stays on the list route
- * (`GET …/documents?trashed=true`); everything else runs on the search route (snippets, facets, several tags, document date).
- */
-export function usesListRoute(f: OverviewFilters): boolean {
-	return f.trash || f.conflict;
-}
-
-export function extendedActive(f: OverviewFilters): boolean {
-	return Boolean(f.kind || f.min || f.max || f.cur || f.due || f.source) || f.sort !== 'received' || f.order !== 'desc';
-}
-
-export function hasAnyFilter(f: OverviewFilters): boolean {
-	return Boolean(f.q || f.type || f.corr || f.tags.length || f.from || f.to || f.trash || f.open || f.conflict) || extendedActive(f);
-}
 
 // --- calendar helpers on `yyyy-MM-dd` strings (no time zone arithmetic beyond UTC date math) ---
 
@@ -220,91 +136,6 @@ export function addDays(day: string, days: number): string {
 	const d = new Date(`${day}T00:00:00Z`);
 	d.setUTCDate(d.getUTCDate() + days);
 	return d.toISOString().slice(0, 10);
-}
-
-/** Quick time ranges: today, the last 7 days (including today), the current calendar month and year. */
-export function presetRange(preset: DatePreset, today: string): { from: string; to: string } {
-	if (preset === 'today') return { from: today, to: today };
-	if (preset === 'week') return { from: addDays(today, -6), to: today };
-	const [year, month] = today.split('-');
-	if (preset === 'month') {
-		const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
-		return { from: `${year}-${month}-01`, to: `${year}-${month}-${String(last).padStart(2, '0')}` };
-	}
-	return { from: `${year}-01-01`, to: `${year}-12-31` };
-}
-
-export function activePreset(f: Pick<OverviewFilters, 'from' | 'to'>, today: string): DatePreset | null {
-	for (const preset of ['today', 'week', 'month', 'year'] as const) {
-		const r = presetRange(preset, today);
-		if (r.from === f.from && r.to === f.to) return preset;
-	}
-	return null;
-}
-
-/** Due date filter: overdue = before today, week = today through the next 6 days, due = today or earlier (due and overdue). */
-export function dueRange(due: DueFilter, today: string): { due_from?: string; due_to?: string } {
-	if (due === 'overdue') return { due_to: addDays(today, -1) };
-	if (due === 'week') return { due_from: today, due_to: addDays(today, 6) };
-	if (due === 'due') return { due_to: today };
-	return {};
-}
-
-/** Parameters of `GET …/documents` for the filters. The date range applies to the recognised document date (`extracted_*`); `q` matches the title only. */
-export function toListQuery(f: OverviewFilters, today: string, cursor: string | null, limit = 25): DocumentListQuery {
-	const apiSort = { received: 'created_at', date: 'extracted_date', amount: 'amount', due: 'due_date' } as const;
-	return {
-		trashed: f.trash,
-		q: f.q || undefined,
-		cursor,
-		limit,
-		document_type_id: f.type || undefined,
-		correspondent_id: f.corr || undefined,
-		tag_id: f.tags[0] || undefined,
-		kind: f.kind || undefined,
-		currency: f.cur || undefined,
-		amount_min: f.min || undefined,
-		amount_max: f.max || undefined,
-		extracted_from: f.from || undefined,
-		extracted_to: f.to || undefined,
-		...dueRange(f.due, today),
-		source: f.source || undefined,
-		has_open_suggestions: f.open ? true : undefined,
-		kind_conflict: f.conflict ? true : undefined,
-		sort: apiSort[f.sort],
-		order: f.order
-	};
-}
-
-/** Sums per currency of the whole filtered set: the list query without cursor, one row, with `totals`. The search term only applies in the trash (title search). */
-export function toTotalsQuery(f: OverviewFilters, today: string): DocumentListQuery {
-	return { ...toListQuery({ ...f, q: f.trash ? f.q : '' }, today, null, 1), totals: true };
-}
-
-/** Parameters of `GET …/search`; the date range applies to the document date (`doc_date`). The default order (newest received first) keeps the server default (relevance). */
-export function toSearchQuery(f: OverviewFilters, cursor: string | null, limit = 25, today: string = localToday()): SearchQuery {
-	const apiSort = { received: 'created_at', date: 'extracted_date', amount: 'amount', due: 'due_date' } as const;
-	const defaultSort = f.sort === 'received' && f.order === 'desc';
-	return {
-		q: f.q,
-		cursor,
-		limit,
-		facets: true,
-		document_type_id: f.type || undefined,
-		correspondent_id: f.corr || undefined,
-		tag_id: f.tags.join(',') || undefined,
-		date_from: f.from || undefined,
-		date_to: f.to || undefined,
-		kind: f.kind || undefined,
-		currency: f.cur || undefined,
-		amount_min: f.min || undefined,
-		amount_max: f.max || undefined,
-		...dueRange(f.due, today),
-		source: f.source || undefined,
-		has_open_suggestions: f.open ? true : undefined,
-		sort: defaultSort ? undefined : apiSort[f.sort],
-		order: defaultSort ? undefined : f.order
-	};
 }
 
 export { formatMoney };

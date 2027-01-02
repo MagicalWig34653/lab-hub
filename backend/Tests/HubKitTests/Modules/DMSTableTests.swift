@@ -115,6 +115,7 @@ final class DMSTableTests: DMSRulesTestBase, @unchecked Sendable {
         XCTAssertEqual(first["date"] as? String, "2026-12-09")
         XCTAssertEqual(first["amount"] as? String, "250.00")
         XCTAssertEqual(first["kind"] as? String, "invoice")
+        XCTAssertEqual(first["kind_uncertain"] as? Bool, false)
         XCTAssertEqual(first["source"] as? String, "upload")
     }
 

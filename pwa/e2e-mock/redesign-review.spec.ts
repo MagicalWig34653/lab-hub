@@ -30,22 +30,20 @@ async function bootstrapWithDocs(page: Page, context: BrowserContext, request: A
 	}
 }
 
-test('review 1+2: docs has a lead line; on a phone the filters are folded and the first document is on the first screen as a card', async ({ page, context, request }) => {
+test('review 1+2: docs says what is listed; on a phone the filters are folded and the first document is on the first screen', async ({ page, context, request }) => {
 	await bootstrapWithDocs(page, context, request);
 	await page.setViewportSize(PHONE);
 	await page.goto('/dms');
-	await expect(page.getByTestId('page-lead')).toBeVisible();
+	await expect(page.getByTestId('dms-count')).toContainText('2 Dokumente');
 	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	await expect(page.getByTestId('dms-filter-kind')).toBeHidden();
+	await expect(page.getByTestId('dms-panel')).toBeHidden();
 	const first = await page.getByTestId('dms-row').first().boundingBox();
 	expect(first!.y).toBeLessThan(PHONE.height - 60);
 	await expect(page.getByTestId('dms-row').first().getByTestId('dms-row-amount')).toBeVisible();
-	await page.getByTestId('dms-filter-toggle').click();
-	await expect(page.getByTestId('dms-filter-kind')).toBeVisible();
-	// an active filter is counted on the folded button and the panel stays reachable
-	await page.getByTestId('dms-filter-kind').selectOption('invoice');
-	await expect(page.getByTestId('dms-filter-toggle')).toContainText('(1)');
+	// an active filter is named above the list
+	await page.goto('/dms?art=kind%3Ainvoice');
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await expect(page.getByTestId('dms-chips')).toContainText('Rechnung');
 });
 
 test('review 3+4: dashboard rows are full-height links and the recovery banner has a button', async ({ page, context, request }) => {
@@ -114,7 +112,7 @@ test('review 7+8: the start entry is named once and every settings page has its 
 	await bootstrapWithDocs(page, context, request);
 	await page.goto('/dms');
 	await expect(page.getByTestId('nav-dashboard')).toHaveText('Start');
-	await expect(page.getByTestId('nav-dms')).toHaveText('Übersicht');
+	await expect(page.getByTestId('nav-dms')).toHaveText('Alle Dokumente');
 	for (const [path, title] of [
 		['/settings/appearance', 'Darstellung'],
 		['/settings/profile', 'Profil'],
@@ -192,7 +190,6 @@ test('re-check 3-6: phone card lists have one line between rows and a title; inb
 	expect(await name.getAttribute('data-label')).toBeNull();
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-row').first()).toBeVisible();
-	expect(await page.getByTestId('dms-list').locator('thead th').first().evaluate((el) => getComputedStyle(el.closest('tr')!).borderBottomWidth)).toBe('0px');
 	await page.goto('/dms/rules');
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	// as wide as the list would be on its own: the name is not squeezed

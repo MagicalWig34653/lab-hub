@@ -120,7 +120,7 @@
 				<Button size="lg" href="/invoice/new" data-testid="quick-new-document"><FilePlus class="size-4" aria-hidden="true" />{t('dashboard.quick.newDocument')}</Button>
 			{/if}
 			{#if canUpload}
-				<Button size="lg" variant="outline" href="/dms" data-testid="quick-upload"><Upload class="size-4" aria-hidden="true" />{t('dashboard.quick.upload')}</Button>
+				<Button size="lg" variant="outline" href="/dms?add=1" data-testid="quick-upload"><Upload class="size-4" aria-hidden="true" />{t('dashboard.quick.upload')}</Button>
 			{/if}
 		</nav>
 	{/if}

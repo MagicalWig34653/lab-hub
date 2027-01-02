@@ -628,6 +628,7 @@ export const de = {
 	'error.view_name_taken': 'Eine Ansicht mit diesem Namen gibt es schon.',
 	'error.folder_name_taken': 'An dieser Stelle gibt es schon einen Ordner mit diesem Namen.',
 	'error.folder_count_changed': 'Inzwischen betrifft das eine andere Anzahl. Bitte die Zahl neu laden und noch einmal bestätigen.',
+	'error.selection_changed': 'Die Auswahl hat sich inzwischen geändert. Bitte prüfen und noch einmal bestätigen.',
 	'error.folder_run_undone': 'Dieses Ablegen wurde schon rückgängig gemacht.',
 	'error.suggestion_decided': 'Der Vorschlag wurde schon entschieden.',
 	'error.series_in_use': 'Die Nummernserie ist schon in Gebrauch (Nummern vergeben oder erste Nummer festgelegt). Muster und Löschen sind deshalb gesperrt.',

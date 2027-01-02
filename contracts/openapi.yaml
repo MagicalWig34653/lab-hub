@@ -7626,6 +7626,7 @@ components:
             - view_name_taken
             - folder_name_taken
             - folder_count_changed
+            - selection_changed
             - folder_run_undone
             - forbidden
             - handle_taken
@@ -8125,7 +8126,7 @@ components:
         count: { type: integer }
     DmsTableItem:
       type: object
-      required: [id, title, rev, status, received_at, source, tag_ids, has_thumbnail, open_suggestions, duplicate, overdue]
+      required: [id, title, rev, status, received_at, source, tag_ids, has_thumbnail, open_suggestions, duplicate, overdue, kind_uncertain]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
@@ -8142,6 +8143,8 @@ components:
         open_suggestions: { type: integer }
         duplicate: { type: boolean }
         overdue: { type: boolean }
+        kind_uncertain: { type: boolean, description: "The kind was only guessed and nobody has chosen one" }
+        detected_kind: { type: [string, "null"], description: "Recognised kind that contradicts the chosen one (state kind_conflict)" }
         date: { type: [string, "null"] }
         amount: { type: [string, "null"] }
         currency: { type: [string, "null"] }

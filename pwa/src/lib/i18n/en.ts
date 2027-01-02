@@ -630,6 +630,7 @@ export const en: Record<MessageKey, string> = {
 	'error.view_name_taken': 'A view with this name already exists.',
 	'error.folder_name_taken': 'There is already a folder with this name here.',
 	'error.folder_count_changed': 'The number has changed in the meantime. Please reload it and confirm again.',
+	'error.selection_changed': 'The selection has changed in the meantime. Please check and confirm again.',
 	'error.folder_run_undone': 'This filing has already been undone.',
 	'error.suggestion_decided': 'The suggestion has already been decided.',
 	'error.series_in_use': 'The number series is in use already (numbers issued or first number set). Pattern and delete are locked.',

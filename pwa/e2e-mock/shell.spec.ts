@@ -33,7 +33,7 @@ test('AK-F2-1 menu shows only active modules; owner switches a module on and off
 	await expect(page.getByTestId('nav-dms')).toBeVisible();
 	// WP-F4c/ST6: the module is a sidebar group "docs"; its first entry is the overview.
 	await expect(page.getByTestId('nav-group-dms.documents')).toHaveText('docs');
-	await expect(page.getByTestId('nav-dms')).toHaveText('Übersicht');
+	await expect(page.getByTestId('nav-dms')).toHaveText('Alle Dokumente');
 
 	await page.getByTestId('nav-dms').click();
 	await expect(page).toHaveURL(/\/dms$/);

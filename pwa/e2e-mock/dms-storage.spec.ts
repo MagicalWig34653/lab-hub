@@ -42,6 +42,7 @@ async function shot(page: Page, name: string) {
 test('upload: "storing" after the last byte, then the reason with a retry', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/dms');
+	if ((await page.getByTestId('dms-add').getAttribute('aria-expanded')) === 'false') await page.getByTestId('dms-add').click();
 	await page.getByTestId('dms-file-input').setInputFiles(PDF('MOCK-SLOW-STORE MOCK-STORAGE-DOWN'));
 	const item = page.getByTestId('dms-upload-item');
 	await expect(item).toContainText('Wird gespeichert …');
@@ -55,6 +56,7 @@ test('upload: "storing" after the last byte, then the reason with a retry', asyn
 test('detail: loading state, then the reason with a retry that brings the preview', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/dms');
+	if ((await page.getByTestId('dms-add').getAttribute('aria-expanded')) === 'false') await page.getByTestId('dms-add').click();
 	await page.getByTestId('dms-file-input').setInputFiles(PDF('normal'));
 	await expect(page.getByTestId('dms-upload-item')).toHaveAttribute('data-state', 'done');
 	let down = true;

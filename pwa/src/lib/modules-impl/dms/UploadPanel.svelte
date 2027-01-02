@@ -8,14 +8,16 @@
 	import { workspace } from '#lib/workspace.svelte';
 	import { UploadQueue } from './upload.svelte';
 
-	let { tenant, onSettled }: { tenant: string; onSettled?: (doc: DmsDocument) => void } = $props();
+	/** `folder`: where chosen files go (null = no folder). */
+	let { tenant, folder = null, onSettled }: { tenant: string; folder?: string | null; onSettled?: (doc: DmsDocument) => void } = $props();
+	const targets = new WeakMap<File, string>();
 
 	// One panel instance per tenant: the page is re-keyed on tenant switch, so `tenant` is stable for its lifetime.
 	// svelte-ignore state_referenced_locally
 	const tenantId = tenant;
 	const queue = new UploadQueue({
 		upload: (file, o) =>
-			dmsApi.upload(tenantId, file, { filename: file.name, idempotencyKey: o.idempotencyKey, onProgress: o.onProgress, signal: o.signal }),
+			dmsApi.upload(tenantId, file, { filename: file.name, folder: targets.get(file), idempotencyKey: o.idempotencyKey, onProgress: o.onProgress, signal: o.signal }),
 		fetchProcessing: (id) => dmsApi.processing(tenantId, id),
 		retryProcessing: (id) => dmsApi.retryProcessing(tenantId, id),
 		onSettled: (doc) => onSettled?.(doc)
@@ -25,16 +27,23 @@
 	let input = $state<HTMLInputElement | null>(null);
 	let dragging = $state(false);
 
+	export function add(files: File[], into: string | null = null) {
+		if (into) for (const file of files) targets.set(file, into);
+		queue.add(files);
+	}
+
 	function pick(event: Event) {
 		const el = event.currentTarget as HTMLInputElement;
-		if (el.files) queue.add(Array.from(el.files));
+		if (el.files) add(Array.from(el.files), folder);
 		el.value = '';
 	}
 
 	function drop(event: DragEvent) {
 		event.preventDefault();
 		dragging = false;
-		if (event.dataTransfer?.files) queue.add(Array.from(event.dataTransfer.files));
+		// the page takes drops anywhere; this one is handled here
+		event.stopPropagation();
+		if (event.dataTransfer?.files) add(Array.from(event.dataTransfer.files), folder);
 	}
 
 	const stateText: Record<string, string> = {
