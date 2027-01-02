@@ -97,7 +97,6 @@ test('AK-PA5-3 real: save, open and delete a view; bulk edit type, correspondent
 	await expect(page.getByTestId('dms-row')).toHaveCount(5);
 	await expect(page.getByTestId('dms-views-empty')).toBeVisible();
 	await page.getByTestId('dms-search').fill('Stromrechnung');
-	await page.getByTestId('dms-search-submit').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(3);
 	await page.getByTestId('dms-view-save').click();
 	await page.getByTestId('dms-view-name').fill('Stromrechnungen');

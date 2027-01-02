@@ -154,7 +154,7 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	await expect(waiting, 'the first fetch is done').toHaveCount(0);
 	for (const line of await flags()) expect(line, 'read by now').toContain('\\Seen');
 	await page.goto('/dms');
-	const empty = page.getByText('Hier sind keine Dokumente.');
+	const empty = page.getByTestId('dms-empty').getByText('Noch keine Dokumente.');
 	await expect(empty, 'the empty list, not the loading one').toBeVisible();
 	await expect(page.getByTestId('dms-row')).toHaveCount(0);
 	await shots(page, 'documents-before', empty);

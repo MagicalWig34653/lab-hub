@@ -105,6 +105,10 @@ test('foreign order: supplier no. 201 can be chosen, the cost reads 1.190,00 €
 test('documents: contact no. 201 can be chosen as correspondent', async ({ page, context }) => {
 	await bootstrap(page, context, ['dms']);
 	await page.goto('/dms');
-	const filter = page.locator('select', { has: page.locator('option', { hasText: 'Kontakt 001' }) }).first();
+	// the list filter offers only senders that documents have; every contact is offered when a document gets one
+	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Brief' } });
+	await page.reload();
+	await page.getByTestId('dms-row').getByRole('checkbox').check();
+	const filter = page.getByTestId('dms-bulk-corr');
 	await expect(filter.locator('option', { hasText: 'Zeta Papier KG' })).toHaveCount(1);
 });

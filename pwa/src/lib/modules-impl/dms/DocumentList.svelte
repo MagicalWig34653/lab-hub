@@ -769,7 +769,7 @@
 			<div class="panel space-y-3" data-testid="dms-load-error">
 				<p class="font-medium">{tx('dms.all.loadFailed')}</p>
 				<ErrorBanner message={error} />
-				<Button type="button" class="min-h-11" onclick={() => load(query)}>{tx('common.retry')}</Button>
+				<Button type="button" class="min-h-11" onclick={() => load(query)} data-testid="dms-retry">{tx('common.retry')}</Button>
 			</div>
 		{:else if !meta}
 			<div class="panel space-y-2" role="status" data-testid="dms-loading">
@@ -783,7 +783,7 @@
 					<Button type="button" variant="outline" class="min-h-11" onclick={clearFilters}>{tx('dms.all.clearFilters')}</Button>
 				{:else}
 					<p>{tx(folderId ? 'dms.all.emptyFolder' : 'dms.all.empty')}</p>
-					{#if !folderId && workspace.can('dms.document.trash')}<a href="/dms/trash" class="text-ui-accent inline-flex min-h-11 items-center underline">{tx('dms.all.openTrash')}</a>{/if}
+					{#if !folderId && workspace.can('dms.document.trash')}<a href="/dms/trash" class="text-ui-accent-ink inline-flex min-h-11 items-center underline">{tx('dms.all.openTrash')}</a>{/if}
 				{/if}
 			</div>
 		{:else}

@@ -581,6 +581,8 @@ final class DMSTests: DMSTestBase {
             // WP-D7: Probe-Dokument ohne Text -> Extraktion lesen 404, Neu-Lauf 409 (kein Text)
             "GET documents/{document}/extraction": .notFound, "POST documents/{document}/extraction/run": .conflict,
             // WP-PA5: Massenbearbeitung (Ergebnis je Dokument, Antwort 200), gespeicherte Ansichten; Löschen einer fremden/fehlenden Ansicht -> 404
+            // card 62A39513: the page "All documents" (table, selection, undo, ZIP)
+            "GET table": .ok, "GET table/selection": .ok, "POST documents/bulk-revert": .ok, "POST documents/bulk-restore": .ok, "POST documents/zip": .ok,
             "POST documents/bulk": .ok, "POST documents/bulk-trash": .ok, "GET views": .ok, "POST views": .created, "DELETE views/{view}": .notFound,
             // Karte 22D52A15: Dokument-Einstellungen des Mandanten (Lesen: Buchhaltung und Inhaber, Ändern nur Inhaber)
             "GET settings": .ok, "PUT settings": .ok,
@@ -714,6 +716,9 @@ final class DMSTests: DMSTestBase {
                 case "POST duplicates/{duplicate}/resolve": body = Data(#"{"state":"dismissed"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST scan/jobs": body = Data(#"{"device_id":"\#(scanDevice.uuidString)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"document_type_id":null}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/bulk-revert": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1,"previous":{}}]}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/bulk-restore": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/zip": body = Data(#"{"ids":["\#(docID.uuidString)"]}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST documents/bulk-trash": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1}],"reason":"Probe"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "PUT settings": body = Data(#"{"retention_years":10}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST views": body = Data(#"{"name":"Probe \#(cells)","filter":{"q":"probe"}}"#.utf8); headers["Content-Type"] = "application/json"

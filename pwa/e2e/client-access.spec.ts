@@ -119,10 +119,10 @@ test('T3 Code connects to a company without invoices and later loses the right t
 
 		const refused = await rpc(access, 'tools/call', { name: 'dms_search', arguments: {} });
 		expect(refused.result.structuredContent.error.code).toBe('insufficient_scope');
-		expect(await tools(access)).toEqual(['dms_suggest']);
+		expect(await tools(access)).toEqual(['dms_suggest', 'dms_suggest_many']);
 		const renewed = await token({ grant_type: 'refresh_token', refresh_token: connected.body.refresh_token });
 		expect(renewed.body.scope).toBe('dms.suggest');
-		expect(await tools(renewed.body.access_token)).toEqual(['dms_suggest']);
+		expect(await tools(renewed.body.access_token)).toEqual(['dms_suggest', 'dms_suggest_many']);
 
 		// 3. Taking the last right away ends the connection.
 		await page.getByTestId('grant-edit').click();

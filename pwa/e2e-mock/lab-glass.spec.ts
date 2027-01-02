@@ -59,10 +59,11 @@ test('LG-1 the default look is laboratory glass: orange actions with white text,
 	expect(radii[1]).toBe(radii[0]);
 
 	// A select sits on the same card ground as the text fields beside it, not on the page ground.
+	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Auswahl' } });
 	await page.goto('/dms');
-	const background = (testId: string) => page.getByTestId(testId).evaluate((el) => getComputedStyle(el).backgroundColor);
-	await expect(page.getByTestId('dms-filter-kind')).toBeVisible();
-	expect(await background('dms-filter-kind')).not.toBe(await style(page, 'body', 'background-color'));
+	await page.getByTestId('dms-row').getByRole('checkbox').check();
+	await expect(page.getByTestId('dms-bulk-folder')).toBeVisible();
+	expect(await page.getByTestId('dms-bulk-folder').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await style(page, 'body', 'background-color'));
 });
 
 test('LG-2 on phone and small tablet the language choice is in the profile, not in the header', async ({ page, context }) => {
@@ -119,25 +120,16 @@ const contrast = (page: Page, edge: string, ground: string) =>
 		[edge, ground]
 	);
 
-test('LG-4 the chosen time range is orange on a gliding plate; checkboxes fill up', async ({ page, context }) => {
+test('LG-4 the chosen menu entry sits on a gliding plate; checkboxes fill up', async ({ page, context }) => {
 	await page.emulateMedia({ colorScheme: 'light' });
 	await docsWithData(page, context);
 	await page.goto('/dms');
-	await expect.poll(() => css(page, 'dms-preset-all', 'color')).toBe('rgb(160, 63, 0)');
-	const offset = async () => {
-		const [mark, button] = await Promise.all([page.getByTestId('dms-presets').locator('.glide-mark').boundingBox(), page.getByTestId('dms-preset-year').boundingBox()]);
-		return Math.abs(mark!.x - button!.x);
-	};
-	await page.getByTestId('dms-preset-year').click();
-	await expect.poll(offset).toBeLessThan(1);
-	expect(await page.getByTestId('dms-presets').locator('.glide-mark').evaluate((el) => getComputedStyle(el).transitionDuration)).toContain('0.26s');
 	await expect(page.locator('[data-testid="sidebar"] nav .glide-mark')).toBeAttached();
-	await page.getByTestId('dms-preset-all').click();
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 	expect(await css(page, 'dms-select-all', 'appearance')).toBe('none');
 });
 
-test('LG-5 document badges are neutral, "to review" is a warning badge, field edges are clearly visible', async ({ page, context }) => {
+test('LG-5 the kind badge is neutral, field edges are clearly visible', async ({ page, context }) => {
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
 		if (scheme === 'light') await docsWithData(page, context);
@@ -146,14 +138,17 @@ test('LG-5 document badges are neutral, "to review" is a warning badge, field ed
 			const el = document.createElement('div');
 			document.body.append(el);
 			const read = (value: string) => ((el.style.backgroundColor = value), getComputedStyle(el).backgroundColor);
-			const colors = { neutral: read('var(--secondary)'), warning: read('var(--warning)'), ground: read('var(--background)'), card: read('var(--card)') };
+			const colors = { neutral: read('var(--secondary)'), ground: read('var(--background)'), card: read('var(--card)') };
 			el.remove();
 			return colors;
 		});
-		await expect.poll(() => css(page, 'kind-badge', 'background-color')).toBe(probe.neutral);
-		expect(await css(page, 'dms-row-status', 'background-color')).toBe(probe.warning);
-		const edge = await css(page, 'dms-filter-min', 'border-top-color');
+		await page.getByTestId('dms-filter').click();
+		await page.getByTestId('dms-category-amount').click();
+		const edge = await css(page, 'dms-min', 'border-top-color');
 		for (const ground of [probe.ground, probe.card]) expect(await contrast(page, edge, ground)).toBeGreaterThanOrEqual(3);
+		await page.keyboard.press('Escape');
+		await page.getByTestId('dms-row').getByRole('link').first().dblclick();
+		await expect.poll(() => css(page, 'kind-badge', 'background-color')).toBe(probe.neutral);
 	}
 });
 
@@ -170,7 +165,7 @@ test('LG-6 a question has two buttons of one shape on the card ground', async ({
 
 test('LG-7 a failed document list offers a retry and claims no count; loading shows placeholders', async ({ page, context }) => {
 	await docsWithData(page, context);
-	const list = /\/dms\/(documents|search)(\?.*)?$/;
+	const list = /\/dms\/table(\?.*)?$/;
 	await page.route(list, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"status":500,"code":"internal"}' }));
 	await page.goto('/dms');
 	await expect(page.getByTestId('dms-retry')).toHaveText('Erneut versuchen');
@@ -183,7 +178,7 @@ test('LG-7 a failed document list offers a retry and claims no count; loading sh
 		await route.continue();
 	});
 	await page.getByTestId('dms-retry').click();
-	await expect(page.getByTestId('dms-skeleton')).toBeVisible();
+	await expect(page.getByTestId('dms-loading')).toBeVisible();
 	release();
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);
 });
@@ -241,27 +236,19 @@ test('LG-10 the API token page fits a phone without sideways scrolling', async (
 	expect(box.x + box.width).toBeLessThanOrEqual(390);
 });
 
-test('LG-11 operating motion: icon button, working button, choice dot, filter tint, field tick and crack, unfolding, closing question', async ({ page, context }) => {
+test('LG-11 operating motion: icon button, working button, choice dot, field tick and crack, unfolding, closing question', async ({ page, context }) => {
 	await page.emulateMedia({ colorScheme: 'light' });
 	await docsWithData(page, context);
 	const pseudo = (testId: string, part: string, property: string) =>
 		page.getByTestId(testId).evaluate((el, [p, name]) => getComputedStyle(el, p).getPropertyValue(name), [part, property]);
 
-	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Datiert', doc_date: '2026-05-01' } });
-	await page.goto('/dms?q=seed');
+	await page.goto('/dms');
 	const logout = page.locator('header [data-slot="button"][data-size="icon"]:visible').first();
 	await logout.hover();
 	await page.mouse.down();
 	await expect.poll(() => logout.evaluate((el) => getComputedStyle(el).transform)).toBe('matrix(0.95, 0, 0, 0.95, 0, 0)');
 	await page.mouse.move(0, 0);
 	await page.mouse.up();
-	const chip = page.locator('[data-testid^="dms-facet-"]').first();
-	const tint = () => chip.evaluate((el) => getComputedStyle(el).backgroundSize);
-	expect(await tint()).toBe('100% 0px');
-	await chip.click();
-	await expect.poll(tint).toBe('100% 100%');
-	expect(await pseudo('dms-filters', '::details-content', 'transition-duration')).toContain('0.38s');
-
 	await page.goto('/dms/imports');
 	const radio = page.getByTestId('import-mode-dry_run');
 	await radio.check();
@@ -291,28 +278,6 @@ test('LG-11 operating motion: icon button, working button, choice dot, filter ti
 
 	await page.getByTestId('token-revoke').first().click();
 	expect(await css(page, 'token-revoke-dialog', 'transition-duration')).toContain('0.17s');
-});
-
-test('LG-12 a filtered-away row slides out to the right', async ({ page, context }) => {
-	await page.addInitScript(() => {
-		const seen: string[] = [];
-		(window as unknown as { __moves: string[] }).__moves = seen;
-		const animate = Element.prototype.animate;
-		Element.prototype.animate = function (keyframes, options) {
-			seen.push(`${this.getAttribute('data-testid')} ${JSON.stringify(keyframes)}`);
-			return animate.call(this, keyframes, options);
-		};
-	});
-	await docsWithData(page, context);
-	await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Alte Rechnung', extraction: { kind: 'invoice', amount: '9000.00' } } });
-	await page.goto('/dms');
-	await expect(page.getByTestId('dms-row')).toHaveCount(2);
-	await page.getByTestId('dms-filters').locator('summary').click();
-	await page.getByTestId('dms-filter-min').fill('5000');
-	await page.getByTestId('dms-filter-min').press('Enter');
-	await expect(page.getByTestId('dms-row')).toHaveCount(1);
-	const moves = await page.evaluate(() => (window as unknown as { __moves: string[] }).__moves);
-	expect(moves.filter((m) => m.startsWith('dms-row ') && /translate\((?!0px)[\d.]+px/.test(m)).length).toBeGreaterThan(0);
 });
 
 test('LG-13 the working motion runs on the button that was pressed, and a rejected save gets no tick', async ({ page, context }) => {
