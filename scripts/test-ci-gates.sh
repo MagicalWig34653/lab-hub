@@ -307,6 +307,44 @@ backend_builds=$(grep -cE '^ +file: Dockerfile$' .github/workflows/docker.yml)
 given=$(grep -cF 'build-contexts: pwa-files=${{ runner.temp }}/pwa-files' .github/workflows/docker.yml || true)
 if [ "$backend_builds" -ge 3 ] && [ "$given" = "$((backend_builds - 1))" ]; then ok "C60FB99A every backend image takes the PWA files built once"; else fail "C60FB99A a backend image builds its own PWA ($given of $((backend_builds - 1)))"; fi
 
+# Card C60FB99A: the swarm smoke loads the page and its files through every replica. Two fake replicas behind one address, each
+# request goes to the next one: the same files are green, files of another build are red.
+cat > "$W/replicas.py" <<'PY'
+import http.server, itertools, os, sys
+turn = itertools.cycle(sys.argv[2:])
+class Replica(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = os.path.join(next(turn), self.path.lstrip('/') or 'index.html')
+        found = os.path.isfile(path)
+        self.send_response(200 if found else 404)
+        self.end_headers()
+        if found:
+            self.wfile.write(open(path, 'rb').read())
+    def log_message(self, *args):
+        pass
+server = http.server.HTTPServer(('127.0.0.1', 0), Replica)
+open(sys.argv[1], 'w').write(str(server.server_port))
+server.serve_forever()
+PY
+for r in a b c; do
+  n=A; [ "$r" != c ] || n=B
+  mkdir -p "$W/replica-$r/_app/immutable/entry"
+  for f in app start; do echo "$f" > "$W/replica-$r/_app/immutable/entry/$f.$n.js"; done
+  printf '<html><link href="/_app/immutable/entry/app.%s.js"><script>import("/_app/immutable/entry/start.%s.js")</script></html>\n' "$n" "$n" > "$W/replica-$r/index.html"
+done
+start_files() { # DIR DIR: result of the check against two replicas
+  local pid rc=0
+  rm -f "$W/port"; python3 "$W/replicas.py" "$W/port" "$@" & pid=$!
+  for _ in $(seq 1 50); do [ -s "$W/port" ] && break; sleep 0.1; done
+  scripts/check-start-files.sh "http://127.0.0.1:$(cat "$W/port")" 5 >/dev/null 2>&1 || rc=$?
+  kill "$pid"; wait "$pid" 2>/dev/null || true
+  return "$rc"
+}
+if start_files "$W/replica-a" "$W/replica-b"; then ok "C60FB99A start files of two equal replicas pass"; else fail "C60FB99A start files of two equal replicas rejected"; fi
+rc=0; start_files "$W/replica-a" "$W/replica-c" || rc=$?
+if [ "$rc" = 1 ]; then ok "C60FB99A start files of two different replicas are red"; else fail "C60FB99A start files of two different replicas: exit $rc"; fi
+if grep -q 'scripts/check-start-files\.sh "\$BASE"' scripts/deploy-smoke.sh; then ok "C60FB99A the swarm smoke loads the start files"; else fail "C60FB99A the swarm smoke does not load the start files"; fi
+
 # ---- Card A126305D: an E2E that CI no longer runs must not go unnoticed ----
 # Executed = the `run:` commands of the workflows, the npm E2E commands and scripts/*.sh they call, and so on.
 # Comments, path filters and docs are no call. Every gated spec and every scripts/e2e-*.sh is executed or listed below.
