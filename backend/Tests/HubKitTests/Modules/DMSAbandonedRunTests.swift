@@ -27,7 +27,7 @@ private struct BrokenStore: ObjectStore {
     func delete(_ key: ObjectKey) async throws { try await inner.delete(key) }
 }
 
-final class DMSAbandonedRunTests: DMSMaintenanceBase {
+final class DMSAbandonedRunTests: DMSMaintenanceBase, @unchecked Sendable {
     private func startExport(_ w: World) async throws -> String {
         let r = try await raw(app1, .POST, base(w.tenantA) + "/exports", body: Data("{}".utf8), token: w.alice.token, headers: ["Content-Type": "application/json"])
         XCTAssertEqual(r.status, .accepted, "\(r.json)")
