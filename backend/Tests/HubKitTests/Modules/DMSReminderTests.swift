@@ -222,7 +222,8 @@ final class DMSReminderTests: DMSReminderTestBase {
         let w = try await world()
         let (tb, carol) = try await secondTenant(w)
         let doc = try await document(w, "r-10", title: "Mobilfunkvertrag", text: Self.contract)
-        let id = try XCTUnwrap(try await create(w, doc).json["id"] as? String)
+        let made = try await create(w, doc)
+        let id = try XCTUnwrap(made.json["id"] as? String)
 
         let foreign = try await call(app1, .GET, reminders(w.tenantA), token: carol.token)
         XCTAssertEqual(foreign.status, .notFound)
@@ -244,7 +245,8 @@ final class DMSReminderTests: DMSReminderTestBase {
     func testRightsAndModuleSwitch() async throws {
         let w = try await world()
         let doc = try await document(w, "r-11", title: "Mobilfunkvertrag", text: Self.contract)
-        let id = try XCTUnwrap(try await create(w, doc).json["id"] as? String)
+        let made = try await create(w, doc)
+        let id = try XCTUnwrap(made.json["id"] as? String)
         let advisor = try await addUser("tax_advisor", handle: "berater", tenant: w.tenantA, by: w.alice)
         let viewer = try await addUser("customer_viewer", handle: "kunde", tenant: w.tenantA, by: w.alice)
 
