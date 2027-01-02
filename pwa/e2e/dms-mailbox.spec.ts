@@ -154,7 +154,7 @@ test('card 96C2AA27: a mailbox with folders, and a mail from before the date is 
 
 	await open('INBOX');
 	await page.getByTestId('folder-since').fill('2026-06-01');
-	await expect(page.getByTestId('folder-sentence')).toContainText('Mails vor dem 1.6.2026 ruft der Hub nicht ab. Im Postfach ändert sich nichts.');
+	await expect(page.getByTestId('folder-sentence')).toContainText('Mails vor dem 01.06.2026 ruft der Hub nicht ab. Im Postfach ändert sich nichts.');
 	const mails = page.getByTestId('folder-preview-mail');
 	await expect(mails).toHaveCount(2);
 	await expect(mails.filter({ hasText: NEW.subject }).getByTestId('folder-preview-result')).toHaveText('1 PDF');

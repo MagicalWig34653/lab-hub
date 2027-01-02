@@ -85,6 +85,13 @@
 	// svelte-ignore state_referenced_locally
 	if (editing) void connect();
 
+	/** Enter in a login field connects; it must not save a mailbox that was not tried. */
+	function connectOnEnter(event: KeyboardEvent) {
+		if (event.key !== 'Enter') return;
+		event.preventDefault();
+		if (box.host.trim() && box.username.trim() && (editing || box.password)) void connect();
+	}
+
 	function addFolder(select: HTMLSelectElement) {
 		if (!select.value) return;
 		box.folders.push(newFolder(select.value));
@@ -101,7 +108,11 @@
 		submitted = true;
 		error = null;
 		fieldErrors = [];
-		if (problems.length > 0) return;
+		if (problems.length > 0) {
+			const first = box.folders.findIndex((f) => problems.some((p) => p.folder === f.path));
+			if (first >= 0) open = first;
+			return;
+		}
 		busy = true;
 		try {
 			const common = { name: box.name.trim(), config: mailboxConfig(box), enabled: box.enabled };
@@ -152,21 +163,22 @@
 				<h2 id="mailbox-title" class="text-base font-medium">{tx('dms.mailbox.mailbox')}</h2>
 				{#if !changing}
 					<p class="text-muted-foreground text-sm break-all" data-testid="source-connection">
-						{tx('dms.mailbox.userOn', { user: box.username, host: box.host })}{#if connected && !connecting && !connectError} · {tx('dms.mailbox.connected')}{/if}
+						{tx('dms.mailbox.userOn', { user: box.username, host: box.host })}{#if connected && !connecting && !connectError}{' · '}{tx('dms.mailbox.connected')}{/if}
 					</p>
 				{/if}
 			</div>
 			{#if !changing}<Button type="button" variant="outline" class="min-h-11" onclick={() => (changing = true)} data-testid="source-change">{tx('dms.mailbox.change')}</Button>{/if}
 		</div>
 		{#if changing}
-			<div class="mt-3 grid gap-3 sm:grid-cols-2">
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="mt-3 grid gap-3 sm:grid-cols-2" onkeydown={connectOnEnter}>
 				<label class="block text-sm"><span class="mb-1 block">{tx('dms.sources.name')}</span><Input class="min-h-11" bind:value={box.name} maxlength={100} data-testid="source-name" /></label>
-				<label class="block text-sm"><span class="mb-1 block">{tx('dms.mailbox.user')}</span><Input class="min-h-11" bind:value={box.username} maxlength={256} autocomplete="off" placeholder="name@example.org" data-testid="source-username" /></label>
+				<label class="block text-sm"><span class="mb-1 block">{tx('dms.mailbox.user')}</span><Input class="min-h-11" bind:value={box.username} maxlength={256} autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="email" placeholder="name@example.org" data-testid="source-username" /></label>
 				<label class="block text-sm">
 					<span class="mb-1 block">{tx('dms.sources.password')}</span>
 					<Input type="password" class="min-h-11" bind:value={box.password} maxlength={512} autocomplete="new-password" placeholder={editing ? tx('dms.mailbox.passwordKept') : ''} data-testid="source-password" />
 				</label>
-				<label class="block text-sm"><span class="mb-1 block">{tx('dms.mailbox.server')}</span><Input class="min-h-11" bind:value={box.host} maxlength={253} autocomplete="off" placeholder="imap.example.org" data-testid="source-host" /></label>
+				<label class="block text-sm"><span class="mb-1 block">{tx('dms.mailbox.server')}</span><Input class="min-h-11" bind:value={box.host} maxlength={253} autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="imap.example.org" data-testid="source-host" /></label>
 				<label class="block text-sm"><span class="mb-1 block">{tx('dms.sources.port')}</span><Input class="min-h-11" inputmode="numeric" bind:value={box.port} data-testid="source-port" /></label>
 			</div>
 			<p class="text-muted-foreground mt-2 mb-3 text-xs">{tx('dms.mailbox.passwordHint')}</p>

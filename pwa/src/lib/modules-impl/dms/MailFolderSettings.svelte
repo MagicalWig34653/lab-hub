@@ -71,9 +71,9 @@
 <div class="grid gap-x-8 pt-2 pb-3 lg:grid-cols-2">
 	<div>
 		<h3 class={heading}>{tx('dms.mailbox.what')}</h3>
-		<div class={row}><span>{tx('dms.mailbox.pdf')}</span><Switch bind:checked={folder.pdf} label={tx('dms.mailbox.pdf')} testid="folder-pdf" /></div>
+		<div class={row}><span class="min-w-0 flex-1">{tx('dms.mailbox.pdf')}</span><Switch bind:checked={folder.pdf} label={tx('dms.mailbox.pdf')} testid="folder-pdf" /></div>
 		<div class={row}>
-			<span>{tx('dms.mailbox.images')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.imagesHint')}</span></span>
+			<span class="min-w-0 flex-1">{tx('dms.mailbox.images')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.imagesHint')}</span></span>
 			<Switch bind:checked={folder.images} label={tx('dms.mailbox.images')} testid="folder-images" />
 		</div>
 		<label class={row}>
@@ -91,21 +91,21 @@
 		{/if}
 		{#if folder.mail_pdf !== 'never'}
 			<div class={row}>
-				<span>{tx('dms.mailbox.original')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.originalHint')}</span></span>
+				<span class="min-w-0 flex-1">{tx('dms.mailbox.original')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.originalHint')}</span></span>
 				<Switch bind:checked={folder.original} label={tx('dms.mailbox.original')} testid="folder-original" />
 			</div>
 		{/if}
 
 		<h3 class={heading}>{tx('dms.mailbox.which')}</h3>
 		<div class={row}>
-			<span>{tx('dms.mailbox.older')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.olderHint')}</span></span>
+			<span class="min-w-0 flex-1">{tx('dms.mailbox.older')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.olderHint')}</span></span>
 			<Switch bind:checked={folder.older} label={tx('dms.mailbox.older')} testid="folder-older" />
 		</div>
 		{#if !folder.older}
 			<label class={row}><span>{tx('dms.mailbox.since')}</span><Input type="date" class="min-h-11 w-auto" bind:value={folder.since} data-testid="folder-since" /></label>
 		{/if}
 		<div class={row}>
-			<span>{tx('dms.mailbox.only')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.onlyHint')}</span></span>
+			<span class="min-w-0 flex-1">{tx('dms.mailbox.only')}<span class="text-muted-foreground block text-xs">{tx('dms.mailbox.onlyHint')}</span></span>
 			<Switch bind:checked={folder.only} label={tx('dms.mailbox.only')} testid="folder-only" />
 		</div>
 		{#if folder.only}
@@ -138,7 +138,8 @@
 				<span>{tx('dms.mailbox.moveTo')}</span>
 				<select class={select} bind:value={folder.move_to} data-testid="folder-move-to">
 					<option value="">{tx('dms.mailbox.chooseFolder')}</option>
-					{#each targets as target (target)}<option value={target}>{folderLabel(target)}</option>{/each}
+					<!-- the saved folder stays visible while the list is not loaded -->
+					{#each folder.move_to && !targets.includes(folder.move_to) ? [folder.move_to, ...targets] : targets as target (target)}<option value={target}>{folderLabel(target)}</option>{/each}
 				</select>
 			</label>
 		{/if}

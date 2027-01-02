@@ -48,11 +48,15 @@
 	}
 	void load();
 
+	let logFailed = $state<Record<string, boolean>>({});
+
 	async function loadLog(id: string) {
 		try {
 			logs[id] = (await dmsSourcesApi.mailLog(tenantId, id)).entries;
+			delete logFailed[id];
 		} catch {
 			delete logs[id];
+			logFailed[id] = true;
 		}
 	}
 	type Entry = NonNullable<(typeof logs)[string]>[number];
@@ -207,6 +211,12 @@
 						<p role="alert" class="text-destructive mt-2 text-sm" data-testid="source-error" data-code={source.last_error}>{tx(sourceErrorKey(source.last_error), { code: source.last_error, path: folderPath(source) ?? '' })}</p>
 					{/if}
 					{#if notes[source.id]}<p role="status" class="mt-2 text-sm" data-testid="source-note">{notes[source.id]}</p>{/if}
+					{#if logFailed[source.id]}
+						<p role="alert" class="text-destructive mt-3 text-sm" data-testid="source-log-error">
+							{tx('dms.mailbox.log.loadFailed')}
+							<Button type="button" size="sm" variant="outline" class="min-h-11" onclick={() => loadLog(source.id)}>{tx('dms.mailbox.log.retry')}</Button>
+						</p>
+					{/if}
 					{#if source.kind === 'mail' && logs[source.id]?.length}
 						<h3 class="mt-3 text-sm font-semibold">{tx('dms.mailbox.log.title')}</h3>
 						<ul class="divide-border divide-y" data-testid="source-log">

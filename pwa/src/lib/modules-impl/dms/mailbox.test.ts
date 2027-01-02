@@ -46,6 +46,11 @@ describe('card 96C2AA27 mailbox form', () => {
 		expect(mailboxProblems({ ...mailbox, folders: [] }, false).map((p) => p.key)).toEqual(['dms.sources.problem.passwordRequired', 'dms.mailbox.problem.noFolder']);
 	});
 
+	it('"only certain mails" without a filled condition must not be saved as "every mail"', () => {
+		const mailbox = { ...emptyMailbox(), name: 'n', host: 'h.example.org', username: 'u', folders: [newFolder('INBOX', { only: true })] };
+		expect(mailboxProblems(mailbox, true).map((p) => p.key)).toEqual(['dms.mailbox.problem.noCondition']);
+	});
+
 	it('says in sentences what a folder does', () => {
 		// Texts are not registered here, so the keys show which sentences are picked.
 		expect(folderSentence(newFolder('Steuer', { after: 'flag' }), 'de').split(' ')).toEqual(['pdf.every', 'mailAlways', 'anyAge', 'flag'].map((k) => `dms.mailbox.say.${k}`));

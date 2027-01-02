@@ -194,6 +194,7 @@ export function mailboxProblems(m: Mailbox, editing: boolean): { key: string; fo
 	if (!m.folders.length) out.push({ key: 'dms.mailbox.problem.noFolder' });
 	for (const f of m.folders) {
 		if (f.mail_pdf === 'rule' && !filled(f.rule.conditions).length) out.push({ key: 'dms.mailbox.problem.noCondition', folder: f.path });
+		if (f.only && !filled(f.filter.conditions).length) out.push({ key: 'dms.mailbox.problem.noCondition', folder: f.path });
 		if (!f.older && !/^\d{4}-\d{2}-\d{2}$/.test(f.since)) out.push({ key: 'dms.mailbox.problem.noDate', folder: f.path });
 		if (f.after === 'move' && (!f.move_to || f.move_to === f.path)) out.push({ key: 'dms.mailbox.problem.noTarget', folder: f.path });
 	}
@@ -204,7 +205,7 @@ export const folderLabel = (path: string): string => (path === 'INBOX' ? tx('dms
 
 export function shortDate(iso: string, locale: string): string {
 	const [y, m, d] = iso.split('-').map(Number);
-	return new Date(y, m - 1, d).toLocaleDateString(locale === 'de' ? 'de-DE' : 'en-GB');
+	return new Date(y, m - 1, d).toLocaleDateString(locale === 'de' ? 'de-DE' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 /** The one line under a folder name. */
