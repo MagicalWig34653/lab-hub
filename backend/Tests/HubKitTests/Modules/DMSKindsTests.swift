@@ -100,7 +100,7 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         let found = try await call(app2, .GET, api(w) + "/search?kind=credit_note", token: w.alice.token)
         XCTAssertEqual(items(found).first?["kind"] as? String, "credit_note", "\(found.json)")
         let flagged = try await call(app2, .GET, api(w) + "/search?kind_conflict=true", token: w.alice.token)
-        XCTAssertEqual(items(flagged).filter { $0["kind_conflict"] is String }.count, 2, "\(flagged.json)")
+        XCTAssertEqual(items(flagged).filter { $0["kind_conflict"] is String }.count, 1, "only clash is left after the change above: \(flagged.json)")
 
         // Acknowledging ends the notice, nothing else changes.
         r = try await call(app1, .DELETE, api(w) + "/kind-conflicts", token: w.alice.token)
