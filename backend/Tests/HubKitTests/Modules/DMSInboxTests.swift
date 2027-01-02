@@ -255,6 +255,28 @@ final class DMSInboxTests: DMSRulesTestBase, @unchecked Sendable {
         try await aEq(try await inbox(w)["total"] as? Int, 1)
     }
 
+    func testAKIN4_undoStillWorksWhenTheOldTypeAndSenderAreGone() async throws {
+        let w = try await world()
+        let energy = try await folder(w, "Energie"), old = try await sender(w, "Alt Beispiel"), new = try await sender(w, "Neu Beispiel")
+        func type(_ name: String) async throws -> String {
+            try await call(app1, .POST, api(w) + "/types", json: ["name": name], token: w.alice.token).json["id"] as? String ?? ""
+        }
+        let before = try await type("Vorher"), after = try await type("Nachher")
+        let a = try await document(w, "eins", sender: old)
+        _ = try await call(app1, .PATCH, api(w) + "/documents/\(a)", json: ["document_type_id": before], token: w.alice.token)
+        try await markRead()
+        let r = try await file(w, ["documents": [try await target(w, a, ["folder_id": energy, "correspondent_id": new, "document_type_id": after])]])
+        let filing = r.json["filing_id"] as? String ?? ""
+        let gone = try await call(app1, .DELETE, api(w) + "/types/\(before)", token: w.alice.token)
+        XCTAssertEqual(gone.status, .noContent, "\(gone.json)")
+        try await db.raw("DELETE FROM contacts WHERE id = \(bind: UUID(uuidString: old)!)").run()
+
+        let undo = try await call(app1, .POST, api(w) + "/filings/\(filing)/undo", token: w.alice.token)
+        XCTAssertEqual(undo.status, .ok, "\(undo.json)")
+        let back = try await docJSON(w, a)
+        XCTAssertNil(back["folder_id"] as? String); XCTAssertNil(back["document_type_id"] as? String); XCTAssertNil(back["correspondent_id"] as? String)
+    }
+
     // MARK: AK-IN-5 duplicates, read errors, passwords
 
     func testAKIN5_duplicatesAndReadErrorsAreExplainedAtTheDocument() async throws {

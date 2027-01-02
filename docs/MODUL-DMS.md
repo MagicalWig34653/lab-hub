@@ -271,6 +271,19 @@ Diese Grenzen bleiben, und die Meldung oder die Seite nennt sie:
 | 4 GiB je einzelner Datei im Export | größer als jeder erlaubte Upload |
 | Dateigröße, Mail-Zerlegung, Textlängen, Anmeldeversuche | Schutz vor Überlast und Missbrauch |
 
+### Eingang (Karte E6DED770)
+
+Eingang = Dokumente ohne Ordner. Abgelegt gilt als geprüft. Endgültiger Vertrag: `contracts/openapi.yaml`.
+
+| Methode, Pfad | Zweck | Berechtigung |
+| --- | --- | --- |
+| `GET /inbox` | Dokumente ohne Ordner: Gruppe, Vorschlag mit Grund, andere Ordner, Rückfragen, Stapel, Lesefehler, gestörte Quellen | `document.read` (Quellen: `source.read`) |
+| `POST /inbox/file` | Ablegen, einzeln oder als Stapel, auf Wunsch als Regel | `document.update` (Regel: `rule.manage`) |
+| `GET /filings`, `POST /filings/{id}/undo` | Verlauf „Erledigt“ und Rückgängig | `document.read` / `document.update` |
+| `GET /due`, `PUT /documents/{id}/done` | Fälligkeiten, erledigt | `document.read` / `document.update` |
+| `POST /documents/seen` | Neu/gesehen je Person | `document.read` |
+| `POST /documents/{id}/processing/password` | PDF mit Passwort entsperren | `document.update` |
+
 ## 10. Import aus Paperless-ngx (Migrationsweg)
 
 Umgesetzt in WP-D6 (Handoff `docs/handoff/WP-D6.md`). Quelle ist ein **Export des Kunden** (Verzeichnis von `document_exporter`: `manifest.json` + Dateien) **oder** die REST-API einer Instanz (nur GET, Token); niemals deren Datenbank. Entwicklung und Tests ausschließlich mit synthetischer Fixture (`backend/Tests/Fixtures/paperless-synthetic/`, per `generate.py` selbst erzeugt, 10 erfundene Dokumente) und einem Mock-API-Server. Das Manifest-/API-Format ist aus der Funktionsbeschreibung abgeleitet und **gegen eine echte Instanz noch nicht verifiziert** (nur bekannte Felder werden gelesen, Unbekanntes wird übersprungen). Paperless ist GPL-3.0: kein Code, keine Texte, keine Testdaten übernommen.

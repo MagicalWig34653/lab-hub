@@ -298,6 +298,14 @@ enum DMSFiling {
                 var values: [String: String?] = [:]
                 for (field, value) in before { values.updateValue(value.isEmpty ? nil : value, forKey: field) }
                 if let old, tree.depth(old) == 0 { values.updateValue(nil, forKey: "folder_id") }
+                // the same for a type or sender deleted since
+                if let type = before["document_type_id"].flatMap(UUID.init(uuidString:)),
+                   try await s.raw("SELECT 1 AS x FROM dms_document_types WHERE tenant_id = \(bind: tenant) AND id = \(bind: type) FOR SHARE").first() == nil {
+                    values.updateValue(nil, forKey: "document_type_id")
+                }
+                if let sender = before["correspondent_id"].flatMap(UUID.init(uuidString:)), !(try await ContactService.exists(sender, tenant: tenant, on: s)) {
+                    values.updateValue(nil, forKey: "correspondent_id")
+                }
                 try await s.raw("""
                     UPDATE dms_suggestions SET state = 'open', applied_automatically = false, decided_by = NULL, decided_at = NULL
                     WHERE tenant_id = \(bind: tenant) AND id = ANY(\(bind: decided)::uuid[]) AND document_id = \(bind: document)

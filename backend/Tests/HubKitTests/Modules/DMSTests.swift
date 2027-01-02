@@ -589,7 +589,10 @@ final class DMSTests: DMSTestBase {
             "GET auto-folders": .ok, "POST auto-folders": .created, "PATCH auto-folders/{folder}": .ok, "DELETE auto-folders/{folder}": .noContent,
             "GET auto-folders/{folder}/groups": .ok, "GET auto-folders/{folder}/documents": .ok,
             "GET folder-mapping": .ok, "PUT folder-mapping": .ok, "GET folder-mapping/proposal": .ok, "POST folder-mapping/preview": .ok, "GET folder-mapping/runs": .ok,
-            "POST folder-mapping/runs": .conflict, "POST folder-mapping/runs/{run}/remove-tags": .ok, "POST folder-mapping/runs/{run}/undo": .ok]
+            "POST folder-mapping/runs": .conflict, "POST folder-mapping/runs/{run}/remove-tags": .ok, "POST folder-mapping/runs/{run}/undo": .ok,
+            // card E6DED770: inbox; the probe filing does not exist (404), the probe document has no locked file (409)
+            "GET inbox": .ok, "POST inbox/file": .ok, "GET filings": .ok, "POST filings/{filing}/undo": .notFound, "GET due": .ok,
+            "PUT documents/{document}/done": .ok, "POST documents/seen": .ok, "POST documents/{document}/processing/password": .conflict]
         let masters = ["types", "tag-groups", "tags", "storage-paths", "custom-fields"]
         var expectedAll = expected
         for m in masters { expectedAll["GET \(m)"] = .ok; expectedAll["POST \(m)"] = .created; expectedAll["PATCH \(m)/{id}"] = .ok; expectedAll["DELETE \(m)/{id}"] = .noContent }
@@ -692,6 +695,7 @@ final class DMSTests: DMSTestBase {
                     .replacingOccurrences(of: "{rule}", with: ruleID.uuidString).replacingOccurrences(of: "{source}", with: sourceID.uuidString).replacingOccurrences(of: "{import}", with: importID.uuidString)
                     .replacingOccurrences(of: "{suggestion}", with: suggestionID.uuidString).replacingOccurrences(of: "{duplicate}", with: duplicateID.uuidString)
                     .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{view}", with: UUID().uuidString).replacingOccurrences(of: "{folder}", with: folderID.uuidString)
+                    .replacingOccurrences(of: "{filing}", with: UUID().uuidString)
                 var body: Data?
                 var headers: [String: String] = [:]
                 switch key {
@@ -716,6 +720,10 @@ final class DMSTests: DMSTestBase {
                 case "POST folders": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "PUT folder-mapping", "POST folder-mapping/preview": body = Data("{}".utf8); headers["Content-Type"] = "application/json"
                 case "POST folder-mapping/runs": body = Data(#"{"expected_documents":1}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST inbox/file": body = Data(#"{"documents":[{"id":"\#(docID.uuidString)","rev":1,"folder_id":"\#(folderID.uuidString)"}]}"#.utf8); headers["Content-Type"] = "application/json"
+                case "PUT documents/{document}/done": body = Data(#"{"done":true}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/seen": body = Data(#"{"ids":["\#(docID.uuidString)"]}"#.utf8); headers["Content-Type"] = "application/json"
+                case "POST documents/{document}/processing/password": body = Data(#"{"password":"probe"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST types": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tag-groups": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
                 case "POST tags": body = Data(#"{"name":"Neu \#(cells)"}"#.utf8); headers["Content-Type"] = "application/json"
@@ -936,6 +944,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSInbox().revert(on: app1.db(.psql))   // card E6DED770: refers to documents, sources and suggestions
         try await CreateDMSFolders().revert(on: app1.db(.psql)) // card 02AB965A
         try await CreateDMSRecordFiling().revert(on: app1.db(.psql))
         try await CreateDMSDocumentOrigin().revert(on: app1.db(.psql)) // card E48E431C
@@ -947,7 +956,6 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSChangeFeed().revert(on: app1.db(.psql)) // WP-AB2: Log und Trigger auf DMS-Tabellen
         try await CreateDMSExportExpiry().revert(on: app1.db(.psql)) // WP-PA7: Zustand `expired` an dms_exports
         try await CreateDMSScanBridge().revert(on: app1.db(.psql)) // WP-BR1: Bridge, Geräte, Aufträge (verweist auf api_tokens und users)
-        try await CreateDMSInbox().revert(on: app1.db(.psql))   // card E6DED770: refers to documents, sources and suggestions
         try await CreateDMSDocumentSource().revert(on: app1.db(.psql)) // WP-D9: Quelle, Indizes
         try await CreateDMSExtraction().revert(on: app1.db(.psql)) // WP-D7: Extraktion, Outbox, Quelle `extraction`
         try await CreateDMSImport().revert(on: app1.db(.psql))    // WP-D6: Laeufe, Idempotenz-Zuordnung, Befunde, Notizen

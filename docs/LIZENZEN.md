@@ -133,6 +133,11 @@ Paket der Distribution (Ubuntu 22.04), Lizenzen BSD-artig (`/usr/share/doc/opens
 Programm aufgerufen (`sftp`, Kopie der Sicherungen), nichts gelinkt. Quellen: Ubuntu-Quellpaket (`apt-get source openssh`).
 S3 nutzt die vorhandene eigene Anbindung, keine neue Bibliothek.
 
+## `qpdf` im API-Image (Karte E6DED770, 02.01.2027, keine Rechtsberatung)
+
+Paket der Distribution (Ubuntu 22.04), Apache-2.0 (`/usr/share/doc/qpdf/copyright` im Image). Nur als eigenes Programm
+aufgerufen (PDF mit Passwort entsperren), nichts gelinkt. Quellen: Ubuntu-Quellpaket (`apt-get source qpdf`).
+
 ## E-Rechnungs-Prüfwerkzeuge (WP-R5, 29.11.2026, keine Rechtsberatung)
 
 **Keine neue Abhängigkeit im Produkt:** das CII-XML schreibt eigener Code (nur Foundation). Die folgenden Werkzeuge laufen nur in Tests und CI (`scripts/einvoice-validate.sh`); sie werden zur Laufzeit in festen Versionen mit Prüfsumme geladen, liegen nicht im Repository und in keinem Image des Hubs.

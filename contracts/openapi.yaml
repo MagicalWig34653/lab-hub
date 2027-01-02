@@ -1845,6 +1845,152 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/inbox:
+    get:
+      operationId: getDmsInbox
+      summary: Eingang (Berechtigung dms.document.read)
+      description: |
+        Karte E6DED770: Dokumente ohne Ordner mit einem gebuendelten, begruendeten Vorschlag je Dokument; Reihenfolge ready, check, no_folder, reading, unreadable. sources (gestoerte Quellen) nur mit dms.source.read.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DmsInbox" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/inbox/file:
+    post:
+      operationId: fileDmsInbox
+      summary: Ablegen (Berechtigung dms.document.update)
+      description: |
+        Abgelegt heisst geprueft. Bis 1000 Dokumente, je Dokument mit rev; use_proposals fuellt fehlende Werte aus dem Vorschlag; remember (Recht dms.rule.manage) legt je Absender eine automatische Regel an.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DmsFileRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DmsFileOutcome" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/filings:
+    get:
+      operationId: listDmsFilings
+      summary: Verlauf der Ablagen
+      description: |
+        Neueste zuerst; zurueckgenommene tragen undone_at.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DmsFiling" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/filings/{filing}/undo:
+    post:
+      operationId: undoDmsFiling
+      summary: Ablage zuruecknehmen
+      description: |
+        Nur was seither unveraendert ist; der Rest steht in skipped. Zweites Mal: 409 filing_undone.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: filing, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DmsUndo" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/due:
+    get:
+      operationId: listDmsDue
+      summary: Faellig
+      description: |
+        Dokumente mit Faelligkeit (Vertraege ausgenommen), frueheste zuerst; done=true zeigt die erledigten.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: done, in: query, schema: { type: boolean, default: false } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DmsDueItem" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/{document}/done:
+    put:
+      operationId: setDmsDocumentDone
+      summary: Faelligkeit erledigt setzen oder zuruecknehmen
+      description: |
+        Berechtigung dms.document.update.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: document, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [done], properties: { done: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DmsDocument" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/seen:
+    post:
+      operationId: markDmsDocumentsSeen
+      summary: Als gesehen merken (je Person)
+      description: |
+        Unbekannte und fremde Kennungen werden uebergangen.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 500, items: { type: string, format: uuid } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [seen], properties: { seen: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/tenants/{tenant}/dms/documents/{document}/processing/password:
+    post:
+      operationId: unlockDmsDocument
+      summary: Passwort fuer eine geschuetzte PDF
+      description: |
+        Das Passwort wird nicht gespeichert und nicht protokolliert. 409 password_not_needed, 422 wrong_password oder unreadable_file.
+      security: [{ bearer: [] }, { cookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Tenant" }
+        - { name: document, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string, minLength: 1, maxLength: 256, format: password, writeOnly: true } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DmsProcessing" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/tenants/{tenant}/dms/settings:
     get:
       operationId: getDmsSettings
@@ -3508,7 +3654,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
         - { $ref: "#/components/parameters/Count" }
         - { name: state, in: query, schema: { type: string, enum: [open, accepted, rejected, all], default: open } }
-        - { name: kind, in: query, schema: { type: string, enum: [correspondent, type, tag, date, title, path, amount, note] } }
+        - { name: kind, in: query, schema: { type: string, enum: [correspondent, type, tag, date, title, path, folder, amount, note, done] } }
         - { name: document_id, in: query, schema: { type: string, format: uuid } }
         - { name: rule_id, in: query, schema: { type: string, format: uuid } }
       responses:
@@ -7242,6 +7388,9 @@ components:
             - idempotency_key_required
             - invalid_grant
             - idempotency_key_reused
+            - filing_undone
+            - password_not_needed
+            - pdf_tool_missing
             - ingest_not_failed
             - internal_error
             - invalid_cursor
@@ -7440,6 +7589,7 @@ components:
         rev: { type: integer, description: "Fuer If-Match" }
         source: { $ref: "#/components/schemas/DmsDocumentSource", description: "WP-D9: Eingangsquelle (der Server liefert sie immer; im Schema nicht Pflicht, damit aeltere Clients und Testdaten gueltig bleiben)" }
         open_suggestions: { type: integer, minimum: 0, description: "WP-D9: Anzahl offener Vorschlaege" }
+        done_at: { type: string, format: date-time, description: "Faelligkeit erledigt (Karte E6DED770)" }
         has_thumbnail: { type: boolean, description: "WP-PA4: Miniatur (Rolle thumbnail) vorhanden; Abruf ueber documents/{id}/file?role=thumbnail" }
         tag_ids: { type: array, items: { type: string, format: uuid }, description: Nur in der Einzelansicht }
         fields: { type: object, additionalProperties: true, description: "Wert je Feldcode (nur Einzelansicht)" }
@@ -7489,13 +7639,100 @@ components:
         count: { type: integer, minimum: 1, description: "Dokumente mit Betrag in dieser Waehrung" }
     DmsStats:
       type: object
-      required: [queued, failed, open_suggestions, overdue, new_last_7_days]
+      required: [queued, failed, open_suggestions, overdue, new_last_7_days, inbox, due]
       properties:
         queued: { type: integer, minimum: 0, description: "Dokumente in Verarbeitung (Eingangsvorgang nicht done und nicht failed_permanent)" }
         failed: { type: integer, minimum: 0, description: "Dokumente in Quarantaene (failed_permanent)" }
         open_suggestions: { type: integer, minimum: 0, description: "Dokumente mit mindestens einem offenen Vorschlag" }
         overdue: { type: integer, minimum: 0, description: "Dokumente mit Faelligkeit/Frist vor today; Vertraege zaehlen nicht" }
         new_last_7_days: { type: integer, minimum: 0, description: "Eingang in den letzten 7 Tagen (Datenbankzeit)" }
+        inbox: { type: integer, minimum: 0, description: "Dokumente ohne Ordner: die eine Zahl des Eingangs" }
+        due: { type: integer, minimum: 0, description: "Offene Faelligkeiten bis heute" }
+    # --- Card E6DED770: inbox ---
+    DmsInboxFolder:
+      type: object
+      required: [id, path, reason, source]
+      properties:
+        id: { type: string, format: uuid }
+        path: { type: string }
+        reason: { type: string, description: "Grund in Alltagsworten" }
+        source: { type: string, enum: [rule, learned, ai, mapping, extraction, contact_match] }
+    DmsInboxItem:
+      type: object
+      required: [id, title, rev, received_at, new, group, proposal, other_folders, questions]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        rev: { type: integer }
+        received_at: { type: string, format: date-time }
+        new: { type: boolean, description: "von dieser Person noch nicht gesehen" }
+        group: { type: string, enum: [ready, check, no_folder, reading, unreadable] }
+        doc_date: { type: string, format: date }
+        document_type_id: { type: string, format: uuid }
+        correspondent_id: { type: string, format: uuid }
+        proposal: { type: object, properties: { folder: { $ref: "#/components/schemas/DmsInboxFolder" }, type: { type: object, required: [id, name, reason], properties: { id: { type: string, format: uuid }, name: { type: string }, reason: { type: string } } }, correspondent: { type: object, required: [id, name, reason], properties: { id: { type: string, format: uuid }, name: { type: string }, reason: { type: string } } }, date: { type: object, required: [value, reason], properties: { value: { type: string, format: date }, reason: { type: string } } } } }
+        other_folders: { type: array, items: { $ref: "#/components/schemas/DmsInboxFolder" } }
+        questions: { type: array, items: { type: object, required: [field, text, choices], properties: { field: { type: string }, text: { type: string }, choices: { type: array, items: { type: object, required: [value, label], properties: { value: { type: string }, label: { type: string } } } } } } }
+        duplicate: { type: object, required: [document_id, title, reason], properties: { document_id: { type: string, format: uuid }, title: { type: string }, reason: { type: string } } }
+        error: { type: object, required: [code, text, action], properties: { code: { type: string }, text: { type: string }, action: { type: string, enum: [password, retry, file_manually] } } }
+    DmsInbox:
+      type: object
+      required: [total, groups, items, stacks]
+      properties:
+        total: { type: integer }
+        groups: { type: object, additionalProperties: { type: integer } }
+        items: { type: array, items: { $ref: "#/components/schemas/DmsInboxItem" } }
+        next_cursor: { type: [string, "null"] }
+        stacks: { type: array, items: { type: object, required: [correspondent_id, name, count, documents], properties: { correspondent_id: { type: string, format: uuid }, name: { type: string }, count: { type: integer }, documents: { type: array, items: { type: object, required: [id, rev], properties: { id: { type: string, format: uuid }, rev: { type: integer } } } }, folder: { $ref: "#/components/schemas/DmsInboxFolder" } } } }
+        sources: { type: array, items: { type: object, required: [id, name, kind, reason], properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [mail, folder] }, since: { type: string, format: date-time }, reason: { type: string } } } }
+    DmsFileRequest:
+      type: object
+      required: [documents]
+      properties:
+        documents: { type: array, minItems: 1, maxItems: 1000, items: { type: object, required: [id, rev], properties: { id: { type: string, format: uuid }, rev: { type: integer }, folder_id: { type: [string, "null"], format: uuid }, document_type_id: { type: [string, "null"], format: uuid }, correspondent_id: { type: [string, "null"], format: uuid }, doc_date: { type: [string, "null"], format: date } } } }
+        folder_id: { type: string, format: uuid, description: "gilt fuer alle ohne eigene Angabe" }
+        use_proposals: { type: boolean }
+        remember: { type: boolean }
+    DmsFileOutcome:
+      type: object
+      required: [filed, results]
+      properties:
+        filing_id: { type: string, format: uuid }
+        filed: { type: integer }
+        results: { type: array, items: { type: object, required: [id, status], properties: { id: { type: string, format: uuid }, status: { type: string, enum: [filed, conflict, not_found, trashed, invalid] }, rev: { type: integer }, code: { type: string } } } }
+        rule_id: { type: string, format: uuid }
+    DmsFiling:
+      type: object
+      required: [id, created_at, by_rule, documents, items]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        created_by: { type: string, format: uuid }
+        by_rule: { type: boolean }
+        rule_id: { type: string, format: uuid }
+        folder_id: { type: string, format: uuid }
+        folder_path: { type: string }
+        documents: { type: integer }
+        items: { type: array, items: { type: object, required: [document_id, title, folder_id], properties: { document_id: { type: string, format: uuid }, title: { type: string }, folder_id: { type: string, format: uuid }, folder_path: { type: string } } } }
+        undone_at: { type: string, format: date-time }
+    DmsUndo:
+      type: object
+      required: [restored, skipped]
+      properties:
+        restored: { type: integer }
+        skipped: { type: array, items: { type: object, required: [document_id, code], properties: { document_id: { type: string, format: uuid }, code: { type: string, enum: [changed_since, trashed] } } } }
+    DmsDueItem:
+      type: object
+      required: [id, title, due_date, overdue]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        folder_id: { type: string, format: uuid }
+        due_date: { type: string, format: date }
+        amount: { type: string }
+        currency: { type: string }
+        overdue: { type: boolean }
+        done_at: { type: string, format: date-time }
     # --- WP-D7 ---
     DmsDocumentKind:
       type: string
@@ -8023,7 +8260,7 @@ components:
         id: { type: string, format: uuid }
         document_id: { type: string, format: uuid }
         document_title: { type: string }
-        kind: { type: string, enum: [correspondent, type, tag, date, title, path, folder, amount, note] }
+        kind: { type: string, enum: [correspondent, type, tag, date, title, path, folder, amount, note, done] }
         value: { type: object, additionalProperties: { type: string }, description: "z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}, {folder_id}" }
         source: { type: string, enum: [rule, contact_match, extraction, ai] }
         rule_id: { type: [string, "null"], format: uuid }
