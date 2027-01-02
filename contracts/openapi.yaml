@@ -8219,6 +8219,8 @@ components:
         doc_date: { type: [string, "null"], format: date }
         document_type_id: { type: [string, "null"], format: uuid }
         kind_id: { type: [string, "null"], format: uuid, description: "Art (gleich document_type_id)" }
+        kind: { type: [string, "null"], description: "Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte" }
+        kind_conflict: { type: [string, "null"], description: "Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt" }
         storage_path_id: { type: [string, "null"], format: uuid }
         folder_id: { type: [string, "null"], format: uuid, description: "Karte 02AB965A: der eine Ordner des Dokuments; fehlt = Eingang" }
         correspondent_id: { type: [string, "null"], format: uuid }

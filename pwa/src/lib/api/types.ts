@@ -5794,6 +5794,10 @@ export interface components {
              * @description Art (gleich document_type_id)
              */
             kind_id?: string | null;
+            /** @description Eingebaute Art, als die das Dokument zaehlt: die der gewaehlten Art, sonst die erkannte */
+            kind?: string | null;
+            /** @description Erkannte Art, die beim Update der gewaehlten widersprach; die gewaehlte gilt */
+            kind_conflict?: string | null;
             /** Format: uuid */
             storage_path_id?: string | null;
             /**

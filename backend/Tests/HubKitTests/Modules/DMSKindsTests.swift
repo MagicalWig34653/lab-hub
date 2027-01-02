@@ -96,6 +96,11 @@ final class DMSKindsTests: DMSRulesTestBase, @unchecked Sendable {
         try await aEq(try await titles(w, "kind=credit_note"), ["credit"])
         let shown = try await call(app2, .GET, api(w) + "/documents/\(credit)", token: w.alice.token)
         XCTAssertEqual(shown.json["kind"] as? String, "credit_note", "the answer names the same kind the filter uses")
+        // The overview takes its rows from the search; they say the same.
+        let found = try await call(app2, .GET, api(w) + "/search?kind=credit_note", token: w.alice.token)
+        XCTAssertEqual(items(found).first?["kind"] as? String, "credit_note", "\(found.json)")
+        let flagged = try await call(app2, .GET, api(w) + "/search?kind_conflict=true", token: w.alice.token)
+        XCTAssertEqual(items(flagged).filter { $0["kind_conflict"] is String }.count, 2, "\(flagged.json)")
 
         // Acknowledging ends the notice, nothing else changes.
         r = try await call(app1, .DELETE, api(w) + "/kind-conflicts", token: w.alice.token)
