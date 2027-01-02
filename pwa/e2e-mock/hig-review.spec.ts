@@ -156,7 +156,7 @@ test('HIG-11 a page that cannot load says so, offers a retry and claims nothing 
 	test.setTimeout(120_000);
 	await bootstrap(page, context);
 	const paths = [
-		'/dms/inbox', '/dms/review', '/dms/duplicates', '/dms/trash', '/dms/rules', '/dms/masters', '/dms/sources', '/dms/tokens', '/dms/integrity', '/dms/exports', '/dms/import',
+		'/dms/inbox', '/dms/review', '/dms/duplicates', '/dms/trash', '/dms/rules', '/dms/masters', '/dms/sources', '/dms/tokens', '/dms/integrity', '/dms/exports', '/dms/imports',
 		'/invoice', '/invoice/foreign-orders', '/invoice/foreign-orders/new', '/settings/security', '/settings/sessions', '/settings/devices', '/settings/members'
 	];
 	for (const path of paths) {
@@ -266,4 +266,19 @@ test('HIG-16 singular counts, and no keyboard hint or cut-off search hint on a p
 	expect.soft(cut, 'placeholder overflow in px').toBeLessThanOrEqual(0);
 	await page.goto('/dms/review');
 	await expect.soft(page.getByTestId('review-shortcuts')).toBeHidden();
+});
+
+test('HIG-17 a document, the security page and the bin keep a way on', async ({ page, context }) => {
+	await bootstrap(page, context);
+	expect((await page.request.post('/api/__mock/dms/seed', { data: { count: 1, title: 'Altes Angebot', trashed: true } })).status()).toBe(204);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dms/trash');
+	expect((await page.getByTestId('trash-doc-title').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(28);
+	await page.route(/\/api\/v1\/me\/(recovery-codes|account-events)/, (route) => route.fulfill(SERVER_ERROR));
+	await page.goto('/settings/security');
+	await expect.soft(page.getByRole('main')).not.toContainText('Lade …', { useInnerText: true });
+	await expect.soft(page.getByTestId('account-events').getByTestId('error-retry')).toBeVisible();
+	await page.route(/\/api\/v1\/tenants\/[^/]+\/invoice\/documents\//, (route) => route.fulfill(SERVER_ERROR));
+	await page.goto('/invoice/11111111-1111-4111-8111-111111111111');
+	await expect.soft(page.getByTestId('error-retry')).toBeVisible();
 });

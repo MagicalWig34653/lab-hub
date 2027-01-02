@@ -191,7 +191,7 @@
 			<li class="bg-card rounded-[10px] border p-4" data-testid="trash-row" data-can-purge={r?.can_purge ?? false}>
 				<div class="flex flex-wrap items-start justify-between gap-3">
 					<div class="min-w-0">
-						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${doc.id}`} data-testid="trash-doc-title">{doc.title}</a>
+						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${doc.id}`} data-touch data-testid="trash-doc-title">{doc.title}</a>
 						<p class="text-muted-foreground text-xs">
 							{tx('dms.trash.trashedAt', { date: doc.trashed_at ? formatDateTime(doc.trashed_at, i18n.locale) : '' })}
 							· {tx('dms.trash.reasonLabel')}: {doc.trash_reason ?? ''}
