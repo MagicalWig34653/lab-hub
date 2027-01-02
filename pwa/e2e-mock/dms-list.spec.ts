@@ -196,3 +196,20 @@ test('the selected documents get archive numbers after a confirmation', async ({
 	}
 	expect(new Set(numbers).size).toBe(3);
 });
+
+test('with the keyboard alone the preview opens beside the list and follows the arrows', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seedHome(request);
+	await page.goto('/dms');
+	const links = page.locator('a[data-row-link]');
+	await expect(links).toHaveCount(3);
+	await page.keyboard.press('/');
+	await expect(page.getByTestId('dms-search')).toBeFocused();
+	await links.first().focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByTestId('dms-side-title')).toHaveText(await links.first().innerText());
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByTestId('dms-side-title')).toHaveText(await links.nth(1).innerText());
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('dms-detail-title')).toBeVisible();
+});

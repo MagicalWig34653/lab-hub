@@ -542,6 +542,9 @@
 		} else if ((event.key === ' ' || event.key === 'x' || event.key === 'X') && canBulk && item) {
 			event.preventDefault();
 			toggle(offset, item, event.shiftKey);
+		} else if (event.key === 'ArrowRight' && wide && item) {
+			event.preventDefault();
+			chosen = { offset, id: item.id };
 		} else if (event.key === 'Enter' && item) {
 			event.preventDefault();
 			open(offset, item);
@@ -566,6 +569,7 @@
 		['/', 'dms.all.key.search'],
 		['↑ ↓  J K', 'dms.all.key.move'],
 		['Home End', 'dms.all.key.ends'],
+		['→', 'dms.all.key.preview'],
 		['Enter', 'dms.all.key.open'],
 		['␣  X', 'dms.all.key.select'],
 		['⇧ ␣', 'dms.all.key.range'],

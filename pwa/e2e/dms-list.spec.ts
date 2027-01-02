@@ -171,6 +171,7 @@ test('All documents: folder on the left, filtered list, document beside it; 5,00
 	await links.first().focus();
 	await page.keyboard.press('ArrowDown');
 	await expect(links.nth(1)).toBeFocused();
+	await page.keyboard.press('ArrowRight');
 	await expect(page.getByTestId('dms-side-title')).toBeVisible();
 	await page.keyboard.press('Enter');
 	await expect(page.getByTestId('dms-detail-title')).toBeVisible();

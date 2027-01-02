@@ -73,6 +73,7 @@ const keys = {
 	'dms.all.key.search': ['Suche', 'Search'],
 	'dms.all.key.move': ['Zeile wechseln', 'Move between rows'],
 	'dms.all.key.ends': ['Zum Anfang oder Ende', 'First or last row'],
+	'dms.all.key.preview': ['Vorschau neben der Liste zeigen', 'Show the preview beside the list'],
 	'dms.all.key.open': ['Dokument öffnen', 'Open document'],
 	'dms.all.key.select': ['Auswählen', 'Select'],
 	'dms.all.key.range': ['Bis hier auswählen', 'Select up to here'],
