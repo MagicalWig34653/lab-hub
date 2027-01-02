@@ -1,7 +1,7 @@
 // Card C7552498 against the REAL backend with invented data: documents are recognised by the worker, the update runs the
 // real migration on an existing stock with a contradiction, and one field "Art" is used afterwards (scripts/e2e-dms-kinds.sh).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { addVirtualAuthenticator } from './virtual-authenticator';
 
@@ -69,7 +69,15 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	await page.getByTestId('dms-file-input').setInputFiles(
 		await Promise.all(documents.map(async (d) => ({ name: d.file, mimeType: 'application/pdf', buffer: await pdf(page, d.lines) })))
 	);
-	await expect.poll(() => sql("SELECT count(*) FROM dms_documents WHERE status <> 'processing'"), { timeout: 120_000 }).toBe(String(documents.length));
+	try {
+		await expect.poll(() => sql("SELECT count(*) FROM dms_documents WHERE status <> 'processing'"), { timeout: 120_000 }).toBe(String(documents.length));
+	} catch (e) {
+		// invented data only: say which document hangs and why
+		console.log('documents', sql('SELECT json_agg(json_build_object($$title$$, title, $$status$$, status)) FROM dms_documents'));
+		console.log('jobs', sql('SELECT json_agg(j) FROM jobs j'));
+		if (process.env.E2E_WORKER_LOG) console.log('worker', readFileSync(process.env.E2E_WORKER_LOG, 'utf8').slice(-6000));
+		throw e;
+	}
 	await page.waitForTimeout(4000);
 
 	// The stock of a company before the update: its own document types and assignments.
