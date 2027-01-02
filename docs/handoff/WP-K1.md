@@ -30,7 +30,7 @@ AK-K1-1 (Token, kein Fenster danach, ohne Token 404, parallel genau ein Nutzer),
 ## Offen / Folge-WPs
 - Optionales Notfall-Passwort (Argon2) und persönliche API-Tokens mit Scopes (F-05) nicht umgesetzt; ebenso E-Mail-Recovery, OIDC, OAuth-Server.
 - Rate-Limit nutzt `remoteAddress`; Vertrauen in `X-Forwarded-For` hinter Reverse Proxy (Trusted-Proxy-Liste) fehlt. Hinter einem Proxy teilen sonst alle Clients einen Zähler.
-- Alte Zeilen in `auth_challenges`, `rate_limit_events`, abgelaufene Sitzungen werden nicht aufgeräumt (Job später, z. B. mit WP-O1).
+- Alte Zeilen in `auth_challenges`, `rate_limit_events`, abgelaufene Sitzungen räumt seit 01.01.2027 der Worker auf (Karte D7342E93, `TableRetention.swift`).
 - Deploy: `SETUP_TOKEN`, `PUBLIC_URL`, `WEBAUTHN_RP_ID` in `deploy/` und `.env.example` dokumentieren (nicht Teil des Besitzbereichs). `AUTO_MIGRATE=false` bleibt: Migrationen 006–012 per `App migrate`.
 - Kein Reviewer-Lauf; für ein sicherheitsrelevantes WP empfohlen (Schwerpunkte: Bootstrap-Race, Recovery-Session-Allow-Liste, Challenge-Bindung).
 - Nächster Schritt: WP-K2 (Mandanten/Rollen) ersetzt `is_admin`; WP-F1 nutzt die Routen (`contracts/openapi.yaml`).
