@@ -145,3 +145,48 @@ test('a credit note filed with the outgoing invoices is still called a credit no
 	await page.keyboard.press('Escape');
 	await expect(page.getByTestId('dms-row-kind')).toHaveText('Gutschrift');
 });
+
+test('a typed sender or kind becomes a filter with one click, and the filter of an automatic folder can be changed', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seed(request, { title: 'Abschlag', contact: 'Stadtwerke Beispiel', extraction: { kind: 'invoice' } });
+	await seed(request, { title: 'Vertrag', extraction: { kind: 'contract' } });
+	await page.goto('/dms');
+	await page.getByTestId('dms-search').fill('stadtw');
+	await page.getByTestId('dms-suggest-filter').filter({ hasText: 'Stadtwerke Beispiel' }).click();
+	await expect(page).toHaveURL(/corr=/);
+	await expect(page).not.toHaveURL(/q=/);
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+	await page.getByTestId('dms-search').fill('vertr');
+	await page.goto('/dms?q=vertr');
+	await page.getByTestId('dms-suggest-filter').filter({ hasText: 'Vertrag' }).click();
+	await expect(page).toHaveURL(/art=kind%3Acontract|art=kind:contract/);
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+
+	await page.getByTestId('dms-view-save').click();
+	await page.getByTestId('dms-view-name').fill('Papiere');
+	await page.getByTestId('dms-view-submit').click();
+	await page.getByRole('button', { name: /Papiere/ }).click();
+	await page.getByTestId('dms-view-actions-filter').click();
+	await expect(page).toHaveURL(/edit=/);
+	await page.goto(page.url().replace('art=kind%3Acontract', 'art=kind%3Ainvoice'));
+	await expect(page.getByTestId('dms-row')).toContainText('Abschlag');
+	await page.getByTestId('dms-filter-save').click();
+	await expect(page).toHaveURL(/\/dms\?auto=/);
+	await page.reload();
+	await expect(page.getByTestId('dms-row')).toContainText('Abschlag');
+	await expect(page.getByTestId('dms-row')).toHaveCount(1);
+});
+
+test('the selected documents get archive numbers after a confirmation', async ({ page, context, request }) => {
+	await bootstrap(page, context);
+	await seedHome(request);
+	await page.goto('/dms');
+	await page.getByTestId('dms-select-all').check();
+	await page.getByTestId('dms-bulk-asn').click();
+	await expect(page.getByTestId('dms-bulk-asn-dialog')).toContainText('nicht rückgängig');
+	await expectNoSeriousA11y(page);
+	await page.getByTestId('dms-bulk-asn-dialog').getByRole('button', { name: 'Archivnummer vergeben' }).click();
+	await expect(page.getByTestId('dms-bulk-asn-dialog')).toHaveCount(0);
+	await page.goto('/dms?state=archived');
+	await expect(page.getByTestId('dms-row')).toHaveCount(3);
+});

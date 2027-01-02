@@ -215,7 +215,7 @@ enum DMSMCP {
 }
 
 extension DMSModule {
-    public var mcpTools: [MCPTool] { DMSMCP.tools }
+    public var mcpTools: [MCPTool] { DMSMCP.tools + DMSMCP.folderTools }
 }
 
 /// Vorschlagsarten Betrag und Notiz (Abnahme f-d23b8dbb Befund 2): `kind`-Constraint erweitern.

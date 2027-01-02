@@ -615,6 +615,8 @@
 	}
 
 	// --- save the filtered list as an automatic folder ---
+	// "Filter ändern" of an automatic folder: its filter lies open in the address and is written back
+	const editing = $derived(folders.auto.find((a) => a.id === params.get('edit')) ?? null);
 	let saveOpen = $state(false);
 	let folderName = $state('');
 	let groupBy = $state('');
@@ -637,6 +639,39 @@
 			saving = false;
 		}
 	}
+
+	async function saveFilter() {
+		if (!editing) return;
+		saving = true;
+		saveError = null;
+		try {
+			const { id } = editing;
+			await dmsApi.updateAutoFolder(tenantId, id, { filter: folderFilter(params) });
+			await folders.refresh();
+			await goto(`/dms?auto=${id}`);
+		} catch (e) {
+			saveError = errorMessage(e);
+		} finally {
+			saving = false;
+		}
+	}
+
+	// what was typed names a sender, kind or tag: one click makes it a filter instead of a word search
+	const suggestions = $derived.by(() => {
+		const word = params.get('q')?.trim().toLocaleLowerCase();
+		const facets = meta?.facets;
+		if (!word || word.length < 2 || !facets) return [];
+		// a facet value is already the filter value (a detected kind is `kind:invoice`)
+		const of = (key: string, list: { value?: string | null; label?: string | null }[] | undefined, name: (value: string, label: string) => string) =>
+			(list ?? [])
+				.flatMap((o) => (o.value ? [{ key, value: o.value, text: name(o.value, o.label ?? '') }] : []))
+				.filter((o) => o.text.toLocaleLowerCase().includes(word));
+		return [
+			...of('corr', facets.correspondent, (_, l) => l),
+			...of('art', facets.kind, (_, l) => kindName(l)),
+			...of('tags', meta?.tag_values, (_, l) => l)
+		].slice(0, 4);
+	});
 
 	const selectClass = 'border-input bg-card h-11 rounded-md border px-3 text-base sm:text-sm';
 	const cellClass = 'min-w-0 truncate px-2';
@@ -723,7 +758,16 @@
 			{tx('dms.folders.subfolders')}
 		</label>
 	{/if}
-	{#if filtered && !auto && !saveOpen}
+	{#each suggestions as s (s.key + s.value)}
+		<Button type="button" variant="outline" size="sm" class="min-h-11 sm:min-h-8" onclick={() => changeAddress({ q: null, [s.key]: [...params.getAll(s.key), s.value] })} data-testid="dms-suggest-filter">
+			{tx(s.key === 'corr' ? 'dms.all.col.sender' : s.key === 'art' ? 'dms.all.col.kind' : 'dms.all.col.tags')}: {s.text}
+		</Button>
+	{/each}
+	{#if editing}
+		<Button type="button" size="sm" class="min-h-11 sm:min-h-8" disabled={saving} onclick={saveFilter} data-testid="dms-filter-save">{tx('dms.folders.saveFilter', { name: editing.name })}</Button>
+		<Button type="button" variant="ghost" size="sm" class="min-h-11 sm:min-h-8" onclick={() => goto(`/dms?auto=${editing.id}`)}>{tx('common.cancel')}</Button>
+		{#if saveError}<span class="text-destructive" role="alert">{saveError}</span>{/if}
+	{:else if filtered && !auto && !saveOpen}
 		<Button type="button" variant="outline" size="sm" class="min-h-11 sm:min-h-8" onclick={() => (saveOpen = true)} data-testid="dms-view-save">{tx('dms.all.saveFolder')}</Button>
 	{/if}
 </div>

@@ -72,12 +72,16 @@ enum DMSSavedViews {
 
     /// `grouped`: the body may name the subfolders (`group_by`) of an automatic folder (card 02AB965A).
     static func create(_ req: Request, grouped: Bool = false) async throws -> DMSSavedViewOut {
-        let tenant = try req.requireTenant().tenantID, user = try req.requireAuth().user.id, requestID = req.requestId
+        let tenant = try req.requireTenant().tenantID, user = try req.requireAuth().user.id
         guard let body = try? req.content.decode([String: DMSJSON].self) else { throw DMSError.invalid("body") }
+        return try await create(body, grouped: grouped, tenant: tenant, user: user, requestID: req.requestId, on: req.db)
+    }
+
+    static func create(_ body: [String: DMSJSON], grouped: Bool, tenant: UUID, user: UUID, requestID: String, on db: any Database) async throws -> DMSSavedViewOut {
         if let unknown = Set(body.keys).subtracting(grouped ? ["name", "filter", "group_by"] : ["name", "filter"]).sorted().first { throw DMSError.invalid(unknown, "unknown_field") }
         let name = try name(body["name"]), json = try filterJSON(body["filter"]), by = try DMSAutoFolders.grouping(body["group_by"])
         let id = UUID()
-        return try await dmsTransaction(req.db) { _, s in
+        return try await dmsTransaction(db) { _, s in
             do {
                 try await s.raw("""
                     INSERT INTO dms_saved_views (id, tenant_id, user_id, name, filter, group_by) VALUES (\(bind: id), \(bind: tenant), \(bind: user), \(bind: name), \(bind: json)::jsonb, \(bind: by))

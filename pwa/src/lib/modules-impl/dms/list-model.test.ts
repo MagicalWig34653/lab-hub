@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiParams, folderFilter, layout, legacyChanges, pagesFor, PAGE, visibleRange } from './list-model';
+import { apiParams, folderFilter, layout, legacyChanges, pagesFor, PAGE, visibleRange, addressOf } from './list-model';
 
 const p = (text: string) => new URLSearchParams(text);
 
@@ -53,5 +53,12 @@ describe('rows of the list', () => {
 		expect(visibleRange(-1100, 720, 48, 4, 10)).toEqual([0, 4]); // below the screen
 
 		expect(pagesFor(layout(5000, null), 995, 1015)).toEqual([4, 5]);
+	});
+});
+
+describe('stored filter of an automatic folder', () => {
+	it('comes back from the address unchanged, so it can be edited there', () => {
+		const filter = { q: 'strom, gas', kind: 'invoice,credit_note', type: 'T1', corr: 'A,B', tags: 'X,Y', min: '5', folder: 'F' };
+		expect(folderFilter(addressOf(filter))).toEqual(filter);
 	});
 });

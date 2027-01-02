@@ -38,6 +38,17 @@ export function apiParams(params: Params, sort: Sort): URLSearchParams {
 /** What an automatic folder stores. */
 export const folderFilter = (params: Params): Record<string, string> => filterOf(params);
 
+/** The way back: a stored filter as the address of the list, to change it there. */
+export function addressOf(filter: Record<string, string>): URLSearchParams {
+	const out = new URLSearchParams();
+	for (const [key, value] of Object.entries(filter)) {
+		if (key === 'kind' || key === 'type') for (const v of value.split(',')) out.append('art', key === 'kind' ? KIND_PREFIX + v : v);
+		else if (['corr', 'tags', 'source', 'state'].includes(key)) for (const v of value.split(',')) out.append(key, v);
+		else out.set(key, value);
+	}
+	return out;
+}
+
 /** Addresses of the former overview (links, bookmarks, dashboard); `null` when there is nothing to translate. */
 export function legacyChanges(params: Params): Changes | null {
 	const old = ['open', 'type', 'kind', 'conflict'].filter((k) => params.get(k));

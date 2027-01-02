@@ -6246,7 +6246,7 @@ export interface components {
              * @description Mandant der Bindung (WP-H10b); null: Token ohne Bindung wird abgewiesen (401 api_token_unbound) und muss neu erstellt werden
              */
             tenant_id: string | null;
-            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+            scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "dms.folders.write" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
             /** Format: date-time */
             expires_at: string;
             /** Format: date-time */
@@ -13787,7 +13787,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
+                    scopes: ("dms.upload" | "dms.scan.bridge" | "dms.read" | "dms.suggest" | "dms.folders.write" | "backup.read" | "backup.run" | "company.manage" | "user.read" | "user.manage" | "account.invitation.answer" | "tenant.member.read" | "tenant.member.invite" | "tenant.webhook.read" | "tenant.webhook.manage" | "invoice.items.read" | "invoice.items.write" | "invoice.customers.read" | "invoice.customers.write" | "invoice.sender.read" | "invoice.sender.write" | "invoice.documents.read" | "invoice.documents.write" | "invoice.documents.finalize" | "invoice.payments.read" | "invoice.payments.write")[];
                     /**
                      * Format: uuid
                      * @description Mandant, an den das Token gebunden wird (WP-H10b); optional nur, wenn der Nutzer genau einen Mandanten hat

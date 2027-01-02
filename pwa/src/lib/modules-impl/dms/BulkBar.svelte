@@ -125,6 +125,35 @@
 		};
 	}
 
+	let asnOpen = $state(false);
+	/** One by one: a number, once given, stays; what fails keeps its selection. */
+	async function assignNumbers() {
+		const targets = [...selected];
+		busy = running = true;
+		stopping = false;
+		progress = { done: 0, total: targets.length };
+		const left: string[] = [];
+		let failure: unknown = null;
+		for (const [i, { id }] of targets.entries()) {
+			if (stopping) {
+				left.push(...targets.slice(i).map((t) => t.id));
+				break;
+			}
+			try {
+				await dmsApi.archive(tenant, id);
+			} catch (e) {
+				failure = e;
+				left.push(id);
+			}
+			progress = { done: i + 1, total: targets.length };
+		}
+		busy = running = false;
+		progress = null;
+		asnOpen = false;
+		if (left.length === targets.length && failure) error = errorMessage(failure);
+		else ondone(left, tx('dms.bulk.asnDone', { done: n(targets.length - left.length), count: n(targets.length) }));
+	}
+
 	async function download() {
 		downloading = true;
 		error = null;
@@ -238,6 +267,9 @@
 				{tx('dms.bulk.trash')}
 			</Button>
 		{/if}
+		{#if workspace.can('dms.document.update')}
+			<Button type="button" variant="outline" disabled={busy} onclick={() => (asnOpen = true)} data-testid="dms-bulk-asn">{tx('dms.bulk.asn')}</Button>
+		{/if}
 		{#if workspace.can('dms.document.download_original')}
 			<Button type="button" variant="outline" working={downloading} disabled={busy || downloading} onclick={download} data-testid="dms-bulk-download">{tx('dms.all.download')}</Button>
 		{/if}
@@ -246,6 +278,11 @@
 	{#if !trashOpen}{@render progressLine()}{/if}
 	<ErrorBanner message={error} />
 </section>
+
+<ConfirmDialog open={asnOpen} title={tx('dms.bulk.asnTitle')} confirmLabel={tx('dms.bulk.asn')} {busy} testid="dms-bulk-asn-dialog" onconfirm={assignNumbers} oncancel={() => (asnOpen = false)}>
+	<p class="text-sm">{tx('dms.bulk.asnText')}</p>
+	{@render progressLine()}
+</ConfirmDialog>
 
 <ConfirmDialog
 	open={trashOpen}

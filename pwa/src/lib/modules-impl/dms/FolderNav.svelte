@@ -15,6 +15,7 @@
 	import { errorMessage, i18n, tx } from '#lib/i18n/index.svelte';
 	import { workspace } from '#lib/workspace.svelte';
 	import { folders } from './folders.svelte';
+	import { addressOf } from './list-model';
 
 	/** The folders in the sidebar (card 62A39513): the company's tree and the person's own automatic folders. */
 	/** `onready`: the folders are there and have pushed down what follows them in the sidebar. */
@@ -119,6 +120,15 @@
 		{ id: 'delete', label: tx('dms.folders.delete'), destructive: true, run: () => ((removing = { folder }), (error = null)) }
 	];
 	const autoActions = (auto: DmsAutoFolder): MenuAction[] => [
+		{
+			id: 'filter',
+			label: tx('dms.folders.editFilter'),
+			run: () => {
+				const address = addressOf(auto.filter);
+				address.set('edit', auto.id);
+				void goto(`/dms?${address}`);
+			}
+		},
 		{ id: 'rename', label: tx('dms.folders.rename'), run: () => edit({ kind: 'renameAuto', auto }) },
 		{ id: 'delete', label: tx('dms.folders.delete'), destructive: true, run: () => ((removing = { auto }), (error = null)) }
 	];

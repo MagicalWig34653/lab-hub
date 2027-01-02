@@ -366,6 +366,8 @@ export const de = {
 	'access.backup.run.text': 'Startet eine Sicherung. Ziel und Zugangsdaten bleiben nur in der App.',
 	'access.dms.read.title': 'Dokumente lesen',
 	'access.dms.read.text': 'Nur lesen: Dokumente suchen und mit erkanntem Text öffnen, auch den Klärstapel ansehen.',
+	'access.dms.folders.write.title': 'Ordner anlegen, umbenennen, verschieben und löschen',
+	'access.dms.folders.write.text': 'Wirkt sofort, ohne Bestätigung in der App. Dokumente werden dabei nie gelöscht.',
 	'access.dms.suggest.title': 'Änderungen an Dokumenten vorschlagen',
 	'access.dms.suggest.text': 'Schreibt Vorschläge in den Klärstapel; übernommen wird erst, wenn du sie dort bestätigst.',
 	'access.tenant.webhook.read.title': 'Verbundene Dienste und Zustellungen ansehen',

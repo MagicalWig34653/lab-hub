@@ -88,6 +88,33 @@ final class MCPTests: DMSTestBase {
         XCTAssertEqual(result["protocolVersion"] as? String, "2025-06-18")
     }
 
+    // card 62A39513: folders and automatic folders are sorted by AI clients through their own access
+    func testFolderToolsNeedTheirOwnScope() async throws {
+        let w = try await world()
+        let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
+        let folders = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.folders.write"]).token
+        try await XCTAssertEqualAsync(try await names(folders), ["dms_create_folder", "dms_delete_auto_folder", "dms_delete_folder", "dms_save_auto_folder", "dms_update_folder"])
+        let denied = try await rpc(read, "tools/call", ["name": "dms_create_folder", "arguments": ["name": "Wohnung"]])
+        XCTAssertTrue(denied.json["error"] != nil || (denied.json["result"] as? [String: Any])?["isError"] as? Bool == true, "\(denied.json)")
+
+        let created = try await tool(folders, "dms_create_folder", ["name": "Wohnung"])
+        XCTAssertFalse(created.error, "\(created.value)")
+        let id = try XCTUnwrap(created.value["id"] as? String)
+        let renamed = try await tool(folders, "dms_update_folder", ["folder_id": id, "name": "Haus"])
+        XCTAssertEqual(renamed.value["name"] as? String, "Haus", "\(renamed.value)")
+        let auto = try await tool(folders, "dms_save_auto_folder", ["name": "Rechnungen", "filter": ["q": "rechnung"]])
+        XCTAssertFalse(auto.error, "\(auto.value)")
+        let autoID = try XCTUnwrap(auto.value["id"] as? String)
+        let changed = try await tool(folders, "dms_save_auto_folder", ["auto_folder_id": autoID, "group_by": "year"])
+        XCTAssertEqual(changed.value["group_by"] as? String, "year", "\(changed.value)")
+        let removed = try await tool(folders, "dms_delete_auto_folder", ["auto_folder_id": autoID])
+        XCTAssertFalse(removed.error, "\(removed.value)")
+        let stale = try await tool(folders, "dms_delete_folder", ["folder_id": id, "expected_documents": 3])
+        XCTAssertTrue(stale.error, "\(stale.value)")
+        let deleted = try await tool(folders, "dms_delete_folder", ["folder_id": id, "expected_documents": 0])
+        XCTAssertFalse(deleted.error, "\(deleted.value)")
+    }
+
     func testAKMCP1_searchMetadataTextAndInbox() async throws {
         let w = try await world()
         let rechnung = try await doc(w, "a", title: "Stromrechnung Januar", text: "Rechnung der Stadtwerke Beispielstadt über 84,30 EUR Verbrauch Strom")

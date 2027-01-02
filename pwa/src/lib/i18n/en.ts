@@ -368,6 +368,8 @@ export const en: Record<MessageKey, string> = {
 	'access.backup.run.text': 'Starts a backup. Target and credentials stay in the app only.',
 	'access.dms.read.title': 'Read documents',
 	'access.dms.read.text': 'Read only: search documents and open them with their recognised text, including the clarification queue.',
+	'access.dms.folders.write.title': 'Create, rename, move and delete folders',
+	'access.dms.folders.write.text': 'Takes effect at once, without confirmation in the app. No document is ever deleted by it.',
 	'access.dms.suggest.title': 'Propose changes to documents',
 	'access.dms.suggest.text': 'Writes proposals to the clarification queue; nothing is applied until you confirm it there.',
 	'access.tenant.webhook.read.title': 'View connected services and deliveries',
