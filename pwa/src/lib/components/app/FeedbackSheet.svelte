@@ -205,7 +205,7 @@
 					<p role="status" class="font-medium {feedback.picture && !feedback.leftOut ? 'max-sm:order-1' : ''}" data-testid="feedback-problem">{t(`feedback.problem.${feedback.problem}`)}</p>
 				{/if}
 				{#if !feedback.loading}
-					<div class="flex flex-wrap gap-2 max-sm:*:min-h-11 {feedback.picture && !feedback.leftOut ? 'max-sm:col-span-1! max-sm:flex-col' : ''}">
+					<div class="flex flex-wrap gap-2 max-sm:*:min-h-11! {feedback.picture && !feedback.leftOut ? 'max-sm:col-span-1! max-sm:flex-col' : ''}">
 						{#if feedback.picture}
 							{#if !feedback.leftOut}
 								<Button type="button" variant="outline" disabled={busy} onclick={edit} data-testid="feedback-edit">{t('feedback.edit')}</Button>
