@@ -51,6 +51,11 @@ final class AuthPermissionTests: AuthTestCase {
         ("GET", "/api/v1/system/backup", .operator),
         ("GET", "/api/v1/system/backup/settings", .operator), ("PUT", "/api/v1/system/backup/settings", .operator),
         ("POST", "/api/v1/system/backup/run", .operator),
+        // Card E0C68776: everybody signed in gives feedback, only the operator connects Todolino
+        ("GET", "/api/v1/feedback", .normalSession), ("POST", "/api/v1/feedback", .normalSession), ("PUT", "/api/v1/feedback/image", .normalSession),
+        ("GET", "/api/v1/system/feedback", .operator), ("DELETE", "/api/v1/system/feedback", .operator),
+        ("POST", "/api/v1/system/feedback/connect", .operator), ("POST", "/api/v1/system/feedback/finish", .operator),
+        ("PUT", "/api/v1/system/feedback/project", .operator),
         // WP-K5: Kontakte und Links (Matrix in ContactTests)
         ("GET", "/api/v1/tenants/{tenant}/contacts", .tenant), ("POST", "/api/v1/tenants/{tenant}/contacts", .tenant),
         ("GET", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant), ("PATCH", "/api/v1/tenants/{tenant}/contacts/{contact}", .tenant),
