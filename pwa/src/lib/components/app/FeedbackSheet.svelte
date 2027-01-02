@@ -20,6 +20,8 @@
 	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let messageError = $state<string | undefined>();
+	/** The request id of a picture that did not arrive; the text above already says what happened. */
+	let reference = $state<string | null>(null);
 	let busy = $state(false);
 	let step = $state<'write' | 'edit' | 'sent'>('write');
 	/** What is being marked; only "apply" turns it into the picture that is sent. */
@@ -89,6 +91,7 @@
 	async function send(event: SubmitEvent) {
 		event.preventDefault();
 		error = null;
+		reference = null;
 		messageError = undefined;
 		if (!feedback.receipt && !feedback.draft.trim()) {
 			messageError = t('feedback.messageRequired');
@@ -106,7 +109,11 @@
 		} catch (e) {
 			// after the end of the sign-in this panel comes back with everything still in it
 			if (e instanceof ApiError && e.fieldErrors.some((entry) => entry.field === 'message')) messageError = errorMessage(e);
-			else error = errorMessage(e);
+			else if (e instanceof ApiError && e.code === 'feedback_image_failed') {
+				reference = e.requestId ?? null;
+				await tick();
+				document.getElementById('feedback-picture-missing')?.focus();
+			} else error = errorMessage(e);
 		} finally {
 			busy = false;
 		}
@@ -153,11 +160,13 @@
 			<Button type="button" disabled={busy} onclick={apply} data-testid="feedback-apply">{t('feedback.apply')}</Button>
 		</div>
 	{:else}
-		<form class="space-y-5" novalidate onsubmit={send}>
+		<!-- the bar at the bottom must not cover what has the focus -->
+		<form class="space-y-5 [&_:is(button,input,textarea)]:scroll-mb-28" novalidate onsubmit={send}>
 			{#if pictureMissing}
-				<div role="status" class="text-sm" data-testid="feedback-picture-missing">
+				<div id="feedback-picture-missing" tabindex="-1" role="status" aria-atomic="true" class="scroll-mt-4 text-sm outline-none" data-testid="feedback-picture-missing">
 					<p class="font-semibold">{t('feedback.pictureMissingTitle')}</p>
 					<p>{t('feedback.pictureMissingText')}</p>
+					{#if reference}<p class="text-muted-foreground text-xs break-words" data-testid="feedback-reference">{t('error.reference', { id: reference })}</p>{/if}
 				</div>
 			{:else}
 				<FormField id="feedback-message" label={t('feedback.message')} error={messageError}>
@@ -229,11 +238,11 @@
 						</label>
 					{/if}
 					<p class="text-muted-foreground">{t('feedback.notAlong')}</p>
-					<p class="text-muted-foreground">{t('feedback.where')}</p>
+					<p class="text-muted-foreground" data-testid="feedback-where">{t('feedback.where')}</p>
 				</section>
 			{/if}
 
-			<div>
+			<div class="bg-card sticky -bottom-4 border-t py-3 sm:-bottom-6" data-testid="feedback-footer">
 				<ErrorBanner message={error} />
 				<div class="flex flex-wrap justify-end gap-2">
 					<!-- an address the server could not name is not sent: without the list there is nothing to agree to -->

@@ -319,7 +319,8 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 	}
-	@media (pointer: coarse) and (hover: none) {
+	/* no keyboard there, and no room to spare; it stays as the description of the surface */
+	@media ((pointer: coarse) and (hover: none)) or (max-width: 639px) {
 		.help {
 			display: none;
 		}

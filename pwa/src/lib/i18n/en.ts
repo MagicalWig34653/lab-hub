@@ -827,7 +827,6 @@ export const en: Record<MessageKey, string> = {
 	'access.account.feedback.send.title': 'Send feedback to the operator',
 	'access.account.feedback.send.text': 'Can send feedback as text to the operator on your behalf once you have agreed.',
 	'feedback.open': 'Give feedback',
-	'feedback.openShort': 'Feedback',
 	'feedback.title': 'Give feedback',
 	'feedback.close': 'Close',
 	'feedback.back': 'Back',

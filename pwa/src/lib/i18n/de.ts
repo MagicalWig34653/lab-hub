@@ -825,7 +825,6 @@ export const de = {
 	'access.account.feedback.send.title': 'Rückmeldung an den Betreiber senden',
 	'access.account.feedback.send.text': 'Kann in deinem Namen eine Rückmeldung als Text an den Betreiber schicken, wenn du zugestimmt hast.',
 	'feedback.open': 'Rückmeldung geben',
-	'feedback.openShort': 'Rückmeldung',
 	'feedback.title': 'Rückmeldung geben',
 	'feedback.close': 'Schließen',
 	'feedback.back': 'Zurück',
