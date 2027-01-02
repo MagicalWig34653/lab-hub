@@ -18,6 +18,7 @@
 	async function load() {
 		try {
 			sessions = (await authApi.sessions()).items;
+			loadError = null;
 		} catch (e) {
 			loadError = errorMessage(e);
 		}

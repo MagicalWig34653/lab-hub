@@ -108,7 +108,7 @@
 					</li>
 				{/each}
 			</ul>
-			{#if passkeys.length <= 1}
+			{#if passkeys.length === 1}
 				<p class="text-muted-foreground text-xs">{t('passkeys.lastHint')}</p>
 			{/if}
 			<form class="flex flex-wrap items-end gap-2" onsubmit={add}>

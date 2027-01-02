@@ -95,10 +95,7 @@
 		</div>
 	</div>
 {:else if error}
-	<ErrorBanner message={error.message} />
-	{#if error.canRetry}
-		<Button type="button" variant="outline" onclick={load}>{tx('common.retry')}</Button>
-	{/if}
+	<ErrorBanner message={error.message} onRetry={error.canRetry ? load : undefined} />
 {:else if items.length === 0}
 	<p class="text-muted-foreground" data-testid="invoice-empty">{tx(filter ? `invoice.open.${filter}.empty` : needsSetup || !canCreate ? 'invoice.list.emptySetup' : 'invoice.list.empty')}</p>
 {:else}

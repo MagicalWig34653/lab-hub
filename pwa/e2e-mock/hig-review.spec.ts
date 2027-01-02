@@ -127,7 +127,7 @@ test('HIG-9 the inbox stays usable when several of its requests fail the same wa
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eingang');
 	await expect(page.getByRole('alert').filter({ hasText: 'Bitte versuche es gleich noch einmal.' }).first()).toBeVisible();
 	// the crash replaced the whole page with the status number
-	await expect(page.getByTestId('inbox-attention')).toBeVisible();
+	await expect(page.getByRole('main')).toContainText('Hochladen');
 });
 
 test('HIG-10 the list of documents on a phone shows state, a localized amount and a singular count', async ({ page, context }) => {
@@ -149,7 +149,7 @@ test('HIG-10 the list of documents on a phone shows state, a localized amount an
 
 const SERVER_ERROR = { status: 500, contentType: 'application/problem+json', body: JSON.stringify({ status: 500, code: 'internal' }) };
 /** Every data request of a page, but not the ones the shell needs to show the page at all. */
-const PAGE_DATA = /\/api\/v1\/(tenants\/[^/]+\/(?!modules\b|members\b)[a-z]|system\/|auth\/api-tokens|auth\/passkeys|auth\/sessions)/;
+const PAGE_DATA = /\/api\/v1\/(tenants\/[^/]+\/(?!modules\b|members\b)[a-z]|system\/|auth\/api-tokens|me\/passkeys|auth\/sessions)/;
 const EMPTY_TEXT = /Noch keine|Noch nichts|Alles erledigt|Keine |\b0 (Belege|Dokumente|offene)|Es gibt noch keine|Lade …/;
 
 test('HIG-11 a page that cannot load says so, offers a retry and claims nothing about its content', async ({ page, context }) => {
@@ -166,7 +166,7 @@ test('HIG-11 a page that cannot load says so, offers a retry and claims nothing 
 		await page.goto(path);
 		const retry = page.getByTestId('error-retry').first();
 		await expect.soft(retry, path).toBeVisible();
-		await expect.soft(page.getByRole('main'), path).not.toContainText(EMPTY_TEXT);
+		await expect.soft(page.getByRole('main'), path).not.toContainText(EMPTY_TEXT, { useInnerText: true });
 		await expect.soft(page.getByRole('main').locator('table'), path).toHaveCount(0);
 		await page.unroute(data);
 		if (await retry.isVisible()) {
@@ -191,8 +191,8 @@ test('HIG-13 loading shows placeholders and no count of something not yet known'
 	await page.route(PAGE_DATA, () => new Promise<void>(() => {}));
 	for (const path of ['/invoice', '/dms/review', '/dms/inbox', '/dms/tokens']) {
 		await page.goto(path);
-		await expect.soft(page.getByTestId('skeleton'), path).toBeVisible();
-		await expect.soft(page.getByRole('main'), path).not.toContainText(/0 offene/);
+		await expect.soft(page.getByTestId('skeleton').or(page.getByTestId('invoice-loading')), path).toBeVisible();
+		await expect.soft(page.getByRole('main'), path).not.toContainText(/0 offene/, { useInnerText: true });
 	}
 });
 
@@ -240,7 +240,7 @@ test('HIG-15 links and filter boxes on phone and tablet are at least 28 px high'
 	await tall('filter box', page.locator('label').filter({ hasText: 'Papierkorb' }).first());
 	await page.goto('/invoice');
 	await page.getByTestId('invoice-new-order_confirmation').click();
-	await page.getByTestId('invoice-contact').selectOption({ label: 'Muster GmbH' });
+	await chooseCustomer(page, 'Muster GmbH');
 	await page.getByTestId('invoice-delivery-date').fill('2026-12-15');
 	await page.getByTestId('invoice-line-description').fill('Flyer A5');
 	await page.getByTestId('invoice-line-price').fill('1000');

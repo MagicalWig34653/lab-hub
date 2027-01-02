@@ -24,6 +24,7 @@
 	async function load() {
 		try {
 			devices = (await deviceApi.list()).items;
+			loadError = null;
 		} catch (e) {
 			loadError = errorMessage(e);
 		} finally {

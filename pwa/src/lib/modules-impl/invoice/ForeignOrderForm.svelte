@@ -29,6 +29,7 @@
 			const [o, s] = await Promise.all([invoiceApi.list(tenant, { kind: 'order_confirmation', status: 'final' }), contactApi.all(tenant, 'supplier')]);
 			orders = o.items;
 			suppliers = s;
+			loadError = null;
 		} catch (e) {
 			loadError = errorMessage(e);
 		} finally {
