@@ -107,7 +107,7 @@ final class OAuthClientScopeTests: OAuthTestBase {
         let every = OAuth.mcpScopes(app1.hubModules).filter { !SystemScope.all.contains($0) }.joined(separator: " ")
         for scope in [nil, every] as [String?] {
             let selected = Set(try await offers(w.alice, scope: scope).offers.filter(\.selected).map(\.name))
-            eq(selected, ["contact.contact.read", "dms.read", "dms.suggest", "invoice.items.read", "invoice.customers.read", "invoice.layouts.read", "invoice.sender.read",
+            eq(selected, ["dms.read", "dms.suggest", "invoice.items.read", "invoice.customers.read", "invoice.layouts.read", "invoice.sender.read",
                           "invoice.documents.read", "invoice.payments.read"])
         }
     }
