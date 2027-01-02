@@ -10,7 +10,10 @@ enum OutboundHTTP {
                      maxAnswer: Int?) async throws -> (status: Int, body: ByteBuffer) {
         let addresses = try await WebhookTarget.addresses(target, policy: policy, resolver: resolver)
         var configuration = HTTPClient.Configuration(redirectConfiguration: .disallow)
-        configuration.timeout = .init(connect: .seconds(10), read: .seconds(10))
+        // A refused connection is reported at once, and an attempt ends before the whole request does:
+        // otherwise both end together and nobody can tell whether the request arrived.
+        configuration.timeout = .init(connect: .seconds(8), read: .seconds(10))
+        configuration.connectionPool.retryConnectionEstablishment = false
         if NetworkTarget.parseLiteral(target.host) == nil, let first = addresses.first { configuration.dnsOverride = [target.host: first.text] }
         let client = HTTPClient(eventLoopGroupProvider: .singleton, configuration: configuration)
         var request = request
@@ -29,6 +32,8 @@ enum OutboundHTTP {
 
     /// Whether the request never reached the other side, so that nothing can have happened there.
     static func neverArrived(_ error: any Error) -> Bool {
-        error is NetworkTargetError || error is HubError || error is NIOConnectionError || (error as? HTTPClientError) == .connectTimeout
+        if error is NetworkTargetError || error is HubError || error is NIOConnectionError { return true }
+        guard let error = error as? HTTPClientError else { return false }
+        return error == .connectTimeout || error == .getConnectionFromPoolTimeout
     }
 }
