@@ -286,6 +286,10 @@ final class InvoiceFilingTests: InvoiceRenderTestBase {
         let unlink = try await call(app1, .DELETE, "api/v1/tenants/\(s.w.tenantA)/links/\(link)", token: s.w.alice.token)
         XCTAssertEqual(unlink.status, .conflict)
         XCTAssertEqual(unlink.problemCode, "document_linked")
+        // the values of a filed record come from the record, own values would make the sums differ from the invoices
+        let own = try await call(app1, .PATCH, dms(s, "/\(document)"), json: ["amount": "1.00"], token: s.w.alice.token)
+        XCTAssertEqual(own.status, .conflict, "\(own.json)")
+        XCTAssertEqual(own.problemCode, "document_linked")
         let d = try await detail(s, document)
         XCTAssertNil(d.json["trashed_at"] as? String)
         let still = items(try await links(s, "invoice.document", invoice))

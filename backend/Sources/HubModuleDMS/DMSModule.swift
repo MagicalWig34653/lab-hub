@@ -66,7 +66,7 @@ public struct DMSModule: HubModule {
          PermissionDefinition("dms.settings.read", roles: [.accountant]), PermissionDefinition("dms.settings.manage")] + Self.rulePermissions   // WP-D3: dms.rule.*, dms.suggestion.*
     }
 
-    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CreateDMSFolders(), CreateDMSContactSuggestionErasure(), CreateDMSMailBodyRules(), CorrectDMSFilingKind(), CreateDMSRuleSuggestionErasure()] }
+    public var migrations: [any Migration] { [CreateDMSCore(), CreateDMSIngest(), CreateDMSSearch(), CreateDMSOCR(), CreateDMSRules(), CreateDMSRevision(), CreateDMSSources(), CreateDMSImport(), CreateDMSExtraction(), CreateDMSDocumentSource(), CreateDMSOCRQuarantineSync(), CreateDMSScanBridge(), CreateDMSExportExpiry(), CreateDMSChangeFeed(), CreateDMSThumbnails(), CreateDMSSavedViews(), CreateDMSAISuggestions(), CreateDMSAISuggestionKinds(), CreateDMSSettings(), CreateDMSDocumentOrigin(), CreateDMSContactErasure(), CreateDMSRecordFiling(), CreateDMSFolders(), CreateDMSContactSuggestionErasure(), CreateDMSMailBodyRules(), CorrectDMSFilingKind(), CreateDMSCorrections(), CreateDMSRuleSuggestionErasure()] }
     /// WP-H12 (Codex-Befund 10): Ein abgeschaltetes DMS beendet die Job-Kette jeder Quelle (die Läufe enden ohne Folgejob). Beim Wiedereinschalten wird die
     /// Kette für jede aktive Quelle neu angestoßen; `DMSSources.schedule` legt nur dann einen Job an, wenn kein queued/running Job existiert (idempotent).
     public func onActivate(tenant: UUID, on db: any SQLDatabase) async throws {
@@ -200,7 +200,7 @@ public struct DMSModule: HubModule {
         routes.on(.GET, "documents", ":document", "extraction", permission: "dms.document.read") { req in
             let tenant = try req.requireTenant().tenantID
             guard let f = try await DMSExtraction.loadFacts(document: try dmsDocumentID(req), tenant: tenant, on: try sql(req.db)) else { throw DMSError.notFound }
-            return try dmsJSON(DMSExtraction.out(f, detail: true))
+            return try dmsJSON(try await DMSCorrections.detail(f, tenant: tenant, on: try sql(req.db)))
         }
         routes.on(.POST, "documents", ":document", "extraction", "run", permission: "dms.document.update") { req in
             try dmsJSON(try await DMSExtraction.rerun(document: try dmsDocumentID(req), tenant: try req.requireTenant().tenantID, actor: try req.requireAuth().user.id, requestID: req.requestId, on: req.db))

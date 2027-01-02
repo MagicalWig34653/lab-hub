@@ -88,9 +88,14 @@ struct DMSDocumentPatch: Decodable, Sendable {
     var correspondent_id: UUID?
     var tag_ids: [UUID]?
     var fields: [String: DMSFieldValue?]?
+    /// Card 19349F2B: own values that win over what was recognised; `null` returns to the recognised one.
+    var amount: String?
+    var currency: String?
+    var due_date: String?
+    var reference: String?
     private(set) var present: Set<String> = []
 
-    private enum Keys: String, CodingKey { case title, doc_date, document_type_id, storage_path_id, folder_id, correspondent_id, tag_ids, fields }
+    private enum Keys: String, CodingKey { case title, doc_date, document_type_id, storage_path_id, folder_id, correspondent_id, tag_ids, fields, amount, currency, due_date, reference }
     /// Leere Änderung für die Massenbearbeitung (WP-PA5), danach je Feld `set`.
     init() {}
     mutating func set(document_type_id v: UUID?) { document_type_id = v; present.insert("document_type_id") }
@@ -108,6 +113,10 @@ struct DMSDocumentPatch: Decodable, Sendable {
         correspondent_id = try c.decodeIfPresent(UUID.self, forKey: .correspondent_id)
         tag_ids = try c.decodeIfPresent([UUID].self, forKey: .tag_ids)
         fields = try c.decodeIfPresent([String: DMSFieldValue?].self, forKey: .fields)
+        amount = try c.decodeIfPresent(String.self, forKey: .amount)
+        currency = try c.decodeIfPresent(String.self, forKey: .currency)
+        due_date = try c.decodeIfPresent(String.self, forKey: .due_date)
+        reference = try c.decodeIfPresent(String.self, forKey: .reference)
     }
 }
 
