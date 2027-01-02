@@ -5301,30 +5301,38 @@ export interface components {
          *     kind_certain=false: Art unsicher (Score zwischen 0,35 und 0,6).
          *     Eigene Werte (PATCH des Dokuments) gewinnen auch nach erneutem Lesen; sie stehen in amount/currency/due_date/reference (auch in invoice) und in corrected
          *     genannt, Filter, Sortierung und Summen rechnen mit ihnen. Wurde nichts gelesen, liefert ein Dokument mit eigenen Werten kind=other, extractor_version 0.
-         *     kind: { $ref: "#/components/schemas/DmsDocumentKind" }
-         *     kind_score: { type: number, minimum: 0, maximum: 1 }
-         *     kind_certain: { type: boolean }
-         *     extractor_version: { type: integer }
-         *     amount: { type: [string, "null"] }
-         *     currency: { type: [string, "null"] }
-         *     extracted_date: { type: [string, "null"], format: date }
-         *     due_date: { type: [string, "null"], format: date }
-         *     reference: { type: [string, "null"] }
-         *     updated_at: { type: string, format: date-time }
-         *     reasons: { type: array, items: { type: string }, description: Nur in der Einzelansicht }
-         *     facts: { type: array, items: { $ref: "#/components/schemas/DmsFact" }, description: Nur in der Einzelansicht }
-         *     invoice: { $ref: "#/components/schemas/DmsInvoiceProfile", description: "Nur bei kind=invoice in der Einzelansicht" }
-         *     corrected: { type: array, items: { type: string, enum: [amount, due_date, reference] }, description: "Welche Werte eigene sind; fehlt ohne eigene Werte" }
-         *     detected:
-         *       type: object
-         *       description: Nur in der Einzelansicht eines gelesenen Dokuments mit eigenen Werten - die erkannten Werte
-         *       properties:
-         *         amount: { type: [string, "null"] }
-         *         currency: { type: [string, "null"] }
-         *         due_date: { type: [string, "null"], format: date }
-         *         reference: { type: [string, "null"] }
          */
-        DmsExtraction: Record<string, never>;
+        DmsExtraction: {
+            kind: components["schemas"]["DmsDocumentKind"];
+            kind_score: number;
+            kind_certain: boolean;
+            extractor_version: number;
+            amount?: string | null;
+            currency?: string | null;
+            /** Format: date */
+            extracted_date?: string | null;
+            /** Format: date */
+            due_date?: string | null;
+            reference?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Nur in der Einzelansicht */
+            reasons?: string[];
+            /** @description Nur in der Einzelansicht */
+            facts?: components["schemas"]["DmsFact"][];
+            /** @description Nur bei kind=invoice in der Einzelansicht */
+            invoice?: components["schemas"]["DmsInvoiceProfile"];
+            /** @description Welche Werte eigene sind; fehlt ohne eigene Werte */
+            corrected?: ("amount" | "due_date" | "reference")[];
+            /** @description Nur in der Einzelansicht eines gelesenen Dokuments mit eigenen Werten - die erkannten Werte */
+            detected?: {
+                amount?: string | null;
+                currency?: string | null;
+                /** Format: date */
+                due_date?: string | null;
+                reference?: string | null;
+            };
+        };
         /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
         DmsSavedViewFilter: {
             q?: string;

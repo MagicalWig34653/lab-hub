@@ -7546,6 +7546,7 @@ components:
         kind_certain=false: Art unsicher (Score zwischen 0,35 und 0,6).
         Eigene Werte (PATCH des Dokuments) gewinnen auch nach erneutem Lesen; sie stehen in amount/currency/due_date/reference (auch in invoice) und in corrected
         genannt, Filter, Sortierung und Summen rechnen mit ihnen. Wurde nichts gelesen, liefert ein Dokument mit eigenen Werten kind=other, extractor_version 0.
+      properties:
         kind: { $ref: "#/components/schemas/DmsDocumentKind" }
         kind_score: { type: number, minimum: 0, maximum: 1 }
         kind_certain: { type: boolean }
