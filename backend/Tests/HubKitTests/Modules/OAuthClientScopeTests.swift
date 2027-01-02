@@ -65,7 +65,7 @@ final class OAuthClientScopeTests: OAuthTestBase {
         let w = try await world()
         let a = w.tenantA.lowercased(), b = try await invoiceCompany(w.alice)
         let all = try await offers(w.alice).offers
-        eq(Set(all.filter { $0.tenants.contains(a) && !$0.name.hasPrefix("tenant.") }.map(\.name)), ["account.invitation.answer", "dms.read", "dms.suggest"])
+        eq(Set(all.filter { $0.tenants.contains(a) && !$0.name.hasPrefix("tenant.") }.map(\.name)), ["account.invitation.answer", "contact.contact.read", "contact.contact.update", "dms.read", "dms.suggest", "dms.write"])
         eq(all.filter { $0.name.hasPrefix("invoice.") }.map(\.tenants), all.filter { $0.name.hasPrefix("invoice.") }.map { _ in [b] })
         XCTAssertTrue(all.contains { $0.name == "invoice.customers.read" })
         eq(all.filter(\.instance).flatMap(\.tenants), [])
@@ -107,7 +107,7 @@ final class OAuthClientScopeTests: OAuthTestBase {
         let every = OAuth.mcpScopes(app1.hubModules).filter { !SystemScope.all.contains($0) }.joined(separator: " ")
         for scope in [nil, every] as [String?] {
             let selected = Set(try await offers(w.alice, scope: scope).offers.filter(\.selected).map(\.name))
-            eq(selected, ["dms.read", "dms.suggest", "invoice.items.read", "invoice.customers.read", "invoice.layouts.read", "invoice.sender.read",
+            eq(selected, ["contact.contact.read", "dms.read", "dms.suggest", "invoice.items.read", "invoice.customers.read", "invoice.layouts.read", "invoice.sender.read",
                           "invoice.documents.read", "invoice.payments.read"])
         }
     }

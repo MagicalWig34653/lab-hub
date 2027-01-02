@@ -936,6 +936,7 @@ final class DMSTests: DMSTestBase {
         try await aEq(try await count("pg_trigger", where: "tgname IN ('dms_document_files_protect', 'dms_files_protect', 'dms_documents_protect_asn')"), 3)
 
         let migration = CreateDMSCore()
+        try await CreateDMSCorrections().revert(on: app1.db(.psql)) // card 19349F2B
         try await CreateDMSFolders().revert(on: app1.db(.psql)) // card 02AB965A
         try await CreateDMSRecordFiling().revert(on: app1.db(.psql))
         try await CreateDMSDocumentOrigin().revert(on: app1.db(.psql)) // card E48E431C
@@ -983,6 +984,8 @@ final class DMSTests: DMSTestBase {
         try await CreateDMSSettings().prepare(on: app1.db(.psql))
         try await CreateDMSDocumentOrigin().prepare(on: app1.db(.psql))
         try await CreateDMSRecordFiling().prepare(on: app1.db(.psql))
+        try await CreateDMSFolders().prepare(on: app1.db(.psql))
+        try await CreateDMSCorrections().prepare(on: app1.db(.psql))
     }
 }
 

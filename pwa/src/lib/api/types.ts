@@ -1432,7 +1432,7 @@ export interface paths {
         head?: never;
         /**
          * Metadaten aendern (Berechtigung dms.document.update); nur gesetzte Felder, null loescht doc_date, Typ, Pfad, Korrespondent und legt mit folder_id zurueck in den Eingang; tag_ids ersetzt; fields setzt Werte je Code (null entfernt)
-         * @description Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge).
+         * @description Optional If-Match mit der rev des Dokuments (412 bei Abweichung). Dokument im Papierkorb 409 document_trashed. Korrespondent = Kontakt (Kern-links, ueberlebt Kontakt-Merge). amount, currency, due_date und reference sind eigene Werte, die ueber den erkannten stehen; null kehrt zum erkannten zurueck. currency nur zusammen mit amount (ohne eigene oder erkannte Waehrung EUR). Bei einem fuer einen Beleg abgelegten Dokument (filed_record) sind diese vier Felder 409 document_linked.
          */
         patch: operations["updateDmsDocument"];
         trace?: never;
@@ -5299,28 +5299,32 @@ export interface components {
          * @description Ergebnis des deterministischen Extraktors (alle Dokumentarten). amount/currency/extracted_date/due_date/reference sind die Uebersichtswerte
          *     (Brutto- bzw. Gesamtbetrag, Belegdatum, Faelligkeit, Rechnungsnummer bzw. Aktenzeichen) und per Liste filter- und sortierbar.
          *     kind_certain=false: Art unsicher (Score zwischen 0,35 und 0,6).
+         *     Eigene Werte (PATCH des Dokuments) gewinnen auch nach erneutem Lesen; sie stehen in amount/currency/due_date/reference (auch in invoice) und in corrected
+         *     genannt, Filter, Sortierung und Summen rechnen mit ihnen. Wurde nichts gelesen, liefert ein Dokument mit eigenen Werten kind=other, extractor_version 0.
+         *     kind: { $ref: "#/components/schemas/DmsDocumentKind" }
+         *     kind_score: { type: number, minimum: 0, maximum: 1 }
+         *     kind_certain: { type: boolean }
+         *     extractor_version: { type: integer }
+         *     amount: { type: [string, "null"] }
+         *     currency: { type: [string, "null"] }
+         *     extracted_date: { type: [string, "null"], format: date }
+         *     due_date: { type: [string, "null"], format: date }
+         *     reference: { type: [string, "null"] }
+         *     updated_at: { type: string, format: date-time }
+         *     reasons: { type: array, items: { type: string }, description: Nur in der Einzelansicht }
+         *     facts: { type: array, items: { $ref: "#/components/schemas/DmsFact" }, description: Nur in der Einzelansicht }
+         *     invoice: { $ref: "#/components/schemas/DmsInvoiceProfile", description: "Nur bei kind=invoice in der Einzelansicht" }
+         *     corrected: { type: array, items: { type: string, enum: [amount, due_date, reference] }, description: "Welche Werte eigene sind; fehlt ohne eigene Werte" }
+         *     detected:
+         *       type: object
+         *       description: Nur in der Einzelansicht eines gelesenen Dokuments mit eigenen Werten - die erkannten Werte
+         *       properties:
+         *         amount: { type: [string, "null"] }
+         *         currency: { type: [string, "null"] }
+         *         due_date: { type: [string, "null"], format: date }
+         *         reference: { type: [string, "null"] }
          */
-        DmsExtraction: {
-            kind: components["schemas"]["DmsDocumentKind"];
-            kind_score: number;
-            kind_certain: boolean;
-            extractor_version: number;
-            amount?: string | null;
-            currency?: string | null;
-            /** Format: date */
-            extracted_date?: string | null;
-            /** Format: date */
-            due_date?: string | null;
-            reference?: string | null;
-            /** Format: date-time */
-            updated_at: string;
-            /** @description Nur in der Einzelansicht */
-            reasons?: string[];
-            /** @description Nur in der Einzelansicht */
-            facts?: components["schemas"]["DmsFact"][];
-            /** @description Nur bei kind=invoice in der Einzelansicht */
-            invoice?: components["schemas"]["DmsInvoiceProfile"];
-        };
+        DmsExtraction: Record<string, never>;
         /** @description Filter der Dokumentuebersicht als Texte, dieselben Schluessel wie die URL der PWA (q Suchbegriff, type/corr Typ- und Kontakt-ID, tags IDs mit Komma, from/to Datum, trash/open "1", kind, min/max Betrag, cur Waehrung, due overdue|week|due, sort received|date|amount|due, order asc|desc, source, folder Ordner-ID mit Unterordnern oder inbox). Jeder Wert hoechstens 500 Zeichen; andere Schluessel 422. */
         DmsSavedViewFilter: {
             q?: string;
@@ -10496,6 +10500,13 @@ export interface operations {
                     fields?: {
                         [key: string]: unknown;
                     };
+                    /** @description Dezimalzahl mit Punkt, hoechstens zwei Nachkommastellen */
+                    amount?: string | null;
+                    /** @description ISO-Code, nur zusammen mit amount */
+                    currency?: string | null;
+                    /** Format: date */
+                    due_date?: string | null;
+                    reference?: string | null;
                 };
             };
         };
