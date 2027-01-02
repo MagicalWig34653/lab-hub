@@ -96,6 +96,8 @@ Quellen:
 
 **Umsetzung WP-D4 (Stand 08.11.2026).** Quellen `mail` und `folder` sind Zeilen in `dms_sources` (Migration `dms_022_sources`); jede Quelle ist eine Job-Kette (`dms.mail.poll`, `dms.folder.scan`): der Lauf plant den nächsten selbst ein (Lease, höchstens ein offener Job je Quelle). Mail: IMAP über implizites TLS, eigener schlanker Client (kein Dauerprozess, kein offener Port), Passwort AES-256-GCM-verschlüsselt mit `SECRET_KEY`, Idempotenz je Quelle über `dms_source_items` (Message-ID + Anhang-Hash, Mailtext: Message-ID), Absender in `dms_ingest_items.sender` (Regelbedingung `sender_contains`), Mailtext optional als PDF (`include_body`), Mail danach gelesen/verschoben, nie gelöscht. Konsumordner: Worker-Volume `<DMS_FOLDER_ROOT>/<mandant>/<Pfad>`, Stabilitätsprüfung über zwei Messungen (`dms_folder_observations`), danach `processed/` bzw. `failed/`. Share-/Scan-API: `POST …/dms/share` mit persönlichem Token (Scope `dms.upload`, Minimalstand F-05, Tabelle `api_tokens`). Rechte `dms.source.read|manage` (Buchhaltung, Owner). Details und offene Punkte: `docs/handoff/WP-D4.md`, Betrieb: `deploy/README.md`. **Hängende Läufe (Karte DA824314, 01.01.2027):** Eine Mail-Sitzung endet nach `DMS_MAIL_SESSION_TIMEOUT_SECONDS` (Standard 300 s, `imap_timeout`), jeder Dateizugriff im Konsumordner nach 60 s (`folder_timeout`); der nächste Lauf wird eingeplant. Ist ein Auftrag nach drei Versuchen endgültig gescheitert, plant der Aufräumschritt des Workers die Quelle neu ein und zeigt `run_aborted`.
 
+**Postfach mit Ordnern (Karte 96C2AA27, Stand 01.01.2027).** Die Oberfläche legt Mail-Quellen nur noch mit `config.folders` an (Einstellungen je Ordner, Lauf in `DMSMailboxPoll.swift`, Vorschau `sources/mail-preview`, Verlauf `sources/{id}/mail-log`). Der folgende Abschnitt gilt für Quellen ohne `folders`, etwa über die API angelegte; sie laufen unverändert.
+
 **Regeln für den Mailtext (Karte 2769FC47, Stand 01.01.2027).** Je Mail-Quelle: nie (`include_body` false), immer (`include_body` true) oder nach Regel (`body_rule` mit `match` `any`/`all` und bis zu 20 Bedingungen `folder`, `flag`, `sender`, `subject`). Die Regel gilt nur für den Mailtext, Anhänge laufen unverändert.
 
 - **Auch gelesene Mails, ohne das Postfach zu ändern.** Die Suche der Regel öffnet Ordner nur lesend (`EXAMINE`) und holt Mails mit `BODY.PEEK`. Gelesen-Status, Markierung und Ordner bleiben.
@@ -237,7 +239,7 @@ Basis `/api/v1/tenants/{tenant}/dms` (Stil: `ARCHITEKTUR.md` Abschnitt 5). Entwu
 | `GET/POST/PATCH /types`, `/tags`, `/tag-groups`, `/storage-paths`, `/custom-fields` | Stammdaten | `tag.manage` u. a. |
 | `POST /tags/{id}/merge` | Tag-Merge mit Audit | `tag.manage` |
 | `GET/POST/PATCH /rules`, `POST /rules/{id}/preview` | Regeln, Trockenlauf | `rule.manage` |
-| `GET/POST/PATCH /sources`, `POST /sources/{id}/test` | Eingangsquellen | `source.manage` |
+| `GET/POST/PATCH /sources`, `POST /sources/{id}/test`, `POST /sources/mail-folders`, `POST /sources/mail-preview`, `GET /sources/{id}/mail-log` | Eingangsquellen | `source.manage` |
 | `GET/POST /folders`, `PATCH/DELETE /folders/{id}` | Ordner (Karte 02AB965A) | `document.read` / `folder.manage` |
 | `GET/POST /auto-folders`, `PATCH/DELETE /auto-folders/{id}`, `GET …/groups`, `GET …/documents` | eigene automatische Ordner | `document.read` |
 | `GET/PUT /folder-mapping`, `GET …/proposal`, `POST …/preview`, `GET/POST …/runs`, `POST …/runs/{id}/remove-tags\|undo` | Bestand ablegen | `folder.manage` |

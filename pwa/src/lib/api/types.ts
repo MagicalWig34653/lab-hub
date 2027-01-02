@@ -2744,6 +2744,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/sources/mail-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Was die Einstellungen eines Ordners mit seinen neuesten Mails taeten (Berechtigung dms.source.manage); liest nur, speichert nichts; Audit dms.source.mail_previewed
+         * @description Anmeldung wie bei mail-folders. Laedt nur Kopf und Aufbau hoechstens acht Mails, nie eine Mail vor der Grenze "since". Antwort immer 200 mit ok.
+         */
+        post: operations["previewDmsMailFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/sources/{source}/mail-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Zuletzt importierte und fehlgeschlagene Mails einer Quelle mit Ordnern (Berechtigung dms.source.manage) */
+        get: operations["getDmsMailLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/sources/{source}": {
         parameters: {
             query?: never;
@@ -6210,7 +6247,7 @@ export interface components {
             /** @enum {string} */
             kind: "mail" | "folder";
             name: string;
-            /** @description ohne Geheimnisse */
+            /** @description ohne Geheimnisse. Mail mit Ordnern: host, port, username, interval_seconds, folders (je DmsMailFolderSettings); ohne folders die fruehere Form */
             config: {
                 [key: string]: unknown;
             };
@@ -6235,6 +6272,77 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        DmsMailRule: {
+            /** @enum {string} */
+            match: "any" | "all";
+            conditions: {
+                /** @enum {string} */
+                type: "flag" | "sender" | "subject" | "business";
+                /** @description flag: any oder Farbe; business: document */
+                value: string;
+            }[];
+        };
+        DmsMailFolderSettings: {
+            /** @description Ordnername in Klarschrift */
+            path: string;
+            /** @default true */
+            pdf: boolean;
+            /** @default false */
+            images: boolean;
+            /**
+             * @default never
+             * @enum {string}
+             */
+            mail_pdf: "never" | "rule" | "always";
+            rule?: components["schemas"]["DmsMailRule"];
+            /** @default false */
+            original: boolean;
+            /**
+             * Format: date
+             * @description Mails davor werden nicht abgerufen; fehlt: auch aeltere
+             */
+            since?: string;
+            only?: components["schemas"]["DmsMailRule"];
+            /**
+             * @default keep
+             * @enum {string}
+             */
+            after: "keep" | "read" | "flag" | "move";
+            /** @enum {string} */
+            flag_color?: "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
+            move_to?: string;
+        };
+        DmsMailPreview: {
+            ok: boolean;
+            error?: string;
+            mails?: {
+                subject?: string;
+                sender?: string;
+                /** Format: date-time */
+                date?: string;
+                flagged: boolean;
+                /** @description passt nicht zu only */
+                filtered: boolean;
+                mail_pdf: boolean;
+                /** @description Mail-PDF nur, wenn der Inhalt beim Import als Geschaeftsdokument erkannt wird */
+                business_check: boolean;
+                pdfs: number;
+                images: number;
+            }[];
+        };
+        DmsMailLog: {
+            entries: {
+                folder: string;
+                subject?: string;
+                sender?: string;
+                /** Format: date-time */
+                at: string;
+                pdfs: number;
+                images: number;
+                mail_pdf: boolean;
+                error?: string;
+            }[];
         };
         DmsSourceInput: {
             /** @enum {string} */
@@ -13397,6 +13505,73 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    previewDmsMailFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    source?: string;
+                    host: string;
+                    /** @default 993 */
+                    port?: number;
+                    username: string;
+                    password?: string;
+                    folder: components["schemas"]["DmsMailFolderSettings"];
+                };
+            };
+        };
+        responses: {
+            /** @description Neueste Mails (neueste zuerst) oder Fehlercode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMailPreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getDmsMailLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fehlgeschlagene zuerst, hoechstens 20 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsMailLog"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     getDmsSource: {

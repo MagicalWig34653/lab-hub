@@ -1,40 +1,13 @@
 import type { DmsSource } from '#lib/api/client';
 import { describe, expect, it } from 'vitest';
-import { createInput, emptyFolder, emptyMail, fieldErrorKey, folderConfig, mailConfig, mailFromSource, sourceErrorKey, validateFolder, validateMail } from './sources';
+import { createInput, emptyFolder, fieldErrorKey, folderConfig, sourceErrorKey, validateFolder } from './sources';
+
 
 describe('WP-F5b source drafts', () => {
-	it('a valid mail draft converts to the contract config without empty optional fields', () => {
-		const draft = { ...emptyMail(), host: 'IMAP.Example.org', username: 'scan@example.org', password: 'pw' };
-		expect(validateMail(draft, 'Posteingang', false)).toEqual([]);
-		expect(mailConfig(draft)).toEqual({
-			host: 'imap.example.org',
-			port: 993,
-			username: 'scan@example.org',
-			mailbox: 'INBOX',
-			interval_seconds: 120,
-			include_body: false,
-			keep_mail: 'relevant',
-			max_per_run: 50
-		});
-	});
-
-	it('card 8346CF56: editing keeps the stored choice for the whole mail; without one it is the backend default', () => {
-		const source = (config: Record<string, unknown>) => ({ kind: 'mail', config }) as unknown as DmsSource;
-		for (const keep_mail of ['never', 'relevant', 'always']) expect(mailConfig(mailFromSource(source({ keep_mail })))).toMatchObject({ keep_mail });
-		expect(mailConfig(mailFromSource(source({})))).toMatchObject({ keep_mail: 'relevant' });
-	});
-
-	it('the password is required on create only and is sent only on create', () => {
-		const draft = { ...emptyMail(), host: 'imap.example.org', username: 'u' };
-		expect(validateMail(draft, 'x', false)).toContain('passwordRequired');
-		expect(validateMail(draft, 'x', true)).not.toContain('passwordRequired');
-		expect(createInput('mail', ' x ', { ...draft, password: 'pw' })).toMatchObject({ kind: 'mail', name: 'x', password: 'pw', enabled: true });
-		expect(createInput('folder', 'f', { ...emptyFolder(), path: 'inbox' })).not.toHaveProperty('password');
-	});
-
-	it('validates ranges and the ASCII limit of the backend', () => {
-		const bad = { ...emptyMail(), host: 'bad host', port: '0', username: '', interval_seconds: '5', max_per_run: '500', mailbox: 'Pöst' };
-		expect(validateMail(bad, '', false).sort()).toEqual(['asciiOnly', 'hostInvalid', 'maxInvalid', 'nameRequired', 'passwordRequired', 'portInvalid', 'mailIntervalInvalid', 'usernameRequired'].sort());
+	it('a folder source is created enabled, with a trimmed name and no password', () => {
+		const input = createInput(' f ', { ...emptyFolder(), path: 'inbox' });
+		expect(input).toMatchObject({ kind: 'folder', name: 'f', enabled: true });
+		expect(input).not.toHaveProperty('password');
 	});
 
 	it('folder paths are relative, limited to the allowed characters and free of dot segments', () => {
@@ -43,13 +16,6 @@ describe('WP-F5b source drafts', () => {
 			expect(validateFolder({ ...emptyFolder(), path }, 'f').length, path).toBeGreaterThan(0);
 		}
 		expect(folderConfig({ path: ' scans ', interval_seconds: '60', stable_seconds: '0' })).toEqual({ path: 'scans', interval_seconds: 60, stable_seconds: 0 });
-	});
-
-	it('accepts the numbers a bound number input hands over at runtime', () => {
-		const draft = { ...emptyMail(), host: 'imap.example.org', username: 'u', password: 'p', port: 143 as unknown as string, interval_seconds: 60 as unknown as string };
-		expect(validateMail(draft, 'x', false)).toEqual([]);
-		expect(mailConfig(draft)).toMatchObject({ port: 143, interval_seconds: 60 });
-		expect(validateMail({ ...draft, port: null as unknown as string }, 'x', false)).toContain('portInvalid');
 	});
 
 	it('maps error codes to texts and unknown ones to a generic text', () => {

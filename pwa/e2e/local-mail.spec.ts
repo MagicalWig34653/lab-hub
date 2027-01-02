@@ -38,7 +38,7 @@ async function openSourceForm(page: Page, server: string) {
 	await page.getByTestId('source-host').fill(server);
 	await page.getByTestId('source-username').fill(process.env.E2E_MAIL_USER!);
 	await page.getByTestId('source-password').fill(process.env.E2E_MAIL_PASSWORD!);
-	await page.getByTestId('source-save').click();
+	await page.getByTestId('source-connect').click();
 }
 
 async function startImport(page: Page, address: string) {
@@ -76,7 +76,7 @@ test('mail from a server in the own network', async ({ context, page }) => {
 
 	if (mode === 'blocked') {
 		await openSourceForm(page, host);
-		await expect(page.getByText(/Dieser Server steht im eigenen Netz\. Verbindungen dorthin sind in diesem Hub gesperrt/)).toBeVisible();
+		await expect(page.getByTestId('source-connect-error')).toContainText('Dieser Server steht im eigenen Netz. Verbindungen dorthin sind in diesem Hub gesperrt');
 		await pictures(page, 'blocked');
 		await expect(await startImport(page, `https://${host}`)).toHaveText('Diese Adresse liegt im eigenen Netz. Verbindungen dorthin sind in diesem Hub gesperrt. Frage die Person, die den Hub betreibt.');
 		await pictures(page, 'blocked-import');
@@ -87,7 +87,7 @@ test('mail from a server in the own network', async ({ context, page }) => {
 
 	// The hub itself is no device in the network: refused with the real reason, also without a setting.
 	await openSourceForm(page, 'localhost');
-	await expect(page.getByText(/Der Name zeigt auf den Hub selbst/)).toBeVisible();
+	await expect(page.getByTestId('source-connect-error')).toContainText('Der Name zeigt auf den Hub selbst');
 	await pictures(page, 'hub-itself');
 	await expect(await startImport(page, 'https://localhost')).toContainText('Sie zeigt auf den Hub selbst');
 	await pictures(page, 'hub-itself-import');
@@ -98,12 +98,15 @@ test('mail from a server in the own network', async ({ context, page }) => {
 	await page.goto('/dms/sources');
 
 	await openSourceForm(page, host);
+	await expect(page.getByTestId('source-connection')).toContainText('Verbunden');
+	// the mail may be older than today; the images setting keeps the proof that an embedded logo is no document
+	await page.getByTestId('folder-older').click();
+	await page.getByTestId('folder-images').click();
+	await expect(page.getByTestId('folder-preview')).toContainText('Stromrechnung Januar');
+	await pictures(page, 'connected');
+	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-saved')).toBeVisible();
 	const row = page.getByTestId('source-row').filter({ hasText: 'Posteingang Büro' });
-	await row.getByTestId('source-test').click();
-	await expect(row.getByTestId('source-test-result')).toHaveAttribute('data-ok', 'true', { timeout: 30_000 });
-	await expect(row.getByTestId('source-test-result')).toContainText('ungelesene Nachrichten: 1');
-	await pictures(page, 'connected');
 
 	const log = openSync(`${process.env.TMPDIR ?? '/tmp'}/labhub-e2e-local-mail-worker.log`, 'a');
 	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--kinds', 'dms.mail.poll', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });

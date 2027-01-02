@@ -35,6 +35,8 @@ struct ParsedMail: Sendable {
     var htmlBody: String?
     var htmlText: String?
     var attachments: [MailAttachment]
+    /// Recipients as written in the `To` header, decoded.
+    var to: String?
 
     /// The database rejects a text over 3,000,000 characters and a search vector over 1 MB, which hyphenated words reach
     /// with less than half that much text. The stored .eml stays complete.
@@ -73,6 +75,7 @@ enum MailParser {
         mail.from = headers.first("from").flatMap(address)
         mail.subject = headers.first("subject").map { decodeWords($0).removingControls().prefixScalars(300) }
         mail.date = headers.first("date").map { $0.removingControls().prefixScalars(100) }
+        mail.to = headers.first("to").map { decodeWords($0).removingControls().prefixScalars(500) }
         var parts = 0
         walk(headers: headers, body: body, depth: 0, parts: &parts, mail: &mail)
         if let html = mail.htmlBody {
@@ -299,9 +302,9 @@ enum MailParser {
 enum MailBodyPDF {
     static let linesPerPage = 58, columns = 92, maxLines = 2000
 
-    static func render(subject: String?, from: String?, date: String?, body: String) -> Data {
+    static func render(subject: String?, from: String?, to: String? = nil, date: String?, body: String) -> Data {
         var lines: [String] = []
-        for (label, value) in [("Von", from), ("Datum", date), ("Betreff", subject)] { if let value, !value.isEmpty { lines += wrap("\(label): \(value)") } }
+        for (label, value) in [("Von", from), ("An", to), ("Datum", date), ("Betreff", subject)] { if let value, !value.isEmpty { lines += wrap("\(label): \(value)") } }
         lines.append("")
         let fitting = String(body.unicodeScalars.prefix(maxLines * (columns + 2)))   // more never fits into the PDF, and wrapping it first costs gigabytes
         for raw in fitting.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) { lines += wrap(String(raw)) }

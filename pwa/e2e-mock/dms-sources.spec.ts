@@ -34,12 +34,18 @@ async function expectNoSeriousA11y(page: Page) {
 	expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }
 
-async function createMailSource(page: Page, name: string, host = 'imap.example.org', user = 'scan@example.org', password = SECRET) {
+/** Fills in the login of a new mailbox and connects. */
+async function connectMailbox(page: Page, name: string, host = 'imap.example.org', user = 'scan@example.org', password = SECRET) {
 	await page.getByTestId('source-new-mail').click();
 	await page.getByTestId('source-name').fill(name);
 	await page.getByTestId('source-host').fill(host);
 	await page.getByTestId('source-username').fill(user);
 	await page.getByTestId('source-password').fill(password);
+	await page.getByTestId('source-connect').click();
+}
+
+async function createMailSource(page: Page, ...login: [name: string, host?: string, user?: string, password?: string]) {
+	await connectMailbox(page, ...login);
 	await page.getByTestId('source-save').click();
 }
 
@@ -51,42 +57,52 @@ test('AK-F5b-1 mail source: create, never show the password, test, edit, run, di
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 	await expectNoSeriousA11y(page);
 
-	// Create: client-side checks first, then the form saves.
+	// Create: connect is only possible with a complete login, then the client-side checks run before saving.
 	await page.getByTestId('source-new-mail').click();
 	await expectNoSeriousA11y(page);
+	await expect(page.getByTestId('source-connect')).toBeDisabled();
+	await expect(page.getByTestId('source-save')).toHaveCount(0);
+	await expect(page.getByTestId('source-port')).toHaveValue('993');
+	await expect(page.getByTestId('source-password')).toHaveAttribute('type', 'password');
+	await page.getByTestId('source-host').fill('imap.example.org');
+	await page.getByTestId('source-username').fill('scan@example.org');
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('source-connect').click();
+	await page.getByTestId('source-change').click();
+	await page.getByTestId('source-name').fill('');
+	await page.getByTestId('source-password').fill('');
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-problems')).toContainText('Bitte gib einen Namen an.');
 	await expect(page.getByTestId('source-problems')).toContainText('Bitte gib das Passwort an.');
-	await expect(page.getByTestId('source-port')).toHaveValue('993');
-	await expect(page.getByTestId('source-password')).toHaveAttribute('type', 'password');
 	await page.getByTestId('source-cancel').click();
 
 	await createMailSource(page, 'Posteingang');
 	await expect(page.getByTestId('source-saved')).toContainText('Posteingang');
 	const r = row(page, 'Posteingang');
-	await expect(r.getByTestId('source-summary')).toContainText('scan@example.org @ imap.example.org:993');
+	await expect(r.getByTestId('source-summary')).toHaveText('scan@example.org auf imap.example.org');
 	await expect(r.getByTestId('source-last-run')).toContainText('Noch kein Lauf');
 	await expect(page.locator('body')).not.toContainText(SECRET);
 	await expectNoSeriousA11y(page);
 
-	// Test connection: success, then the TLS failure with a readable text.
-	await r.getByTestId('source-test').click();
-	await expect(r.getByTestId('source-test-result')).toHaveAttribute('data-ok', 'true');
-	await expect(r.getByTestId('source-test-result')).toContainText('Passende ungelesene Nachrichten: 3');
-
-	// Edit: the password stays hidden and empty; change the host to one that fails TLS.
+	// Edit: connects with the stored password, which stays hidden; then change the host to one that fails TLS.
 	await r.getByTestId('source-edit').click();
+	await expect(page.getByTestId('source-connection')).toContainText('Verbunden');
+	await expect(page.getByTestId('source-password')).toHaveCount(0);
+	await page.getByTestId('source-change').click();
 	await expect(page.getByTestId('source-password')).toHaveValue('');
 	await expect(page.getByTestId('source-password')).toHaveAttribute('placeholder', /Gespeichert/);
 	await expect(page.locator('body')).not.toContainText(SECRET);
 	await page.getByTestId('source-host').fill('imap.tls-fail.example.org');
+	// the stored password only goes to the stored server
+	await page.getByTestId('source-connect').click();
+	await expect(page.getByTestId('source-connect-error')).toBeVisible();
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('source-connect').click();
+	await expect(page.getByTestId('source-connect-error')).toContainText('Zertifikat');
+	await expectNoSeriousA11y(page);
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-saved')).toBeVisible();
 	await expect(row(page, 'Posteingang').getByTestId('source-summary')).toContainText('imap.tls-fail.example.org');
-	await row(page, 'Posteingang').getByTestId('source-test').click();
-	await expect(row(page, 'Posteingang').getByTestId('source-test-result')).toHaveAttribute('data-code', 'imap_tls_failed');
-	await expect(row(page, 'Posteingang').getByTestId('source-test-result')).toContainText('Zertifikat');
-	await expectNoSeriousA11y(page);
 
 	// Run: the failed run shows the error code as a text, counters stay empty; the dashboard counts the source.
 	await row(page, 'Posteingang').getByTestId('source-run').click();
@@ -97,185 +113,143 @@ test('AK-F5b-1 mail source: create, never show the password, test, edit, run, di
 	await expect(page.getByTestId('dms-card-sources')).toHaveText('1');
 	await page.goto('/dms/sources');
 
-	// Fix the host, run again: counters appear.
+	// Fix the host, run again: counters and what came in appear.
 	await row(page, 'Posteingang').getByTestId('source-edit').click();
+	await page.getByTestId('source-change').click();
 	await page.getByTestId('source-host').fill('imap.example.org');
 	await page.getByTestId('source-save').click();
 	await row(page, 'Posteingang').getByTestId('source-run').click();
 	await expect(row(page, 'Posteingang').getByTestId('source-last-status')).toHaveText('erfolgreich');
 	await expect(row(page, 'Posteingang').getByTestId('source-stats')).toContainText('aufgenommen: 2');
 	await expect(row(page, 'Posteingang').getByTestId('source-stats')).toContainText('Duplikate: 1');
+	await page.getByTestId('source-refresh').click();
+	await expect(row(page, 'Posteingang').getByTestId('source-log-entry')).toContainText('Rechnung Dezember');
+	await expect(row(page, 'Posteingang').getByTestId('source-log-entry')).toContainText('1 PDF');
+	await expectNoSeriousA11y(page);
 
-	// Disable and enable.
-	await row(page, 'Posteingang').getByTestId('source-toggle').click();
+	// Disable and enable, in the form of the mailbox.
+	const automatic = async () => {
+		await row(page, 'Posteingang').getByTestId('source-edit').click();
+		await page.getByTestId('source-automatic').click();
+		await page.getByTestId('source-save').click();
+	};
+	await automatic();
 	await expect(row(page, 'Posteingang')).toHaveAttribute('data-enabled', 'false');
 	await expect(row(page, 'Posteingang').getByTestId('source-enabled-state')).toHaveText('Deaktiviert');
 	await expect(row(page, 'Posteingang').getByTestId('source-run')).toBeDisabled();
-	await row(page, 'Posteingang').getByTestId('source-toggle').click();
+	await automatic();
 	await expect(row(page, 'Posteingang')).toHaveAttribute('data-enabled', 'true');
 
 	// Delete with confirmation (Cancel first).
-	await row(page, 'Posteingang').getByTestId('source-delete').click();
+	await row(page, 'Posteingang').getByTestId('source-edit').click();
+	await page.getByTestId('source-delete').click();
 	await expectNoSeriousA11y(page);
-	await page.getByTestId('source-delete-dialog-cancel').click();
-	await expect(row(page, 'Posteingang')).toBeVisible();
-	await row(page, 'Posteingang').getByTestId('source-delete').click();
-	await page.getByTestId('source-delete-dialog-confirm').click();
+	await page.getByTestId('mailbox-delete-dialog-cancel').click();
+	await expect(page.getByTestId('source-form')).toBeVisible();
+	await page.getByTestId('source-delete').click();
+	await page.getByTestId('mailbox-delete-dialog-confirm').click();
 	await expect(page.getByTestId('sources-empty')).toBeVisible();
 });
 
-test('card 8346CF56: the mail source says what is stored; the choice for the whole mail is saved and survives an edit', async ({ page, context }) => {
-	await bootstrap(page, context);
-	await page.getByTestId('dms-nav-sources').click();
-	await page.getByTestId('source-new-mail').click();
-	const keep = page.getByTestId('source-keep-mail');
-	const hint = page.getByTestId('source-keep-mail-hint');
-	await expect(page.getByLabel('Ganze Mail speichern')).toHaveValue('relevant');
-	await expect(keep.locator('option')).toHaveText(['Nie', 'Nur bei Geschäftsdokumenten', 'Immer']);
-	await expect(hint).toContainText('speichert er auch die ganze Mail mit Absender, Text und allen Anhängen');
-	await expect(hint).toContainText('Bei jeder anderen Mail, auch privater, vermerkt er Absender, Betreff und Datum bei jedem Anhang.');
-	await expect(page.getByTestId('source-mail-rule')).not.toContainText('nur Anhänge');
-	await keep.selectOption('never');
-	await expect(hint).toHaveText('Die ganze Mail wird nicht gespeichert. Absender, Betreff und Datum werden bei jedem Anhang vermerkt.');
-	await expectNoSeriousA11y(page);
-	await page.getByTestId('source-cancel').click();
-
-	await page.getByTestId('source-new-mail').click();
-	await page.getByTestId('source-name').fill('Posteingang');
-	await page.getByTestId('source-host').fill('imap.example.org');
-	await page.getByTestId('source-username').fill('scan@example.org');
-	await page.getByTestId('source-password').fill(SECRET);
-	await page.getByTestId('source-keep-mail').selectOption('always');
-	await page.getByTestId('source-save').click();
-	const state = row(page, 'Posteingang').getByTestId('source-keep-mail-state');
-	await expect(state).toHaveText('Ganze Mail speichern: Immer');
-	await row(page, 'Posteingang').getByTestId('source-edit').click();
-	await expect(page.getByTestId('source-keep-mail')).toHaveValue('always');
-	await page.getByTestId('source-max').fill('20');
-	await page.getByTestId('source-save').click();
-	await expect(state).toHaveText('Ganze Mail speichern: Immer');
-});
-
-test('card 2769FC47: rules for the mail text, from the folders and colours of the mail server', async ({ page, context }) => {
+test('card 8346CF56: the folder says what is stored; the choice for the mail itself is saved and survives an edit', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.goto('/dms/sources');
-	await page.getByTestId('source-new-mail').click();
-	const sentence = page.getByTestId('rule-sentence');
-	await expect(page.getByTestId('source-body-never')).toHaveAttribute('aria-pressed', 'true');
-	await expect(sentence).toHaveText('Der Mailtext wird nie aufgenommen.');
-	await page.getByTestId('source-body-always').click();
-	await expect(sentence).toHaveText('Der Text jeder neuen Mail wird als PDF aufgenommen.');
-	await expect(page.getByTestId('rule-match')).toHaveCount(0);
-
-	// without a connection the form says what is missing
-	await page.getByTestId('source-body-rules').click();
-	await expect(sentence).toHaveText('Noch keine Bedingung: Es wird kein Mailtext aufgenommen.');
-	await expect(page.getByTestId('rule-folders-state')).toContainText('Trage oben Server, Benutzer und Passwort ein.');
-	await expect(page.getByTestId('rule-folders-load')).toBeDisabled();
-	await page.getByTestId('source-name').fill('Belege');
-	await page.getByTestId('source-host').fill('tls-fail.example.org');
-	await page.getByTestId('source-username').fill('scan@example.org');
-	await page.getByTestId('source-password').fill(SECRET);
-	await page.getByTestId('rule-folders-load').click();
-	await expect(page.getByTestId('rule-folders-state')).toContainText('Die Ordner konnten nicht geladen werden.');
-	await page.getByTestId('source-host').fill('imap.example.org');
-	// while the folders load, a placeholder stands where the condition will be
-	let answer = () => {};
-	const held = new Promise<void>((resolve) => (answer = resolve));
-	await page.route('**/dms/sources/mail-folders', async (route) => (await held, await route.continue()));
-	await page.getByTestId('rule-folders-load').click();
-	await expect(page.getByTestId('rule-skeleton')).toBeVisible();
-	await expect(page.getByTestId('rule-folders-state')).toHaveText('Ordner werden vom Mailserver geladen …');
-	await page.getByTestId('rule-add').click();
-	await page.getByTestId('rule-type').selectOption('folder');
-	await expect(page.getByTestId('rule-skeleton')).toHaveCount(0);
-	await expect(page.getByTestId('rule-value-skeleton'), 'the folder choice itself is still on its way').toBeVisible();
+	await connectMailbox(page, 'Posteingang');
+	const mailPdf = page.getByTestId('folder-mail-pdf');
+	const sentence = page.getByTestId('folder-sentence');
+	await expect(mailPdf).toHaveValue('never');
+	await expect(mailPdf.locator('option')).toHaveText(['Nie', 'Immer', 'Nach Bedingung']);
+	await expect(page.getByTestId('folder-original')).toHaveCount(0);
+	await expect(sentence).not.toContainText('Die Mail selbst');
 	await expectNoSeriousA11y(page);
-	await page.getByTestId('rule-remove').click();
-	answer();
-	await expect(page.getByTestId('rule-folders-state')).toHaveText('');
-	await expect(page.getByTestId('rule-skeleton')).toHaveCount(0);
-
-	const condition = (n: number) => page.getByTestId('rule-condition').nth(n);
-	await page.getByTestId('rule-add').click();
-	await condition(0).getByTestId('rule-type').selectOption('folder');
-	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveText(['Posteingang', 'Belege', 'Büro', 'Posteingang / Verträge', 'Archiv / 2026']);
-	await condition(0).getByTestId('rule-value').selectOption('Büro');
-	await page.getByTestId('rule-add').click();
-	await condition(1).getByTestId('rule-type').selectOption('flag');
-	await condition(1).getByTestId('rule-value').selectOption('orange');
-	await expect(sentence).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt oder orange markiert ist.');
-	await page.getByTestId('rule-match').selectOption('all');
-	await expect(sentence).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt und orange markiert ist.');
-	await expectNoSeriousA11y(page);
-
-	// an empty condition is not saved
-	await page.getByTestId('rule-add').click();
+	await mailPdf.selectOption('always');
+	await expect(sentence).toContainText('Die Mail selbst wird immer zusätzlich ein PDF.');
+	await page.getByTestId('folder-original').click();
+	const created = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/dms/sources'));
 	await page.getByTestId('source-save').click();
-	await expect(page.getByTestId('source-problems')).toContainText('Fülle jede Bedingung für den Mailtext aus oder entferne sie.');
-	await condition(2).getByTestId('rule-remove').click();
-	await expect(page.getByTestId('rule-existing')).not.toBeChecked();
-	await page.getByTestId('rule-existing').check();
+	expect((await created).postDataJSON().config.folders).toMatchObject([{ path: 'INBOX', mail_pdf: 'always', original: true }]);
+	const folders = row(page, 'Posteingang').getByTestId('source-folders');
+	await expect(folders).toContainText('Mail als PDF, PDF-Anhänge');
+	await row(page, 'Posteingang').getByTestId('source-edit').click();
+	await expect(mailPdf).toHaveValue('always');
+	await expect(page.getByTestId('folder-original')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('card 96C2AA27: folders, conditions, preview and colours come from the mail server', async ({ page, context }) => {
+	await bootstrap(page, context);
+	await page.goto('/dms/sources');
+	await connectMailbox(page, 'Belege', 'tls-fail.example.org');
+	await expect(page.getByTestId('source-connect-error')).toContainText('Zertifikat');
+	await expect(page.getByTestId('folder-toggle')).toHaveCount(0);
+	await page.getByTestId('source-host').fill('imap.example.org');
+	await page.getByTestId('source-connect').click();
+
+	const add = page.getByTestId('source-add-folder');
+	await expect(add.locator('option')).toHaveText(['Ordner hinzufügen …', 'Belege', 'Büro', 'INBOX/Verträge', 'Archiv/2026']);
+	await expect(page.getByTestId('folder-preview-mail')).toHaveCount(2);
+	await expect(page.getByTestId('folder-preview-result').first()).toHaveText('1 PDF');
+	await add.selectOption('Büro');
+	const sentence = page.getByTestId('folder-sentence');
+	await expect(page.getByTestId('folder-mail-pdf')).toHaveValue('always');
+	await page.getByTestId('folder-mail-pdf').selectOption('rule');
+	const conditions = page.getByTestId('folder-rule-row');
+	await conditions.nth(0).getByTestId('folder-rule-value').selectOption('orange');
+	await page.getByTestId('folder-rule-add').click();
+	await conditions.nth(1).getByTestId('folder-rule-type').selectOption('subject');
+	await expect(sentence).toContainText('wenn eine Bedingung zutrifft.');
+	await page.getByTestId('folder-rule-match').selectOption('all');
+	await expect(sentence).toContainText('wenn alle Bedingungen zutreffen.');
+	await expectNoSeriousA11y(page);
+
+	// an empty condition alone is not saved
+	await conditions.nth(0).getByTestId('folder-rule-remove').click();
+	await page.getByTestId('source-save').click();
+	await expect(page.getByTestId('source-problems')).toContainText('Büro: Bitte eine Bedingung ausfüllen.');
+	await conditions.nth(0).getByTestId('folder-rule-value').fill('Rechnung');
+	await page.getByTestId('folder-after').selectOption('flag');
+	await page.getByTestId('folder-color').selectOption('orange');
 	const saved = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/dms/sources'));
 	await page.getByTestId('source-save').click();
-	expect((await saved).postDataJSON()).toMatchObject({
-		include_existing_mails: true,
-		config: { include_body: false, body_rule: { match: 'all', conditions: [{ type: 'folder', value: 'Büro' }, { type: 'flag', value: 'orange' }] } }
-	});
-	await expect(row(page, 'Belege').getByTestId('source-body-state')).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail im Ordner „Büro“ liegt und orange markiert ist.');
+	expect((await saved).postDataJSON().config.folders).toMatchObject([
+		{ path: 'INBOX', mail_pdf: 'never' },
+		{ path: 'Büro', mail_pdf: 'rule', rule: { match: 'all', conditions: [{ type: 'subject', value: 'Rechnung' }] }, after: 'flag', flag_color: 'orange' }
+	]);
+	await expect(row(page, 'Belege').getByTestId('source-folders')).toContainText('bestimmte Mails als PDF');
 
-	// with the choice for existing mails nothing is set aside, so the list does not ask to wait
-	await expect(row(page, 'Belege').getByTestId('source-rule-waiting')).toHaveCount(0);
-	await expect(row(page, 'Belege').getByTestId('source-summary')).toContainText('Ordner Posteingang');
-
-	// editing loads the folders with the stored password; the choice for existing mails starts off again
+	// editing loads the folders with the stored password
 	await row(page, 'Belege').getByTestId('source-edit').click();
-	await expect(condition(0).getByTestId('rule-value')).toHaveValue('Büro');
-	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveCount(5);
-	await expect(page.getByTestId('rule-existing')).not.toBeChecked();
-	await expect(page.locator('#rule-existing-hint')).toHaveText('Sonst bleibt draußen, was beim ersten Abruf schon passt. Er startet gleich nach dem Speichern.');
+	await expect(add.locator('option')).toHaveCount(4);
 
-	// a changed rule starts anew: the list says so until the first fetch is done
-	await page.getByTestId('rule-match').selectOption('any');
-	await page.getByTestId('source-save').click();
-	await expect(row(page, 'Belege').getByTestId('source-rule-waiting')).toHaveText('Der erste Abruf steht noch aus. Mails, die bis dahin schon passen, bleiben draußen.');
-	await row(page, 'Belege').getByTestId('source-run').click();
-	await page.getByTestId('source-refresh').click();
-	await expect(row(page, 'Belege').getByTestId('source-rule-waiting')).toHaveCount(0);
-	await row(page, 'Belege').getByTestId('source-edit').click();
-
-	// a server without colours only offers any flag; the stored colour stays visible
+	// a server without colours offers no colour for the mark the hub sets
 	await page.getByTestId('source-cancel').click();
-	await page.getByTestId('source-new-mail').click();
-	await page.getByTestId('source-host').fill('plain.example.org');
-	await page.getByTestId('source-username').fill('scan@example.org');
-	await page.getByTestId('source-password').fill(SECRET);
-	await page.getByTestId('source-body-rules').click();
-	await page.getByTestId('rule-add').click();
-	await condition(0).getByTestId('rule-type').selectOption('flag');
-	await expect(page.getByTestId('rule-colors')).toContainText('merkt sich keine Farben');
-	await expect(condition(0).getByTestId('rule-value').locator('option')).toHaveText(['Beliebige Markierung']);
+	await connectMailbox(page, 'Ohne Farben', 'plain.example.org');
+	await page.getByTestId('folder-after').selectOption('flag');
+	await expect(page.getByTestId('folder-sentence')).toContainText('Danach ist die Mail markiert.');
+	await expect(page.getByTestId('folder-color')).toHaveCount(0);
 });
 
 test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate name, consume folder', async ({ page, context }) => {
 	await bootstrap(page, context);
 	await page.getByTestId('dms-nav-sources').click();
 
-	await createMailSource(page, 'Gesperrt', 'blocked.example.org');
-	await expect(page.getByTestId('source-field-errors')).toContainText('nicht auf der Liste der erlaubten Mailserver');
+	await connectMailbox(page, 'Gesperrt', 'blocked.example.org');
+	await expect(page.getByTestId('source-connect-error')).toContainText('nicht auf der Liste der erlaubten Mailserver');
 	await page.getByTestId('source-host').fill('localhost');
-	await page.getByTestId('source-save').click();
-	await expect(page.getByTestId('source-field-errors')).toContainText('zeigt auf den Hub selbst');
-	await expect(page.getByTestId('source-field-errors')).not.toContainText('Liste');
+	await page.getByTestId('source-connect').click();
+	await expect(page.getByTestId('source-connect-error')).toContainText('zeigt auf den Hub selbst');
+	await expect(page.getByTestId('source-connect-error')).not.toContainText('Liste');
+	await expect(page.getByTestId('source-save')).toHaveCount(0);
 	await expectNoSeriousA11y(page);
 	await page.getByTestId('source-cancel').click();
 
 	await createMailSource(page, 'Ohne Schlüssel', 'imap.example.org', 'u', 'no-key');
 	await expect(page.getByTestId('source-field-errors')).toContainText('SECRET_KEY');
+	await page.getByTestId('source-change').click();
 	await page.getByTestId('source-password').fill(SECRET);
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-saved')).toBeVisible();
 	await row(page, 'Ohne Schlüssel').getByTestId('source-edit').click();
+	await page.getByTestId('source-change').click();
 	await expect(page.getByTestId('source-password')).toHaveValue('');
 	await page.getByTestId('source-cancel').click();
 
@@ -283,13 +257,13 @@ test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate na
 	await expect(page.getByTestId('error-banner')).toContainText('Eine Quelle mit diesem Namen gibt es schon.');
 	await page.getByTestId('source-cancel').click();
 
-	// Wrong login, missing mailbox and timeout come back as codes with texts.
-	await createMailSource(page, 'Falsche Anmeldung', 'imap.example.org', 'wrong');
-	await row(page, 'Falsche Anmeldung').getByTestId('source-test').click();
-	await expect(row(page, 'Falsche Anmeldung').getByTestId('source-test-result')).toContainText('Anmeldung wurde abgelehnt');
-	await createMailSource(page, 'Langsam', 'slow.example.org');
-	await row(page, 'Langsam').getByTestId('source-test').click();
-	await expect(row(page, 'Langsam').getByTestId('source-test-result')).toContainText('nicht rechtzeitig');
+	// Wrong login and timeout come back as codes with texts.
+	await connectMailbox(page, 'Falsche Anmeldung', 'imap.example.org', 'wrong');
+	await expect(page.getByTestId('source-connect-error')).toContainText('Anmeldung wurde abgelehnt');
+	await page.getByTestId('source-cancel').click();
+	await connectMailbox(page, 'Langsam', 'slow.example.org');
+	await expect(page.getByTestId('source-connect-error')).toContainText('nicht rechtzeitig');
+	await page.getByTestId('source-cancel').click();
 
 	// Consume folder: path preview, no connection test, run reports the folder error.
 	await page.getByTestId('source-new-folder').click();
@@ -303,7 +277,6 @@ test('AK-F5b-2 source errors: host not allowed, secret key missing, duplicate na
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-saved')).toBeVisible();
 	const folder = row(page, 'Scans');
-	await expect(folder.getByTestId('source-test')).toHaveCount(0);
 	await expect(folder).toContainText('kann nicht getestet werden');
 	await folder.getByTestId('source-run').click();
 	await expect(folder.getByTestId('source-error')).toHaveAttribute('data-code', 'folder_not_found');
@@ -458,7 +431,13 @@ test('AK-F5b-6 dashboard card "Verarbeitung" and the English UI of the new pages
 	await page.goto('/dms/sources');
 	await expect(page.getByTestId('sources-title')).toHaveText('Sources');
 	await page.getByTestId('source-new-mail').click();
-	await expect(page.getByTestId('source-editor-title')).toHaveText('New mail source');
+	await expect(page.getByRole('heading', { name: 'Connect a mailbox' })).toBeVisible();
+	await page.getByTestId('source-host').fill('imap.example.org');
+	await page.getByTestId('source-username').fill('scan@example.org');
+	await page.getByTestId('source-password').fill(SECRET);
+	await page.getByTestId('source-connect').click();
+	await page.getByTestId('source-change').click();
+	await page.getByTestId('source-name').fill('');
 	await page.getByTestId('source-save').click();
 	await expect(page.getByTestId('source-problems')).toContainText('Please enter a name.');
 	await expectNoSeriousA11y(page);

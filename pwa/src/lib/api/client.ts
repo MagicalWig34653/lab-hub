@@ -88,6 +88,8 @@ export type DmsScanDevice = Schemas['DmsScanDevice'];
 export type DmsScanJob = Schemas['DmsScanJob'];
 export type DmsScanJobCreate = Schemas['DmsScanJobCreate'];
 export type DmsSource = Schemas['DmsSource'];
+export type DmsMailRule = Schemas['DmsMailRule'];
+export type DmsMailFolderSettings = Schemas['DmsMailFolderSettings'];
 export type DmsSourceInput = Schemas['DmsSourceInput'];
 export type ApiToken = Schemas['ApiToken'];
 export type Device = Schemas['Device'];
@@ -556,11 +558,6 @@ export const dmsImportApi = {
 
 /** Contacts are the correspondents of documents (K5); only listing is needed here. */
 /** WP-D4 routes: DMS sources (mail, consume folder). The password is only ever sent, never returned. */
-export interface DmsSourceTest {
-	ok: boolean;
-	unseen?: number;
-	error?: string;
-}
 export type DmsSourcePatch = Partial<Pick<DmsSourceInput, 'name' | 'config' | 'password' | 'enabled' | 'include_existing_mails'>>;
 /** Folders of a mail server, and whether it keeps colours. Without `password` the stored one of `source` is used, for its own connection only. */
 export interface MailFolders {
@@ -577,7 +574,9 @@ export const dmsSourcesApi = {
 	remove: (tenant: string, id: string) => request<void>('DELETE', `/tenants/${tenant}/dms/sources/${id}`),
 	run: (tenant: string, id: string) => request<DmsSource>('POST', `/tenants/${tenant}/dms/sources/${id}/run`),
 	mailFolders: (tenant: string, body: { source?: string; host: string; port: number; username: string; password?: string }) => request<MailFolders>('POST', `/tenants/${tenant}/dms/sources/mail-folders`, body),
-	test: (tenant: string, id: string) => request<DmsSourceTest>('POST', `/tenants/${tenant}/dms/sources/${id}/test`)
+	mailPreview: (tenant: string, body: { source?: string; host: string; port: number; username: string; password?: string; folder: DmsMailFolderSettings }) =>
+		request<Schemas['DmsMailPreview']>('POST', `/tenants/${tenant}/dms/sources/mail-preview`, body),
+	mailLog: (tenant: string, id: string) => request<Schemas['DmsMailLog']>('GET', `/tenants/${tenant}/dms/sources/${id}/mail-log`)
 };
 
 /** WP-BR3: scanning through the Scan-Bridge (user routes; the bridge itself uses `scan/bridge*` with its token). */

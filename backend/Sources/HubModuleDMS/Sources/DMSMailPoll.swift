@@ -35,14 +35,15 @@ enum DMSMailPoll {
         let tenant = payload.tenant_id
         guard let source = try await DMSSources.row(payload.source_id, tenant: tenant, on: s), source.kind == .mail, source.enabled,
               try await DMSSources.dmsActive(tenant: tenant, on: s) else { return }   // gelöscht/abgeschaltet: Kette endet
+        if let mailbox = MailboxConfig.of(source.configJSON) {
+            try await runMailbox(mailbox, source: source, job: job, storeConfig: storeConfig, box: box, imap: imap, limits: limits, db: db, s: s)
+            return
+        }
         let config = try source.decode(MailSourceConfig.self)
         let tally = Tally()
         var failure: String?
         do {
-            guard let box else { throw IMAPError(code: "secret_key_missing") }
-            guard let sealed = source.secretEnc else { throw IMAPError(code: "secret_missing") }
-            let password: String
-            do { password = try box.open(sealed, tenant: tenant, source: source.id) } catch { throw IMAPError(code: "secret_unreadable") }
+            let password = try password(of: source, box: box)
             let objectStore = try storeConfig()
             // WP-H10: die Betreiber-Allowlist gilt auch im Worker (nicht nur beim Speichern); Port- und Zielprüfung macht `IMAPClient.withSession` vor dem Connect.
             guard DMSSources.hostAllowed(config.host) else { throw IMAPError.hostNotAllowed }
@@ -106,16 +107,43 @@ enum DMSMailPoll {
                 }
             }
             failure = tally.failure
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let e as IMAPError {
-            failure = e.code
-        } catch let e as HubError {
-            failure = e.code == "storage_quota_exceeded" ? "storage_quota_exceeded" : "ingest_failed"
         } catch {
-            failure = "poll_failed"
+            failure = try code(of: error)
         }
-        try await finish(source: source, job: job, stats: tally.stats, failure: failure ?? tally.failure, config: config, db: db, s: s)
+        try await finish(source: source, job: job, stats: tally.stats, failure: failure ?? tally.failure, interval: config.interval_seconds, db: db, s: s)
+    }
+
+    private static func password(of source: DMSSourceRow, box: SecretBox?) throws -> String {
+        guard let box else { throw IMAPError(code: "secret_key_missing") }
+        guard let sealed = source.secretEnc else { throw IMAPError(code: "secret_missing") }
+        do { return try box.open(sealed, tenant: source.tenant, source: source.id) } catch { throw IMAPError(code: "secret_unreadable") }
+    }
+
+    /// The error code a failed run leaves at the source; a cancelled run stays cancelled.
+    private static func code(of error: any Error) throws -> String {
+        switch error {
+        case is CancellationError: throw CancellationError()
+        case let e as IMAPError: e.code
+        case let e as HubError: e.code == "storage_quota_exceeded" ? "storage_quota_exceeded" : "ingest_failed"
+        default: "poll_failed"
+        }
+    }
+
+    /// Card 96C2AA27: a mailbox with folders.
+    private static func runMailbox(_ config: MailboxConfig, source: DMSSourceRow, job: ClaimedJob, storeConfig: () throws -> ObjectStoreConfig, box: SecretBox?, imap: IMAPOptions,
+                                   limits: DMSSourceLimits, db: any Database, s: any SQLDatabase) async throws {
+        let tally = Tally()
+        var failure: String?, more = false
+        do {
+            let password = try password(of: source, box: box)
+            let context = DMSMailboxPoll.Context(source: source, limits: limits, objectStore: try storeConfig(), db: db,
+                                                 requestID: "mail-\(job.id.uuidString.prefix(8).lowercased())", maxBytes: imap.maxMessageBytes)
+            guard DMSSources.hostAllowed(config.host) else { throw IMAPError.hostNotAllowed }
+            more = try await DMSMailboxPoll.run(config, password: password, imap: imap, context: context, tally: tally)
+        } catch {
+            failure = try code(of: error)
+        }
+        try await finish(source: source, job: job, stats: tally.stats, failure: failure ?? tally.failure, interval: config.interval_seconds, more: more && failure == nil, db: db, s: s)
     }
 
     /// Markiert als gelesen und verschiebt (nie löschen). Fehler hier brechen den Lauf nicht ab: die Idempotenz verhindert Doppelaufnahme.
@@ -243,13 +271,13 @@ enum DMSMailPoll {
         return result
     }
 
-    private static func finish(source: DMSSourceRow, job: ClaimedJob, stats: [String: Int], failure: String?, config: MailSourceConfig, db: any Database, s: any SQLDatabase) async throws {
+    private static func finish(source: DMSSourceRow, job: ClaimedJob, stats: [String: Int], failure: String?, interval: Int, more: Bool = false, db: any Database, s: any SQLDatabase) async throws {
         let tenant = source.tenant
         // Rückstau bei Fehlern: Intervall * 2^(Folgefehler), höchstens 1 Stunde (Folgefehler = Fehler im letzten Lauf -> grob verdoppeln)
-        var computed = config.interval_seconds
-        if failure != nil {
+        var computed = more ? 0 : interval
+        if failure != nil, !more {
             let previousError = try await s.raw("SELECT last_status = 'error' AS e FROM dms_sources WHERE tenant_id = \(bind: tenant) AND id = \(bind: source.id)").first()?.decode(column: "e", as: Bool?.self) ?? false
-            computed = min(3600, config.interval_seconds * ((previousError ?? false) ? 4 : 2))
+            computed = min(3600, interval * ((previousError ?? false) ? 4 : 2))
         }
         // A rule that was changed during this run must see the mail box as it is now, not after the next interval.
         let epoch = try await DMSSources.row(source.id, tenant: tenant, on: s)?.ruleEpoch
