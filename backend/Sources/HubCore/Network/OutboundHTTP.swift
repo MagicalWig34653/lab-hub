@@ -33,6 +33,8 @@ enum OutboundHTTP {
     /// Whether the request never reached the other side, so that nothing can have happened there.
     static func neverArrived(_ error: any Error) -> Bool {
         if error is NetworkTargetError || error is HubError || error is NIOConnectionError { return true }
+        // With a plain IP address NIO passes on what the operating system said.
+        if let error = error as? IOError { return error.errnoCode == ECONNREFUSED }
         guard let error = error as? HTTPClientError else { return false }
         return error == .connectTimeout || error == .getConnectionFromPoolTimeout
     }
