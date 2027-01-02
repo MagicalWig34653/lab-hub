@@ -5,7 +5,7 @@
 	import { tx } from '#lib/i18n/index.svelte';
 
 	/** A PDF the server makes for looking at only: `ask` orders it when this block appears (the parent keys it to make a new one). */
-	let { tenant, ask, text, frame, testid }: { tenant: string; ask: () => Promise<{ id: string; expires_at: string }>; text: string; frame: string; testid: string } = $props();
+	let { tenant, ask, text, note = null, frame, testid }: { tenant: string; ask: () => Promise<{ id: string; expires_at: string }>; text: string; note?: string | null; frame: string; testid: string } = $props();
 
 	const POLL_MS = 1500;
 	const MAX_POLLS = 60;
@@ -62,6 +62,7 @@
 		{/if}
 	</div>
 	<p class="text-muted-foreground text-sm">{text}</p>
+	{#if note}<p class="text-sm font-medium" role="status" data-testid={`${testid}-note`}>{note}</p>{/if}
 	{#if status === 'working'}
 		<p class="text-sm" role="status" data-testid={`${testid}-working`}>{tx('invoice.layouts.preview.working')}</p>
 		{#if inline}<div class="bg-muted aspect-[210/297] w-full animate-pulse rounded-lg" aria-hidden="true"></div>{/if}
