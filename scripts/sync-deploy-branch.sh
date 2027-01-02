@@ -23,7 +23,7 @@ FILES=(
   deploy/setup.sh deploy/settings.sh deploy/update.sh deploy/backup.sh deploy/backup-common.sh deploy/restore.sh
   .env.example deploy/README.md deploy/compose/compose.yaml deploy/compose/compose.s3.yaml
   deploy/swarm scripts/swarm-deploy.sh
-  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-SWARM-START.md docs/ANLEITUNG-S3.md docs/ENV-INVENTUR.md docs/LIZENZEN.md docs/PAPERLESS-ABLOESUNG.md docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
+  docs/BETRIEB.md docs/DEPLOYMENT.md docs/ANLEITUNG-SWARM-START.md docs/ANLEITUNG-S3.md docs/ANLEITUNG-RUECKMELDUNGEN.md docs/ENV-INVENTUR.md docs/LIZENZEN.md docs/PAPERLESS-ABLOESUNG.md docs/ANLEITUNG-PA3-PAPERLESS-PROBELAUF.md docs/ANLEITUNG-ZIELRECHNER.md LICENSE
 )
 
 TMP="$(mktemp -d)"; IDX="$(mktemp -u)"; trap 'rm -rf "$TMP" "$IDX" "$IDX.lock"' EXIT
@@ -67,6 +67,7 @@ Ein einzelner Docker-Host ohne Swarm (Compose): `deploy/setup.sh` (Betriebsart 3
 - **Kurzanleitung Swarm** (einrichten, S3, Datenbank-Knoten, Sicherung zurückspielen): `docs/ANLEITUNG-SWARM-START.md`
 - Betrieb in Kurzform: `docs/BETRIEB.md`
 - Dateien auf einem S3-Server speichern: `docs/ANLEITUNG-S3.md`
+- Rückmeldungen der Nutzer als Karten in Todolino: `docs/ANLEITUNG-RUECKMELDUNGEN.md`
 - Anleitung: `docs/DEPLOYMENT.md`; neuer Rechner von Grund auf: `docs/ANLEITUNG-ZIELRECHNER.md`; Details: `deploy/README.md`
 - Vorlage aller Einstellungen: `.env.example`; Passwörter und Schlüssel stehen nie darin
 - Neueste Fassung der Skripte: `git pull --ff-only` in diesem Klon
