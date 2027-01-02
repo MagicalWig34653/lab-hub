@@ -816,21 +816,23 @@ final class DMSFolderTests: DMSSourceTestBase {
     }
 
     /// A file that cannot be opened or read is counted and named; the files after it are taken in.
-    func testUnreadableFileDoesNotStopTheOthers() async throws {
-        for operation in ["open", "read"] {
-            let w = try await world(); tokenOfOwner = w.alice.token
-            let dir = try folder(w.tenantA)
-            let id = try await createSource(w)
-            try pdf("locked-\(operation)").write(to: dir.appendingPathComponent("a.pdf"))
-            try pdf("fine-\(operation)").write(to: dir.appendingPathComponent("b.pdf"))
-            try await scan(w.tenantA, id)
-            let stats = try await scan(w.tenantA, id, io: failingFirst(operation, operation == "open" ? .EACCES : .EIO))
-            try await aEq(try await sourceError(w, id), "file_not_readable")
-            XCTAssertEqual(stats["ingested"], 1, "\(operation) \(stats)"); XCTAssertEqual(stats["failed"], 1)
-            XCTAssertEqual(try names(dir), ["a.pdf", "processed"])
-            XCTAssertEqual(try names(dir.appendingPathComponent("processed")), ["b.pdf"])
-        }
+    private func assertBlockedFileIsSkipped(_ operation: String, _ code: POSIXErrorCode) async throws {
+        let w = try await world(); tokenOfOwner = w.alice.token
+        let dir = try folder(w.tenantA)
+        let id = try await createSource(w)
+        try pdf("locked").write(to: dir.appendingPathComponent("a.pdf"))
+        try pdf("fine").write(to: dir.appendingPathComponent("b.pdf"))
+        try await scan(w.tenantA, id)
+        let stats = try await scan(w.tenantA, id, io: failingFirst(operation, code))
+        try await aEq(try await sourceError(w, id), "file_not_readable")
+        XCTAssertEqual(stats["ingested"], 1, "\(stats)"); XCTAssertEqual(stats["failed"], 1)
+        XCTAssertEqual(try names(dir), ["a.pdf", "processed"])
+        XCTAssertEqual(try names(dir.appendingPathComponent("processed")), ["b.pdf"])
     }
+
+    func testUnopenableFileDoesNotStopTheOthers() async throws { try await assertBlockedFileIsSkipped("open", .EACCES) }
+
+    func testReadErrorDoesNotStopTheOthers() async throws { try await assertBlockedFileIsSkipped("read", .EIO) }
 
     /// A file that cannot be moved to failed/ (here: `failed` is not a directory) does not stop the next one.
     func testUnmovableFileDoesNotStopTheNext() async throws {
