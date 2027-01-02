@@ -103,7 +103,7 @@ final class InvoiceImportedLayoutTests: InvoiceImportedLayoutTestBase {
         for item in [["layout_id": id], ["document_kind": "quote", "layout_id": id]] {
             let refused = try await assign(s, [item])
             XCTAssertEqual(refused.status, .unprocessableEntity)
-            XCTAssertEqual((refused.json["errors"] as? [[String: Any]])?.first?["code"] as? String, "invoice_only")
+            XCTAssertEqual((refused.json["errors"] as? [[String: Any]])?.first?["code"] as? String, "kind_mismatch")
         }
         let unknown = try await send(s, .PUT, "/layout-assignments/invoice", json: ["layout_id": UUID().uuidString])
         XCTAssertEqual(unknown.status, .unprocessableEntity); XCTAssertEqual(issue(unknown), "layout_id:not_found")
@@ -411,7 +411,7 @@ final class InvoiceLayoutMCPTests: InvoiceImportedLayoutTestBase {
         let s = try await setup()
         let id = try await importedID(s)
         let reading = ["invoice_export_layout", "invoice_get_layout_preview", "invoice_list_layouts", "invoice_preview_layout"]
-        let writing = ["invoice_add_layout_font", "invoice_delete_layout", "invoice_delete_layout_font", "invoice_import_layout", "invoice_set_default_layout", "invoice_update_layout"]
+        let writing = ["invoice_add_layout_font", "invoice_delete_layout", "invoice_delete_layout_font", "invoice_duplicate_layout", "invoice_import_layout", "invoice_set_default_layout", "invoice_update_layout"]
         let reader = try await token(s, ["invoice.layouts.read"]), full = try await token(s, both)
         var listed = try await names(reader); XCTAssertEqual(listed, reading)
         listed = try await names(full); XCTAssertEqual(listed, (reading + writing).sorted())

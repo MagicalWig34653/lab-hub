@@ -12,9 +12,22 @@ struct InvoicePositionalData: Encodable, Sendable {
         var text: String?, family: [String]?, weight: Int?, size: Double?, color: String?, align: String?, ascent: Double?, pitch: Double?, kern: Double?, underline: Bool?
         /// Pushes the table on the first page down when it grows. Shrinks to stay on one line.
         var push: Bool?, shrink: Bool?
+        /// The number behind the title of a copy for another kind: it follows the title instead of standing at its fixed place.
+        var trailing: [Element]?
         // picture, line, box
         var file: String?, stroke: String?, fill: String?, width: Double?
     }
+    private static func attachNumber(_ number: String, to title: String, in elements: [Element]) -> [Element] {
+        var out = elements
+        guard let t = out.firstIndex(where: { $0.kind == "text" && $0.align == "left" && $0.text?.caseInsensitiveCompare(title) == .orderedSame }) else { return out }
+        let head = out[t]
+        guard let n = out.firstIndex(where: { $0.kind == "text" && $0.align == "left" && $0.text == number && abs($0.y - head.y) < 0.5
+            && abs($0.x - head.x - head.w) <= (head.size ?? 0) }) else { return out }
+        out[t].trailing = [out[n]]
+        out.remove(at: n)
+        return out
+    }
+
     struct Table: Encodable, Sendable { let x, y, w, h: Double }
     struct Page: Encodable, Sendable { let width, height: Double; let table: Table; let elements: [Element] }
     /// `keep`: stays on one page with the next row.
@@ -43,8 +56,10 @@ struct InvoicePositionalData: Encodable, Sendable {
         let doc: Base.Document
         do { doc = try JSONDecoder().decode(Base.Document.self, from: documentJSON) } catch { throw InvoiceRenderError.invalidDocument("json") }
         guard doc.status != "draft", let number = doc.number, let finalized = doc.finalized_at, let sender = doc.sender, let recipient = doc.recipient else { throw InvoiceRenderError.notFinal }
-        // The layout says "RECHNUNG" in its own words, so no other kind may use it
-        guard doc.kind == "invoice" else { throw InvoiceRenderError.invalidDocument("kind") }
+        // The layout says its title in its own words, so only documents of its kind may use it
+        guard doc.kind == layout.documentKind, let title = Base.titles[doc.kind]?.0 else { throw InvoiceRenderError.invalidDocument("kind") }
+        /// A delivery note names no price anywhere, whatever the layout shows; only an invoice asks for payment.
+        let priced = doc.kind != "delivery_note", invoicing = doc.kind == "invoice"
         guard let createdAt = Base.timestamp(finalized) else { throw InvoiceRenderError.invalidDocument("finalized_at") }
 
         func money(_ s: String) -> String { InvoiceRenderFormat.money(s, currency: doc.currency).replacingOccurrences(of: " ", with: "\u{A0}") }
@@ -63,34 +78,40 @@ struct InvoicePositionalData: Encodable, Sendable {
 
         // MARK: Texts of the document
 
-        let days = doc.due_date.flatMap { due in Self.days(from: doc.issue_date, to: due) }
+        let dueDate = invoicing ? doc.due_date : nil
+        let days = dueDate.flatMap { due in Self.days(from: doc.issue_date, to: due) }
         let skonto = try Base.skontoNote(doc)
         var notes: [String] = []
         if smallBusiness { notes.append(Base.smallBusinessNote) }
         if gross, !smallBusiness { notes.append("Einzelpreise und Positionsbeträge enthalten die Umsatzsteuer.") }
         if mixedRates, !smallBusiness { notes.append("Nettobeträge je Steuersatz: " + (try doc.tax_totals.map { "\(try plain($0.rate)) % auf \(money(try Base.validated($0.net)))" }.joined(separator: ", ")) + ".") }
         if let skonto { notes.append(skonto) }
+        if !priced { notes = [] }
         if Base.present(sender.tax_number).isEmpty { notes += Base.present(sender.vat_id).map { "USt-IdNr.: " + $0 } }
-        let service = Base.present(doc.supplied(date).map { "Liefer-/Leistungsdatum: " + $0 }, recipient.vat_id.flatMap { $0.isEmpty ? nil : "Ihre USt-IdNr.: " + $0 },
+        let supplyLabel = ["quote", "delivery_note"].contains(doc.kind) ? "Lieferdatum: " : "Liefer-/Leistungsdatum: "
+        let service = Base.present(doc.corrected_invoice.map { "Zu Rechnung \($0.number) vom \(InvoiceRenderFormat.date($0.issue_date))" },
+                                   doc.supplied(date).map { supplyLabel + $0 }, doc.kind == "quote" ? doc.due_date.map { "Gültig bis " + date($0) } : nil,
+                                   priced ? recipient.vat_id.flatMap { $0.isEmpty ? nil : "Ihre USt-IdNr.: " + $0 } : nil,
                                    doc.buyer_reference.flatMap { $0.isEmpty ? nil : "Ihre Referenz: " + $0 })
         let iban = (sender.iban ?? "").filter { !$0.isWhitespace }
         let total = money(try Base.validated(doc.gross_total)), net = money(try Base.validated(doc.net_total))
         let discountTotal = try Base.decimal(doc.discount_total)
         let recipientText = Base.recipientLines(recipient, sender: sender).joined(separator: "\n")
         var values: [String: String] = [
-            "entry.nr": number, "object.nr": number, "entry.entryDate": date(doc.issue_date), "object.entryDate": date(doc.issue_date), "entry.dueDate": doc.due_date.map(date) ?? "",
-            "object.dueDate": doc.due_date.map(date) ?? "", "entry.opening": doc.header_text ?? "", "entry.closing": doc.footer_text ?? "", "entry.serviceText": service.joined(separator: "\n"),
+            "entry.nr": number, "object.nr": number, "entry.entryDate": date(doc.issue_date), "object.entryDate": date(doc.issue_date), "entry.dueDate": dueDate.map(date) ?? "",
+            "object.dueDate": dueDate.map(date) ?? "", "entry.opening": doc.header_text ?? "", "entry.closing": doc.footer_text ?? "", "entry.serviceText": service.joined(separator: "\n"),
             "entry.taxNotice": notes.joined(separator: "\n"), "entry.net": net, "object.totalPriceExcludingTax": net, "entry.gross": total, "object.totalPriceIncludingTax": total,
             "entry.openBalance": total, "object.openBalance": total, "entry.discount": amount(-discountTotal), "object.totalDiscount": amount(discountTotal),
             "entry.tax": amount(try Base.decimal(doc.gross_total) - Base.decimal(doc.net_total)), "object.totalTax": amount(try Base.decimal(doc.gross_total) - Base.decimal(doc.net_total)),
             "entry.paymentTermLabel": days == nil ? "" : "ZAHLUNGSZIEL",
             "entry.paymentTermText": days.map { ($0 == 0 ? "SOFORT" : $0 == 1 ? "1 TAG" : "\($0) TAGE") + (skonto == nil ? " OHNE ABZUG" : "") } ?? "", "object.termOfPayment": days.map(String.init) ?? "",
-            "object.documentLabel": "Rechnung", "object.label": "Rechnung", "entry.documentLabel": "Rechnung",
+            "object.documentLabel": title, "object.label": title, "entry.documentLabel": title,
             "me.company": sender.sender_name ?? "", "me.custom1": sender.sender_addition ?? "", "me.streetNr": sender.street ?? "", "me.zip": sender.postal_code ?? "", "me.city": sender.city ?? "",
             "me.country": sender.country ?? "", "me.phone": sender.phone ?? "", "me.mobile": sender.mobile ?? "", "me.fax": sender.fax ?? "", "me.email": sender.email ?? "",
             "me.website": sender.website ?? "", "me.taxNumber": sender.tax_number ?? "", "me.vatId": sender.vat_id ?? "", "me.bankName": sender.bank_name ?? "", "me.bic": sender.bic ?? "",
             "me.iban": stride(from: 0, to: iban.count, by: 4).map { String(iban.dropFirst($0).prefix(4)) }.joined(separator: " ")]
         for name in recipientPlaceholders { values[name] = recipientText }
+        if !priced { for name in InvoiceLayoutKind.prices { values[name] = "" } }
 
         // MARK: Rows
 
@@ -160,33 +181,35 @@ struct InvoicePositionalData: Encodable, Sendable {
             let title = parts.removeFirst()
             if let kind = line.discount_kind, let value = line.discount_value {
                 discount = kind == "percent" ? .percent(try Base.decimal(value)) : .amount(try Base.decimal(value))
-                parts.append("Rabatt " + (kind == "percent" ? try plain(value) + " %" : money(value)))
+                if priced { parts.append("Rabatt " + (kind == "percent" ? try plain(value) + " %" : money(value))) }
             }
-            if mixedRates, !smallBusiness { parts.append("USt \(try plain(rate)) %") }
+            if priced, mixedRates, !smallBusiness { parts.append("USt \(try plain(rate)) %") }
             let value = rounding.apply(InvoiceCalculator.Line(taxRate: try Base.decimal(rate), unitPrice: try Base.decimal(price), quantity: try Base.decimal(quantity),
                                                               secondQuantity: try line.second_quantity.map(Base.decimal), discount: discount).value)
             sum += value
             let count = try plain(quantity) + (try line.second_quantity.map { " × " + (try plain($0)) } ?? "")
-            let cells = ["item.title": title, "item.desc": parts.joined(separator: "\n"), "item.quantity": count, "item.unit": line.unit ?? "", "item.price": money(try Base.validated(price)),
-                         "item.totalPrice": amount(value), "item.taxRate": try plain(rate)]
-            if let r = row("Item", cells) { rows.append(r) } else { missing.append([count, line.unit ?? "", title, amount(value)].filter { !$0.isEmpty }.joined(separator: " ")) }
+            let cells = ["item.title": title, "item.desc": parts.joined(separator: "\n"), "item.quantity": count, "item.unit": line.unit ?? "", "item.price": priced ? money(try Base.validated(price)) : "",
+                         "item.totalPrice": priced ? amount(value) : "", "item.taxRate": priced ? try plain(rate) : ""]
+            if let r = row("Item", cells) { rows.append(r) } else { missing.append([count, line.unit ?? "", title, priced ? amount(value) : ""].filter { !$0.isEmpty }.joined(separator: " ")) }
         }
 
         let charges = try doc.charges.reduce(Decimal(0)) { try $0 + Base.decimal($1.amount) }
         // Rounded per tax rate, printed per position: a difference is shown so that the column adds up (as in the standard layout)
         let difference = try Base.decimal(gross ? doc.gross_total : doc.net_total) - (sum - discountTotal + charges)
-        if discountTotal != 0 || !doc.charges.isEmpty || difference != 0 { sumRow("Subtotal", "Zwischensumme", amount(sum)) }
-        if discountTotal != 0 { sumRow("Discount", "Rabatt", amount(-discountTotal)) }
-        for charge in doc.charges { sumRow("AdditionalCost", charge.description + (mixedRates ? " (USt \(try plain(charge.tax_rate)) %)" : ""), money(try Base.validated(charge.amount))) }
-        if difference != 0 { sumRow("AdditionalCost", "Rundungsdifferenz", money(InvoiceDecimal.string(difference, scale: 4))) }
-        if !smallBusiness {
-            sumRow("NetTotal", "Nettobetrag", net)
-            for t in doc.tax_totals {
-                let rate = try plain(t.rate), tax = money(try Base.validated(t.tax))
-                sumRow("Tax", "MwSt.", tax, ["item.taxRate": rate, "item.amount": tax])
+        if priced {
+            if discountTotal != 0 || !doc.charges.isEmpty || difference != 0 { sumRow("Subtotal", "Zwischensumme", amount(sum)) }
+            if discountTotal != 0 { sumRow("Discount", "Rabatt", amount(-discountTotal)) }
+            for charge in doc.charges { sumRow("AdditionalCost", charge.description + (mixedRates ? " (USt \(try plain(charge.tax_rate)) %)" : ""), money(try Base.validated(charge.amount))) }
+            if difference != 0 { sumRow("AdditionalCost", "Rundungsdifferenz", money(InvoiceDecimal.string(difference, scale: 4))) }
+            if !smallBusiness {
+                sumRow("NetTotal", "Nettobetrag", net)
+                for t in doc.tax_totals {
+                    let rate = try plain(t.rate), tax = money(try Base.validated(t.tax))
+                    sumRow("Tax", "MwSt.", tax, ["item.taxRate": rate, "item.amount": tax])
+                }
             }
+            if invoicing { sumRow("OpenBalance", "Zu zahlender Betrag", total, keep: false) } else { sumRow("Total", "Gesamtbetrag", total, keep: false) }
         }
-        sumRow("OpenBalance", "Zu zahlender Betrag", total, keep: false)
         if let end = row("EndNote") { rows.append(end) }
 
         // MARK: Pages
@@ -195,15 +218,18 @@ struct InvoicePositionalData: Encodable, Sendable {
         for page in layout.layout.pages {
             guard let bounds = page.bounds, let table = page.elements.first(where: { $0.kind == "table" })?.frame else { continue }
             let before = printed
+            var elements = page.elements.compactMap { fill($0, values, onPage: true) }
+            // Only copies for another kind: invoices keep the places of their layout
+            if layout.documentKind != "invoice" { elements = Self.attachNumber(values["entry.nr"] ?? "", to: title, in: elements) }
             pages.append(Page(width: bounds.width, height: bounds.height, table: Table(x: table.x, y: table.y, w: table.width, h: table.height),
-                              elements: page.elements.compactMap { fill($0, values, onPage: true) }))
+                              elements: elements))
             // A one-page invoice never shows the sheet for following pages, so what stands only there does not count as printed
             if pages.count > 1 { printed = before }
         }
         let header = row("Header")
 
         // Closing row for everything the layout has no place for
-        for (names, text) in [(["entry.closing"], doc.footer_text ?? ""), (["entry.paymentTermText", "object.termOfPayment", "entry.dueDate", "object.dueDate"], doc.due_date.map { "Fällig am " + date($0) } ?? ""),
+        for (names, text) in [(["entry.closing"], doc.footer_text ?? ""), (["entry.paymentTermText", "object.termOfPayment", "entry.dueDate", "object.dueDate"], dueDate.map { "Fällig am " + date($0) } ?? ""),
                               (["entry.serviceText"], service.joined(separator: "\n")), (["entry.taxNotice"], notes.joined(separator: "\n"))]
         where !text.isEmpty && printed.isDisjoint(with: names) { missing.append(text) }
         if !printed.contains("entry.opening"), let opening = doc.header_text, !opening.isEmpty, let note = row("Note", ["item.desc": opening]) { rows.insert(note, at: 0) }
@@ -214,7 +240,7 @@ struct InvoicePositionalData: Encodable, Sendable {
                                                                        family: ["Roboto", "Inter"], weight: 300, size: 10, color: "#000000", align: "left", ascent: lines.ascent, pitch: lines.pitch,
                                                                        kern: 0, underline: false, push: false, shrink: false)]))
         }
-        return Prepared(data: InvoicePositionalData(title: "Rechnung", number: number, senderName: sender.sender_name ?? "", attach: attach, preview: doc.status == "preview", pages: pages,
+        return Prepared(data: InvoicePositionalData(title: title, number: number, senderName: sender.sender_name ?? "", attach: attach, preview: doc.status == "preview", pages: pages,
                                                     header: header, rows: rows), createdAt: createdAt)
     }
 

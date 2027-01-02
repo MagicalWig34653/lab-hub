@@ -129,6 +129,37 @@ test('real backend: a layout file with an own logo prints the next invoices', as
 	expect(standardPreview.includes('/Subtype /Image') || standardPreview.includes('/Subtype/Image')).toBe(true);
 	if (shotDir) writeFileSync(`${shotDir}/echt-standard-vorschau.pdf`, standardPreview);
 	await shots(page, 'standard-mit-logo');
+	// states of the same page, photographed without changing what is stored
+	await page.getByTestId('layout-logo-remove').click();
+	await expect(page.getByTestId('layout-logo-state')).toContainText('wird beim Speichern entfernt');
+	await shots(page, 'standard-entfernen');
+	await page.getByTestId('layout-logo-undo').click();
+	const standardApi = '**/api/v1/tenants/*/invoice/layouts/standard';
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route(standardApi, async (route) => { await held; await route.abort(); });
+	await page.goto('/invoice/layouts/standard');
+	await expect(page.getByTestId('layout-loading')).toBeVisible();
+	await shots(page, 'standard-laden');
+	answer();
+	await expect(page.getByTestId('layout-error')).toBeVisible();
+	await shots(page, 'standard-ladefehler');
+	await page.unroute(standardApi);
+	// someone who may only look: the real workspace, without the right to change master data
+	const workspaceApi = /\/api\/v1\/tenants\/[0-9a-fA-F-]+$/;
+	await page.route(workspaceApi, async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		await route.fulfill({ response, json: { ...body, permissions: body.permissions.filter((p: string) => p !== 'invoice.master.manage') } });
+	});
+	await page.reload();
+	await expect(page.getByTestId('layout-readonly')).toBeVisible();
+	await expect(page.getByTestId('layout-preview-frame')).toBeVisible({ timeout: 60_000 });
+	await shots(page, 'standard-nur-ansicht');
+	await page.unroute(workspaceApi);
+	await page.goto('/invoice/layouts');
+	await expect(page.getByTestId('layout-standard')).toContainText('mit deinem Logo');
+	await shots(page, 'layouts-standard-mit-logo');
 	await invoice('standard-logo', LINES, true);
 	await shots(page, 'rechnung-standard-logo');
 	await page.goto('/invoice/layouts');
