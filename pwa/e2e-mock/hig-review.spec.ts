@@ -282,3 +282,13 @@ test('HIG-17 a document, the security page and the bin keep a way on', async ({ 
 	await page.goto('/invoice/11111111-1111-4111-8111-111111111111');
 	await expect.soft(page.getByTestId('error-retry')).toBeVisible();
 });
+
+test('HIG-18 the two documents of a duplicate hint are at least 28 px to hit on a phone', async ({ page, context }) => {
+	await bootstrap(page, context);
+	const id = '11111111-1111-4111-8111-111111111111';
+	const hint = { id, document_id: id, document_title: 'Rechnung', duplicate_of: id, duplicate_of_title: 'Rechnung (Kopie)', method: 'text_hash', score: 0.98, state: 'open', created_at: '2026-12-20T10:00:00Z' };
+	await page.route(/\/api\/v1\/tenants\/[^/]+\/dms\/duplicates/, (route) => route.fulfill({ json: { items: [hint], next_cursor: null, total: 1 } }));
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/dms/duplicates');
+	for (const link of ['duplicate-a', 'duplicate-b']) expect((await page.getByTestId(link).boundingBox())?.height ?? 0, link).toBeGreaterThanOrEqual(28);
+});

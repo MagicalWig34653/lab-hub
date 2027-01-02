@@ -132,11 +132,11 @@
 				<div class="grid gap-3 sm:grid-cols-2">
 					<div>
 						<p class="text-muted-foreground text-xs">{tx('dms.duplicates.newer')}</p>
-						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${d.document_id}`} data-testid="duplicate-a">{d.document_title}</a>
+						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${d.document_id}`} data-touch data-testid="duplicate-a">{d.document_title}</a>
 					</div>
 					<div>
 						<p class="text-muted-foreground text-xs">{tx('dms.duplicates.older')}</p>
-						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${d.duplicate_of}`} data-testid="duplicate-b">{d.duplicate_of_title}</a>
+						<a class="font-medium break-words underline-offset-2 hover:underline" href={`/dms/${d.duplicate_of}`} data-touch data-testid="duplicate-b">{d.duplicate_of_title}</a>
 					</div>
 				</div>
 				<p class="text-muted-foreground mt-2 text-xs" data-testid="duplicate-meta">
