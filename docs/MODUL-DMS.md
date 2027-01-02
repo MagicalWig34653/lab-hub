@@ -207,6 +207,18 @@ Akzeptanz: gleiche Eingabe + gleiche Regelversion = gleiche Vorschläge (determi
 
 **Sperren.** Änderungen am Baum und Läufe nehmen die Sperre `dms.folders:<Mandant>`; Reihenfolge immer Ordner, dann Dokument.
 
+### 7.2 Fristen und Erinnerungen (Karte 46E0D83B, Serverteil)
+
+Der Baustein liegt im Kern (`HubCore/Reminders`, Tabelle `reminders`, Kernmigration `036_reminders`). Ein Modul meldet seine Datensätze mit `HubModule.reminderSources` an; bisher nur das DMS (`dms.document`).
+
+- `deadline_on` ist die Frist, `remind_on` der Tag der Erinnerung. „Später erinnern“ ändert nur `remind_on`; `deadline_on` kann keine Anfrage ändern (falsch erfasst: löschen, neu anlegen). Eine reine Erinnerung (`reminder`) hat keine Frist.
+- Liste (`GET /api/v1/tenants/{t}/reminders`): offen oder erledigt, nach Frist (sonst Erinnerungstag), Gruppen `overdue`, `soon` (14 Tage), `later`. Dokumente im Papierkorb und abgeschaltete Module fehlen, endgültiges Löschen entfernt die Einträge (`dms_062_reminder_cleanup`).
+- Erkannte Fristen (`GET …/reminders/suggestions`) werden beim Lesen berechnet und nicht gespeichert, mit Fundstelle (`excerpt`, `offset`, `page` nur bei erhaltenem Seitenumbruch) und Rechenweg (`steps`). Erst `decide` legt einen Eintrag an oder merkt „verworfen“; Löschen des Eintrags holt den Vorschlag zurück.
+- Arten: `cancellation` (Laufzeitende minus Kündigungsfrist; verlängert sich der Vertrag und nennt der Satz die Dauer, folgt der nächste Termin, sonst keiner), `objection`, `payment` (nicht bei Verträgen; ein eigenes Fälligkeitsdatum gewinnt), `deadline`. Vorgeschlagen wird nur ab heute; abgelegte Belege anderer Module nicht.
+- Rechte: `reminder.reminder.read|write` und zusätzlich das Lese- bzw. Änderungsrecht des Moduls.
+- MCP: `dms_list_reminders` (`dms.read`), `dms_suggest_reminder` (`dms.suggest`, ändert nichts, ein Mensch übernimmt), `dms_set_reminder` und `dms_update_reminder` (`dms.write`).
+- Nicht enthalten: Oberfläche (erst nach „passt“ zum Bild), Benachrichtigung außerhalb des Hubs, Rechnungen und Aufträge als Quelle.
+
 ## 8. Revisionssicherheit und Löschkonzept (GoBD-orientiert, keine Rechtsberatung)
 
 Anforderungen, die technisch umgesetzt werden (fachliche Prüfung durch Steuerberater/Jurist offen, F-24):
