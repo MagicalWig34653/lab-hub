@@ -63,14 +63,14 @@ test('one field "Art": an existing stock is updated, own kinds stay, contradicti
 	await expect(page.getByTestId('nav-dms')).toBeAttached();
 
 	const log = process.env.E2E_WORKER_LOG ? openSync(process.env.E2E_WORKER_LOG, 'a') : 'ignore';
-	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });
+	worker = spawn(process.env.E2E_APP_BIN!, ['worker', '--kinds', 'dms.ocr', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });
 
 	await page.goto('/dms');
 	await page.getByTestId('dms-file-input').setInputFiles(
 		await Promise.all(documents.map(async (d) => ({ name: d.file, mimeType: 'application/pdf', buffer: await pdf(page, d.lines) })))
 	);
 	try {
-		await expect.poll(() => sql("SELECT count(*) FROM dms_documents WHERE status <> 'processing'"), { timeout: 120_000 }).toBe(String(documents.length));
+		await expect.poll(() => sql("SELECT (SELECT count(*) FROM dms_documents) || '/' || (SELECT count(*) FROM jobs WHERE kind = 'dms.ocr' AND finished_at IS NULL)"), { timeout: 120_000 }).toBe(`${documents.length}/0`);
 	} catch (e) {
 		// invented data only: say which document hangs and why
 		console.log('documents', sql('SELECT json_agg(json_build_object($$title$$, title, $$status$$, status)) FROM dms_documents'));
