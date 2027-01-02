@@ -35,7 +35,7 @@ enum BackupState: String, Codable, Sendable {
 struct BackupStatusResponse: Content {
     let state: BackupState
     /// Which step failed last (only with `state: failed`): `backup`, `verify` (test restore), `space` (not started, see
-    /// `space`) or `upload` (copy to the target).
+    /// `space`), `clock` (the clock is behind the newest backup) or `upload` (copy to the target).
     let failure: String?
     let interval_hours: Int?
     let last_success_at: String?
@@ -48,32 +48,44 @@ struct BackupStatusResponse: Content {
     var target = "none"
     var upload = BackupUploadState()
     var space: BackupSpace?
+    var keep_local: Int?
+    var retention: BackupRetention?
+    /// `off`, `pending` or `active`.
+    var repository = "off"
+    /// Name of the last plain copy made before the switch to the repository; it stays at the target.
+    var earlier_copy: String?
+    /// Set when the last removal of old copies failed, same codes as `upload.failure`.
+    var retention_failure: String?
 }
 
 struct BackupUploadState: Content {
     /// `none` (no target or nothing to copy), `pending`, `running`, `done`, `failed`.
     var state = "none"
-    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `local_file`, `error`.
+    /// Only with `failed`: `auth`, `host_key`, `unreachable`, `secret_key`, `local_file`, `clock`, `wrong_password`, `locked`, `error`.
     var failure: String?
     /// When the latest backup arrived (`done`) or the copy failed.
     var at: String?
 }
 
 /// The state the app (route below) and the MCP tool `backup_status` both show.
-func loadBackupStatus(hours: Int?, on db: any Database) async throws -> BackupStatusResponse {
+func loadBackupStatus(hours: Int?, keepLocal: Int = 14, on db: any Database) async throws -> BackupStatusResponse {
     // Ages are judged by the database clock, the same for every instance. A run or copy older than six hours counts as dead.
-    guard hours != nil, let s = db as? any SQLDatabase, let row = try await s.raw("""
+    guard let initialHours = hours, let s = db as? any SQLDatabase, let row = try await s.raw("""
         SELECT since, last_success_at, last_failure_at, failure, requested_at IS NOT NULL AS requested,
           coalesce(running_since > now() - interval '6 hours', false) AS running, latest_name, latest_excluded,
           space_free_bytes, space_needed_bytes, space_place, space_low,
           coalesce(upload_running_since > now() - interval '2 minutes', false) AS uploading,
-          coalesce(upload_name = latest_name AND upload_revision = s.revision, false) AS copied, uploaded_at, upload_failed_at, upload_failure, s.target
+          coalesce(upload_name = latest_name AND upload_revision = s.revision, false) AS copied, uploaded_at, upload_failed_at, upload_failure, s.target,
+          s.interval_hours, s.keep_local, s.retention, s.keep_all_days, s.keep_daily_months, s.keep_monthly_years, s.repository_secret IS NOT NULL AS has_password,
+          s.repository_confirmed_at IS NOT NULL AS confirmed, plain_copy_name, retention_failure
         FROM backup_status, backup_settings s
         """).first() else {
         return BackupStatusResponse(state: .off, failure: nil, interval_hours: nil, last_success_at: nil, last_failure_at: nil)
     }
     func date(_ column: String) throws -> Date? { try row.decode(column: column, as: Date?.self) }
     func flag(_ column: String) throws -> Bool { try row.decode(column: column, as: Bool.self) }
+    // The stored interval wins; the environment is only the value it starts with.
+    let hours: Int? = try row.decode(column: "interval_hours", as: Int?.self) ?? initialHours
     let success = try date("last_success_at")
     let failed = try date("last_failure_at")
     var state = BackupState.of(intervalHours: hours, since: try row.decode(column: "since", as: Date.self),
@@ -103,17 +115,31 @@ func loadBackupStatus(hours: Int?, on db: any Database) async throws -> BackupSt
     return BackupStatusResponse(state: state, failure: failure, interval_hours: hours, last_success_at: success.map(iso),
                                 last_failure_at: failed.map(iso), requested: try flag("requested"), running: try flag("running"),
                                 last_excluded: try row.decode(column: "latest_excluded", as: String.self).split(separator: ",").map(String.init),
-                                target: target, upload: upload, space: space)
+                                target: target, upload: upload, space: space,
+                                keep_local: try row.decode(column: "keep_local", as: Int?.self) ?? keepLocal,
+                                retention: BackupRetention(mode: try row.decode(column: "retention", as: String.self),
+                                                           keep_all_days: try row.decode(column: "keep_all_days", as: Int.self),
+                                                           keep_daily_months: try row.decode(column: "keep_daily_months", as: Int.self),
+                                                           keep_monthly_years: try row.decode(column: "keep_monthly_years", as: Int.self)),
+                                repository: try flag("confirmed") ? "active" : try flag("has_password") ? "pending" : "off",
+                                earlier_copy: try row.decode(column: "plain_copy_name", as: String?.self),
+                                retention_failure: try row.decode(column: "retention_failure", as: String?.self))
 }
 
 /// `GET /api/v1/system/backup`, instance operator only. No paths or error texts of the server: those stay in the service log.
 public func registerBackupStatusRoute(_ app: Application) {
     app.grouped("api", "v1", "system").grouped(SessionMiddleware(), RequireSession(operator: true)).get("backup") { req async throws -> BackupStatusResponse in
-        try await loadBackupStatus(hours: req.application.backupIntervalHours, on: req.db(.psql))
+        try await loadBackupStatus(hours: req.application.backupIntervalHours, keepLocal: req.application.backupKeep, on: req.db(.psql))
     }
 }
 
 extension Application {
+    private struct BackupKeepKey: StorageKey { typealias Value = Int }
+    /// `BACKUP_KEEP`, the initial value of "keep on the server".
+    public var backupKeep: Int {
+        get { storage[BackupKeepKey.self] ?? 14 }
+        set { storage[BackupKeepKey.self] = newValue }
+    }
     private struct BackupIntervalKey: StorageKey { typealias Value = Int }
     /// `BACKUP_INTERVAL_HOURS` as set for the app when the stack runs a backup service; `nil`: no scheduled backup.
     public var backupIntervalHours: Int? {

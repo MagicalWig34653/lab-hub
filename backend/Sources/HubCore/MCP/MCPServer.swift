@@ -349,7 +349,7 @@ package enum MCP {
     }
 
     private static func coreTools(_ req: Request, auth: AuthService? = nil) -> [MCPTool] {
-        systemMCPTools(intervalHours: req.application.backupIntervalHours, auth: auth)
+        systemMCPTools(intervalHours: req.application.backupIntervalHours, keepLocal: req.application.backupKeep, auth: auth)
             + webhookMCPTools(settings: req.application.webhookSettings, eventTypes: req.application.hubModules.eventTypes)
             + userMCPTools(auth: auth) + memberMCPTools(auth: auth)
     }

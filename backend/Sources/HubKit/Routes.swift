@@ -44,6 +44,7 @@ public func configure(_ app: Application, environment: [String: String] = Proces
                       modules: [any HubModule] = InstalledModules.all) throws {
     app.hubModules = try ModuleRegistry(modules)
     app.backupIntervalHours = environment["BACKUP_INTERVAL_HOURS"].flatMap { Int($0) }
+    app.backupKeep = environment["BACKUP_KEEP"].flatMap { Int($0) } ?? 14
     configureBackupSecret(app, environment: environment)
     configureWebhooks(app, environment: environment)
     if let config = try HubConfig.fromEnvironment(environment) {

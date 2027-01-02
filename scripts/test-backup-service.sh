@@ -124,6 +124,70 @@ out="$(service 2>&1)" || { bad "run after failure"; echo "$out"; }
 psql_db "update backup_status set last_success_at = null"
 out="$(service 2>&1)" || { bad "restart"; echo "$out"; }
 [ "$(status)" = "- true false" ] && ok "restart reports the newest backup on disk" || bad "status after restart: $(status)"
+# Card 79785115: stored interval and count, and with a repository exactly one backup on the server. The uploader is played by SQL.
+psql_db "$(sed -n '/--repository-begin/,/--repository-end/{p;/--repository-end/q;}' "$ROOT/backend/Sources/HubCore/System/BackupRepository.swift")"
+app() { service -e BACKUP_USE_SETTINGS=1 -e BACKUP_KEEP=14 -e BACKUP_RELEASE_WAIT=15 "$@"; }
+count() { verified | grep -c . || true; }
+newest() { verified | tail -n 1; }
+# The uploader has copied the newest backup and is not busy.
+copied() { psql_db "update backup_status set upload_name = latest_name, upload_revision = (select revision from backup_settings), upload_running_since = null"; }
+# A backup that is due again, without waiting.
+again() { psql_db "update backup_status set requested_at = now()"; sleep 1; }
+
+psql_db "update backup_status set failure = null, last_failure_at = null, upload_name = null"
+for _ in 1 2; do age; app >/dev/null 2>&1; done
+psql_db "update backup_settings set interval_hours = 100"
+before="$(newest)"; age; out="$(app 2>&1)" && [ "$(newest)" = "$before" ] && ok "the stored interval counts, not the environment (25 h old, every 100 h)" || { bad "stored interval"; echo "$out"; }
+psql_db "update backup_settings set interval_hours = 1, keep_local = 3"
+sleep 1; out="$(app 2>&1)" && [ "$(newest)" != "$before" ] && ok "a shorter stored interval applies at the next look" || { bad "shorter interval"; echo "$out"; }
+[ "$(count)" = 3 ] && ok "without a repository the stored count applies: 3" || bad "stored count: $(verified)"
+
+psql_db "update backup_settings set target = 'sftp', repository_secret = 'sealed', repository_confirmed_at = now(), keep_local = null, interval_hours = null; update backup_status set upload_name = null"
+again; out="$(app 2>&1)" || { bad "run before the first copy"; echo "$out"; }
+[ "$(count)" = 4 ] && ok "nothing removed before the first copy has arrived" || { bad "before the first copy: $(verified)"; echo "$out"; }
+copied
+out="$(app 2>&1)" || { bad "clean up"; echo "$out"; }
+[ "$(count)" = 1 ] && [ "$(newest)" = "$(psql_db 'select latest_name from backup_status')" ] && ok "switch from many to one: only the copied one stays" || { bad "switch to one: $(verified)"; echo "$out"; }
+
+# Before the next backup the old one goes, but only with the answer that its copy is at the target.
+old="$(newest)"; again
+( for _ in $(seq 60); do psql_db "update backup_status set released_at = now() where release_requested_at > coalesce(released_at, '-infinity')" >/dev/null 2>&1; sleep 1; done ) &
+uploader=$!
+out="$(app 2>&1)" || { bad "run with answer"; echo "$out"; }
+kill "$uploader" 2>/dev/null; wait "$uploader" 2>/dev/null || true
+[ "$(count)" = 1 ] && [ "$(newest)" != "$old" ] && grep -q "removed: $old (its copy is at the target)" <<< "$out" \
+  && [ "$(grep -n "removed: $old" <<< "$out" | cut -d: -f1)" -lt "$(grep -n 'Sicherung geprüft' <<< "$out" | cut -d: -f1)" ] \
+  && ok "old backup removed before the new one, one on the server" || { bad "release before the run: $(verified)"; echo "$out"; }
+
+copied; old="$(newest)"; again
+out="$(app 2>&1)" || { bad "target unreachable"; echo "$out"; }
+[ "$(count)" = 2 ] && grep -qx "$old" <<< "$(verified)" && ok "no answer from the target: the old backup stays, the new one fits beside it" || { bad "unreachable: $(verified)"; echo "$out"; }
+again; out="$(app 2>&1)" || { bad "target still unreachable"; echo "$out"; }
+[ "$(count)" = 2 ] && grep -qx "$old" <<< "$(verified)" && ok "still unreachable: the copied one and the newest, not more" || { bad "unreachable twice: $(verified)"; echo "$out"; }
+
+now="$(verified)"; again
+if out="$(app -e LH_SPACE_RESERVE_MB=100000000 2>&1)"; then bad "run without space succeeded"; else ok "no room for a second one: nothing starts"; fi
+[ "$(verified)" = "$now" ] && [ "$(psql_db 'select failure from backup_status')" = space ] && ok "old backups stay, red note 'space'" || { bad "space: $(verified)"; echo "$out"; }
+
+# Jobs before an upgrade, a move or a restore never remove anything in this mode.
+copied; now="$(verified)"; age
+out="$(service -e BACKUP_KEEP=1 -e BACKUP_INTERVAL_HOURS=0 2>&1)" || { bad "job run"; echo "$out"; }
+[ "$(count)" = $(( $(wc -w <<< "$now") + 1 )) ] && ok "a backup job removes nothing" || { bad "job: $(verified)"; echo "$out"; }
+
+# A copy in progress is not pulled away.
+psql_db "update backup_status set upload_running_since = now()"
+now="$(verified)"
+out="$(app 2>&1)" && [ "$(verified)" = "$now" ] && ok "nothing removed while a copy runs" || { bad "removed during a copy: $(verified)"; echo "$out"; }
+copied
+out="$(app 2>&1)" || { bad "clean up after the copy"; echo "$out"; }
+
+# A clock that is behind the newest backup: neither back up nor remove.
+in_target 'for d in /backups/*_*; do touch -d "+2 days" "$d"; done'
+now="$(verified)"; again
+if out="$(app 2>&1)"; then bad "run with a clock behind"; else ok "clock behind the newest backup: refused"; fi
+[ "$(verified)" = "$now" ] && [ "$(psql_db 'select failure from backup_status')" = clock ] && ok "nothing removed, red note 'clock'" || { bad "clock: $(verified)"; echo "$out"; }
+in_target 'for d in /backups/*_*; do touch "$d"; done'
+psql_db "update backup_status set failure = null, last_failure_at = null, last_success_at = now()"
 # A database without the table (older image): the service still backs up.
 psql_db "drop table backup_status"
 age

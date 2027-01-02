@@ -15,7 +15,7 @@ final class MigrationNamesTests: XCTestCase {
             "008_sessions", "009_invitations", "010_recovery_codes", "011_audit_log", "012_auth_support", "013_tenants", "014_modules",
             "015_contacts", "017_jobs_priority", "018_audit_hardening", "019_audit_trigger_privilege", "020_api_tokens",
             "dms_026_api_token_tenant", "021_idempotency_lease", "022_user_accent", "023_object_chunk_age", "024_device_logins", "025_mcp_audit", "026_oauth", "027_backup_status", "028_backup_settings", "029_events_webhooks",  // gitleaks:allow (Migrationsname, kein Schlüssel)
-            "031_backup_space", "032_user_management", "030_contact_erasure", "034_document_filings", "035_document_filing_kind",
+            "031_backup_space", "032_user_management", "030_contact_erasure", "034_document_filings", "035_document_filing_kind", "037_backup_repository",
             "dms_016_core", "dms_017_ingest", "dms_018_search", "dms_019_ocr", "dms_020_rules", "dms_021_revision", "dms_022_sources",
             "dms_023_import", "dms_024_extraction", "dms_025_document_source", "dms_027_ocr_quarantine_sync", "dms_028_scan_bridge",
             "dms_032_export_expiry", "dms_046_change_feed", "dms_039_thumbnails", "dms_048_saved_views", "dms_049_ai_suggestions", "dms_050_ai_suggestion_kinds", "dms_051_settings", "dms_052_document_origin", "dms_053_contact_erasure", "dms_054_record_filing", "dms_055_folders", "dms_056_contact_suggestion_erasure", "dms_057_mail_body_rules", "dms_058_filing_kind",

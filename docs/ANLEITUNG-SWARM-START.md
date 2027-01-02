@@ -170,7 +170,8 @@ ein zweites Ziel stellt der Betreiber im Browser ein, unter **Einstellungen → 
 4. **Jetzt sichern** drücken. Die Sicherung beginnt nach wenigen Sekunden. Unter „Stand“ stehen danach „Letzte geprüfte
    Sicherung“ und „Kopie auf dem SFTP-Server angekommen“.
 
-Am Ziel wird nichts gelöscht: dort selbst aufräumen. Schlägt die Kopie fehl, erscheint ein roter Hinweis mit dem Grund.
+Solange kein Repository eingerichtet ist (siehe `DEPLOYMENT.md`, „Repository am Ziel“), wird am Ziel nichts gelöscht: dort selbst
+aufräumen. Schlägt die Kopie fehl, erscheint ein roter Hinweis mit dem Grund.
 Zum Zurückspielen den Ordner vom SFTP-Server herunterladen und wie unter „Auf einem neuen Server“ verwenden.
 
 ## 6. Der Schlüssel `SECRET_KEY`

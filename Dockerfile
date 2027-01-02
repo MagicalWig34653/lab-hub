@@ -18,6 +18,19 @@ RUN npm run build
 FROM scratch AS pwa-files
 COPY --from=pwa /src/pwa/build /
 
+# restic (card 79785115): the official static program of the release, checked against its published SHA-256.
+FROM ubuntu:22.04 AS restic
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl bzip2 && rm -rf /var/lib/apt/lists/* \
+ && case "$TARGETARCH" in \
+      amd64) sum=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 ;; \
+      arm64) sum=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef ;; \
+      *) echo "no restic for '$TARGETARCH'" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/restic.bz2 "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_$TARGETARCH.bz2" \
+ && echo "$sum  /tmp/restic.bz2" | sha256sum -c - \
+ && bunzip2 -c /tmp/restic.bz2 > /restic && chmod 0755 /restic && /restic version
+
 FROM swift:6.2-jammy AS build
 WORKDIR /src
 COPY backend/ ./
@@ -31,12 +44,13 @@ COPY legal/npm-texts /tmp/npm-texts
 RUN node /tmp/collect-licenses.mjs --resolved /tmp/Package.resolved --checkouts /tmp/checkouts --npm /src/pwa --texts /tmp/npm-texts --out /tmp/THIRD-PARTY-LICENSES.txt
 
 FROM ubuntu:22.04
-# openssh-client: `backup-upload` copies backups by SFTP. Its askpass script is in the image because /tmp is mounted noexec.
+# openssh-client: `backup-upload` copies backups by SFTP (itself or through restic). Its askpass script is in the image because /tmp is mounted noexec.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libcurl4 openssh-client tzdata && rm -rf /var/lib/apt/lists/* \
  && printf '#!/bin/sh\nprintf "%%s\\n" "$LH_SSH_SECRET"\n' > /usr/local/bin/labhub-askpass && chmod 0755 /usr/local/bin/labhub-askpass \
  && useradd --system --uid 10001 --create-home labhub \
  && install -d -o labhub -g labhub -m 0750 /var/lib/lab-hub/objects
 COPY --from=build /src/.build/release/App /usr/local/bin/lab-hub
+COPY --from=restic /restic /usr/local/bin/restic
 # F-03: Lizenz-/Copyright-Texte der statisch eingebundenen Drittanbieter (BoringSSL), siehe legal/THIRD-PARTY-NOTICES.md
 COPY legal/ /usr/share/doc/lab-hub/legal/
 COPY --from=pwa-files / /usr/share/lab-hub/pwa

@@ -77,6 +77,11 @@ processes and are never linked.
 | Liberation Sans 2.1.5 | OFL-1.1 with Reserved Font Name Liberation. Regular and Bold from `https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz` (SHA-256 `7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0`); `third-party/liberation-fonts/LICENSE` verbatim. Substitute with the metrics of Helvetica; names unchanged, embedded (subset). |
 | qpdf 11.9, poppler-utils | Distribution packages (Apache-2.0, GPL), see `docs/LIZENZEN.md` (WP-O2). |
 
+## restic in the API image (card 79785115)
+
+restic 0.20.0, BSD-2-Clause, `third-party/restic/LICENSE` (verbatim from the tag `v0.20.0`). The official static release program,
+checked against its published SHA-256 (`Dockerfile`), run as a process of its own and never linked. It writes the backup copies.
+
 ## Other dependencies
 
 The licence and notice texts of all Swift and npm packages built into an image are collected during the image build into
