@@ -39,6 +39,7 @@
 		whole: t('feedback.whole'),
 		surface: t('feedback.surface'),
 		keyboardHelp: t('feedback.keyboardHelp'),
+		touchHelp: t('feedback.touchHelp'),
 		started: t('feedback.said.started'),
 		added: t('feedback.said.added'),
 		cropped: t('feedback.said.cropped'),
@@ -189,21 +190,22 @@
 				</FormField>
 			{/if}
 
-			<section aria-labelledby="feedback-picture-title" class="space-y-2 text-sm">
+			<!-- on a phone the buttons stand beside the picture, so that they are in view at once -->
+			<section aria-labelledby="feedback-picture-title" class="text-sm max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-start max-sm:gap-x-3 max-sm:gap-y-2 max-sm:*:col-span-2 sm:space-y-2">
 				<h3 id="feedback-picture-title" class="font-semibold">{t('feedback.picture')}</h3>
 				{#if feedback.loading}
 					<div class="bg-muted h-40 animate-pulse rounded-lg motion-reduce:animate-none" role="status"><span class="sr-only">{t('feedback.pictureLoading')}</span></div>
 				{:else if feedback.picture && !feedback.leftOut}
-					<img src={feedback.picture.url} alt={t('feedback.pictureAlt')} class="bg-muted mx-auto max-h-[38dvh] max-w-full rounded-lg border object-contain" data-testid="feedback-picture" />
-					<p>{t('feedback.pictureCustomers')}</p>
+					<img src={feedback.picture.url} alt={t('feedback.pictureAlt')} class="bg-muted mx-auto max-h-[38dvh] max-w-full rounded-lg border object-contain max-sm:col-span-1! max-sm:max-h-[30dvh]" data-testid="feedback-picture" />
+					<p class="max-sm:order-1">{t('feedback.pictureCustomers')}</p>
 				{:else if feedback.picture}
 					<p data-testid="feedback-left-out">{t('feedback.leftOut')}</p>
 				{/if}
 				{#if feedback.problem}
-					<p role="status" class="font-medium" data-testid="feedback-problem">{t(`feedback.problem.${feedback.problem}`)}</p>
+					<p role="status" class="font-medium {feedback.picture && !feedback.leftOut ? 'max-sm:order-1' : ''}" data-testid="feedback-problem">{t(`feedback.problem.${feedback.problem}`)}</p>
 				{/if}
 				{#if !feedback.loading}
-					<div class="flex flex-wrap gap-2">
+					<div class="flex flex-wrap gap-2 max-sm:*:min-h-11 {feedback.picture && !feedback.leftOut ? 'max-sm:col-span-1! max-sm:flex-col' : ''}">
 						{#if feedback.picture}
 							{#if !feedback.leftOut}
 								<Button type="button" variant="outline" disabled={busy} onclick={edit} data-testid="feedback-edit">{t('feedback.edit')}</Button>
@@ -215,7 +217,7 @@
 						<Button type="button" variant="outline" disabled={busy} onclick={() => fileInput?.click()} data-testid="feedback-choose">{t('feedback.choose')}</Button>
 						<input bind:this={fileInput} type="file" accept="image/*" class="hidden" tabindex="-1" aria-label={t('feedback.choose')} onchange={chosen} data-testid="feedback-file" />
 					</div>
-					<p class="text-muted-foreground text-xs">{t('feedback.pasteHint')}</p>
+					<p class="text-muted-foreground text-xs max-sm:order-1">{t('feedback.pasteHint')}</p>
 				{/if}
 			</section>
 

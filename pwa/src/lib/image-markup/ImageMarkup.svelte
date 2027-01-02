@@ -7,6 +7,7 @@
 		whole: string;
 		surface: string;
 		keyboardHelp: string;
+		touchHelp: string;
 		started: string;
 		added: string;
 		cropped: string;
@@ -16,6 +17,7 @@
 </script>
 
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { boxOf, cornerPoint, CORNERS, counts, MIN_CROP, moveCorner, paint, type Corner, type Mark, type Markup, type Point, type Tool } from './markup';
 
 	/**
@@ -90,7 +92,36 @@
 		const at = (value: number, max: number) => Math.min(max, Math.max(0, value));
 		return { x: at(((event.clientX - shown.left) * width) / shown.width, width), y: at(((event.clientY - shown.top) * height) / shown.height, height) };
 	}
+	/** Two fingers move the picture where it is taller than the screen; one finger always draws. */
+	const fingers = new Map<number, number>();
+	let scroller: HTMLElement | null = null;
+	const middle = () => [...fingers.values()].reduce((sum, y) => sum + y, 0) / fingers.size;
+	function scrollerOf(from: HTMLElement): HTMLElement | null {
+		for (let el = from.parentElement; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+		return null;
+	}
+	function move(event: PointerEvent) {
+		if (scroller && fingers.has(event.pointerId)) {
+			const before = middle();
+			fingers.set(event.pointerId, event.clientY);
+			if (fingers.size > 1) scroller.scrollTop += before - middle();
+		} else if (event.isPrimary && origin && !cursor) go(pointOf(event));
+	}
+	function lift(event: PointerEvent) {
+		fingers.delete(event.pointerId);
+		if (fingers.size === 0) scroller = null;
+		if (event.type === 'pointercancel') stop();
+		else if (event.isPrimary) end();
+	}
 	function down(event: PointerEvent) {
+		if (event.pointerType === 'touch') {
+			if (event.isPrimary) fingers.clear();
+			fingers.set(event.pointerId, event.clientY);
+			if (fingers.size > 1) {
+				stop();
+				scroller = scrollerOf(event.currentTarget as HTMLElement);
+			}
+		}
 		if (event.button !== 0 || !event.isPrimary) return;
 		cursor = null;
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -99,6 +130,7 @@
 
 	// --- keyboard: the arrow keys move a cross, Enter begins and ends ---
 	let cursor = $state.raw<Point | null>(null);
+	let cross = $state<HTMLElement | null>(null);
 	const STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 	function moved(from: Point, event: KeyboardEvent): Point | null {
 		const step = STEPS[event.key];
@@ -118,6 +150,7 @@
 			event.preventDefault();
 			cursor = next;
 			go(next);
+			void tick().then(() => cross?.scrollIntoView({ block: 'nearest' }));
 		} else if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
 			cursor = here;
@@ -167,6 +200,7 @@
 		{/if}
 	</div>
 
+	<p class="help touch" data-testid="markup-touch-help">{labels.touchHelp}</p>
 	<div class="stage">
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 		<div
@@ -176,9 +210,9 @@
 			aria-describedby="image-markup-help"
 			tabindex="0"
 			onpointerdown={down}
-			onpointermove={(event) => event.isPrimary && origin && !cursor && go(pointOf(event))}
-			onpointerup={end}
-			onpointercancel={stop}
+			onpointermove={move}
+			onpointerup={lift}
+			onpointercancel={lift}
 			onkeydown={key}
 			onblur={() => { if (cursor) stop(); cursor = null; }}
 			data-testid="markup-surface"
@@ -187,7 +221,7 @@
 			{#if crop}
 				<div class="cut" style:left={percent(crop.x, width)} style:top={percent(crop.y, height)} style:width={percent(crop.width, width)} style:height={percent(crop.height, height)} data-testid="markup-cut"></div>
 			{/if}
-			{#if cursor}<div class="cursor" style:left={percent(cursor.x, width)} style:top={percent(cursor.y, height)}></div>{/if}
+			{#if cursor}<div bind:this={cross} class="cursor" style:left={percent(cursor.x, width)} style:top={percent(cursor.y, height)}></div>{/if}
 		</div>
 		{#if crop && (!origin || cutting === null)}
 			{#each CORNERS as corner (corner)}
@@ -287,6 +321,8 @@
 	}
 	.cursor {
 		position: absolute;
+		/* clear of a bar at the bottom */
+		scroll-margin: 24px 0 110px;
 		width: 24px;
 		height: 24px;
 		margin: -12px 0 0 -12px;
@@ -316,10 +352,29 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 	}
+	.touch {
+		display: none;
+		margin: 0 0 0.5rem;
+	}
+	/* a phone, upright or on its side: the full width to mark with a finger */
+	@media (max-width: 639px) or ((pointer: coarse) and (max-height: 500px)) {
+		canvas {
+			width: 100%;
+			max-height: none;
+		}
+		.stage {
+			width: 100%;
+		}
+	}
 	/* no keyboard there, and no room to spare; it stays as the description of the surface */
 	@media ((pointer: coarse) and (hover: none)) or (max-width: 639px) {
-		.help {
+		.help:not(.touch) {
 			display: none;
+		}
+	}
+	@media (pointer: coarse) and ((max-width: 639px) or (max-height: 500px)) {
+		.touch {
+			display: block;
 		}
 	}
 </style>

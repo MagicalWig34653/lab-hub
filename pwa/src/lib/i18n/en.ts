@@ -879,6 +879,7 @@ export const en: Record<MessageKey, string> = {
 	'feedback.whole': 'Whole picture',
 	'feedback.surface': 'Picture to crop and mark',
 	'feedback.keyboardHelp': 'With the keyboard: select the picture, move the cross with the arrow keys (faster with Shift), Enter starts and ends, Escape cancels.',
+	'feedback.touchHelp': 'One finger marks, two fingers move the picture.',
 	'feedback.said.started': 'Started. Draw with the arrow keys, Enter ends.',
 	'feedback.said.added': 'Mark added.',
 	'feedback.said.cropped': 'Area chosen.',

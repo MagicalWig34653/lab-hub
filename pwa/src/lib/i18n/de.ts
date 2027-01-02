@@ -877,6 +877,7 @@ export const de = {
 	'feedback.whole': 'Ganzes Bild',
 	'feedback.surface': 'Bild zum Zuschneiden und Markieren',
 	'feedback.keyboardHelp': 'Mit der Tastatur: Bild anwählen, mit den Pfeiltasten das Kreuz bewegen (mit Umschalt schneller), Enter beginnt und beendet, Escape bricht ab.',
+	'feedback.touchHelp': 'Ein Finger markiert, zwei Finger verschieben das Bild.',
 	'feedback.said.started': 'Begonnen. Mit den Pfeiltasten aufziehen, Enter beendet.',
 	'feedback.said.added': 'Markierung gesetzt.',
 	'feedback.said.cropped': 'Ausschnitt gewählt.',
