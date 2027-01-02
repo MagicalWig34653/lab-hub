@@ -13,9 +13,14 @@ permissions:
 
 jobs:
   e2e:
-    name: PWA flows against the real backend
+    name: PWA flows against the real backend (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Two runners split the flows; every step names its half (checked by scripts/test-ci-gates.sh).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: postgres:17
@@ -35,16 +40,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the hub binary (stage build of the backend image)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          context: .
-          file: Dockerfile
-          target: build
-          load: true
-          tags: labhub-hub-build:e2e
-          cache-from: type=gha,scope=backend-linux-amd64
+          name: image-backend-linux-amd64
+          path: ${{ runner.temp }}/image
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -54,19 +53,22 @@ jobs:
           npm --prefix pwa ci
           (cd pwa && npx playwright install --with-deps chromium)
           sudo apt-get install -y --no-install-recommends poppler-utils
-      - name: Copy the binary out of the build stage
+      - name: Take the hub binary out of the backend image built once for this run
         run: |
-          id=$(docker create labhub-hub-build:e2e)
-          docker cp "$id:/src/.build/release/App" "$RUNNER_TEMP/App"
+          set -o pipefail
+          zstd -dc "$RUNNER_TEMP/image/backend.tar.zst" | docker load
+          id=$(docker create labhub-ci:smoke)
+          docker cp "$id:/usr/local/bin/lab-hub" "$RUNNER_TEMP/App"
           docker rm "$id" > /dev/null
       - name: E2E OCR job failed for good (visible, retryable error)
+        if: matrix.shard == 1
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-dms-ocr-failure.sh
       - name: E2E export that failed for good (card 425B1632)
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -74,7 +76,7 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-export-failure
         run: DMS_OCR_ENABLED=false E2E_SPEC=e2e/dms-export-failure.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the failed export pictures for review
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -82,14 +84,14 @@ jobs:
           path: ${{ runner.temp }}/shots-export-failure/*.png
           retention-days: 3
       - name: E2E saved views and bulk edit
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-dms-views-bulk.sh
       - name: E2E mail intake, take in and delete a mail for good (card 8346CF56)
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -97,14 +99,14 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-mail
         run: scripts/e2e-dms-mail.sh
       - name: Keep the mail intake pictures for review
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-mail
           path: ${{ runner.temp }}/shots-mail/*.png
           retention-days: 3
       - name: E2E rules for the text of a mail (card 2769FC47)
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -112,14 +114,14 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-mail-rules
         run: scripts/e2e-dms-mail-rules.sh
       - name: Keep the mail rule pictures for review
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-mail-rules
           path: ${{ runner.temp }}/shots-mail-rules/*.png
           retention-days: 3
       - name: E2E consume folder permissions (card 41210BBA)
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -127,7 +129,7 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-folder
         run: E2E_FOLDER=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/dms-folder.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the consume folder pictures for review
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -135,7 +137,7 @@ jobs:
           path: ${{ runner.temp }}/shots-folder/*.png
           retention-days: 3
       - name: E2E stalled mail source (card DA824314)
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -143,7 +145,7 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-stall
         run: scripts/e2e-dms-source-stall.sh
       - name: Keep the stalled source pictures for review
-        if: success() || failure()
+        if: matrix.shard == 1 && (success() || failure())
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -151,14 +153,14 @@ jobs:
           path: ${{ runner.temp }}/shots-stall/*.png
           retention-days: 3
       - name: E2E start page
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: scripts/e2e-start.sh
       - name: E2E sign-in and invitation (card 58EDCA46)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -166,7 +168,7 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-auth
         run: E2E_SPEC=e2e/auth.spec.ts DMS_OCR_ENABLED=false scripts/e2e-dms-ocr-failure.sh
       - name: Keep the invitation pictures
-        if: failure()
+        if: matrix.shard == 2 && failure()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -176,7 +178,7 @@ jobs:
             ${{ runner.temp }}/shots-auth/member-remove-*.png
           retention-days: 3
       - name: E2E user management (card 093FA4B6)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -184,7 +186,7 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-users
         run: E2E_USERS=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/users.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the user management pictures
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -192,7 +194,7 @@ jobs:
           path: ${{ runner.temp }}/shots-users/*.png
           retention-days: 3
       - name: E2E articles, interface and MCP (card 3FC0EF22)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -200,14 +202,14 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-items
         run: E2E_ITEMS=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/invoice-items.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the article pictures for review
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-items
           path: ${{ runner.temp }}/shots-items/*.png
           retention-days: 3
       - name: E2E delete a draft, credit note, refund, interface and MCP (card 4FFFA48B)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -215,28 +217,28 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-refund
         run: E2E_REFUND=1 DMS_OCR_ENABLED=false E2E_SPEC=e2e/invoice-refund.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the refund pictures for review
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-refund
           path: ${{ runner.temp }}/shots-refund/*.png
           retention-days: 3
       - name: E2E backup target and "back up now" (SFTP, S3)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
           E2E_SHOTS: ${{ runner.temp }}/shots-backup
         run: scripts/e2e-backup.sh
       - name: Keep the backup pictures for review
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-backup
           path: ${{ runner.temp }}/shots-backup/*.png
           retention-days: 3
       - name: E2E connected services and webhook delivery
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -244,7 +246,7 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-webhooks
         run: SECRET_KEY="$(openssl rand -hex 32)" WEBHOOK_ALLOW_INTERNAL_TARGETS=true DMS_OCR_ENABLED=false E2E_SPEC=e2e/webhooks.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep webhook pictures on failure
-        if: failure()
+        if: matrix.shard == 2 && failure()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -252,7 +254,7 @@ jobs:
           path: ${{ runner.temp }}/shots-webhooks/*.png
           retention-days: 3
       - name: E2E access of AI clients
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -260,14 +262,14 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-client-access
         run: DMS_OCR_ENABLED=false E2E_SPEC=e2e/client-access.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the AI client pictures for review
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-client-access
           path: ${{ runner.temp }}/shots-client-access/*.png
           retention-days: 3
       - name: E2E webhook HTTPS requirement with the default policy
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -275,14 +277,14 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-webhook-https
         run: SECRET_KEY="$(openssl rand -hex 32)" DMS_OCR_ENABLED=false E2E_SPEC=e2e/webhook-https.spec.ts scripts/e2e-dms-ocr-failure.sh
       - name: Keep the HTTPS requirement pictures for review
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-webhook-https
           path: ${{ runner.temp }}/shots-webhook-https/*.png
           retention-days: 3
       - name: E2E mail from a server in the own network without a setting (card 7B6E2581)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 10
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App
@@ -290,14 +292,14 @@ jobs:
           E2E_SCREENSHOT_DIR: ${{ runner.temp }}/shots-local-mail
         run: scripts/e2e-local-mail.sh
       - name: Keep the local mail pictures for review
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-pictures-local-mail
           path: ${{ runner.temp }}/shots-local-mail/*.png
           retention-days: 3
       - name: E2E worker removes old helper rows on its own (card D7342E93)
-        if: success() || failure()
+        if: matrix.shard == 2 && (success() || failure())
         timeout-minutes: 5
         env:
           E2E_APP_BIN: ${{ runner.temp }}/App

@@ -141,14 +141,14 @@ LOGIN='      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f55
         with:
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: docker push example/image'
-pub pubok docker.yml '[push, pull_request]' 'packages: write' "$LOGIN"
+pub pubok image-build.yml '[push, pull_request]' 'packages: write' "$LOGIN"
 pub relok release.yml '{push: {tags: ["v*"]}}' 'contents: write' '      - run: gh release create v1 --generate-notes'
-pub pubsecret docker.yml '[push]' 'packages: write' '      - run: echo ${{ secrets.NPM_TOKEN }}'
-pub pubjson docker.yml '[push]' 'packages: write' '      - run: echo ${{ toJSON(secrets) }}'
+pub pubsecret image-build.yml '[push]' 'packages: write' '      - run: echo ${{ secrets.NPM_TOKEN }}'
+pub pubjson image-build.yml '[push]' 'packages: write' '      - run: echo ${{ toJSON(secrets) }}'
 pub pubpr deploy-branch.yml '[push, pull_request]' 'contents: write' '      - run: git push origin deploy'
-pub pubscope docker.yml '[push]' 'issues: write' '      - run: echo ok'
-pub pubtop docker.yml '[push]' 'packages: write' '      - run: echo ok'
-sed 's/^  contents: read/  contents: read\n  packages: write/' "$W/pubtop/docker.yml" > "$W/pubtop/x" && mv "$W/pubtop/x" "$W/pubtop/docker.yml"
+pub pubscope image-build.yml '[push]' 'issues: write' '      - run: echo ok'
+pub pubtop image-build.yml '[push]' 'packages: write' '      - run: echo ok'
+sed 's/^  contents: read/  contents: read\n  packages: write/' "$W/pubtop/image-build.yml" > "$W/pubtop/x" && mv "$W/pubtop/x" "$W/pubtop/image-build.yml"
 pub pubother build.yml '[push]' 'packages: write' "$LOGIN"
 expect 0 "AK-ST8 Image-Push mit GITHUB_TOKEN und packages: write auf Job-Ebene" scripts/check-workflows.sh "$W/pubok"
 expect 0 "AK-ST8 Release mit contents: write auf Job-Ebene" scripts/check-workflows.sh "$W/relok"
@@ -236,8 +236,8 @@ push_block=$(awk '/^  push:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p' <<< "$c
 if grep -qx '    branches: \[main\]' <<< "$push_block"; then ok "3ADDF454 ci.yml: push nur auf main"; else fail "3ADDF454 ci.yml: push nicht auf main begrenzt"; fi
 if grep -q '^concurrency:' <<< "$code" && grep -qF "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$code"; then ok "3ADDF454 ci.yml: PR-Läufe mit concurrency"; else fail "3ADDF454 ci.yml: concurrency fehlt"; fi
 # the called workflows have no trigger of their own, otherwise they would run twice and past the level
-for f in docker.yml bridge.yml dms-ocr-failure.yml; do
-  triggers=$(awk '/^on:/ { p = 1; next } p && /^[^ ]/ { p = 0 } p && NF' ".github/workflows/$f")
+for f in image-build.yml docker.yml bridge.yml dms-ocr-failure.yml; do
+  triggers=$(awk '/^on:/ { p = 1; next } p && /^[^ ]/ { p = 0 } p && /^  [^ ]/' ".github/workflows/$f")
   if [ "$triggers" = "  workflow_call:" ] && grep -qF "uses: ./.github/workflows/$f" .github/workflows/ci.yml; then ok "$f runs only from ci.yml"; else fail "$f has own triggers or is not called by ci.yml"; fi
 done
 # Karte 19549773 and Lino 25.12.2026: the only schedule is the nightly full run; no macOS runners (Actions budget)
@@ -288,12 +288,39 @@ for line in 'shard: [first, second, third]' \
   if grep -qF -- "$line" .github/workflows/ci.yml; then ok "6CCF18D4 ci.yml: $line"; else fail "6CCF18D4 ci.yml lacks: $line"; fi
 done
 if grep -qF -- '--shard=${{ matrix.shard }}/2' .github/workflows/ci.yml && grep -qF 'shard: [1, 2]' .github/workflows/ci.yml; then ok "6CCF18D4 mock E2E runs both halves"; else fail "6CCF18D4 mock E2E shards incomplete"; fi
-# docker.yml: the takeover smoke runs on the runner that did the mode 1 smoke before
-if [ "$(grep -A1 -E "name: Smoke-Test (Swarm|Übernahme)" .github/workflows/docker.yml | grep -c "matrix.suite == 'swarm'")" = 2 ]; then ok "6CCF18D4 takeover smoke follows the mode 1 smoke"; else fail "6CCF18D4 takeover smoke is not in the suite of the mode 1 smoke"; fi
-# every smoke suite runs on its architecture
-for want in 'amd64 swarm' 'amd64 cluster' 'amd64 pinned' 'amd64 defaults' 'amd64 rest' 'arm64 swarm' 'arm64 rest'; do
-  if grep -qF "pair: linux-${want% *}, suite: ${want#* }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
+# docker.yml: the takeover smoke runs on a runner that did a mode 1 smoke before
+takeover_if="$(grep -A1 -E "name: Smoke-Test Übernahme" .github/workflows/docker.yml | sed -n 's/^ *if: //p')"
+if [ "$takeover_if" = "matrix.suite == 'swarm' && matrix.part == 'db'" ]; then ok "6CCF18D4 takeover smoke follows a mode 1 smoke"; else fail "6CCF18D4 takeover smoke is not behind a mode 1 smoke: $takeover_if"; fi
+# every smoke suite runs on its architecture, the parted ones in all their parts
+for want in 'amd64 swarm, part: update' 'amd64 swarm, part: rollback' 'amd64 swarm, part: db' \
+  'amd64 cluster, part: update' 'amd64 cluster, part: rollback' 'amd64 cluster, part: db' 'amd64 pinned' 'amd64 defaults' 'amd64 rest' \
+  'arm64 swarm, part: update' 'arm64 swarm, part: rollback' 'arm64 swarm, part: db' 'arm64 rest'; do
+  if grep -qF "pair: linux-${want%% *}, suite: ${want#* } }" .github/workflows/docker.yml; then ok "6CCF18D4 docker.yml runs $want"; else fail "6CCF18D4 docker.yml lacks $want"; fi
 done
+# the parts of the swarm smoke are one partition of the full run: the real dispatcher with its sections replaced by their names
+smoke_parts() { # PART
+  PATH='' "$BASH" -c "$(awk '/^(smoke_swarm|swarm_db)\(\) \{/,/^\}/' scripts/deploy-smoke.sh)"'
+    say() { :; }; for f in swarm_setup swarm_update swarm_rollback smoke_backup_service smoke_db_operations; do eval "$f() { echo -n \"$f \"; }"; done
+    PART="$1"; smoke_swarm' _ "$1"
+}
+while read -r part sections; do
+  got="$(smoke_parts "$part" 2>&1 || true)"
+  if [ "$got" = "$sections " ]; then ok "deploy-smoke part $part runs: $sections"; else fail "deploy-smoke part $part runs: $got (want $sections)"; fi
+done << 'EOS'
+all swarm_setup swarm_update swarm_rollback smoke_db_operations
+update swarm_setup swarm_update
+rollback swarm_setup swarm_rollback
+db swarm_setup smoke_backup_service smoke_db_operations
+EOS
+expect 1 "deploy-smoke rejects an unknown part" env LH_SMOKE_PART=nothing scripts/deploy-smoke.sh lab-hub:none --mode 1
+if grep -qF -- '-e LH_SMOKE_PART=' scripts/e2e-swarm-cluster.sh; then ok "e2e-swarm-cluster hands the part to the smoke"; else fail "e2e-swarm-cluster drops the part"; fi
+# dms-ocr-failure.yml: every flow and its pictures belong to exactly one of the halves in the matrix
+halves="$(awk '/^      - (name:|uses:)/ { if (step != "") print step "|" cond; step = ""; cond = "" }
+  /^      - name: (E2E|Keep)/ { step = $0 } /^        if: / { cond = $0 } END { if (step != "") print step "|" cond }' .github/workflows/dms-ocr-failure.yml)"
+unassigned="$(grep -vE '\|        if: matrix\.shard == [12]( &&|$)' <<< "$halves" || true)"
+if grep -qF 'shard: [1, 2]' .github/workflows/dms-ocr-failure.yml && [ -n "$halves" ] && [ -z "$unassigned" ]; then ok "Backend E2E: every flow runs in one half"; else fail "Backend E2E: flows without a half: $unassigned"; fi
+# an image job never builds an image itself
+if grep -Eq '^ +file: Dockerfile|build-push-action' .github/workflows/docker.yml .github/workflows/dms-ocr-failure.yml; then fail "a test job builds the image again"; else ok "the test jobs take the images built once"; fi
 
 # ---- Card C60FB99A: the PWA is built once per run, all images ship the same files ----
 mkdir -p "$W/pwa-a/_app" "$W/pwa-b/_app" "$W/pwa-empty"
@@ -303,8 +330,8 @@ if scripts/check-pwa-files.sh "$W/pwa-a" "$W/pwa-b" >/dev/null 2>&1; then ok "C6
 mv "$W/pwa-b/_app/app.A.js" "$W/pwa-b/_app/app.B.js"
 if scripts/check-pwa-files.sh "$W/pwa-a" "$W/pwa-b" >/dev/null 2>&1; then fail "C60FB99A other file name passes"; else ok "C60FB99A other file name is red"; fi
 if scripts/check-pwa-files.sh "$W/pwa-empty" "$W/pwa-empty" >/dev/null 2>&1; then fail "C60FB99A missing PWA passes"; else ok "C60FB99A missing PWA is red"; fi
-backend_builds=$(grep -cE '^ +file: Dockerfile$' .github/workflows/docker.yml)
-given=$(grep -cF 'build-contexts: pwa-files=${{ runner.temp }}/pwa-files' .github/workflows/docker.yml || true)
+backend_builds=$(grep -cE '^ +file: Dockerfile$' .github/workflows/image-build.yml)
+given=$(grep -cF 'build-contexts: pwa-files=${{ runner.temp }}/pwa-files' .github/workflows/image-build.yml || true)
 if [ "$backend_builds" -ge 3 ] && [ "$given" = "$((backend_builds - 1))" ]; then ok "C60FB99A every backend image takes the PWA files built once"; else fail "C60FB99A a backend image builds its own PWA ($given of $((backend_builds - 1)))"; fi
 
 # Card C60FB99A: the swarm smoke loads the page and its files through every replica. Two fake replicas behind one address, each

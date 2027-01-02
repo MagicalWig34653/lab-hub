@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Tests for the selection of the three test levels (scripts/test_level.py)."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -110,9 +111,52 @@ class Selection(unittest.TestCase):
         self.assertEqual(tl.changed_paths('push', {}, 'refs/tags/v1.0.0'), [])
 
 
-def needs(level, e2e='false', **results):
+class Images(unittest.TestCase):
+    """Image suites: main, tags, manual runs and the bundle pull request always, a single pull request only for the image."""
+    FULL = {'level': 'full'}
+
+    def images(self, paths, head='brain/some-card', labels=(), event='pull_request', level=None):
+        return tl.needs_images(level or self.FULL, event, head, list(labels), paths)
+
+    def test_single_pull_request_without_image_files(self):
+        for path in ('backend/Sources/HubCore/Database.swift', '.github/workflows/ci.yml', 'scripts/ci-backend.sh',
+                     'pwa/e2e/auth.spec.ts', 'compose.yaml'):
+            self.assertFalse(self.images([path]), path)
+
+    def test_single_pull_request_that_changes_the_image_or_its_tests(self):
+        for path in ('Dockerfile', 'Dockerfile.worker', '.dockerignore', 'docker-entrypoint.sh', 'deploy/swarm/update.sh',
+                     '.github/workflows/docker.yml', '.github/workflows/image-build.yml', 'scripts/deploy-smoke.sh',
+                     'scripts/e2e-swarm-pinned.sh', 'scripts/e2e-invoice-stack.sh', 'scripts/test-backup-space.sh',
+                     'scripts/sync-deploy-branch.sh', 'pwa/e2e/two-companies.spec.ts', 'pwa/e2e/invoice-filing.spec.ts',
+                     'pwa/playwright.stack.config.ts'):
+            self.assertTrue((ROOT / path).is_file(), path)
+            self.assertTrue(self.images(['README.md', path]), path)
+
+    def test_every_script_of_the_image_jobs_counts(self):
+        workflow = (ROOT / '.github/workflows/docker.yml').read_text() + (ROOT / '.github/workflows/image-build.yml').read_text()
+        scripts = set(re.findall(r'scripts/[\w.-]+\.sh', workflow))
+        self.assertTrue(scripts)
+        for path in scripts:
+            self.assertTrue(self.images([path]), path)
+
+    def test_bundle_label_unknown_diff_and_other_events(self):
+        code = ['backend/Package.swift']
+        self.assertTrue(self.images(code, head='brain/bundle-1-20270102'))
+        self.assertTrue(self.images(code, head='bundle/two'))
+        self.assertFalse(self.images(code, head='brain/unbundle-1'))
+        self.assertTrue(self.images(code, labels=['full-tests']))
+        self.assertTrue(self.images([]))
+        for event in ('push', 'workflow_dispatch', 'schedule'):
+            self.assertTrue(self.images(code, event=event), event)
+
+    def test_never_below_full(self):
+        for level in ('docs', 'small'):
+            self.assertFalse(self.images(['Dockerfile'], level={'level': level}, event='push'), level)
+
+
+def needs(level, e2e='false', image_suites='true', **results):
     jobs = {job: {'result': 'skipped', 'outputs': {}} for job in tl.JOBS}
-    jobs['level'] = {'result': 'success', 'outputs': {'level': level, 'e2e': e2e}}
+    jobs['level'] = {'result': 'success', 'outputs': {'level': level, 'e2e': e2e, 'images': image_suites}}
     for job, result in results.items():
         jobs[job.replace('_', '-')] = {'result': result, 'outputs': {}}
     return jobs
@@ -120,7 +164,7 @@ def needs(level, e2e='false', **results):
 
 class Gate(unittest.TestCase):
     FULL = {job.replace('-', '_'): 'success' for job in
-            ('docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'images', 'bridge', 'backend-e2e')}
+            ('docs', 'pwa', 'pwa-e2e', 'backend', 'render-arm64', 'build', 'images', 'bridge', 'backend-e2e')}
 
     def test_docs(self):
         self.assertEqual(tl.gate(needs('docs', docs='success')), [])
@@ -134,6 +178,12 @@ class Gate(unittest.TestCase):
         for job in self.FULL:
             with self.subTest(job):
                 self.assertTrue(tl.gate(needs('full', **{**self.FULL, job: 'skipped'})))
+
+    def test_full_without_image_suites(self):
+        results = {**self.FULL, 'images': 'skipped'}
+        self.assertEqual(tl.gate(needs('full', image_suites='false', **results)), [])
+        self.assertTrue(tl.gate(needs('full', image_suites='false', **{**results, 'build': 'skipped'})))
+        self.assertTrue(tl.gate(needs('full', image_suites='false', **{**results, 'images': 'failure'})))
 
     def test_cancelled_or_failed_is_never_fine(self):
         for result in ('cancelled', 'failure'):
@@ -155,7 +205,21 @@ class Workflows(unittest.TestCase):
         self.assertIn('needs: [level, gate]', publish)
         self.assertIn("needs.level.outputs.level == 'full'", publish)
         self.assertIn("needs.gate.result == 'success'", publish)
-        self.assertNotIn('latest', (ROOT / '.github/workflows/docker.yml').read_text().split('\njobs:', 1)[1].split('cache', 1)[0])
+        for name in ('docker.yml', 'image-build.yml'):
+            self.assertNotIn('latest', (ROOT / '.github/workflows' / name).read_text().split('\njobs:', 1)[1].split('cache', 1)[0].replace('ubuntu-latest', ''))
+
+    def job(self, name):
+        return re.search(rf'\n  {name}:\n((?:    .*\n|\n)+)', self.ci)[1]
+
+    def test_the_image_is_built_once_and_handed_on(self):
+        self.assertIn('uses: ./.github/workflows/image-build.yml', self.job('build'))
+        self.assertIn("all: ${{ needs.level.outputs.images == 'true' }}", self.job('build'))
+        self.assertIn("if: needs.level.outputs.images == 'true'", self.job('images'))
+        for name in ('images', 'bridge', 'backend-e2e'):
+            self.assertIn('needs: [level, build]', self.job(name), name)
+        for name in ('docker.yml', 'dms-ocr-failure.yml', 'bridge.yml'):
+            text = (ROOT / '.github/workflows' / name).read_text()
+            self.assertNotRegex(text, r'(?m)^ +file: Dockerfile(\.worker)?$', name)
 
     def test_nightly_starts_the_ci_workflow(self):
         nightly = (ROOT / '.github/workflows/nightly.yml').read_text()

@@ -1,6 +1,7 @@
 # Three test levels (scripts/test_level.py, AGENTS.md section 3): docs, small or full from the changed files; the job
-# `test-scope (<level>)` is the single verdict. Label `full-tests` forces full. Images, bridge and the backend E2E run
-# from here (docker.yml, bridge.yml, dms-ocr-failure.yml); image tags are published only after a green full run.
+# `test-scope (<level>)` is the single verdict. Label `full-tests` forces full. A full run builds each image once
+# (image-build.yml); image suites, bridge and backend E2E test it (docker.yml, bridge.yml, dms-ocr-failure.yml). The image
+# suites run on main, tags, the bundle pull request and image changes. Image tags are published only after a green full run.
 # Publishing workflow (scripts/check-workflows.sh): write access per job only. Actions are pinned to commits.
 name: CI
 
@@ -34,6 +35,7 @@ jobs:
       level: ${{ steps.select.outputs.level }}
       e2e: ${{ steps.select.outputs.e2e }}
       specs: ${{ steps.select.outputs.specs }}
+      images: ${{ steps.select.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,17 +221,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  images:
+  build:
     needs: level
     if: needs.level.outputs.level == 'full'
-    name: Images
-    uses: ./.github/workflows/docker.yml
+    name: Image build
+    uses: ./.github/workflows/image-build.yml
+    with:
+      all: ${{ needs.level.outputs.images == 'true' }}
     permissions:
       contents: read
       packages: write
 
+  images:
+    needs: [level, build]
+    if: needs.level.outputs.images == 'true'
+    name: Images
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read
+
   bridge:
-    needs: level
+    needs: [level, build]
     if: needs.level.outputs.level == 'full'
     name: Bridge
     uses: ./.github/workflows/bridge.yml
@@ -237,7 +249,7 @@ jobs:
       contents: read
 
   backend-e2e:
-    needs: level
+    needs: [level, build]
     if: needs.level.outputs.level == 'full'
     name: Backend E2E
     uses: ./.github/workflows/dms-ocr-failure.yml
@@ -246,7 +258,7 @@ jobs:
 
   gate:
     name: test-scope (${{ needs.level.outputs.level || 'unknown' }})
-    needs: [level, docs, pwa, pwa-e2e, backend, render-arm64, images, bridge, backend-e2e]
+    needs: [level, docs, pwa, pwa-e2e, backend, render-arm64, build, images, bridge, backend-e2e]
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -15,6 +15,9 @@
 #   LH_SMOKE_NEWEST=1    takeover aktualisiert ohne --image, also auf den neuesten Tag der Registry (IMAGE muss dieser sein)
 #   LH_SMOKE_DB_NODE     zweiter Swarm-Knoten (Hostname), auf den move-db.sh die Datenbank umzieht (scripts/e2e-swarm-cluster.sh)
 #   LH_SMOKE_MONITOR     update monitor per replica outside the failed-rollout cases (15s; production 60s)
+#   LH_SMOKE_PART        mode 1 only: one part of the run, so that CI can run them side by side; empty = everything.
+#                        update (settings, backup, update, failed rollouts), rollback (update.sh --rollback),
+#                        db (backup service, memory limit, PostgreSQL upgrade, move of the database)
 #   LH_SMOKE_STEP_TIMEOUT  Zeitlimit in Sekunden je Skriptaufruf (900; braucht `timeout`).
 # Braucht: docker, curl, openssl, git. Bricht ab, wenn es den Stack oder seine Secrets schon gibt, statt etwas zu überschreiben.
 # shellcheck disable=SC2015  # ok/fail geben immer 0 zurück, A && ok || fail ist hier eindeutig
@@ -30,6 +33,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$MODE" in 1|takeover|3) ;; *) echo "--mode 1, takeover oder 3" >&2; exit 64 ;; esac
+PART="${LH_SMOKE_PART:-all}"
+case "$PART" in all|update|rollback|db) ;; *) echo "LH_SMOKE_PART: update, rollback or db" >&2; exit 64 ;; esac
 PORT="${LH_SMOKE_PORT:-18480}"
 STACK="${LH_SMOKE_STACK:-lhsmoke$$}"
 SHORT_MONITOR="${LH_SMOKE_MONITOR:-15s}"
@@ -337,8 +342,24 @@ check_restored() { # erwartetes Image
 }
 
 # ---------------------------------------------------------------- Swarm: neue Installation, Update, Rollback
+# Every part starts from its own fresh installation; without LH_SMOKE_PART one installation goes through all of them.
 smoke_swarm() {
-  local envf="$D/.env" f image2 broken setup_env=() setup_args
+  case "$PART" in
+    all) swarm_setup; swarm_update; swarm_rollback; swarm_db ;;
+    update) swarm_setup; swarm_update ;;
+    rollback) swarm_setup; swarm_rollback ;;
+    db) swarm_setup; swarm_db ;;
+  esac
+}
+
+swarm_db() {
+  # the database steps need the test data; `update` has created it in a run of all parts
+  [ "$PART" = all ] || smoke_backup_service
+  smoke_db_operations
+}
+
+swarm_setup() {
+  local envf="$D/.env" f setup_env=() setup_args
   export_deploy "$D"
   [ -x "$D/deploy/swarm/setup.sh" ] && [ ! -e "$D/backend" ] && ok "Deploy-Inhalt ohne Quellcode, Skripte ausführbar" || fail "Deploy-Inhalt"
   update_monitor "$SHORT_MONITOR"
@@ -360,7 +381,10 @@ smoke_swarm() {
   done
   grep -q '^OBJECT_STORE=fs$' "$envf" && ok "OBJECT_STORE=fs für neue Installation" || fail "OBJECT_STORE=fs fehlt"
   svc_env backend | match '^SECRET_KEY=' && fail "SECRET_KEY als Klartext in der Dienst-Umgebung" || ok "SECRET_KEY nur als Secret-Datei"
+}
 
+swarm_update() {
+  local image2 broken
   say "== Einstellungen"
   run "settings.sh --check" "$D/deploy/swarm/settings.sh" --check
   grep -q '0 Fehler, 0 Warnungen' "$W/last.log" && ok "frische Einrichtung: 0 Fehler, 0 Warnungen" || { fail "settings.sh --check warnt"; show "$W/last.log"; }
@@ -425,6 +449,10 @@ smoke_swarm() {
   run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
 
+}
+
+swarm_rollback() {
+  local image2
   say "== update.sh --rollback"
   image2="${IMAGE%:*}:vorwaerts$$"
   copy_image "$IMAGE" "$image2"; copy_image "$IMAGE-worker" "$image2-worker"
@@ -460,8 +488,6 @@ OLD
   docker service logs "${STACK}_worker" 2>&1 | match 'does not know job kind webhook.deliver' && ok "Worker der Vorversion läuft ohne webhook.deliver" || fail "Worker-Log ohne Hinweis"
   run "update.sh --image $IMAGE" "$D/deploy/swarm/update.sh" --image "$IMAGE" --yes
   check_stack "$IMAGE"
-
-  smoke_db_operations
 }
 
 # ---------------------------------------------------------------- Swarm: Bestand der alten Skripte übernehmen
@@ -565,4 +591,4 @@ case "$MODE" in
 esac
 
 if [ "$fails" != 0 ]; then diag; say "$fails Fehler"; exit 1; fi
-say "alles grün (Betriebsart $MODE, $IMAGE)"
+say "alles grün (Betriebsart $MODE, Teil $PART, $IMAGE)"

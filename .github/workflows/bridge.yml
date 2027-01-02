@@ -77,25 +77,23 @@ jobs:
       - name: Lizenzen, Quellenhinweis und SBOM im Image, Compose-Beispiel (WP-BR4)
         timeout-minutes: 10
         run: scripts/bridge-image-smoke.sh
-      - name: Hub-Binary bauen (Stufe build des Backend-Images)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.e2e
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          file: Dockerfile
-          target: build
-          platforms: ${{ matrix.platform }}
-          load: true
-          tags: labhub-hub-build:e2e
-          cache-from: type=gha,scope=backend-${{ matrix.pair }}
+          name: image-backend-${{ matrix.pair }}
+          path: ${{ runner.temp }}/image
+      - name: Take the hub binary out of the backend image built once for this run
+        if: matrix.e2e
+        run: |
+          set -o pipefail
+          zstd -dc "$RUNNER_TEMP/image/backend.tar.zst" | docker load
+          id=$(docker create labhub-ci:smoke)
+          docker cp "$id:/usr/local/bin/lab-hub" "$RUNNER_TEMP/App"
+          docker rm "$id" > /dev/null
       - name: E2E Hub + Bridge-Container + test-Gerät und eSCL-Attrappe
         if: matrix.e2e
         timeout-minutes: 20
-        run: |
-          id=$(docker create labhub-hub-build:e2e)
-          docker cp "$id:/src/.build/release/App" "$RUNNER_TEMP/App"
-          docker rm "$id" > /dev/null
-          E2E_APP_BIN="$RUNNER_TEMP/App" scripts/e2e-scan-bridge-sane.sh
+        run: E2E_APP_BIN="$RUNNER_TEMP/App" scripts/e2e-scan-bridge-sane.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.e2e
         with:
