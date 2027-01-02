@@ -162,6 +162,9 @@
 		<button type="button" class="tool" disabled={history.length === 0} onclick={undo} data-testid="markup-undo">
 			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg>{labels.undo}
 		</button>
+		{#if markup.crop}
+			<button type="button" class="tool" onclick={() => change({ ...markup, crop: null }, '')} data-testid="markup-whole">{labels.whole}</button>
+		{/if}
 	</div>
 
 	<div class="stage">
@@ -205,9 +208,6 @@
 			{/each}
 		{/if}
 	</div>
-	{#if markup.crop}
-		<button type="button" class="tool whole" onclick={() => change({ ...markup, crop: null }, '')} data-testid="markup-whole">{labels.whole}</button>
-	{/if}
 	<p id="image-markup-help" class="help">{labels.keyboardHelp}</p>
 	<p class="said" role="status">{said}</p>
 </div>
@@ -303,9 +303,6 @@
 		border-radius: 50%;
 		background: radial-gradient(circle, #111 0 7px, #fff 7.5px 10px, transparent 10.5px);
 		touch-action: none;
-	}
-	.whole {
-		margin-top: 0.75rem;
 	}
 	.help {
 		margin-top: 0.75rem;

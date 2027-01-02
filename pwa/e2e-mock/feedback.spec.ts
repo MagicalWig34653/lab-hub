@@ -516,6 +516,8 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet'
 			await page.getByTestId('feedback-message').fill('Noch eine');
 			await page.getByTestId('feedback-send').click();
 			await expect(page.getByTestId('feedback-picture-missing')).toBeVisible();
+			await expect(page.getByTestId('feedback-reference')).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Rückmeldung geben' })).toBeInViewport({ ratio: 1 });
 			await shot('4b-picture-missing');
 			await page.getByTestId('feedback-cancel').click();
 			await mock(page, { connected: false, project: null, trouble: null });
@@ -540,6 +542,12 @@ for (const [name, size] of [['desktop', { width: 1280, height: 800 }], ['tablet'
 			await drag(page, page.getByTestId('markup-surface'), [0.2, 0.15], [0.85, 0.6]);
 			await expect(page.getByTestId('markup-cut')).toBeVisible();
 			await expect(page.getByTestId('markup-corner-se')).toBeVisible();
+			// nothing disappears behind the bar with the button
+			const bar = (await page.getByTestId('feedback-edit-footer').boundingBox())!.y;
+			for (const part of [page.getByTestId('markup-whole'), page.getByTestId('markup-surface'), page.locator('#image-markup-help')]) {
+				const box = await part.boundingBox();
+				if (box) expect(box.y + box.height).toBeLessThanOrEqual(bar);
+			}
 			await expectFitsAndAccessible(page);
 			await shot('3b-cutting');
 			await page.evaluate(() => {

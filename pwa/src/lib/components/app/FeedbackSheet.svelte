@@ -156,14 +156,14 @@
 	{:else if step === 'edit' && feedback.source}
 		<ErrorBanner message={error} />
 		<ImageMarkup picture={feedback.source} bind:markup={marking} {labels} />
-		<div class="bg-card sticky -bottom-4 mt-4 flex justify-end border-t py-3 sm:-bottom-6">
+		<div class="bg-card sticky -bottom-4 mt-4 flex justify-end border-t py-3 sm:-bottom-6" data-testid="feedback-edit-footer">
 			<Button type="button" disabled={busy} onclick={apply} data-testid="feedback-apply">{t('feedback.apply')}</Button>
 		</div>
 	{:else}
 		<!-- the bar at the bottom must not cover what has the focus -->
 		<form class="space-y-5 [&_:is(button,input,textarea)]:scroll-mb-28" novalidate onsubmit={send}>
 			{#if pictureMissing}
-				<div id="feedback-picture-missing" tabindex="-1" role="status" aria-atomic="true" class="scroll-mt-4 text-sm outline-none" data-testid="feedback-picture-missing">
+				<div id="feedback-picture-missing" tabindex="-1" role="status" aria-atomic="true" class="scroll-mt-20 text-sm outline-none" data-testid="feedback-picture-missing">
 					<p class="font-semibold">{t('feedback.pictureMissingTitle')}</p>
 					<p>{t('feedback.pictureMissingText')}</p>
 					{#if reference}<p class="text-muted-foreground text-xs break-words" data-testid="feedback-reference">{t('error.reference', { id: reference })}</p>{/if}
