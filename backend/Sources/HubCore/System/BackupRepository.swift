@@ -214,10 +214,10 @@ struct BackupRetentionPreview: Content {
 }
 
 func registerBackupRepositoryRoutes(_ system: any RoutesBuilder) {
-    system.post("repository") { req async throws -> BackupRepositoryPassword in
+    system.post("repository") { req async throws -> Response in
         guard let box = req.application.backupSecretBox else { throw HubError.invalid("secret", "secret_key_missing") }
         let actor = try req.requireAuth().user.id
-        return try await req.db(.psql).transaction { tx in
+        let shown = try await req.db(.psql).transaction { tx -> BackupRepositoryPassword in
             let db = try sql(tx)
             let settings = try await BackupSettings.load(db, forUpdate: true)
             guard !settings.repositoryConfirmed else { throw HubError(.conflict, "backup_repository_active") }
@@ -232,6 +232,9 @@ func registerBackupRepositoryRoutes(_ system: any RoutesBuilder) {
             try await AuditLog.record(AuditEvent(action: "backup.repository.create", actor: actor, subjectType: "backup", requestID: req.requestId), on: db)
             return BackupRepositoryPassword(password: password)
         }
+        let response = try await shown.encodeResponse(for: req)
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return response
     }
     system.post("repository", "confirm") { req async throws -> BackupSettingsResponse in
         guard let box = req.application.backupSecretBox else { throw HubError.invalid("secret", "secret_key_missing") }

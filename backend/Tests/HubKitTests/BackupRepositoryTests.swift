@@ -172,6 +172,8 @@ final class BackupRepositoryTests: AuthTestCase, @unchecked Sendable {
         let created = try await api(.POST, "/repository")
         let password = try XCTUnwrap(created.json["password"] as? String, "\(created.json)")
         XCTAssertGreaterThanOrEqual(password.count, 32)
+        let response = try await call(app1, .POST, "api/v1/system/backup/repository", token: try await operatorToken())
+        XCTAssertEqual(response.headers.first(name: .cacheControl), "no-store", "the password is not kept by any cache")
         let wrong = try await api(.POST, "/repository/confirm", ["password": password + "x"])
         XCTAssertNotEqual(wrong.status, .ok)
         var now = try await api(.GET, "/settings")
