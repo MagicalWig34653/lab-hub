@@ -152,7 +152,8 @@ test('a typed sender or kind becomes a filter with one click, and the filter of 
 	await seed(request, { title: 'Vertrag', extraction: { kind: 'contract' } });
 	await page.goto('/dms');
 	await page.getByTestId('dms-search').fill('stadtw');
-	await page.getByTestId('dms-suggest-filter').filter({ hasText: 'Stadtwerke Beispiel' }).click();
+	await expect(page.getByTestId('dms-suggest-filter')).toHaveText(['Filtern nach Absender: Stadtwerke Beispiel']);
+	await page.getByTestId('dms-suggest-filter').click();
 	await expect(page).toHaveURL(/corr=/);
 	await expect(page).not.toHaveURL(/q=/);
 	await expect(page.getByTestId('dms-row')).toHaveCount(1);

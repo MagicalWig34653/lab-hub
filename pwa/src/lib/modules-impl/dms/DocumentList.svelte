@@ -764,7 +764,7 @@
 	{/if}
 	{#each suggestions as s (s.key + s.value)}
 		<Button type="button" variant="outline" size="sm" class="min-h-11 sm:min-h-8" onclick={() => changeAddress({ q: null, [s.key]: [...params.getAll(s.key), s.value] })} data-testid="dms-suggest-filter">
-			{tx(s.key === 'corr' ? 'dms.all.col.sender' : s.key === 'art' ? 'dms.all.col.kind' : 'dms.all.col.tags')}: {s.text}
+			{tx('dms.all.suggest', { what: tx(s.key === 'corr' ? 'dms.all.col.sender' : s.key === 'art' ? 'dms.all.col.kind' : 'dms.all.col.tags'), value: s.text })}
 		</Button>
 	{/each}
 	{#if editing}

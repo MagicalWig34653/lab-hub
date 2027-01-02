@@ -18,7 +18,7 @@ export const dmsManifest: ModuleManifest = {
 		de: {
 			'nav.dms': 'docs',
 			'nav.dms.about': 'Dokumente ablegen, durchsuchen und wiederfinden. Im Menü unter „docs“.',
-			'dms.noPermission': 'Für die Dokumente fehlt die Berechtigung.',
+			'dms.noPermission': 'Für die Dokumente fehlt die Berechtigung. Wer die Firma verwaltet, kann sie dir geben.',
 
 			'dms.upload.title': 'Hochladen',
 			'dms.upload.hint': 'Dateien hierher ziehen oder auswählen (PDF, PNG, JPEG, TIFF, WebP).',
@@ -107,7 +107,7 @@ export const dmsManifest: ModuleManifest = {
 		en: {
 			'nav.dms': 'docs',
 			'nav.dms.about': 'Store documents, search them and find them again. In the menu under “docs”.',
-			'dms.noPermission': 'You lack the permission to view documents.',
+			'dms.noPermission': 'You lack the permission to view documents. Whoever manages the company can grant it.',
 
 			'dms.upload.title': 'Upload',
 			'dms.upload.hint': 'Drop files here or choose them (PDF, PNG, JPEG, TIFF, WebP).',
