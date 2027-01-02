@@ -273,7 +273,7 @@ enum DMSDownload {
             (CharacterSet.controlCharacters.contains(s) || "/\\:*?\"<>|".unicodeScalars.contains(s)) ? "_" : Character(s)
         }.map(String.init).joined().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         if name.isEmpty { name = "dokument" }
-        name = String(name.prefix(120)) + "." + ext
+        name = name.prefixScalars(120) + "." + ext
         let ascii = String(name.unicodeScalars.map { $0.isASCII && $0 != "%" ? Character($0) : "_" })
         let encoded = name.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_~")) ?? "dokument"
         return "\(inline ? "inline" : "attachment"); filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)"

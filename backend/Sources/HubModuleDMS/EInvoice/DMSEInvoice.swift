@@ -10,7 +10,7 @@ import HubCore
 //   Nobody can upload such a file as a derivative, so what is found here always came out of the original.
 
 struct DMSEInvoiceDifference: Content, Sendable, Equatable {
-    /// `invoice_number`, `date`, `due_date`, `amount_gross` or `iban`.
+    /// `invoice_number`, `date`, `due_date`, `amount_gross`, `amount` (to be paid) or `iban`.
     let field: String
     let invoice: String
     /// What the page of the PDF says instead; missing when nothing comparable was found there.
@@ -159,9 +159,14 @@ enum DMSEInvoice {
             let joined = text.replacingOccurrences(of: "(?<=[0-9])[ \u{00A0}\u{202F}](?=[0-9]{3}(?![0-9]))", with: "", options: .regularExpression) as NSString
             let amounts = Set([ns, joined].flatMap { t in ExtractionParsers.amounts(t, range: NSRange(location: 0, length: t.length)).map(\.value) })
             if !amounts.isEmpty, !amounts.contains(gross) { differs(.amountGross, v.gross ?? gross, evenIfAbsent: true) }
+            // What is to be paid, if it is not the total; nothing to pay needs no line on the page.
+            if let payable = v.payable, payable != v.gross, payable != "0.00", !amounts.isEmpty, !amounts.contains(payable.hasPrefix("-") ? String(payable.dropFirst()) : payable) {
+                out.append(.init(field: FactType.amount.rawValue, invoice: payable, pdf: nil))
+            }
         }
+        // Every account in the data has to be on the page: the one to pay to could be any of them.
         let ibans = ExtractionParsers.ibans(ns).map(\.value), own = v.payments.compactMap(\.iban).map(ExtractionParsers.compact)
-        if let first = own.first, let shown = ibans.first, Set(own).isDisjoint(with: ibans) { out.append(.init(field: FactType.iban.rawValue, invoice: first, pdf: shown)) }
+        if let shown = ibans.first, let hidden = own.first(where: { !ibans.contains($0) }) { out.append(.init(field: FactType.iban.rawValue, invoice: hidden, pdf: shown)) }
         return out
     }
 

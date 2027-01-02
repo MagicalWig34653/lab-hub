@@ -5346,7 +5346,7 @@ export interface components {
             compared: boolean;
             differences: {
                 /** @enum {string} */
-                field: "invoice_number" | "date" | "due_date" | "amount_gross" | "iban";
+                field: "invoice_number" | "date" | "due_date" | "amount_gross" | "amount" | "iban";
                 invoice: string;
                 pdf?: string;
             }[];

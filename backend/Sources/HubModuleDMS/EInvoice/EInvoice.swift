@@ -109,9 +109,16 @@ enum EInvoiceReader {
             let kind = recognized(root)
             throw .notAnInvoice(code: kind.code, name: kind.name)
         }
+        guard !hasTooManyEntries(file.invoice) else { throw .unsafe }
         // The right root element around nothing: neither who, when nor how much.
         if file.invoice.number == nil, file.invoice.issue_date == nil, file.invoice.gross == nil { throw .notAnInvoice(code: "empty_invoice", name: "Rechnung ohne Nummer, Datum und Betrag") }
         return file
+    }
+
+    /// Far above what real invoices carry; every entry costs memory in each answer and on the page.
+    private static func hasTooManyEntries(_ v: EInvoice) -> Bool {
+        v.lines.count > 10_000 || v.payments.count > 100 || v.taxes.count > 100 || v.attachments.count > 200 || v.notes.count > 200
+            || v.payment_terms.count > 100 || v.references.count > 500 || v.allowances.count > 500
     }
 
     private static func isWebPage(_ data: Data) -> Bool {
@@ -139,7 +146,8 @@ enum EInvoiceReader {
 
     static func text(_ e: SafeXMLElement?, max: Int = 2_000) -> String? {
         guard let t = e?.text.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
-        return t.count > max ? t.prefixScalars(max) + " …" : t
+        // Code points, not characters: combining marks would make one character of any length.
+        return t.unicodeScalars.count > max ? t.prefixScalars(max) + " …" : t
     }
 
     /// `1234.5` -> `1234.50`; more than two decimals stay as far as they say something. Anything that is no plain decimal is no value.

@@ -80,6 +80,13 @@ final class DMSImportRunner: @unchecked Sendable {
         if importing, maxASN > 0 { try await raiseCounter(maxASN) }
     }
 
+    /// XML is only taken in as a harmless invoice, like on every other way in.
+    private static func isInvoiceXML(_ file: LocalFile) -> Bool {
+        guard let size = try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int, size <= EInvoiceReader.maxBytes,
+              let data = FileManager.default.contents(atPath: file.url.path) else { return false }
+        return (try? EInvoiceReader.read(data)) != nil
+    }
+
     private func raiseCounter(_ value: Int64) async throws {
         _ = try await dmsTransaction(db) { _, t in
             try await CounterService(t, auditHook: AuditLogCounterHook()).ensureAtLeast(tenant: self.tenant, key: DMSDocuments.asnKey, value: value, reason: "paperless_import", on: t)
@@ -310,7 +317,7 @@ final class DMSImportRunner: @unchecked Sendable {
         catch let e as ImportError where e.code == "file_too_large" { try await finding("file_too_large", ref); count("documents_skipped"); return }
         guard let original else { try await finding("file_missing", ref); count("documents_skipped"); return }
         defer { original.discard() }
-        guard let kind = DMSFileKind.sniff(original.head()) else { try await finding("unsupported_type", ref); count("documents_skipped"); return }
+        guard let kind = DMSFileKind.sniff(original.head()), kind != .xml || Self.isInvoiceXML(original) else { try await finding("unsupported_type", ref); count("documents_skipped"); return }
         switch PL.checksumMatches(doc.checksum, original) {
         case false?: try await finding("checksum_mismatch", ref); count("documents_skipped"); return
         case nil: try await finding("file_without_checksum", ref); count("files_without_checksum")

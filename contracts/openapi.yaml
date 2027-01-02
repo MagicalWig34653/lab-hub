@@ -7592,7 +7592,7 @@ components:
             type: object
             required: [field, invoice]
             properties:
-              field: { type: string, enum: [invoice_number, date, due_date, amount_gross, iban] }
+              field: { type: string, enum: [invoice_number, date, due_date, amount_gross, amount, iban] }
               invoice: { type: string }
               pdf: { type: string }
         invoice: { $ref: "#/components/schemas/DmsEInvoiceContent" }

@@ -16,8 +16,8 @@ const SYMBOLS: Record<string, string> = { KGM: 'kg', GRM: 'g', TNE: 't', LTR: 'l
 /** Unit in plain words; an unknown code is the supplier's own text and stays. */
 export function unitText(code: string | undefined, t: (key: string) => string): string {
 	if (!code) return '';
-	if (code in UNITS) return t(`dms.einvoice.unit.${UNITS[code]}`);
-	return SYMBOLS[code] ?? code;
+	if (Object.hasOwn(UNITS, code)) return t(`dms.einvoice.unit.${UNITS[code]}`);
+	return Object.hasOwn(SYMBOLS, code) ? SYMBOLS[code] : code;
 }
 
 /** Tax category without a rate of its own, e.g. reverse charge; `null` for the ordinary rate. */
