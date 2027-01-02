@@ -277,10 +277,10 @@ final class DMSOverviewTests: DMSSourceTestBase {
         let r = try await get(w, "/stats?today=2026-11-08")
         XCTAssertEqual(r.status, .ok, "\(r.json)")
         // queued: q1 (hashed), q2 (failed_retryable); fehlgeschlagen: fail (trashed zählt nicht); Vorschläge: q1, done; überfällig: old (Vertrag und Papierkorb nicht); neu: q1, q2, done, fail, fresh (nicht old/contract, nicht Papierkorb)
-        XCTAssertEqual(r.json as NSDictionary, ["queued": 2, "failed": 1, "open_suggestions": 2, "overdue": 1, "new_last_7_days": 5] as NSDictionary)
+        XCTAssertEqual(r.json as NSDictionary, ["queued": 2, "failed": 1, "open_suggestions": 2, "overdue": 1, "new_last_7_days": 5, "inbox": 7, "due": 1] as NSDictionary)
         try await aEq((try await get(w, "/stats?today=2027-01-01")).json["overdue"] as? Int, 2)
         let b = try await call(app1, .GET, "api/v1/tenants/\(tb)/dms/stats", token: carol.token)
-        XCTAssertEqual(b.json as NSDictionary, ["queued": 1, "failed": 0, "open_suggestions": 0, "overdue": 0, "new_last_7_days": 1] as NSDictionary, "nur Mandant B")
+        XCTAssertEqual(b.json as NSDictionary, ["queued": 1, "failed": 0, "open_suggestions": 0, "overdue": 0, "new_last_7_days": 1, "inbox": 1, "due": 0] as NSDictionary, "nur Mandant B")
         // Rechte wie dms.document.read, zwei Instanzen gleiches Ergebnis
         let tax = try await addUser("tax_advisor", handle: "tax", tenant: w.tenantA, by: w.alice)
         let viewer = try await addUser("customer_viewer", handle: "view", tenant: w.tenantA, by: w.alice)

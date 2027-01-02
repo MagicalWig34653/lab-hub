@@ -77,7 +77,7 @@ final class MCPTests: DMSTestBase {
         let read = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read"]).token
         let suggest = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.suggest"]).token
         let both = try await makeToken(w.alice, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"]
+        let readTools = ["dms_get_document", "dms_get_document_text", "dms_list_due", "dms_list_filings", "dms_list_folders", "dms_list_inbox", "dms_list_suggestions", "dms_search"]
         try await XCTAssertEqualAsync(try await names(read), readTools)
         try await XCTAssertEqualAsync(try await names(suggest), ["dms_suggest"])
         try await XCTAssertEqualAsync(try await names(both), (readTools + ["dms_suggest"]).sorted())
@@ -138,7 +138,7 @@ final class MCPTests: DMSTestBase {
                         \(bind: state), CASE WHEN \(bind: state) = 'open' THEN NULL ELSE now() END)
                 """).run()
         }
-        let inbox = try await tool(token, "dms_list_inbox")
+        let inbox = try await tool(token, "dms_list_suggestions")
         XCTAssertFalse(inbox.error, "\(inbox.value)")
         let open = inbox.value["items"] as? [[String: Any]] ?? []
         XCTAssertEqual(open.count, 1)
@@ -168,7 +168,7 @@ final class MCPTests: DMSTestBase {
         let suggestionID = made.value["id"] as! String
 
         // im Klärstapel sichtbar, in der Oberfläche (Sitzungsroute) auch
-        let inbox = try await tool(token, "dms_list_inbox")
+        let inbox = try await tool(token, "dms_list_suggestions")
         XCTAssertEqual((inbox.value["items"] as? [[String: Any]])?.compactMap { $0["id"] as? String }, [suggestionID])
         XCTAssertEqual((inbox.value["items"] as? [[String: Any]])?.first?["source"] as? String, "ai")
         let ui = try await call(app1, .GET, base(w.tenantA) + "/suggestions", token: w.alice.token)
@@ -275,7 +275,7 @@ final class MCPTests: DMSTestBase {
         XCTAssertFalse(note.error, "\(note.value)")
         let again = try await tool(token, "dms_suggest", ["document_id": d.id, "kind": "amount", "value": ["field": "betrag", "amount": "119.00"], "reason": "noch einmal"])
         XCTAssertEqual(again.value["id"] as? String, amount.value["id"] as? String)
-        let inbox = try await tool(token, "dms_list_inbox", ["kind": "amount"])
+        let inbox = try await tool(token, "dms_list_suggestions", ["kind": "amount"])
         XCTAssertEqual((inbox.value["items"] as? [[String: Any]])?.count, 1)
 
         // vor der Annahme ändert sich nichts
@@ -413,7 +413,7 @@ final class MCPTests: DMSTestBase {
         // ein Steuerberater sieht `dms_suggest` gar nicht erst (Recht fehlt), die Lesewerkzeuge schon
         let advisor = try await addUser("tax_advisor", handle: "berta", tenant: w.tenantA, by: w.alice)
         let advisorToken = try await makeToken(advisor, tenant: w.tenantA, scopes: ["dms.read", "dms.suggest"]).token
-        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_folders", "dms_list_inbox", "dms_search"])
+        try await XCTAssertEqualAsync(try await names(advisorToken), ["dms_get_document", "dms_get_document_text", "dms_list_due", "dms_list_filings", "dms_list_folders", "dms_list_inbox", "dms_list_suggestions", "dms_search"])
     }
 
     func testAKMCP3_everyCallIsLoggedWithoutContent() async throws {

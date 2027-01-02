@@ -31,8 +31,9 @@ COPY legal/npm-texts /tmp/npm-texts
 RUN node /tmp/collect-licenses.mjs --resolved /tmp/Package.resolved --checkouts /tmp/checkouts --npm /src/pwa --texts /tmp/npm-texts --out /tmp/THIRD-PARTY-LICENSES.txt
 
 FROM ubuntu:22.04
+# qpdf: unlocks password protected PDFs for the inbox (card E6DED770), password via stdin only.
 # openssh-client: `backup-upload` copies backups by SFTP. Its askpass script is in the image because /tmp is mounted noexec.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libcurl4 openssh-client tzdata && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libcurl4 openssh-client qpdf tzdata && rm -rf /var/lib/apt/lists/* \
  && printf '#!/bin/sh\nprintf "%%s\\n" "$LH_SSH_SECRET"\n' > /usr/local/bin/labhub-askpass && chmod 0755 /usr/local/bin/labhub-askpass \
  && useradd --system --uid 10001 --create-home labhub \
  && install -d -o labhub -g labhub -m 0750 /var/lib/lab-hub/objects

@@ -205,7 +205,7 @@ test('real backend: sender data and customer through the interface, then an invo
 	expect(rule.status, JSON.stringify(rule.body)).toBe(201);
 	await page.goto('/dms');
 	await page.getByTestId('dms-file-input').setInputFiles({ name: 'lieferschein.pdf', mimeType: 'application/pdf', buffer: textPdf(['Lieferschein Musterware', 'USt-IdNr. DE 987 654 321']) });
-	const inbox = async () => JSON.stringify((await mcp('dms_list_inbox', {})).structuredContent);
+	const inbox = async () => JSON.stringify((await mcp('dms_list_suggestions', {})).structuredContent);
 	await expect.poll(inbox, { timeout: 60_000 }).toContain('DE987654321');
 	await page.goto('/dms/review');
 	await expect(page.getByTestId('review-list')).toContainText('DE987654321');

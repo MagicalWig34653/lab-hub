@@ -105,10 +105,34 @@ enum DMSMCP {
                 inbox: try await DMSFolders.inboxCount(tenant: ctx.tenant, on: s),
                 automatic_folders: try await DMSAutoFolders.list(tenant: ctx.tenant, user: ctx.user, on: s).map { MCPAutoFolderItem(id: $0.id, name: $0.name, filter: $0.filter, group_by: $0.group_by) }))
         },
-        MCPTool(name: "dms_list_inbox", title: "List the clarification queue",
-                description: "The clarification queue (Klärstapel): open proposals for documents (tag, correspondent, type, date, title, folder, path, amount, note) with reason, confidence and source (rule, contact_match, extraction, ai).",
+        MCPTool(name: "dms_list_inbox", title: "List the inbox",
+                description: "Documents without a folder, one bundled proposal each (folder, type, sender, date) with the reason in plain words, other possible folders, open questions, duplicate hint, read error, and stacks of the same sender. Only a person files them; propose changes with dms_suggest.",
+                scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string"}}}
+                """) { ctx, a in
+            try a.only(["limit", "cursor"])
+            return try mcpResult(try await DMSInbox.list(tenant: ctx.tenant, user: ctx.user, page: try page(a), withSources: ctx.permissions.contains("dms.source.read"), on: ctx.db))
+        },
+        MCPTool(name: "dms_list_due", title: "List due dates",
+                description: "Documents with a due date, soonest first: open ones, or with done=true the ticked off ones. To tick one off, propose it with dms_suggest (kind done).",
+                scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{"done":{"type":"boolean","default":false},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string"}}}
+                """) { ctx, a in
+            try a.only(["done", "limit", "cursor"])
+            return try mcpResult(try await DMSDue.list(tenant: ctx.tenant, done: try a.bool("done") ?? false, page: try page(a), on: ctx.db))
+        },
+        MCPTool(name: "dms_list_filings", title: "List what was filed",
+                description: "The history of filings, newest first, with the documents and folders; undone ones carry undone_at. Taking one back is done by a person.",
+                scope: readScope, permission: "dms.document.read", readOnly: true, inputSchema: """
+                {"type":"object","additionalProperties":false,"properties":{"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string"}}}
+                """) { ctx, a in
+            try a.only(["limit", "cursor"])
+            return try mcpResult(try await DMSFiling.history(tenant: ctx.tenant, page: try page(a), on: ctx.db))
+        },
+        MCPTool(name: "dms_list_suggestions", title: "List open proposals",
+                description: "Open proposals for documents (tag, correspondent, type, date, title, folder, path, amount, note) with reason, confidence and source (rule, contact_match, extraction, ai).",
                 scope: readScope, permission: "dms.suggestion.read", readOnly: true, inputSchema: """
-                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["correspondent","type","tag","date","title","folder","path","amount","note"]},
+                {"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["correspondent","type","tag","date","title","folder","path","amount","note","done"]},
                 "document_id":{"type":"string","format":"uuid"},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string"}}}
                 """) { ctx, a in
             try a.only(["kind", "document_id", "limit", "cursor"])
@@ -122,11 +146,11 @@ enum DMSMCP {
         },
         MCPTool(name: "dms_suggest", title: "Propose a change for a document",
                 description: "Adds a proposal to the clarification queue (source \"ai\"). It changes nothing until a person confirms it in LAB hub. "
-                    + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, folder {folder_id, from dms_list_folders}, date {doc_date: YYYY-MM-DD}, title {title}, amount {field: code of a decimal custom field, amount: \"123.45\"}, note {body: text up to 2000 characters}. "
+                    + "value by kind: tag {tag_id}, correspondent {contact_id}, type {document_type_id}, folder {folder_id, from dms_list_folders}, date {doc_date: YYYY-MM-DD}, title {title}, amount {field: code of a decimal custom field, amount: \"123.45\"}, note {body: text up to 2000 characters}, done {done: \"true\"} (tick off the due date). "
                     + "Use ids from the hub; proposing the same value twice returns the existing proposal.",
                 scope: suggestScope, permission: "dms.document.update", readOnly: false, proposesOnly: true, inputSchema: """
                 {"type":"object","additionalProperties":false,"required":["document_id","kind","value","reason"],"properties":{
-                "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","folder","amount","note"]},
+                "document_id":{"type":"string","format":"uuid"},"kind":{"type":"string","enum":["correspondent","type","tag","date","title","folder","amount","note","done"]},
                 "value":{"type":"object","additionalProperties":{"type":"string"},"maxProperties":2},
                 "reason":{"type":"string","minLength":1,"maxLength":400,"description":"Why, in one or two sentences; shown to the person who decides."},
                 "confidence":{"type":"number","minimum":0,"maximum":1,"default":0.5}}}
@@ -183,7 +207,7 @@ extension DMSSuggestions {
                          on db: any Database) async throws -> DMSSuggestionOut {
         // People see folders only; storage paths stay import data (card 02AB965A).
         guard kinds.contains(kind), kind != "path" else { throw DMSError.invalid("kind") }
-        let keys = ["correspondent": "contact_id", "type": "document_type_id", "folder": "folder_id", "tag": "tag_id", "date": "doc_date", "title": "title", "note": "body"]
+        let keys = ["correspondent": "contact_id", "type": "document_type_id", "folder": "folder_id", "tag": "tag_id", "date": "doc_date", "title": "title", "note": "body", "done": "done"]
         let twoKeys = kind == "amount"
         guard twoKeys ? (value.count == 2 && value["field"] != nil && value["amount"] != nil) : (keys[kind].map { value.count == 1 && value[$0] != nil } ?? false) else { throw DMSError.invalid("value") }
         let key = twoKeys ? "amount" : (keys[kind] ?? "body"), raw = value[key] ?? ""
@@ -195,6 +219,8 @@ extension DMSSuggestions {
             switch kind {
             case "date": stored[key] = try DMSError.date(raw, "value")
             case "title": stored[key] = try DMSError.title(raw, "value")
+            case "done":
+                guard raw == "true" else { throw DMSError.invalid("value") }
             case "note":
                 guard noteBody(raw) else { throw DMSError.invalid("value", "invalid_note") }
             case "amount":

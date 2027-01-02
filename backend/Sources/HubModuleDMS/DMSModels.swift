@@ -45,6 +45,8 @@ struct DMSDocumentOut: Content, Sendable {
     let open_suggestions: Int
     /// WP-PA4: Miniatur (Rolle `thumbnail`) vorhanden.
     let has_thumbnail: Bool
+    /// Card E6DED770: the due date was ticked off.
+    var done_at: String?
     var tag_ids: [UUID]?
     var fields: [String: DMSFieldValue]?
     var files: [DMSFileOut]?

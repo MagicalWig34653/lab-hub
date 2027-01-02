@@ -1363,6 +1363,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant}/dms/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eingang (Berechtigung dms.document.read)
+         * @description Karte E6DED770: Dokumente ohne Ordner mit einem gebuendelten, begruendeten Vorschlag je Dokument; Reihenfolge ready, check, no_folder, reading, unreadable. sources (gestoerte Quellen) nur mit dms.source.read.
+         */
+        get: operations["getDmsInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/inbox/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ablegen (Berechtigung dms.document.update)
+         * @description Abgelegt heisst geprueft. Bis 1000 Dokumente, je Dokument mit rev; use_proposals fuellt fehlende Werte aus dem Vorschlag; remember (Recht dms.rule.manage) legt je Absender eine automatische Regel an.
+         */
+        post: operations["fileDmsInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/filings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verlauf der Ablagen
+         * @description Neueste zuerst; zurueckgenommene tragen undone_at.
+         */
+        get: operations["listDmsFilings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/filings/{filing}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ablage zuruecknehmen
+         * @description Nur was seither unveraendert ist; der Rest steht in skipped. Zweites Mal: 409 filing_undone.
+         */
+        post: operations["undoDmsFiling"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Faellig
+         * @description Dokumente mit Faelligkeit (Vertraege ausgenommen), frueheste zuerst; done=true zeigt die erledigten.
+         */
+        get: operations["listDmsDue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/{document}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Faelligkeit erledigt setzen oder zuruecknehmen
+         * @description Berechtigung dms.document.update.
+         */
+        put: operations["setDmsDocumentDone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Als gesehen merken (je Person)
+         * @description Unbekannte und fremde Kennungen werden uebergangen.
+         */
+        post: operations["markDmsDocumentsSeen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant}/dms/documents/{document}/processing/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Passwort fuer eine geschuetzte PDF
+         * @description Das Passwort wird nicht gespeichert und nicht protokolliert. 409 password_not_needed, 422 wrong_password oder unreadable_file.
+         */
+        post: operations["unlockDmsDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant}/dms/settings": {
         parameters: {
             query?: never;
@@ -5009,7 +5169,7 @@ export interface components {
              * @description Stabiler maschinenlesbarer Code
              * @enum {string}
              */
-            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
+            code: "api_token_unbound" | "bad_request" | "conflict" | "contact_merged" | "cursor_expired" | "invalid_kinds" | "layout_not_exportable" | "order_not_final" | "csrf_invalid" | "document_final_immutable" | "document_link_locked" | "document_linked" | "document_not_draft" | "document_not_final" | "document_not_trashed" | "document_trashed" | "view_name_taken" | "folder_name_taken" | "folder_count_changed" | "folder_run_undone" | "forbidden" | "handle_taken" | "idempotency_in_progress" | "idempotency_key_required" | "invalid_grant" | "idempotency_key_reused" | "filing_undone" | "password_not_needed" | "pdf_tool_missing" | "ingest_not_failed" | "internal_error" | "invalid_cursor" | "invalid_limit" | "invitation_invalid" | "last_owner" | "last_passkey" | "last_operator" | "own_account" | "user_last_owner" | "account_pending" | "account_disabled" | "already_member" | "legal_hold" | "login_failed" | "method_not_allowed" | "module_disabled" | "module_required_by" | "module_requires" | "module_unavailable" | "not_found" | "sync_device_required" | "sync_snapshot_changed" | "sync_expired" | "sync_committed" | "sync_recheck_required" | "sync_blocked" | "sync_original_missing" | "number_conflict" | "passkey_invalid" | "backup_off" | "payload_too_large" | "export_too_large" | "payment_allocated" | "payment_voided" | "precondition_failed" | "recovery_session_restricted" | "render_failed" | "render_file_missing" | "render_not_started" | "render_pending" | "retention_not_expired" | "scan_bridge_offline" | "scan_command_invalid" | "scan_device_busy" | "scan_transition_invalid" | "series_in_use" | "service_unavailable" | "setup_token_invalid" | "storage_quota_exceeded" | "storage_unavailable" | "suggestion_decided" | "suggestion_stale" | "tax_period_overlap" | "tenant_required" | "too_many_requests" | "unauthorized" | "unsupported_media_type" | "upload_interrupted" | "validation_failed" | "xml_unavailable" | "finalization_confirmation_required";
             detail?: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
@@ -5181,6 +5341,11 @@ export interface components {
             source?: components["schemas"]["DmsDocumentSource"];
             /** @description WP-D9: Anzahl offener Vorschlaege */
             open_suggestions?: number;
+            /**
+             * Format: date-time
+             * @description Faelligkeit erledigt (Karte E6DED770)
+             */
+            done_at?: string;
             /** @description WP-PA4: Miniatur (Rolle thumbnail) vorhanden; Abruf ueber documents/{id}/file?role=thumbnail */
             has_thumbnail?: boolean;
             /** @description Nur in der Einzelansicht */
@@ -5261,6 +5426,193 @@ export interface components {
             overdue: number;
             /** @description Eingang in den letzten 7 Tagen (Datenbankzeit) */
             new_last_7_days: number;
+            /** @description Dokumente ohne Ordner: die eine Zahl des Eingangs */
+            inbox: number;
+            /** @description Offene Faelligkeiten bis heute */
+            due: number;
+        };
+        DmsInboxFolder: {
+            /** Format: uuid */
+            id: string;
+            path: string;
+            /** @description Grund in Alltagsworten */
+            reason: string;
+            /** @enum {string} */
+            source: "rule" | "learned" | "ai" | "mapping" | "extraction" | "contact_match";
+        };
+        DmsInboxItem: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            rev: number;
+            /** Format: date-time */
+            received_at: string;
+            /** @description von dieser Person noch nicht gesehen */
+            new: boolean;
+            /** @enum {string} */
+            group: "ready" | "check" | "no_folder" | "reading" | "unreadable";
+            /** Format: date */
+            doc_date?: string;
+            /** Format: uuid */
+            document_type_id?: string;
+            /** Format: uuid */
+            correspondent_id?: string;
+            proposal: {
+                folder?: components["schemas"]["DmsInboxFolder"];
+                type?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    reason: string;
+                };
+                correspondent?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    reason: string;
+                };
+                date?: {
+                    /** Format: date */
+                    value: string;
+                    reason: string;
+                };
+            };
+            other_folders: components["schemas"]["DmsInboxFolder"][];
+            questions: {
+                field: string;
+                text: string;
+                choices: {
+                    value: string;
+                    label: string;
+                }[];
+            }[];
+            duplicate?: {
+                /** Format: uuid */
+                document_id: string;
+                title: string;
+                reason: string;
+            };
+            error?: {
+                code: string;
+                text: string;
+                /** @enum {string} */
+                action: "password" | "retry" | "file_manually";
+            };
+        };
+        DmsInbox: {
+            total: number;
+            groups: {
+                [key: string]: number;
+            };
+            items: components["schemas"]["DmsInboxItem"][];
+            next_cursor?: string | null;
+            stacks: {
+                /** Format: uuid */
+                correspondent_id: string;
+                name: string;
+                count: number;
+                documents: {
+                    /** Format: uuid */
+                    id: string;
+                    rev: number;
+                }[];
+                folder?: components["schemas"]["DmsInboxFolder"];
+            }[];
+            sources?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                kind: "mail" | "folder";
+                /** Format: date-time */
+                since?: string;
+                reason: string;
+            }[];
+        };
+        DmsFileRequest: {
+            documents: {
+                /** Format: uuid */
+                id: string;
+                rev: number;
+                /** Format: uuid */
+                folder_id?: string | null;
+                /** Format: uuid */
+                document_type_id?: string | null;
+                /** Format: uuid */
+                correspondent_id?: string | null;
+                /** Format: date */
+                doc_date?: string | null;
+            }[];
+            /**
+             * Format: uuid
+             * @description gilt fuer alle ohne eigene Angabe
+             */
+            folder_id?: string;
+            use_proposals?: boolean;
+            remember?: boolean;
+        };
+        DmsFileOutcome: {
+            /** Format: uuid */
+            filing_id?: string;
+            filed: number;
+            results: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                status: "filed" | "conflict" | "not_found" | "trashed" | "invalid";
+                rev?: number;
+                code?: string;
+            }[];
+            /** Format: uuid */
+            rule_id?: string;
+        };
+        DmsFiling: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by?: string;
+            by_rule: boolean;
+            /** Format: uuid */
+            rule_id?: string;
+            /** Format: uuid */
+            folder_id?: string;
+            folder_path?: string;
+            documents: number;
+            items: {
+                /** Format: uuid */
+                document_id: string;
+                title: string;
+                /** Format: uuid */
+                folder_id: string;
+                folder_path?: string;
+            }[];
+            /** Format: date-time */
+            undone_at?: string;
+        };
+        DmsUndo: {
+            restored: number;
+            skipped: {
+                /** Format: uuid */
+                document_id: string;
+                /** @enum {string} */
+                code: "changed_since" | "trashed";
+            }[];
+        };
+        DmsDueItem: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: uuid */
+            folder_id?: string;
+            /** Format: date */
+            due_date: string;
+            amount?: string;
+            currency?: string;
+            overdue: boolean;
+            /** Format: date-time */
+            done_at?: string;
         };
         /** @enum {string} */
         DmsDocumentKind: "invoice" | "credit_note" | "receipt" | "contract" | "letter" | "bank_statement" | "insurance" | "tax_notice" | "reminder" | "other";
@@ -5849,7 +6201,7 @@ export interface components {
             document_id: string;
             document_title: string;
             /** @enum {string} */
-            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "folder" | "amount" | "note";
+            kind: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "folder" | "amount" | "note" | "done";
             /** @description z. B. {contact_id}, {document_type_id}, {tag_id}, {doc_date}, {title}, {storage_path_id}, {folder_id} */
             value: {
                 [key: string]: string;
@@ -10309,6 +10661,270 @@ export interface operations {
             422: components["responses"]["Problem"];
         };
     };
+    getDmsInbox: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsInbox"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    fileDmsInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsFileRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsFileOutcome"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listDmsFilings: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsFiling"][];
+                        next_cursor?: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    undoDmsFiling: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                filing: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsUndo"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    listDmsDue: {
+        parameters: {
+            query?: {
+                done?: boolean;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DmsDueItem"][];
+                        next_cursor?: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    setDmsDocumentDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    done: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsDocument"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    markDmsDocumentsSeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        seen: number;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    unlockDmsDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Mandant. Kein Mitglied, unbekannt oder ungueltig liefert 404. */
+                tenant: components["parameters"]["Tenant"];
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsProcessing"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     getDmsSettings: {
         parameters: {
             query?: never;
@@ -12793,7 +13409,7 @@ export interface operations {
                 /** @description Gesamtzahl nur auf Anforderung (teuer). */
                 count?: components["parameters"]["Count"];
                 state?: "open" | "accepted" | "rejected" | "all";
-                kind?: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "amount" | "note";
+                kind?: "correspondent" | "type" | "tag" | "date" | "title" | "path" | "folder" | "amount" | "note" | "done";
                 document_id?: string;
                 rule_id?: string;
             };

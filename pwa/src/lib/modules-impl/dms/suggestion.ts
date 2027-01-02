@@ -17,7 +17,8 @@ export const KIND_TEXT = {
 	path: 'dms.suggestion.kind.path',
 	folder: 'dms.suggestion.kind.folder',
 	amount: 'dms.suggestion.kind.amount',
-	note: 'dms.suggestion.kind.note'
+	note: 'dms.suggestion.kind.note',
+	done: 'dms.suggestion.kind.done'
 } as const;
 
 /** The proposed value of a suggestion as readable text (names from the master data, never raw ids when a name is known). */
@@ -44,6 +45,8 @@ export function suggestionValueText(s: Pick<DmsSuggestion, 'kind' | 'value'>, ma
 		}
 		case 'note':
 			return v.body ?? '';
+		case 'done':
+			return ''; // the kind text says it all
 	}
 }
 

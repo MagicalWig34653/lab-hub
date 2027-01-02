@@ -128,6 +128,7 @@ enum DMSClassify {
 
         // 3. Speichern (und `auto` anwenden). `state` wird mitgeführt, damit die zweite auto-Regel nichts Gewonnenes überschreibt.
         var state = row.state
+        var filing: UUID?
         for c in candidates {
             var apply = false
             if c.automatic, !row.trashed, row.createdBy != nil {
@@ -162,7 +163,13 @@ enum DMSClassify {
             case "correspondent": state.correspondentID = UUID(uuidString: c.value["contact_id"] ?? "")
             case "type": state.typeID = UUID(uuidString: c.value["document_type_id"] ?? "")
             case "path": state.pathID = UUID(uuidString: c.value["storage_path_id"] ?? "")
-            case "folder": state.folderID = UUID(uuidString: c.value["folder_id"] ?? "")
+            case "folder":
+                state.folderID = UUID(uuidString: c.value["folder_id"] ?? "")
+                // a rule that files by itself shows in the history and can be taken back there
+                if let folder = c.value["folder_id"] {
+                    if filing == nil { filing = try await DMSFiling.open(tenant: tenant, actor: nil, rule: c.ruleID, on: s) }
+                    try await DMSFiling.record(filing!, document: document, folder: folder, before: ["folder_id": ""], after: ["folder_id": folder], decided: [id], tenant: tenant, on: s)
+                }
             case "date": state.docDate = c.value["doc_date"]
             case "title": state.title = c.value["title"] ?? state.title
             case "tag": if let t = UUID(uuidString: c.value["tag_id"] ?? "") { state.tagIDs.insert(t) }

@@ -391,9 +391,11 @@ final class DMSFoldersTests: DMSRulesTestBase, @unchecked Sendable {
         let d = try await document(w, "Bestand", folder: try await folder(w, "Weg"))
         let state = "SELECT (SELECT string_agg(name || filter::text || updated_at::text, ',') FROM dms_saved_views) || (SELECT string_agg(id::text || title || rev::text || updated_at::text, ',') FROM dms_documents) AS v"
         let before = try await scalar(state, as: String.self)
+        try await CreateDMSInbox().revert(on: app1.db(.psql))   // card E6DED770: its trigger reads the folder column
         try await CreateDMSFolders().revert(on: app1.db(.psql))
         try await aEq(try await count("information_schema.tables", where: "table_name LIKE 'dms_folder%' AND table_name <> 'dms_folder_observations'"), 0)
         try await CreateDMSFolders().prepare(on: app1.db(.psql))
+        try await CreateDMSInbox().prepare(on: app1.db(.psql))
         try await aEq(try await scalar(state, as: String.self), before, "views and documents are as they were")
         try await aNil(try await folderOf(w, d), "everything starts in the inbox")
         try await aEq(self.items(try await call(app1, .GET, api(w) + "/auto-folders", token: t)).count, 1)
