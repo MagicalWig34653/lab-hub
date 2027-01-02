@@ -198,12 +198,18 @@ test('real backend: sender data and customer through the interface, then an invo
 	await page.goto('/settings/modules');
 	await page.getByTestId('module-toggle-dms').click();
 	await expect(page.getByTestId('nav-dms')).toBeVisible();
+	// a rule that asks for this customer as correspondent names them in the reason of what it suggests
+	const tag = await send(`/api/v1/tenants/${tenant}/dms/tags`, { name: 'Werkstatt' });
+	expect(tag.status, JSON.stringify(tag.body)).toBe(201);
+	const rule = await send(`/api/v1/tenants/${tenant}/dms/rules`, { name: 'Werkstattpost', conditions: { conditions: [{ type: 'correspondent_is', value: id[0].id }] }, actions: { tag_ids: [tag.body.id] }, mode: 'suggest', priority: 0 });
+	expect(rule.status, JSON.stringify(rule.body)).toBe(201);
 	await page.goto('/dms');
 	await page.getByTestId('dms-file-input').setInputFiles({ name: 'lieferschein.pdf', mimeType: 'application/pdf', buffer: textPdf(['Lieferschein Musterware', 'USt-IdNr. DE 987 654 321']) });
 	const inbox = async () => JSON.stringify((await mcp('dms_list_suggestions', {})).structuredContent);
 	await expect.poll(inbox, { timeout: 60_000 }).toContain('DE987654321');
 	await page.goto('/dms/review');
 	await expect(page.getByTestId('review-list')).toContainText('DE987654321');
+	await expect(page.getByTestId('review-list')).toContainText('Regel „Werkstattpost“, Treffer „Zaunhof GmbH“');
 	await shots(page, 'kunde-vorschlag-vorher');
 
 	await page.goto('/invoice/customers');
@@ -235,7 +241,7 @@ test('real backend: sender data and customer through the interface, then an invo
 		for (const other_contacts of [false, true]) expect((await mcp('invoice_list_customers', { query, other_contacts })).structuredContent.items).toEqual([]);
 	}
 	expect((await mcp('invoice_get_customer', { customer_id: id[0].id })).isError).toBe(true);
-	expect(await inbox()).not.toMatch(/DE987654321|contact_match/);
+	expect(await inbox()).not.toMatch(/DE987654321|contact_match|Zaunhof|Werkstattpost/);
 	await page.goto('/dms/review');
 	await expect(page.getByTestId('review-title')).toBeVisible();
 	await expect(page.getByText(/DE987654321|Zaunhof/)).toHaveCount(0);

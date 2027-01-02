@@ -70,7 +70,7 @@ with_worker() {
   cd "$ROOT/pwa"
   env "$1=1" E2E_INVOICE_DB_CONTAINER="$TAG-db" E2E_PORT="$PORT" E2E_SETUP_TOKEN="$SETUP_TOKEN" E2E_SCREENSHOT_DIR="$SHOTS" \
     npx playwright test -c playwright.stack.config.ts "$2" ||
-    { docker logs --tail 40 "$TAG-worker"; exit 1; }
+    { docker logs --tail 40 "$TAG-worker"; docker logs --tail 80 "$TAG-backend"; cat test-results/*/error-context.md; exit 1; }
 }
 if [ -n "$WORKER_IMAGE" ]; then
   with_worker E2E_INVOICE_EDITOR e2e/invoice-editor.spec.ts

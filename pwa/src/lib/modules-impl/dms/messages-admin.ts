@@ -240,7 +240,7 @@ export const adminDe: Record<string, string> = {
 	'dms.integrity.state.error': 'Fehler',
 	'dms.integrity.passed': 'Alle Dateien und die Protokollkette sind unverändert.',
 	'dms.integrity.failedText': '{bad} Abweichungen gefunden. Das ist ein Alarm; ein Eintrag im Protokoll wurde angelegt.',
-	'dms.integrity.errorText': 'Die Prüfung konnte nicht abgeschlossen werden ({code}), zum Beispiel weil der Dateispeicher nicht erreichbar war.',
+	'dms.integrity.errorText': 'Die Prüfung konnte nicht abgeschlossen werden, zum Beispiel weil der Dateispeicher nicht erreichbar war. Starte sie erneut.',
 	'dms.integrity.findings': 'Funde',
 	'dms.integrity.truncated': 'Dieser ältere Bericht enthält nur die ersten 500 Funde. Eine neue Prüfung nennt alle.',
 	'dms.integrity.more': '{shown} von {count} angezeigt, weitere zeigen',
@@ -287,7 +287,9 @@ export const adminDe: Record<string, string> = {
 	'dms.exports.manifestSha': 'SHA-256 der manifest.json',
 	'dms.exports.error.integrity_failed': 'Eine Datei stimmt nicht mit ihrer gespeicherten Prüfsumme überein. Es wurde kein ZIP erzeugt. Starte die Integritätsprüfung.',
 	'dms.exports.error.export_too_large': 'Der Export ist zu groß (über 4 GiB oder zu viele Dateien). Schränke Zeitraum oder Typ ein.',
-	'dms.exports.error.export_failed': 'Der Export ist fehlgeschlagen.'
+	'dms.exports.error.export_failed': 'Der Export wurde mehrfach abgebrochen. Starte ihn erneut; scheitert er wieder, wende dich an den Betreiber.',
+	'dms.exports.error.store_unavailable': 'Der Dateispeicher war nicht erreichbar oder voll. Starte den Export später erneut.',
+	'dms.exports.error.storage_quota_exceeded': 'Die Speichergrenze dieser Firma ist erreicht. Gib Speicher frei oder lass die Grenze erhöhen und starte den Export erneut.'
 };
 
 export const adminEn: Record<string, string> = {
@@ -531,7 +533,7 @@ export const adminEn: Record<string, string> = {
 	'dms.integrity.state.error': 'Error',
 	'dms.integrity.passed': 'All files and the audit chain are unchanged.',
 	'dms.integrity.failedText': '{bad} deviations found. This is an alarm; an entry was written to the audit log.',
-	'dms.integrity.errorText': 'The check could not be completed ({code}), for example because file storage was unreachable.',
+	'dms.integrity.errorText': 'The check could not be completed, for example because file storage was unreachable. Start it again.',
 	'dms.integrity.findings': 'Findings',
 	'dms.integrity.truncated': 'This older report holds only the first 500 findings. A new check names all of them.',
 	'dms.integrity.more': '{shown} of {count} shown, show more',
@@ -578,5 +580,7 @@ export const adminEn: Record<string, string> = {
 	'dms.exports.manifestSha': 'SHA-256 of manifest.json',
 	'dms.exports.error.integrity_failed': 'A file does not match its stored checksum. No ZIP was created. Run the integrity check.',
 	'dms.exports.error.export_too_large': 'The export is too large (over 4 GiB or too many files). Narrow the period or type.',
-	'dms.exports.error.export_failed': 'The export failed.'
+	'dms.exports.error.export_failed': 'The export was aborted several times. Start it again; if it fails again, contact your operator.',
+	'dms.exports.error.store_unavailable': 'File storage was unreachable or full. Start the export again later.',
+	'dms.exports.error.storage_quota_exceeded': 'This company has reached its storage limit. Free up space or have the limit raised, then start the export again.'
 };

@@ -50,6 +50,12 @@ enum DMSClassify {
         var out: [SuggestionCandidate] = []
         var cache: [String: Bool] = [:]
         for c in candidates {
+            // A reason that names a contact: locked like a suggested one, so that deleting it waits for this suggestion and takes it along.
+            if let raw = c.evidence["contact_id"], let id = UUID(uuidString: raw) {
+                let cacheKey = "correspondent:" + raw
+                if cache[cacheKey] == nil { cache[cacheKey] = try await ContactService.exists(id, tenant: tenant, on: s) }
+                if cache[cacheKey] == false { continue }
+            }
             let table: String?, key: String
             switch c.kind {
             case "type": table = "dms_document_types"; key = "document_type_id"
