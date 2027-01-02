@@ -10,6 +10,7 @@ describe('electronic invoices', () => {
 	it('puts codes into plain words and keeps what it does not know readable', () => {
 		expect([typeKey('381'), typeKey('999'), typeKey(undefined)].map(t)).toEqual(['Gutschrift', 'Rechnung', 'Rechnung']);
 		expect([unitText('H87', t), unitText('KGM', t), unitText('ZZ9', t), unitText(undefined, t)]).toEqual(['Stück', 'kg', 'ZZ9', '']);
+		expect([unitText('toString', t), unitText('constructor', t)]).toEqual(['toString', 'constructor']);
 		expect(taxKey('S')).toBeNull();
 		expect(t(taxKey('AE')!)).toContain('Reverse Charge');
 		expect([meansKey('58'), meansKey('59'), meansKey('1')].map(t)).toEqual(['Überweisung', 'Lastschrift', 'Zahlungsart']);

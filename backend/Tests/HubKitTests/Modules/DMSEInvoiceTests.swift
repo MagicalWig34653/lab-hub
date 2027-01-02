@@ -86,6 +86,36 @@ final class EInvoiceReaderTests: XCTestCase {
         XCTAssertEqual(DMSEInvoice.differences(v, pdfText: other), [.init(field: "amount_gross", invoice: "119.00", pdf: "191.00"), .init(field: "iban", invoice: EInvoiceFixture.iban, pdf: "DE89370400440532013000")])
     }
 
+    /// Text limits count code points: a letter with millions of combining marks is one character but not small.
+    func testTextLimitsCountCodePoints() throws {
+        let number = "a" + String(repeating: "\u{301}", count: 5_000)
+        let v = try EInvoiceReader.read(EInvoiceFixture.ubl(number: number)).invoice
+        XCTAssertLessThanOrEqual(try XCTUnwrap(v.number).unicodeScalars.count, 202)
+        XCTAssertLessThanOrEqual(DMSDownload.disposition(false, title: number, ext: "bin").utf8.count, 2_000)
+    }
+
+    /// No real invoice has this many entries; more of them would blow up every answer.
+    func testListsAreLimited() throws {
+        XCTAssertEqual(rejection(EInvoiceFixture.ubl(extra: String(repeating: "<cac:PaymentMeans/>", count: 101))), .unsafe, "payments")
+        XCTAssertEqual(rejection(EInvoiceFixture.ubl(extra: String(repeating: "<cbc:Note>x</cbc:Note>", count: 201))), .unsafe, "notes")
+        XCTAssertEqual(rejection(EInvoiceFixture.ubl(lines: 10_001)), .unsafe, "lines")
+    }
+
+    /// An account the page does not show, and an amount to pay it does not show, are contradictions even when other values match.
+    func testHiddenAccountAndAmountToPayAreReported() throws {
+        var v = try EInvoiceReader.read(EInvoiceFixture.ubl()).invoice
+        let page = "Rechnung Nr. RE-2026-0815\nRechnungsdatum: 03.11.2026\nFällig am 03.12.2026\nGesamtbetrag 119,00 EUR\nIBAN DE02 1203 0000 0000 2020 51"
+        var second = v.payments[0]
+        second.iban = "DE89370400440532013000"
+        v.payments.insert(second, at: 0)
+        XCTAssertEqual(DMSEInvoice.differences(v, pdfText: page), [.init(field: "iban", invoice: "DE89370400440532013000", pdf: EInvoiceFixture.iban)])
+        v.payments.removeFirst()
+        v.payable = "9999.00"
+        XCTAssertEqual(DMSEInvoice.differences(v, pdfText: page).map(\.field), ["amount"])
+        v.payable = "0.00"
+        XCTAssertEqual(DMSEInvoice.differences(v, pdfText: page), [], "already paid: nothing to print")
+    }
+
     /// Every official XRechnung of the KoSIT test suite is read with number, date, parties, lines and total.
     func testOfficialXRechnungSamplesAreRead() throws {
         _ = try EInvoiceFixture.sample(EInvoiceFixture.xrechnung("01.01a-INVOICE_ubl.xml"))

@@ -503,7 +503,7 @@ final class DMSImportExportTests: DMSImportTestBase {
         let dir = try install(tenant: w.tenantA)
         let outside = URL(fileURLWithPath: root).appendingPathComponent("geheim.pdf")
         try pdf("ausserhalb").write(to: outside)
-        // 101: Pfad mit ..; 102: Symlink auf eine Datei ausserhalb; 103: Datei verfaelscht (Pruefsumme passt nicht); 104: kein PDF/Bild; 105: zu gross
+        // 101: Pfad mit ..; 102: Symlink auf eine Datei ausserhalb; 103: Datei verfaelscht (Pruefsumme passt nicht); 104: XML, das keine (harmlose) Rechnung ist; 105: zu gross
         var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("manifest.json"))) as! [[String: Any]]
         for i in manifest.indices where manifest[i]["model"] as? String == "documents.document" {
             switch manifest[i]["pk"] as? Int {
@@ -513,7 +513,7 @@ final class DMSImportExportTests: DMSImportTestBase {
                 try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("0000102.pdf"), withDestinationURL: outside)
             case 103: try Data("%PDF-1.4 verfaelscht".utf8).write(to: dir.appendingPathComponent("0000103.pdf"))
             case 104:
-                try Data("PK\u{3}\u{4}kein-erlaubter-typ".utf8).write(to: dir.appendingPathComponent("0000104.pdf"))
+                try Data(#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><Invoice>&e;</Invoice>"#.utf8).write(to: dir.appendingPathComponent("0000104.pdf"))
                 var f = manifest[i]["fields"] as! [String: Any]; f["checksum"] = ""; manifest[i]["fields"] = f
             case 105:
                 let big = pdf("gross", padding: Int(Self.uploadLimit) + 10)
