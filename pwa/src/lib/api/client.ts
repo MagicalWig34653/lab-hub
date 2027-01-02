@@ -408,16 +408,8 @@ function uploadFile(tenant: string, file: Blob, options: UploadOptions): Promise
 				parsed = undefined;
 			}
 			if (xhr.status >= 200 && xhr.status < 300) return resolve(parsed as DmsDocument);
-			const problem = (parsed ?? {}) as Partial<Schemas['Problem']>;
 			if (xhr.status === 401 && csrfToken !== null) sessionEndedHandler?.();
-			reject(
-				new ApiError(
-					xhr.status,
-					typeof problem.code === 'string' ? problem.code : `http_${xhr.status}`,
-					typeof problem.title === 'string' ? problem.title : xhr.statusText,
-					typeof problem.request_id === 'string' ? problem.request_id : undefined
-				)
-			);
+			void problemFromResponse(new Response(xhr.responseText, { status: xhr.status, statusText: xhr.statusText })).then(reject);
 		};
 		options.signal?.addEventListener('abort', () => xhr.abort(), { once: true });
 		xhr.send(file);

@@ -688,11 +688,24 @@ final class DMSTests: DMSTestBase {
                 }
                 let isTrash = route.path.hasSuffix("/restore")
                 let target = route.path.hasSuffix("/documents/{document}/file") ? fileDoc : (isTrash ? trashedID : docID).uuidString
-                var path = String(route.path.dropFirst()).replacingOccurrences(of: "{tenant}", with: w.tenantA).replacingOccurrences(of: "{document}", with: target)
-                    .replacingOccurrences(of: "{id}", with: typeID.uuidString).replacingOccurrences(of: "{run}", with: runID.uuidString).replacingOccurrences(of: "{export}", with: exportID.uuidString)
-                    .replacingOccurrences(of: "{rule}", with: ruleID.uuidString).replacingOccurrences(of: "{source}", with: sourceID.uuidString).replacingOccurrences(of: "{import}", with: importID.uuidString)
-                    .replacingOccurrences(of: "{suggestion}", with: suggestionID.uuidString).replacingOccurrences(of: "{duplicate}", with: duplicateID.uuidString)
-                    .replacingOccurrences(of: "{job}", with: scanJob.uuidString).replacingOccurrences(of: "{index}", with: "0").replacingOccurrences(of: "{view}", with: UUID().uuidString).replacingOccurrences(of: "{folder}", with: folderID.uuidString)
+                var path = String(route.path.dropFirst())
+                let placeholders: [(String, String)] = [
+                    ("{tenant}", w.tenantA),
+                    ("{document}", target),
+                    ("{id}", typeID.uuidString),
+                    ("{run}", runID.uuidString),
+                    ("{export}", exportID.uuidString),
+                    ("{rule}", ruleID.uuidString),
+                    ("{source}", sourceID.uuidString),
+                    ("{import}", importID.uuidString),
+                    ("{suggestion}", suggestionID.uuidString),
+                    ("{duplicate}", duplicateID.uuidString),
+                    ("{job}", scanJob.uuidString),
+                    ("{index}", "0"),
+                    ("{view}", UUID().uuidString),
+                    ("{folder}", folderID.uuidString)
+                ]
+                for (placeholder, value) in placeholders { path = path.replacingOccurrences(of: placeholder, with: value) }
                 var body: Data?
                 var headers: [String: String] = [:]
                 switch key {

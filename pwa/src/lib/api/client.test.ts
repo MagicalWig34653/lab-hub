@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, authApi, setCsrfToken, setSessionEndedHandler, tenantApi } from './client';
+import { ApiError, authApi, dmsApi, setCsrfToken, setSessionEndedHandler, tenantApi } from './client';
 
 function problem(status: number, code: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
 	return new Response(JSON.stringify({ type: 'about:blank', title: 'Meldung', status, code, request_id: 'req-1', ...extra }), {
@@ -74,5 +74,24 @@ describe('api client', () => {
 		const error = (await authApi.recoveryLogin({ handle: 'a', code: 'b' }).catch((e: unknown) => e)) as ApiError;
 		expect(error.code).toBe('login_failed');
 		expect(ended).not.toHaveBeenCalled();
+	});
+
+	it('keeps what the server says about a refused upload', async () => {
+		const body = JSON.stringify({ code: 'xml_unsupported', title: 'x', errors: [{ field: 'recognized', code: 'order' }] });
+		class Xhr {
+			status = 415;
+			statusText = 'Unsupported Media Type';
+			responseText = body;
+			upload = {};
+			onload = () => {};
+			open() {}
+			setRequestHeader() {}
+			send() {
+				this.onload();
+			}
+		}
+		vi.stubGlobal('XMLHttpRequest', Xhr);
+		const error = (await dmsApi.upload('t', new Blob(['<Order/>']), { filename: 'a.xml', idempotencyKey: 'k' }).catch((e: unknown) => e)) as ApiError;
+		expect(error.fieldErrors).toEqual([{ field: 'recognized', code: 'order' }]);
 	});
 });
