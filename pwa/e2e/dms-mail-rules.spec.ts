@@ -109,7 +109,14 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	await expect(page.getByTestId('rule-folders-state')).toContainText('Die Ordner konnten nicht geladen werden.');
 	await shots(page, 'form-load-error', section);
 	await page.getByTestId('source-password').fill(mailPassword!);
+	// the answer is held back long enough to look at the placeholder
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route('**/dms/sources/mail-folders', async (route) => (await held, await route.continue()));
 	await page.getByTestId('rule-folders-load').click();
+	await expect(page.getByTestId('rule-skeleton')).toBeVisible();
+	await shots(page, 'form-loading', section);
+	answer();
 	await expect(page.getByTestId('rule-folders-state'), 'folders are there').toHaveText('');
 	const condition = (n: number) => page.getByTestId('rule-condition').nth(n);
 	await page.getByTestId('rule-add').click();
@@ -129,6 +136,12 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 	const source = page.getByTestId('source-row');
 	await expect(source.getByTestId('source-body-state')).toHaveText('Der Mailtext wird aufgenommen, wenn die Mail markiert ist.');
 
+	// a mail marked after saving but before the first fetch stays out; the list says so until then
+	const waiting = source.getByTestId('source-rule-waiting');
+	await expect(waiting).toHaveText('Der erste Abruf steht noch aus. Mails, die bis dahin schon passen, bleiben draußen.');
+	await shots(page, 'source-waiting');
+	await imap('STORE 2 +FLAGS (\\Flagged)', 'INBOX');
+
 	// 2. the worker reads both mails; no text comes in
 	const log = process.env.E2E_WORKER_LOG ? openSync(process.env.E2E_WORKER_LOG, 'a') : 'ignore';
 	worker = spawn(appBin!, ['worker', '--kinds', 'dms.mail.poll', '--poll-ms', '300'], { env: process.env, stdio: ['ignore', log, log] });
@@ -138,6 +151,7 @@ test('card 2769FC47: only the text of marked mails comes in, also for a mail tha
 			await expect(source.getByTestId('source-stats')).toContainText(text, { timeout: 1000 });
 		}).toPass({ timeout: 60_000 });
 	await stats('Nachrichten: 2');
+	await expect(waiting, 'the first fetch is done').toHaveCount(0);
 	for (const line of await flags()) expect(line, 'read by now').toContain('\\Seen');
 	await page.goto('/dms');
 	const empty = page.getByText('Hier sind keine Dokumente.');

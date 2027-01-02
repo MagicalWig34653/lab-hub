@@ -131,13 +131,13 @@ enum DMSExport {
     private struct DocRow { let id: UUID; let title: String; let docDate: String?; let typeName: String?; let asn: Int64?; let folder: UUID?; let detected: String? }
     private struct FileRow { let doc: DocRow; let role: String; let sha256: String; let size: Int64; let mime: String; let path: String }
 
-    /// Release frozen report data if a worker died before it could finish the export.
-    static func discardFailedAdvisorReports(on s: any SQLDatabase) async throws {
+    /// Closes exports whose job failed for good (crash loop, storage gone) and releases frozen report data. Also catches rows stuck from earlier.
+    static func closeAbandoned(on s: any SQLDatabase) async throws {
         try await s.raw("""
             UPDATE dms_exports e SET state = 'failed', finished_at = now(), error_code = 'export_failed',
                                     params = e.params - 'report_files'
-            FROM jobs j WHERE e.job_id = j.id AND j.kind = \(bind: advisorKind) AND j.state = 'failed_permanent'
-              AND e.state IN ('queued', 'running') AND e.params ? 'report_files'
+            FROM jobs j WHERE e.job_id = j.id AND j.kind IN (\(bind: kind), \(bind: advisorKind)) AND j.state = 'failed_permanent'
+              AND e.state IN ('queued', 'running')
             """).run()
     }
 
@@ -211,6 +211,9 @@ enum DMSExport {
                     } catch is ZIPTooLarge {
                         try await fail(id, tenant: tenant, code: "export_too_large", on: s)
                         throw PermanentJobError(code: "export_too_large")
+                    } catch where job.attempts >= maxAttempts && !Task.isCancelled && !(error is CancellationError) && !(error is PermanentJobError) {
+                        try await fail(id, tenant: tenant, code: "store_unavailable", on: s)
+                        throw PermanentJobError(code: "store_unavailable")
                     }
                     written.append(FileRow(doc: doc, role: role, sha256: sha, size: size, mime: mime, path: path))
                 }
@@ -248,7 +251,13 @@ enum DMSExport {
         }
 
         // ZIP in den Objektspeicher (inhaltsadressiert, idempotent), danach Ergebnis in einer Transaktion
-        let stored = try await store.put(tenant: tenant, stream: try DMSFiles.stream(zipURL), expectedSHA256: nil)
+        let stored: StoredObject
+        do {
+            stored = try await store.put(tenant: tenant, stream: try DMSFiles.stream(zipURL), expectedSHA256: nil)
+        } catch where job.attempts >= maxAttempts && !Task.isCancelled && !(error is CancellationError) {
+            try await fail(id, tenant: tenant, code: "store_unavailable", on: s)
+            throw PermanentJobError(code: "store_unavailable")
+        }
         zipSHA = stored.key.sha256; zipSize = stored.size
         guard let database = s as? any Database else { throw PermanentJobError(code: "database_unavailable") }
         let (docCount, fileCount, finalSHA, finalSize, manifestHash) = (docs.count, written.count, zipSHA, zipSize, manifestSHA)

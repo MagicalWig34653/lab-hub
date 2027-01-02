@@ -640,8 +640,8 @@ final class DMSFolderTests: DMSSourceTestBase {
 
     /// Ein Lauf des Handlers (wie der Worker, ohne Wartezeit); Rückgabe: letzte Statistik.
     @discardableResult
-    func scan(_ tenant: String, _ source: String, root override: String? = nil, via: Application? = nil) async throws -> [String: Int] {
-        let handler = DMSFolderScan.handler(storeConfig: { ObjectStoreConfig(kind: .db) }, root: override ?? root, limits: limits())
+    func scan(_ tenant: String, _ source: String, root override: String? = nil, via: Application? = nil, io: DMSFolderIO = DMSFolderIO()) async throws -> [String: Int] {
+        let handler = DMSFolderScan.handler(storeConfig: { ObjectStoreConfig(kind: .db) }, root: override ?? root, limits: limits(), io: io)
         let payload = String(decoding: try JSONEncoder().encode(DMSSources.SourcePayload(source_id: UUID(uuidString: source)!, tenant_id: UUID(uuidString: tenant)!)), as: UTF8.self)
         try await handler(ClaimedJob(id: UUID(), kind: DMSFolderScan.kind, payload: payload, attempts: 1), (via ?? app1).db(.psql) as! any SQLDatabase)
         let r = try await call(app1, .GET, src(tenant) + "/\(source)", token: tokenOfOwner)
@@ -785,6 +785,86 @@ final class DMSFolderTests: DMSSourceTestBase {
         try await handler(ClaimedJob(id: UUID(), kind: DMSFolderScan.kind, payload: payload, attempts: 1), db)
         try await aEq(try await count("audit_log"), before)
         try await aEq(try await scalar("SELECT runs AS v FROM dms_sources", as: Int64.self), 3)
+    }
+
+    /// Fails the first call of one filesystem operation. Injected, because permission bits do not bind a test run as root.
+    private func failingFirst(_ operation: String, _ code: POSIXErrorCode = .EACCES) -> DMSFolderIO {
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock()
+            private var used = false
+            func take() -> Bool { lock.lock(); defer { lock.unlock() }; defer { used = true }; return !used }
+        }
+        let once = Once()
+        return DMSFolderIO(before: { if $0 == operation, once.take() { throw POSIXError(code) } })
+    }
+
+    private func sourceError(_ w: World, _ id: String) async throws -> String? {
+        try await call(app1, .GET, src(w.tenantA) + "/\(id)", token: w.alice.token).json["last_error"] as? String
+    }
+
+    private func names(_ dir: URL) throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)) }
+
+    /// A folder the worker may not list is an error, not an empty folder.
+    func testUnreadableFolderIsReported() async throws {
+        let w = try await world(); tokenOfOwner = w.alice.token
+        let dir = try folder(w.tenantA)
+        let id = try await createSource(w)
+        try pdf("locked").write(to: dir.appendingPathComponent("a.pdf"))
+        try await scan(w.tenantA, id, io: failingFirst("list"))
+        try await aEq(try await sourceError(w, id), "folder_not_readable")
+        XCTAssertEqual(try names(dir), ["a.pdf"])
+    }
+
+    /// A file that cannot be opened or read is counted and named; the files after it are taken in.
+    private func assertBlockedFileIsSkipped(_ operation: String, _ code: POSIXErrorCode) async throws {
+        let w = try await world(); tokenOfOwner = w.alice.token
+        let dir = try folder(w.tenantA)
+        let id = try await createSource(w)
+        try pdf("locked").write(to: dir.appendingPathComponent("a.pdf"))
+        try pdf("fine").write(to: dir.appendingPathComponent("b.pdf"))
+        try await scan(w.tenantA, id)
+        let stats = try await scan(w.tenantA, id, io: failingFirst(operation, code))
+        try await aEq(try await sourceError(w, id), "file_not_readable")
+        XCTAssertEqual(stats["ingested"], 1, "\(stats)"); XCTAssertEqual(stats["failed"], 1)
+        XCTAssertEqual(try names(dir), ["a.pdf", "processed"])
+        XCTAssertEqual(try names(dir.appendingPathComponent("processed")), ["b.pdf"])
+    }
+
+    func testUnopenableFileDoesNotStopTheOthers() async throws { try await assertBlockedFileIsSkipped("open", .EACCES) }
+
+    func testReadErrorDoesNotStopTheOthers() async throws { try await assertBlockedFileIsSkipped("read", .EIO) }
+
+    /// A file that cannot be moved to failed/ (here: `failed` is not a directory) does not stop the next one.
+    func testUnmovableFileDoesNotStopTheNext() async throws {
+        let w = try await world(); tokenOfOwner = w.alice.token
+        let dir = try folder(w.tenantA)
+        let id = try await createSource(w)
+        try Data().write(to: dir.appendingPathComponent("failed"))
+        try Data("Text, kein Dokument".utf8).write(to: dir.appendingPathComponent("a-notiz.txt"))
+        try pdf("after").write(to: dir.appendingPathComponent("b.pdf"))
+        try await scan(w.tenantA, id)
+        let stats = try await scan(w.tenantA, id)
+        try await aEq(try await sourceError(w, id), "file_not_movable")
+        XCTAssertEqual(stats["ingested"], 1, "\(stats)"); XCTAssertEqual(stats["failed"], 1)
+        XCTAssertTrue(try names(dir).contains("a-notiz.txt"))
+        XCTAssertEqual(try names(dir.appendingPathComponent("processed")), ["b.pdf"])
+    }
+
+    /// Taken in but not movable to processed/: both documents arrive, the next run makes no second copy.
+    func testUnmovableProcessedFilesAreTakenInOnce() async throws {
+        let w = try await world(); tokenOfOwner = w.alice.token
+        let dir = try folder(w.tenantA)
+        let id = try await createSource(w)
+        try Data().write(to: dir.appendingPathComponent("processed"))
+        try pdf("one").write(to: dir.appendingPathComponent("a.pdf"))
+        try pdf("two", padding: 20).write(to: dir.appendingPathComponent("b.pdf"))
+        try await scan(w.tenantA, id)
+        var stats = try await scan(w.tenantA, id)
+        XCTAssertEqual(stats["ingested"], 2, "\(stats)"); XCTAssertEqual(stats["failed"], 2)
+        stats = try await scan(w.tenantA, id)
+        XCTAssertEqual(stats["duplicates"], 2, "\(stats)")
+        try await aEq(try await sourceError(w, id), "file_not_movable")
+        try await aEq(try await count("dms_documents"), 2)
     }
 
     /// AK-D4-3 + AK-D4-5: Zwei Worker scannen gleichzeitig denselben Ordner: jede Datei genau einmal aufgenommen.

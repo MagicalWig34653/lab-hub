@@ -41,6 +41,14 @@ enum DMSDocuments {
                                 updated_at: iso(try r.decode(column: "x_updated", as: Date.self)))
     }
 
+    /// Same rule as `DMSKinds.effective`: the chosen kind counts, a credit note filed with the invoices stays a credit note.
+    /// List, detail and search answer with this value; the row carries the column `counts_as`.
+    static func shownKind(_ r: any SQLRow, detected: String?) throws -> String? {
+        let countsAs = try r.decode(column: "counts_as", as: String?.self)
+        if countsAs == "invoice", detected == "credit_note" { return detected }
+        return countsAs ?? detected
+    }
+
     private static func summary(_ r: any SQLRow) throws -> DMSDocumentOut {
         var out = DMSDocumentOut(
             id: try r.decode(column: "id", as: UUID.self), title: try r.decode(column: "title", as: String.self),
@@ -54,10 +62,7 @@ enum DMSDocuments {
             open_suggestions: Int(try r.decode(column: "open_suggestions", as: Int32.self)), has_thumbnail: try r.decode(column: "has_thumbnail", as: Bool.self))
         out.extraction = try extractionSummary(r)
         out.kind_id = out.document_type_id
-        // Same rule as `DMSKinds.effective`: a credit note filed with the invoices stays a credit note.
-        let countsAs = try r.decode(column: "counts_as", as: String?.self)
-        let keepsDetected = countsAs == "invoice" && out.extraction?.kind == "credit_note"
-        out.kind = keepsDetected ? out.extraction?.kind : countsAs ?? out.extraction?.kind
+        out.kind = try shownKind(r, detected: out.extraction?.kind)
         out.kind_conflict = try r.decode(column: "kind_conflict", as: String?.self)
         return out
     }

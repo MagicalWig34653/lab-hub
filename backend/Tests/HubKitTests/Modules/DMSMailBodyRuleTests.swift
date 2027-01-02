@@ -163,6 +163,33 @@ final class DMSMailBodyRuleTests: DMSMailTestBase {
         try await aEq(try await titles(id), ["Alt markiert", "Neu markiert"])
     }
 
+    /// The mail server tells no time of marking, so the first run draws the line: what matches by then stays out, also when it was marked after saving.
+    /// `rule_waiting` tells the person until when this lasts.
+    func testMailMarkedAfterSavingButBeforeTheFirstRunStaysOut() async throws {
+        let w = try await world()
+        try await seed("mail21", [text("Zu früh markiert", "f1"), text("Später markiert", "f2")])
+        let flag = rule("any", [("flag", "any")])
+        func waiting(_ id: String) async throws -> Bool? { try await call(app1, .GET, src(w.tenantA) + "/\(id)", token: w.alice.token).json["rule_waiting"] as? Bool }
+        let id = try await create(w, "mail21", rule: flag)
+        try await aEq(try await waiting(id), true)
+        try await on("mail21", "INBOX", ["UID STORE 1 +FLAGS (\\Flagged)"])
+        let first = try await poll(w, id)
+        XCTAssertEqual(first["existing"], 1)
+        try await aEq(try await waiting(id), false)
+        try await on("mail21", "INBOX", ["UID STORE 2 +FLAGS (\\Flagged)"])
+        try await poll(w, id)
+        try await aEq(try await titles(id), ["Später markiert"])
+
+        // a changed rule starts anew; with the choice for existing mails nothing is set aside, so there is nothing to wait for
+        try await patch(w, id, ["config": config("mail21", rule: rule("any", [("flag", "red")]))])
+        try await aEq(try await waiting(id), true)
+        try await patch(w, id, ["config": config("mail21", rule: flag), "include_existing_mails": true])
+        try await aEq(try await waiting(id), false)
+        // no rule, or one without a condition: no run ever draws a line
+        try await aEq(try await waiting(try await create(w, "mail21", rule: nil)), false)
+        try await aEq(try await waiting(try await create(w, "mail21", rule: rule("any", []))), false)
+    }
+
     /// The choice also works later on an unchanged rule, in portions of `max_per_run`, without a double.
     func testExistingMailsComeInWhenChosenLater() async throws {
         let w = try await world()

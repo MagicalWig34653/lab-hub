@@ -192,6 +192,8 @@ enum DMSRuleEngine {
         let reason = "Regel „\(excerpt(rule.name, max: 100))“, Treffer „\(matchText)“"
         var evidence: [String: String] = ["condition": first.map { String($0.index) } ?? "", "type": first?.type ?? ""]
         if let o = first?.offset, let l = first?.length { evidence["offset"] = String(o); evidence["length"] = String(l) }
+        // The reason (and a title with `{match}`) then names the contact: with its id the suggestion goes when the contact is deleted.
+        if first?.type == "correspondent_is", let from = context.correspondent { evidence["contact_id"] = from.id.uuidString.lowercased() }
         // A sender recognised by name only is a guess: the rule then proposes instead of acting.
         let guessed = hits.contains { $0.type == "correspondent_is" } && context.correspondent?.isCertain == false
         let auto = rule.mode == "auto" && !guessed
